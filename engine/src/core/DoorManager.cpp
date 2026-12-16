@@ -81,6 +81,7 @@ bool DoorManager::registerDoor(const std::string& placedObjectId,
         placedObjectId
     );
     m_kinematic->setPushesDebris(door.kineticObjId, true);   // a swinging door shoves debris (3b)
+    m_kinematic->setBlocksCharacters(door.kineticObjId, true);
 
     // Remove static chunk voxels (kinematic object renders in their place)
     m_placedObjects->clearVoxelsOnly(placedObjectId);
@@ -163,6 +164,10 @@ void DoorManager::open(const std::string& placedObjectId) {
     if (door.targetAngle == door.openAngle && !door.settled) return; // Already opening
     door.targetAngle = door.openAngle;
     door.settled     = false;
+    // A moving solid leaf can sweep a character into a wall and pin them.
+    // Keep the closed pose authoritative for collision, but make the animated
+    // transition non-blocking. Navigation remains blocked until onSettle().
+    if (m_kinematic) m_kinematic->setBlocksCharacters(door.kineticObjId, false);
 }
 
 void DoorManager::close(const std::string& placedObjectId) {
@@ -172,6 +177,7 @@ void DoorManager::close(const std::string& placedObjectId) {
     if (door.targetAngle == door.closedAngle && !door.settled) return; // Already closing
     door.targetAngle = door.closedAngle;
     door.settled     = false;
+    if (m_kinematic) m_kinematic->setBlocksCharacters(door.kineticObjId, false);
 }
 
 void DoorManager::toggle(const std::string& placedObjectId) {
@@ -187,6 +193,80 @@ void DoorManager::toggle(const std::string& placedObjectId) {
     }
 }
 
+DoorInteractionResult DoorManager::interact(const std::string& placedObjectId,
+                                             const KeyCheck& hasKey) {
+    auto it = m_doors.find(placedObjectId);
+    if (it == m_doors.end()) return DoorInteractionResult::NotFound;
+    DoorState& door = it->second;
+
+    // Interacting with an open/opening leaf always closes it. Lock state only
+    // gates the transition from closed toward open.
+    if (door.targetAngle == door.openAngle) {
+        close(placedObjectId);
+        return DoorInteractionResult::Closing;
+    }
+
+    if (door.locked) {
+        if (door.keyItemId.empty() || !hasKey || !hasKey(door.keyItemId)) {
+            LOG_INFO("DoorManager", "Door '{}' remains locked (requires '{}')",
+                     placedObjectId, door.keyItemId);
+            return DoorInteractionResult::Locked;
+        }
+        const std::string key = door.keyItemId;
+        setLocked(placedObjectId, false, key);
+        open(placedObjectId);
+        LOG_INFO("DoorManager", "Door '{}' unlocked with item '{}'", placedObjectId, key);
+        return DoorInteractionResult::UnlockedAndOpening;
+    }
+
+    open(placedObjectId);
+    return DoorInteractionResult::Opening;
+}
+
+bool DoorManager::requestTraversal(const glm::vec3& from, const glm::vec3& to,
+                                   float maxDistance) {
+    if (!m_kinematic || maxDistance < 0.0f) return false;
+    DoorState* best = nullptr;
+    float bestDistance2 = maxDistance * maxDistance;
+    for (auto& [id, door] : m_doors) {
+        if (!door.npcAutoOpen || door.isOpen || !door.settled || door.locked) continue;
+        glm::vec3 lo, hi;
+        if (!m_kinematic->worldAabb(door.kineticObjId, lo, hi)) continue;
+
+        // A closed door is a thin slab. Its thinnest horizontal axis is the
+        // separating plane; endpoints must be meaningfully on opposite sides.
+        const bool planeX = (hi.x - lo.x) < (hi.z - lo.z);
+        const float plane = planeX ? (lo.x + hi.x) * 0.5f : (lo.z + hi.z) * 0.5f;
+        const float a = (planeX ? from.x : from.z) - plane;
+        const float b = (planeX ? to.x : to.z) - plane;
+        if (a * b >= -0.01f) continue;
+
+        // The follower must actually be at this doorway. This prevents a no-path
+        // result from remotely opening an unrelated door elsewhere in the level.
+        const float qx = glm::clamp(from.x, lo.x, hi.x);
+        const float qz = glm::clamp(from.z, lo.z, hi.z);
+        const float dx = from.x - qx, dz = from.z - qz;
+        const float distance2 = dx * dx + dz * dz;
+        if (distance2 > bestDistance2) continue;
+        bestDistance2 = distance2;
+        best = &door;
+    }
+    if (!best) return false;
+    LOG_INFO("DoorManager", "Door '{}' opening for NPC traversal", best->placedObjectId);
+    open(best->placedObjectId);
+    return true;
+}
+
+void DoorManager::setNpcAutoOpen(const std::string& placedObjectId, bool enabled) {
+    auto it = m_doors.find(placedObjectId);
+    if (it == m_doors.end()) return;
+    it->second.npcAutoOpen = enabled;
+    if (m_placedObjects) {
+        auto* obj = const_cast<PlacedObject*>(m_placedObjects->get(placedObjectId));
+        if (obj) obj->metadata["npc_auto_open"] = enabled;
+    }
+}
+
 bool DoorManager::isOpen(const std::string& placedObjectId) const {
     auto it = m_doors.find(placedObjectId);
     return (it != m_doors.end()) && it->second.isOpen;
@@ -195,6 +275,35 @@ bool DoorManager::isOpen(const std::string& placedObjectId) const {
 bool DoorManager::isLocked(const std::string& placedObjectId) const {
     auto it = m_doors.find(placedObjectId);
     return (it != m_doors.end()) && it->second.locked;
+}
+
+std::string DoorManager::resolveDoorId(const std::string& runtimeOrSourceId) const {
+    if (m_doors.count(runtimeOrSourceId)) return runtimeOrSourceId;
+    if (!m_placedObjects) return {};
+    for (const auto& [id, door] : m_doors) {
+        (void)door;
+        const auto* object = m_placedObjects->get(id);
+        if (!object) continue;
+        if (object->metadata.value("source_id", std::string()) == runtimeOrSourceId)
+            return id;
+    }
+    return {};
+}
+
+std::vector<std::pair<glm::vec3, glm::vec3>> DoorManager::navObstacleBoxes() const {
+    std::vector<std::pair<glm::vec3, glm::vec3>> boxes;
+    if (!m_kinematic) return boxes;
+    boxes.reserve(m_doors.size());
+    for (const auto& [id, door] : m_doors) {
+        // Keep the prior settled navigation state throughout a swing. Planning
+        // opens only when the leaf is fully out of the doorway, and closes only
+        // when the physical obstruction has reached its closed pose.
+        if (door.isOpen) continue;
+        glm::vec3 lo, hi;
+        if (m_kinematic->worldAabb(door.kineticObjId, lo, hi))
+            boxes.emplace_back(lo, hi);
+    }
+    return boxes;
 }
 
 void DoorManager::setLocked(const std::string& placedObjectId, bool locked,
@@ -225,6 +334,7 @@ void DoorManager::persistStates() {
         obj->metadata["current_angle"] = door.currentAngle;
         obj->metadata["locked"]        = door.locked;
         obj->metadata["key_item_id"]   = door.keyItemId;
+        obj->metadata["npc_auto_open"] = door.npcAutoOpen;
     }
 }
 
@@ -257,9 +367,11 @@ void DoorManager::restoreStates() {
                 it->second.isOpen       = wasOpen;
                 it->second.locked       = obj.metadata.value("locked", false);
                 it->second.keyItemId    = obj.metadata.value("key_item_id", "");
+                it->second.npcAutoOpen  = obj.metadata.value("npc_auto_open", false);
                 // Apply restored transform
                 if (m_kinematic) {
                     m_kinematic->setTransform(it->second.kineticObjId, computeTransform(it->second));
+                    m_kinematic->setBlocksCharacters(it->second.kineticObjId, !wasOpen);
                 }
             }
         }
@@ -287,6 +399,8 @@ glm::mat4 DoorManager::computeTransform(const DoorState& door) const {
 
 void DoorManager::onSettle(DoorState& door) {
     door.isOpen = (door.currentAngle == door.openAngle);
+    if (m_kinematic)
+        m_kinematic->setBlocksCharacters(door.kineticObjId, !door.isOpen);
 
     LOG_INFO_FMT("DoorManager", "Door '" << door.placedObjectId << "' settled "
                  << (door.isOpen ? "OPEN" : "CLOSED"));

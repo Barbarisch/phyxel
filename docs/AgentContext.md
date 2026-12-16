@@ -175,6 +175,7 @@ Status as of 2026-12-14. The dated per-session ledger that used to live here (21
 | Workstream | Status | Read first |
 |---|---|---|
 | MatSim (Noita-style material sim) | ACTIVE - plan reassessed 2026-12 ("every voxel is a Noita cell", phases W0-W6); lab code on `feat/matsim-lab` | [`MaterialSimPlan.md`](MaterialSimPlan.md) §0c, owner decisions §9a |
+| Flora (one age-aware plant generator) | Merged to `main` 2026-12 (PR #3); forge-v2 is the only flora generator; `tools/tree_forge.py` wraps `phyxel_floraforge` | [`TreeSystemPlan.md`](TreeSystemPlan.md) Progress, [`FloraAPI.md`](FloraAPI.md) for agents |
 | Water core | HANDED OFF 2026-12-04; merged to `main` with the 1/8 m integration | [`WaterHandoff.md`](WaterHandoff.md), then [`WaterCore.md`](WaterCore.md) §0a |
 | Performance program | Open; city benchmark ladder C-25..C-100, next steps listed | [`PerfProgram2026-09.md`](PerfProgram2026-09.md) §17 |
 | 1/8 m voxel foundation | Merged (Chunk store retired in D4) | [`VoxelFoundationPlan.md`](VoxelFoundationPlan.md) |

@@ -9,6 +9,7 @@
 namespace Phyxel {
 namespace Core {
     class Inventory;
+    class LootContainerManager;
     class HealthComponent;
     class ObjectiveTracker;
     struct GameSettings;
@@ -89,6 +90,12 @@ void renderGameHUD(const Core::HealthComponent* health,
 /// Render the inventory screen (grid of 36 slots + hotbar highlighted).
 void renderInventoryScreen(Core::Inventory* inventory,
                            std::function<void()> onClose = nullptr);
+
+/// Render a two-sided persistent container/player transfer screen.
+void renderLootContainerScreen(Core::LootContainerManager* containers,
+                               Core::Inventory* playerInventory,
+                               std::function<void(const std::string&)> onEquip = nullptr,
+                               std::function<void()> onClose = nullptr);
 
 /// Render the settings screen (graphics, audio, controls).
 void renderSettingsScreen(Core::GameSettings& settings,

@@ -1,9 +1,31 @@
 #include <gtest/gtest.h>
 #include "core/GameDefinitionLoader.h"
+#include "core/ChunkManager.h"
+#include "core/NPCManager.h"
 #include "graphics/Camera.h"
+#include "story/StoryEngine.h"
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 
 using namespace Phyxel::Core;
 using json = nlohmann::json;
+
+TEST(GameDefinitionTest, LoadStoryWorldVariablesReachTheLiveStoryEngine) {
+    Phyxel::Story::StoryEngine story;
+    GameSubsystems subs;
+    subs.storyEngine = &story;
+    const json def = {{"story", {{"world", {{"variables", {{"battle_damage", true}}}}}}}};
+
+    const auto result = GameDefinitionLoader::load(def, subs);
+
+    ASSERT_TRUE(result.success) << result.error;
+    EXPECT_TRUE(result.storyLoaded);
+    const auto* variable = story.getWorldState().getVariable("battle_damage");
+    ASSERT_NE(variable, nullptr);
+    ASSERT_TRUE(std::holds_alternative<bool>(variable->value));
+    EXPECT_TRUE(std::get<bool>(variable->value));
+}
 
 // =============================================================================
 // GameDefinitionLoader tests — verify game definition validation, parsing,
@@ -115,6 +137,45 @@ TEST(GameDefinitionTest, ValidateStructuresTemplate) {
     EXPECT_TRUE(valid);
 }
 
+TEST(GameDefinitionTest, ValidatesNavigationMetadataContract) {
+    json def = {
+        {"navigation", {{"materials", {{"Ceiling", "exclude"}, {"Floor", "include"}}}}},
+        {"structures", json::array({
+            {{"type", "fill"}, {"navigation", "exclude"}},
+            {{"type", "template"}, {"navigation", {
+                {"surface", "exclude"},
+                {"bounds", {{"min", {{"x", 0}, {"y", 4}, {"z", 0}}},
+                            {"max", {{"x", 8}, {"y", 5}, {"z", 8}}}}}
+            }}}
+        })}
+    };
+    EXPECT_TRUE(GameDefinitionLoader::validate(def).first);
+
+    def["structures"][1]["navigation"].erase("bounds");
+    EXPECT_FALSE(GameDefinitionLoader::validate(def).first);
+    def["structures"][1]["navigation"]["bounds"] = {
+        {"min", {{"x", 0}, {"y", 4}, {"z", 0}}},
+        {"max", {{"x", 8}, {"y", 5}, {"z", 8}}}
+    };
+    def["navigation"]["materials"]["Ceiling"] = "maybe";
+    EXPECT_FALSE(GameDefinitionLoader::validate(def).first);
+}
+
+TEST(GameDefinitionTest, LoadsPerMaterialNavigationMetadataIntoRuntimeOwner) {
+    NPCManager npcs;
+    GameSubsystems subs;
+    subs.npcManager = &npcs;
+    json def = {{"navigation", {{"materials", {{"Ceiling", "exclude"}, {"Floor", "include"}}}}}};
+    const auto result = GameDefinitionLoader::load(def, subs);
+    ASSERT_TRUE(result.success) << result.error;
+    EXPECT_FALSE(npcs.navigationMetadata().permitsSupport({0, 0, 0}, "Ceiling"));
+    EXPECT_TRUE(npcs.navigationMetadata().permitsSupport({0, 0, 0}, "Floor"));
+
+    ASSERT_TRUE(GameDefinitionLoader::load(json::object(), subs).success);
+    EXPECT_TRUE(npcs.navigationMetadata().permitsSupport({0, 0, 0}, "Ceiling"))
+        << "scene metadata leaked into the next definition";
+}
+
 TEST(GameDefinitionTest, ValidateStructuresMissingType) {
     json def = {{"structures", json::array({{{"material", "Stone"}}})}};
     auto [valid, err] = GameDefinitionLoader::validate(def);
@@ -127,8 +188,25 @@ TEST(GameDefinitionTest, ValidatePlayerNotObject) {
     EXPECT_FALSE(valid);
 }
 
+TEST(GameDefinitionTest, ValidatesInteriorCameraCompositionVolumes) {
+    json def = {{"camera", {{"compositionVolumes", json::array({{
+        {"id", "corridor"},
+        {"min", {{"x", 0}, {"y", 1}, {"z", 2}}},
+        {"max", {{"x", 10}, {"y", 5}, {"z", 12}}},
+        {"distance", 4.0}, {"pitch", -14.0}, {"safeHeading", 90.0},
+        {"headingInfluence", 0.2}, {"blendDistance", 1.0}, {"priority", 2}
+    }})}}}};
+    EXPECT_TRUE(GameDefinitionLoader::validate(def).first);
+
+    def["camera"]["compositionVolumes"][0]["headingInfluence"] = 2.0;
+    EXPECT_FALSE(GameDefinitionLoader::validate(def).first);
+    def["camera"]["compositionVolumes"][0]["headingInfluence"] = 0.2;
+    def["camera"]["compositionVolumes"][0]["max"]["x"] = 0;
+    EXPECT_FALSE(GameDefinitionLoader::validate(def).first);
+}
+
 TEST(GameDefinitionTest, ValidateAllWorldTypes) {
-    for (const auto& type : {"Random", "Perlin", "Flat", "Mountains", "Caves", "City"}) {
+    for (const auto& type : {"Random", "Perlin", "Flat", "Empty", "Mountains", "Caves", "City"}) {
         json def = {{"world", {{"type", type}}}};
         auto [valid, err] = GameDefinitionLoader::validate(def);
         EXPECT_TRUE(valid) << "Type: " << type;
@@ -146,6 +224,8 @@ TEST(GameDefinitionTest, ResultToJsonSuccess) {
     result.playerSpawned = true;
     result.cameraSet = true;
     result.storyLoaded = true;
+    result.warnings = {"Doors skipped"};
+    result.skippedSections = {"doors"};
 
     auto j = result.toJson();
     EXPECT_TRUE(j["success"].get<bool>());
@@ -155,6 +235,9 @@ TEST(GameDefinitionTest, ResultToJsonSuccess) {
     EXPECT_TRUE(j["player_spawned"].get<bool>());
     EXPECT_TRUE(j["camera_set"].get<bool>());
     EXPECT_TRUE(j["story_loaded"].get<bool>());
+    EXPECT_TRUE(j["partial"].get<bool>());
+    EXPECT_EQ(j["warnings"][0], "Doors skipped");
+    EXPECT_EQ(j["skipped_sections"][0], "doors");
 }
 
 TEST(GameDefinitionTest, ResultToJsonFailure) {
@@ -219,11 +302,121 @@ TEST(GameDefinitionTest, LoadCameraWithoutCameraSkips) {
     EXPECT_FALSE(result.cameraSet);
 }
 
+TEST(GameDefinitionTest, MissingDoorManagersIsReportedAndLaterSectionsContinue) {
+    Phyxel::Graphics::Camera camera;
+    GameSubsystems subs;
+    subs.camera = &camera;
+    json def = {
+        {"doors", json::array({{
+            {"template", "ship_door"},
+            {"position", {{"x", 1}, {"y", 2}, {"z", 3}}}
+        }})},
+        {"camera", {{"position", {{"x", 8}, {"y", 9}, {"z", 10}}}}}
+    };
+
+    const auto result = GameDefinitionLoader::load(def, subs);
+
+    ASSERT_TRUE(result.success) << result.error;
+    EXPECT_TRUE(result.cameraSet);
+    ASSERT_EQ(result.skippedSections.size(), 1u);
+    EXPECT_EQ(result.skippedSections[0], "doors");
+    ASSERT_EQ(result.warnings.size(), 1u);
+    EXPECT_NE(result.warnings[0].find("Doors skipped"), std::string::npos);
+    EXPECT_TRUE(result.toJson()["partial"].get<bool>());
+}
+
 TEST(GameDefinitionTest, LoadInvalidDefinitionRejected) {
     GameSubsystems subs;
     auto result = GameDefinitionLoader::load(json::array(), subs);
     EXPECT_FALSE(result.success);
     EXPECT_NE(result.error.find("JSON object"), std::string::npos);
+}
+
+TEST(GameDefinitionTest, StaticTemplateUsesTheSwitchedWorldGrid8Path) {
+    Phyxel::ChunkManager chunks;
+    GameSubsystems subs;
+    subs.chunkManager = &chunks;
+    const auto definitionRoot = std::filesystem::temp_directory_path() /
+                                "phyxel_definition_relative_template_test";
+    subs.definitionDirectory = definitionRoot.string();
+    json captured;
+    std::string action;
+
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(true);
+    GameDefinitionLoader::setSwitchedEdit(
+        [&](const std::string& a, const json& p, json& response) {
+            action = a;
+            captured = p;
+            response = {{"success", true}};
+            return true;
+        });
+
+    const json def = {{"structures", json::array({
+        {{"type", "template"},
+         {"template", "imported_room"},
+         {"path", "templates_g8/kotor_rooms/imported_room.voxel"},
+         {"position", {{"x", 10.125}, {"y", 14.625}, {"z", 15.125}}},
+         {"rotation", 90},
+         {"snap", false}}
+    })}};
+    const auto result = GameDefinitionLoader::load(def, subs);
+
+    GameDefinitionLoader::setSwitchedEdit({});
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+
+    ASSERT_TRUE(result.success) << result.error;
+    EXPECT_EQ(result.structuresPlaced, 1);
+    EXPECT_EQ(action, "spawn_template");
+    EXPECT_EQ(captured["name"], "imported_room");
+    EXPECT_EQ(std::filesystem::path(captured["path"].get<std::string>()).lexically_normal(),
+              (definitionRoot / "templates_g8/kotor_rooms/imported_room.voxel").lexically_normal());
+    EXPECT_FLOAT_EQ(captured["position"]["x"].get<float>(), 10.125f);
+    EXPECT_FLOAT_EQ(captured["position"]["y"].get<float>(), 14.625f);
+    EXPECT_FLOAT_EQ(captured["position"]["z"].get<float>(), 15.125f);
+    EXPECT_EQ(captured["rotation"], 1);
+    EXPECT_FALSE(captured["snap"].get<bool>());
+}
+
+TEST(GameDefinitionTest, StaticTemplateUsesProjectLocalGrid8RootWithoutAuthoredPath) {
+    namespace fs = std::filesystem;
+    Phyxel::ChunkManager chunks;
+    GameSubsystems subs;
+    subs.chunkManager = &chunks;
+    const fs::path projectRoot = fs::temp_directory_path() /
+        ("phyxel_project_grid8_" + std::to_string(reinterpret_cast<std::uintptr_t>(&subs)));
+    const fs::path templatePath = projectRoot / "resources/templates_g8/private/imported_room.voxel";
+    fs::create_directories(templatePath.parent_path());
+    std::ofstream(templatePath) << "# grid: 8\n";
+    subs.definitionDirectory = projectRoot.string();
+    subs.grid8TemplateRoot = (projectRoot / "resources/templates_g8").string();
+
+    json captured;
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(true);
+    GameDefinitionLoader::setSwitchedEdit(
+        [&](const std::string&, const json& p, json& response) {
+            captured = p;
+            response = {{"success", true}};
+            return true;
+        });
+
+    const json def = {{"structures", json::array({
+        {{"type", "template"}, {"template", "imported_room"},
+         {"position", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"snap", false}}
+    })}};
+    const auto result = GameDefinitionLoader::load(def, subs);
+
+    GameDefinitionLoader::setSwitchedEdit({});
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+    fs::remove_all(projectRoot);
+
+    ASSERT_TRUE(result.success) << result.error;
+    EXPECT_EQ(result.structuresPlaced, 1);
+    EXPECT_EQ(fs::path(captured["path"].get<std::string>()).lexically_normal(),
+              fs::absolute(templatePath).lexically_normal());
 }
 
 // --- Export Tests ---
@@ -296,6 +489,28 @@ TEST(GameDefinitionTest, ValidateCompleteDefinition) {
 
     auto [valid, err] = GameDefinitionLoader::validate(def);
     EXPECT_TRUE(valid) << err;
+}
+
+TEST(GameDefinitionTest, ValidatesFollowFormationContract) {
+    json def = {{"npcs", json::array({
+        {{"name", "Companion"}, {"behavior", "follow"},
+         {"follow", {{"target", "player"}, {"distance", 0.75f},
+                     {"repathDistance", 1.0f}, {"teleportDistance", 40.0f},
+                     {"lateralOffset", 1.25f}, {"trailingOffset", 2.5f}}}}
+    })}};
+    auto [valid, err] = GameDefinitionLoader::validate(def);
+    EXPECT_TRUE(valid) << err;
+
+    def["npcs"][0]["follow"]["trailingOffset"] = -1.0f;
+    auto invalid = GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(invalid.first);
+    EXPECT_NE(invalid.second.find("trailingOffset"), std::string::npos);
+
+    def["npcs"][0]["follow"]["trailingOffset"] = 2.5f;
+    def["npcs"][0]["behavior"] = "idle";
+    invalid = GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(invalid.first);
+    EXPECT_NE(invalid.second.find("requires behavior 'follow'"), std::string::npos);
 }
 
 TEST(GameDefinitionTest, LoadCameraMode) {

@@ -1,0 +1,132 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraModel.*
+[==========] Running 22 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 22 tests from FloraModel
+[ RUN      ] FloraModel.SpeciesTableLoads
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(65): error: Expected: (table().all().size()) >= (29u), actual: 0 vs 29
+
+[  FAILED  ] FloraModel.SpeciesTableLoads (0 ms)
+[ RUN      ] FloraModel.EveryFormGeneratesConnectedAtEveryAge
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(90): error: Expected equality of these values:
+  forms.size()
+    Which is: 0
+  7u
+    Which is: 7
+
+[  FAILED  ] FloraModel.EveryFormGeneratesConnectedAtEveryAge (0 ms)
+[ RUN      ] FloraModel.WoodNeverShrinksAndTrunkPersists
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.WoodNeverShrinksAndTrunkPersists (0 ms)
+[ RUN      ] FloraModel.SizeFollowsTheGrowthCurves
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.SizeFollowsTheGrowthCurves (0 ms)
+[ RUN      ] FloraModel.SaplingHasLowBranchesMatureHasClearTrunk
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.SaplingHasLowBranchesMatureHasClearTrunk (0 ms)
+[ RUN      ] FloraModel.DecayIsSubtractive
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.DecayIsSubtractive (0 ms)
+[ RUN      ] FloraModel.LifeStateIsAPureFunctionOfTime
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.LifeStateIsAPureFunctionOfTime (0 ms)
+[ RUN      ] FloraModel.GenerationsDirectEqualsStepping
+unknown file: error: C++ exception with description "species missing: fly_agaric" thrown in the test body.
+
+[  FAILED  ] FloraModel.GenerationsDirectEqualsStepping (0 ms)
+[ RUN      ] FloraModel.Deterministic
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.Deterministic (0 ms)
+[ DISABLED ] FloraModel.DISABLED_DiagSkeletonPerStage
+[ RUN      ] FloraModel.SmallFormsReachTheirSize
+unknown file: error: C++ exception with description "species missing: bracken" thrown in the test body.
+
+[  FAILED  ] FloraModel.SmallFormsReachTheirSize (0 ms)
+[ RUN      ] FloraModel.WoodIsNestedAtTheVoxelLevel
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.WoodIsNestedAtTheVoxelLevel (0 ms)
+[ RUN      ] FloraModel.DecayIsSubtractiveAtEveryAge
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(339): error: Expected: (table().all().size()) >= (29u), actual: 0 vs 29
+species table not loaded
+
+[  FAILED  ] FloraModel.DecayIsSubtractiveAtEveryAge (0 ms)
+[ RUN      ] FloraModel.SeedlingsAreNotBiggerThanTheirHeight
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.SeedlingsAreNotBiggerThanTheirHeight (0 ms)
+[ RUN      ] FloraModel.EveryPlantAVoxelTallGenerates
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraModelTest.cpp(370): error: Expected: (table().all().size()) >= (29u), actual: 0 vs 29
+species table not loaded
+
+[  FAILED  ] FloraModel.EveryPlantAVoxelTallGenerates (0 ms)
+[ RUN      ] FloraModel.GenerationsAtLargeTime
+unknown file: error: C++ exception with description "species missing: fly_agaric" thrown in the test body.
+
+[  FAILED  ] FloraModel.GenerationsAtLargeTime (0 ms)
+[ RUN      ] FloraModel.GenerationRecurrenceOracle
+unknown file: error: C++ exception with description "species missing: fly_agaric" thrown in the test body.
+
+[  FAILED  ] FloraModel.GenerationRecurrenceOracle (0 ms)
+[ RUN      ] FloraModel.UnbornBeforeItsBirth
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.UnbornBeforeItsBirth (0 ms)
+[ RUN      ] FloraModel.AquaticDepthBand
+unknown file: error: C++ exception with description "species missing: giant_kelp" thrown in the test body.
+
+[  FAILED  ] FloraModel.AquaticDepthBand (0 ms)
+[ RUN      ] FloraModel.NoForksBelowThePruneHeight
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.NoForksBelowThePruneHeight (0 ms)
+[ RUN      ] FloraModel.GenerationSkipEqualsLinearStepping
+unknown file: error: C++ exception with description "species missing: fly_agaric" thrown in the test body.
+
+[  FAILED  ] FloraModel.GenerationSkipEqualsLinearStepping (0 ms)
+[ RUN      ] FloraModel.SeedlingToSkeletonIsContinuous
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.SeedlingToSkeletonIsContinuous (0 ms)
+[ RUN      ] FloraModel.DeadSeedlingSnapsAndStumps
+unknown file: error: C++ exception with description "species missing: oak" thrown in the test body.
+
+[  FAILED  ] FloraModel.DeadSeedlingSnapsAndStumps (0 ms)
+[----------] 22 tests from FloraModel (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 22 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 22 tests, listed below:
+[  FAILED  ] FloraModel.SpeciesTableLoads
+[  FAILED  ] FloraModel.EveryFormGeneratesConnectedAtEveryAge
+[  FAILED  ] FloraModel.WoodNeverShrinksAndTrunkPersists
+[  FAILED  ] FloraModel.SizeFollowsTheGrowthCurves
+[  FAILED  ] FloraModel.SaplingHasLowBranchesMatureHasClearTrunk
+[  FAILED  ] FloraModel.DecayIsSubtractive
+[  FAILED  ] FloraModel.LifeStateIsAPureFunctionOfTime
+[  FAILED  ] FloraModel.GenerationsDirectEqualsStepping
+[  FAILED  ] FloraModel.Deterministic
+[  FAILED  ] FloraModel.SmallFormsReachTheirSize
+[  FAILED  ] FloraModel.WoodIsNestedAtTheVoxelLevel
+[  FAILED  ] FloraModel.DecayIsSubtractiveAtEveryAge
+[  FAILED  ] FloraModel.SeedlingsAreNotBiggerThanTheirHeight
+[  FAILED  ] FloraModel.EveryPlantAVoxelTallGenerates
+[  FAILED  ] FloraModel.GenerationsAtLargeTime
+[  FAILED  ] FloraModel.GenerationRecurrenceOracle
+[  FAILED  ] FloraModel.UnbornBeforeItsBirth
+[  FAILED  ] FloraModel.AquaticDepthBand
+[  FAILED  ] FloraModel.NoForksBelowThePruneHeight
+[  FAILED  ] FloraModel.GenerationSkipEqualsLinearStepping
+[  FAILED  ] FloraModel.SeedlingToSkeletonIsContinuous
+[  FAILED  ] FloraModel.DeadSeedlingSnapsAndStumps
+
+22 FAILED TESTS
+  YOU HAVE 1 DISABLED TEST
+

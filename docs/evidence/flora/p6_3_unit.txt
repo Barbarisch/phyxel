@@ -1,0 +1,740 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+[32m[13:03:47.379] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[13:03:47.394] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[13:03:47.408] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[13:03:49.682] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:03:49.923] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:03:49.934] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:03:49.935] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:03:57.725] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:03:57.725] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.64792 s[0m
+[32m[13:03:57.725] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:03:57.725] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:03:57.725] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:03:57.751] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:03:57.752] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:03:57.763] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:04:03.176] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:04:03.177] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:04:03.185] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[api] G 10.0, regional 53 plants, stand_age changed 77
+[32m[13:04:08.849] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:04:08.850] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:04:08.857] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:04:08.859] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot] 10 plants felled; tree matter left above 0.5 m over the lot: 0 voxels
+[32m[13:04:23.546] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:04:23.547] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:04:23.554] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:05:44.996] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:05:44.997] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:05:45.004] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:05:45.005] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[lot regrowth] +400 y: lot plant gone gen 0 (noRegrow 1), tree matter over the 3 x 3 m lot 0; CONTROL (an ordinary fell): dead gen 2, tree matter over its stem 12605
+[32m[13:05:59.534] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:05:59.534] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:05:59.541] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:05:59.543] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[clear_lot old stand] at (8146, 134) hazel layer 1 placed 0: life gone gen 0 age 65.0; after the clear: felled 1 noRegrow 1
+[clear_lot old stand] 5 plants felled by the call; 1 live plants rooted in the lot, 0 not felled: 
+[32m[13:06:03.464] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:06:03.465] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:06:03.472] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage] oak age 300: 1564309 cells; notch removed 1696 (outside band 0, wrong side 0)
+[32m[13:06:05.300] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:06:05.300] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:06:05.307] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage (c)] voxels changed by the severed + notched records: 104563; chunk vs whole: 0 differ
+[32m[13:06:20.817] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:06:20.818] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:06:20.818] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:06:20.825] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage gen] bracken felled in generation 0; at G 76.5 generation 2+ alive: 72 plant voxels at its stem
+[notch decay] cells at/above the 1 m notch: stage 5 190530, stage 6 0, stage 7 0; below at 6: 26703
+[stress sever/fell] 1000 cycles in 632 ms: 1208225 -> 10786 cells; severed 397, leaf clusters 254, felled 1 at 0.35 m; refused 0, grew 0, duplicate list entries 0, cut raised 0
+[edit layer] layer 601 B, full snapshot 3620 B
+[32m[13:06:32.220] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:06:32.221] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:06:32.227] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[edit layer (b)] kapok at (8191,63) straddles 255|256; the edit removed 6528 of its voxels in A; the 40-year advance changed 164361 voxels in A; A (edit layer) vs whole: 0 differ; B vs whole: 0 differ; full snapshot (control): 164361 differ; blobs 465 / 158496 B
+[32m[13:07:05.013] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[g1] worst lights per enchanted oak 4 (per-block scan 0); plant lights over 9 oaks 36
+[32m[13:07:06.049] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:07:06.052] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:07:06.053] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:07:06.060] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[g2] whole region: 78 lights from 36 glowing plants (stamped 275); chunk by chunk: 78 lights
+[g2] control (owned by chunk area incl. margin): 90 lights (12 duplicates)
+[32m[13:07:15.705] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[g3] enchanted_oak total intensity by decay stage: 0:6.000 1:4.800 2:3.600 3:2.400 4:1.200 5:0.000 6:0.000 7:0.000 8:0.000 
+[g3] glow_bush total intensity by decay stage: 0:2.000 1:0.000 2:0.000 3:0.000 4:0.000 5:0.000 6:0.000 7:0.000 8:0.000 
+[32m[13:07:16.285] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:07:16.286] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:07:16.293] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[growth] voxels differing between G = 0 and G = 120: 17203779
+[32m[13:07:28.190] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:07:28.192] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_flora_layers_test\_biomes.json[0m
+[32m[13:07:28.198] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 1 biome tunings)[0m
+[32m[13:07:28.282] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:07:28.286] [INFO] [WorldGenerator] Loaded 1 biomes from C:\Users\bpete\AppData\Local\Temp\phyxel_flora_layers_test\_biomes.json[0m
+[32m[13:07:28.287] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:07:28.290] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 1 biome tunings)[0m
+[twig] oak: 3488 twig cells, 258936 log cells
+[twig] birch: 1238 twig cells, 79960 log cells
+[twig] scots_pine: 1618 twig cells, 118173 log cells
+[32m[13:08:36.198] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:36.200] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:36.202] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:36.203] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:36.205] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.349] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.365] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.367] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.368] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.368] [INFO] [MaterialRegistry] Added material 'TestTwigRuntimeAlias' (ID 133)[0m
+[32m[13:08:37.368] [INFO] [MaterialRegistry] Removed material 'TestTwigRuntimeAlias'[0m
+[32m[13:08:37.370] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.371] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:08:37.373] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[nav build] exists reads 62.92 ms, colliding reads 65.74 ms (1.04x)
+[32m[13:08:37.768] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:08:37.768] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:08:37.775] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:08:52.339] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:08:52.339] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:08:52.346] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[forge-v2 region] planned 439 stamped 425 gone 12 missing 0; by species: acacia 4 apple 2 barrel_cactus 24 birch 1 bracken 94 enchanted_oak 3 fly_agaric 74 foxglove 74 glow_bush 12 hazel 22 kapok 1 male_fern 54 maple 1 oak 5 prickly_pear 35 redwood 1 saguaro 8 scots_pine 2 spruce 8
+[32m[13:09:01.400] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:01.400] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:01.407] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[gate] 252 plants checked
+[32m[13:09:14.529] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:14.530] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:14.539] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[plan cost] terrain build 76.3 ms; forge-v2 plan 76.8 ms (59 plants, 1.01x terrain)
+[32m[13:09:18.188] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:18.189] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:18.195] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[margin] worst reach 26.41 m (redwood age 2200.000000 seed 3), margin 28 m
+[32m[13:09:44.648] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:44.648] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:44.648] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:44.649] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:44.655] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:09:44.662] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:09:44.669] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:09:57.008] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:57.009] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:57.017] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[33m[13:09:57.021] [WARN] [WorldGenerator] flora: this world was made by flora generator v3, this build is v2 -- newly generated chunks may not match the saved ones at their borders[0m
+[32m[13:09:57.021] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:09:57.022] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:09:57.022] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:09:57.029] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[ground wood] 4 windows, 926 gated columns, 190 plants, 2421 wood columns
+[32m[13:10:29.319] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:29.320] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[13:10:29.325] [ERROR] [WorldGenerator] flora: forge-v2 recipe but the species table does not load (parse error: [json.exception.parse_error.101] parse error at line 1, column 4: syntax error while parsing object key - invalid literal; last read: '{ th'; expected string literal) -- flora OFF for this world[0m
+[32m[13:10:29.325] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:29.325] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:29.325] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[13:10:29.333] [ERROR] [WorldGenerator] flora: species table margin 40 m is over the 32 m cap (§3.7: a plant would reach past the chunk margin and show chunk seams) -- flora OFF for this world[0m
+[32m[13:10:29.333] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:29.334] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:29.334] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:10:29.341] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[ground radius] 1464 plants checked, 0 over the bound
+[32m[13:10:44.954] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:44.954] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:10:44.962] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:44.962] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:10:44.969] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:55.047] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:55.048] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[13:10:55.055] [ERROR] [WorldGenerator] flora: the recipe's flora block is malformed -- flora OFF[0m
+[32m[13:10:55.055] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:55.056] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:55.056] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[13:10:55.061] [ERROR] [WorldGenerator] flora: forge-v2 recipe without its species / map snapshot -- flora OFF[0m
+[32m[13:10:55.061] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:55.062] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:55.062] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:10:55.079] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:55.079] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[31m[13:10:55.081] [ERROR] [WorldGenerator] flora: the recipe's flora block is malformed -- flora OFF[0m
+[32m[13:10:55.081] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:55.082] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:55.083] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:10:55.089] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources[0m
+[32m[13:10:55.091] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:10:57.431] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:10:57.431] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:10:57.437] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources[0m
+[32m[13:10:57.439] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.496] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[13:11:00.498] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.529] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[13:11:00.529] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.529] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[13:11:00.529] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:00.536] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[13:11:00.538] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:11:00.540] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.541] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:00.541] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[13:11:00.542] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:11:00.544] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.544] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[13:11:00.544] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[13:11:00.545] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[13:11:00.569] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[13:11:00.574] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.597] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[13:11:00.608] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[13:11:00.608] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[13:11:00.609] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.610] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[13:11:00.610] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.610] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[13:11:00.611] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:00.642] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[13:11:00.644] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:11:00.648] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.648] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:00.648] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[13:11:00.650] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:11:00.652] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.652] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[13:11:00.652] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[13:11:00.652] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[13:11:00.681] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[13:11:00.685] [INFO] [Physics] PhysicsWorld initialized (VoxelDynamicsWorld)[0m
+[32m[13:11:00.686] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.711] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[13:11:00.711] [INFO] [ChunkStreaming] World storage initialized: C:\Users\bpete\AppData\Local\Temp\phyxel_flora_loader_world.db[0m
+[32m[13:11:00.711] [INFO] [GameDefinitionLoader] Loading game definition: Untitled Game[0m
+[32m[13:11:00.712] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[33m[13:11:00.714] [WARN] [GameDefinitionLoader] World: floraGenerator 'pool-v1' ignored -- forge-v2 is the only flora generator (TreeSystemPlan phase 6)[0m
+[32m[13:11:00.718] [INFO] [GameDefinitionLoader] World: synthesized + persisted generation recipe to world.db[0m
+[32m[13:11:00.720] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:11:00.723] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.723] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:00.724] [INFO] [Chunk] Streaming generation ENABLED (type=2, seed=13)[0m
+[32m[13:11:00.725] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:11:00.728] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:11:00.728] [INFO] [GameDefinitionLoader] World: streaming terrain ENABLED (loadDist=256.000000, unloadDist=352.000000)[0m
+[32m[13:11:00.728] [INFO] [GameDefinitionLoader] World: config applied (today's chunk store was deleted in D4; the switched world loads the terrain)[0m
+[32m[13:11:00.728] [INFO] [GameDefinitionLoader] Game definition loaded: Untitled Game (chunks=0, structures=0, locations=0, npcs=0)[0m
+[32m[13:11:00.756] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[13:11:00.758] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:00.759] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:11:00.765] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[records] kapok at (8182,116): implicit age 106.9, dead record -> dead decay 6
+[32m[13:11:02.962] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:02.962] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:11:02.968] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[records] voxels changed by a dead record + a placed oak: 3101152
+[32m[13:11:23.425] [INFO] [WorldStorage] [WORLD_STORAGE] Opened database: :memory:[0m
+[32m[13:11:23.426] [INFO] [WorldStorage] [WORLD_STORAGE] WorldStorage initialized successfully[0m
+[32m[13:11:23.426] [INFO] [WorldStorage] [WORLD_STORAGE] Database closed[0m
+[32m[13:11:23.427] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:23.427] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:11:23.434] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[held] job 1 shows T 0.0, job 2 shows T 0.0 (both must be the original 0); placed oak present: 0 / 0
+[32m[13:11:35.876] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:35.876] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:11:35.883] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[runtime] edits 13799; the 40-year tick changed 160123 voxels; resident recomposed vs expected: 0 differ (edits lost 0); streamed-after-tick vs resident: 0 differ
+[32m[13:11:46.496] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:46.496] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:11:46.503] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[restamp] 91 plants stamped at G=40; diff: 5 groups (5 plants), 45809 voxels; orphan 0, misattributed 0; edits 56040; plant-by-plant vs recomposed: 0 differ
+[apply generated] 5108 cells in 18 slices; edit-layer mismatches over all slices 0; kept 286; final wrong 0; dug voxel dissolved: yes; chunk 1 edited 0 base 0; after undo: 0 voxels not today's plant, 0 still edits
+[32m[13:11:55.526] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:11:55.526] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:11:55.534] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[stress save/load] 100 cycles in 108.5 s, G 10 -> 152.6: plants changed in 25 cycles; load != resident in 0 cycles; player voxels lost 0 (of 1722); largest edit layer 3597 bytes
+[whole chunk] 5108 changed cells; incremental vs whole: voxels 0, chunks with face sets differing 0, sprig sets 0, connectivity 0, base voxels 0; changes listed 3663 + 1445; control (no neighbour edits in the margin) differs: yes
+[revision] chunk 1 before 2, after an edit next door 5; a re-inserted chunk 6 (seen before: 0)
+[32m[13:14:15.412] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:14:15.412] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:14:15.412] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:14:15.419] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[worker cost] +0.1 y tick: planFlora over the area + 28 m margin 169 ms (127 plants); stamped 122
+[worker cost] the SAME state stamped again: 197 ms, 0 plant generations (cache: 3456 entries, 505 MB)
+[checkpoint] A stamps done
+[checkpoint] B cur built
+[checkpoint] C diff
+[checkpoint] D compress
+[checkpoint] E expand+border
+[checkpoint] F faces
+[checkpoint] G sprigs
+[checkpoint] H whole
+[worker cost] +0.1 y tick: flora stamp 769 ms (vs 380 ms for the 25-year jump)
+[worker cost] forest chunk (124 plants at G 25, 152336 changed voxels): terrain area 160 ms; flora stamp 2997 ms (G 0) / 380 ms (G 25); diff 32 ms; compress 27 ms; pass 2: expand+border 278 ms, faces 2874 ms (38802), sprigs 22 ms (12139), whole rebuild total 3597 ms
+[32m[13:14:27.805] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:14:27.806] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:14:27.812] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[drawn age] 3734 samples: ahead 0, backwards 0, a voxel behind 0; forest +0.1 y: 1 of 45 live plants redrawn
+[32m[13:14:30.224] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:14:30.225] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:14:30.225] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:14:30.231] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[rig B] the oak's chunk A changed 487129 voxels (G + 40, sever, notch); swapped vs fresh-with-edit: voxels 0, chunks with face sets differing 0, sprigs 0, connectivity 0; after undo vs pure new state: voxels 0, faces 0, sprigs 0, connectivity 0
+[32m[13:15:08.824] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:15:08.825] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:08.825] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:15:08.832] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[occupancy] forest chunk (1959 mixed cubes): reference 7.03 ms, shipped 1.55 ms (4.5x)
+[32m[13:15:11.978] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:11.978] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:15:11.985] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[rig E] aquatic: cattail 2 common_reed 8 pondweed 16 water_lily 6 | land:
+[rig E wide] land plants 89 (riparian 0), violations 0
+[32m[13:15:12.189] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:12.190] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:15:12.196] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:15:12.216] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:12.216] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[adapter] window 48x48 at (936,1128): 305 wet columns, 305 flowing, 37 where the span overstates the real depth by > 0.25 m
+[32m[13:15:31.002] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:31.003] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:15:31.010] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[aquatic region] stamped 136 (aquatic 31) missing 0 empty 0
+[32m[13:15:38.441] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:38.441] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[stem ground] 221 wet columns, 23 where the built stem ground differs from the column-centre rule
+[32m[13:15:40.031] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:40.031] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[large window] 200x200: 952 wet columns, 0 differ from the tiled path
+[32m[13:15:46.133] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[13:15:46.134] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[13:15:46.134] [INFO] [RoomLayout] entrance moved off the stair shaft: (0,2) -> (4,0)[0m
+[32m[13:15:46.134] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 6 rooms total [typology tavern][0m
+[32m[13:15:46.135] [INFO] [StructureBuild] place_hearths: sited 2 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[13:15:46.135] [INFO] [RoomLayout] entrance moved off the stair shaft: (0,2) -> (4,0)[0m
+[33m[13:15:46.136] [WARN] [StructureBuild] REFUSING build: program validation failed (repair-then-refuse): FAILED — 1 error(s), 0 warning(s)
+  [error] footprint_too_wide (footprint): building width 8 exceeds the 'tavern' typology max 7.00 (e.g. cruck span limit)[0m
+[32m[13:15:46.136] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[13:15:46.137] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[13:15:46.137] [INFO] [RoomLayout] entrance moved off the stair shaft: (0,2) -> (4,0)[0m
+[32m[13:15:46.137] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 6 rooms total [typology tavern][0m
+[32m[13:15:46.138] [INFO] [StructureBuild] place_hearths: sited 2 vented built-in(s) as program fixtures (the shell builds them)[0m
+[33m[13:15:46.138] [WARN] [StructureBuild] program validation FAILED (allow_invalid set, building anyway): FAILED — 1 error(s), 0 warning(s)
+  [error] footprint_too_wide (footprint): building width 8 exceeds the 'tavern' typology max 7.00 (e.g. cruck span limit)[0m
+[32m[13:15:46.170] [INFO] [StructureRealizer] place_chimney: 2 stack(s) painted into the shell, apex 115 -> cap 121 (micro)[0m
+[33m[13:15:46.312] [WARN] [StructureBuild] REFUSING ungrounded build at (500,500): 96/96 footprint columns have no terrain (allow_ungrounded overrides)[0m
+[32m[13:15:46.326] [INFO] [ItemRegistry] Loaded 58 item definitions[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'iron_sword' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'iron_pickaxe' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'iron_axe' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'torch' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'wooden_sword' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'wooden_pickaxe' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'bread' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'health_potion' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'iron_helmet' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'iron_chestplate' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'quest_key' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'rug_test' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_rug_oriental' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_sign_prancing_pony' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_sign_blacksmith' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_sign_bakery' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_sign_general_store' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_sign_apothecary' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_sign_butcher' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_tome_arcane' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_tome_necromantic' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'prop_tome_fire' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'short_sword' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'dagger' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'battle_axe' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'spear' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'mace' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'maul' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'warhammer' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'staff_fire' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'staff_frost' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'staff_nature' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'staff_arcane' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'wand' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'tome_leather' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'scroll' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'rug_woven' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'candlestick' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'lantern' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'oil_lamp' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'candle' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'tankard' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'goblet' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'plate' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'bowl' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'jug' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'bottle_wine' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'fork' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'knife_table' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'spoon' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'frying_pan' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'ladle' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'bow' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'crossbow' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'quiver' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'throwing_knife' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'firewood' already registered — skipping[0m
+[33m[13:15:46.328] [WARN] [ItemRegistry] Item 'flaming_log' already registered — skipping[0m
+[32m[13:15:46.328] [INFO] [ItemRegistry] Loaded 0 item definitions[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\RealizedStructureValidatorTest.cpp(162): Skipped
+bush_flower.voxel not reachable from CWD
+
+[32m[13:15:46.329] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:15:46.573] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1091 bodies[0m
+[32m[13:15:46.573] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1184 maxOrder=4 drainageComplete=1[0m
+[32m[13:15:46.575] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:15:54.286] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 9 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:15:54.286] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.57692 s[0m
+[32m[13:15:54.287] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 939 bodies[0m
+[32m[13:15:54.287] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1184 maxOrder=4 drainageComplete=1[0m
+[32m[13:15:54.302] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 94 segments in 15 ms (hash 390629209938214499)[0m
+[32m[13:15:54.302] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:16:02.663] [INFO] [RuntimeEntityStore] Saved 2 runtime entities[0m
+[32m[13:16:02.663] [INFO] [RuntimeEntityStore] Loaded 2 runtime entities[0m
+[32m[13:16:02.664] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:16:02.895] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2886 bodies[0m
+[32m[13:16:02.895] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=4932 maxOrder=5 drainageComplete=1[0m
+[32m[13:16:11.642] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 109 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:16:11.643] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.59272 s[0m
+[32m[13:16:11.643] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2799 bodies[0m
+[32m[13:16:11.643] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=4932 maxOrder=5 drainageComplete=1[0m
+[32m[13:16:11.643] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[flora] placements=1092 onSeabed=0 onCliff=0 onSnow=0 onTaiga=704
+[32m[13:17:27.017] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:27.250] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 981 bodies[0m
+[32m[13:17:27.250] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2660 maxOrder=4 drainageComplete=1[0m
+[32m[13:17:27.306] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:17:27.541] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1589 bodies[0m
+[32m[13:17:27.541] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=17935 maxOrder=5 drainageComplete=1[0m
+[33m[13:17:27.541] [WARN] [WorldGenerator] [WORLD_GENERATOR] Hydrology bake has NO sea outlet: min terrain 220 sits ABOVE seaLevel 16. Every basin fills to its spill (perched hillside lakes). Set game.json water.seaLevel to a level the terrain actually reaches.[0m
+[32m[13:17:27.541] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 0 biome tunings)[0m
+[32m[13:17:27.595] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:27.830] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2687 bodies[0m
+[32m[13:17:27.830] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=5288 maxOrder=5 drainageComplete=1[0m
+[32m[13:17:27.831] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:17:28.080] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2647 bodies[0m
+[32m[13:17:28.080] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=120, maxAccum=1520 maxOrder=4 drainageComplete=1[0m
+[32m[13:17:28.080] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 0 biome tunings)[0m
+[32m[13:17:28.081] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:28.082] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:17:28.318] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2695 bodies[0m
+[32m[13:17:28.318] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=40, maxAccum=3337 maxOrder=5 drainageComplete=1[0m
+[32m[13:17:28.318] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 0 biome tunings)[0m
+[32m[13:17:28.318] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:28.552] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2687 bodies[0m
+[32m[13:17:28.552] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=5288 maxOrder=5 drainageComplete=1[0m
+[32m[13:17:28.553] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:17:28.793] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2443 bodies[0m
+[32m[13:17:28.793] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6280 maxOrder=5 drainageComplete=1[0m
+[32m[13:17:28.793] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 0 biome tunings)[0m
+[32m[13:17:28.798] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:37.486] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 109 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:17:37.486] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.53165 s[0m
+[32m[13:17:37.486] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2970 bodies[0m
+[32m[13:17:37.486] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6280 maxOrder=5 drainageComplete=1[0m
+[32m[13:17:37.486] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:17:37.490] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:37.816] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:17:37.816] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+  treads=32 (top y=96)  floorPlates=69 (top y=81)  floors=3
+  door feet=(22,3,4)  goal=(22,84,31)
+  first treads: (2,1)@3 (3,1)@6 (4,1)@9 (5,1)@12 (5,2)@15 (6,2)@18 (6,3)@21 (6,4)@24 (6,5)@27 (5,5)@30 (5,6)@33 (4,6)@36 (3,6)@39 (2,6)@42
+  base floor plates: (1,2) (1,3) (1,4) (1,5) (2,1) (2,2) (2,3) (2,4)
+  settled start y=3
+  door column solid at y=2,8,20,30: 1001
+  one cube inward (+z) solid at y=2,8: 10
+  probe fits in doorway: 0  fits inward: 0
+  reachable cells=10380  highest feet y=99  (goal y=84)
+[32m[13:17:38.550] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] worst |1/8 m ground top - today's cube top| at column centres: 0.500 m
+[32m[13:17:38.660] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (0,0): top voxel not the surface material in 0 of 65536 columns
+[32m[13:17:39.221] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (512,-256): top voxel not the surface material in 0 of 65536 columns
+[32m[13:17:39.788] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:40.115] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1050 bodies[0m
+[32m[13:17:40.115] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6372 maxOrder=5 drainageComplete=1[0m
+[storage lab] perlin s12345 (-1024,768): top voxel not the surface material in 0 of 65536 columns
+[32m[13:17:40.674] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:41.000] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2758 bodies[0m
+[32m[13:17:41.000] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=7834 maxOrder=6 drainageComplete=1[0m
+[storage lab] mountains s7 (0,0): top voxel not the surface material in 0 of 65536 columns
+[32m[13:17:41.653] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (2048,1024): top voxel not the surface material in 0 of 65536 columns
+[32m[13:17:42.482] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (0,0)             20 m tall:  20480 blocks,  1087 detailed (1.06 per block column),   9385 air,  10008 solid; est 0.79 MB vs dense 10.49 MB (13.3x); materials 3
+[32m[13:17:42.614] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s7 (512,-256)        18 m tall:  18432 blocks,   979 detailed (0.96 per block column),   8143 air,   9310 solid; est 0.71 MB vs dense 9.44 MB (13.3x); materials 3
+[32m[13:17:42.749] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] perlin s12345 (-1024,768)   17 m tall:  17408 blocks,   768 detailed (0.75 per block column),   7740 air,   8900 solid; est 0.58 MB vs dense 8.91 MB (15.3x); materials 3
+[32m[13:17:42.863] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (0,0)          28 m tall:  28672 blocks,  1491 detailed (1.46 per block column),  11952 air,  15229 solid; est 1.09 MB vs dense 14.68 MB (13.5x); materials 3
+[32m[13:17:43.085] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[storage lab] mountains s7 (2048,1024)    36 m tall:  36864 blocks,  2354 detailed (2.30 per block column),  20350 air,  14160 solid; est 1.65 MB vs dense 18.87 MB (11.4x); materials 4
+[32m[13:17:43.294] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:43.399] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:43.477] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:43.544] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:43.657] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:43.773] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:17:43.773] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:17:51.289] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:17:51.290] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.3931 s[0m
+[32m[13:17:51.290] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:17:51.290] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:17:51.290] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:19:10.831] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:10.831] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:10.838] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] perlin s7 (0,0)                trees/plants planned 46 (stamped 46, missing 0: )
+              detailed per column bare 1.06 -> with flora 4.63; est 0.91 MB -> 3.02 MB per chunk footprint (35 m tall area)
+              stamped trees 0
+[32m[13:19:14.271] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:14.271] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:14.278] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] perlin s7 (512,-256)           trees/plants planned 46 (stamped 44, missing 0: )
+              detailed per column bare 0.96 -> with flora 3.24; est 0.83 MB -> 2.18 MB per chunk footprint (33 m tall area)
+              stamped trees 0
+[32m[13:19:17.741] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:17.741] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:25.773] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 15 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:19:25.774] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.88798 s[0m
+[32m[13:19:25.774] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1034 bodies[0m
+[32m[13:19:25.774] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6372 maxOrder=5 drainageComplete=1[0m
+[32m[13:19:25.774] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] perlin s12345 (-1024,768)      trees/plants planned 69 (stamped 65, missing 0: )
+              detailed per column bare 0.75 -> with flora 1.17; est 0.70 MB -> 0.96 MB per chunk footprint (32 m tall area)
+              stamped trees 0
+[32m[13:19:31.056] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:31.056] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:39.916] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 84 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:19:39.917] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.60653 s[0m
+[32m[13:19:39.917] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2900 bodies[0m
+[32m[13:19:39.917] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=7834 maxOrder=6 drainageComplete=1[0m
+[32m[13:19:39.917] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] mountains s7 (0,0)             trees/plants planned 44 (stamped 44, missing 0: )
+              detailed per column bare 1.46 -> with flora 5.30; est 1.21 MB -> 3.48 MB per chunk footprint (43 m tall area)
+              stamped trees 0
+[32m[13:19:44.420] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:44.421] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:44.431] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] mountains s7 (2048,1024)       trees/plants planned 66 (stamped 66, missing 0: )
+              detailed per column bare 2.30 -> with flora 7.74; est 1.79 MB -> 5.00 MB per chunk footprint (53 m tall area)
+              stamped trees 0
+[32m[13:19:48.895] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:48.895] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:48.902] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] perlin s7 forest (320,96)      trees/plants planned 68 (stamped 68, missing 0: )
+              detailed per column bare 1.01 -> with flora 3.34; est 0.87 MB -> 2.25 MB per chunk footprint (34 m tall area)
+              stamped trees 0
+[32m[13:19:52.613] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:19:52.613] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:19:52.620] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[storage lab] perlin s7 forest (1120,96)     trees/plants planned 174 (stamped 171, missing 0: )
+              detailed per column bare 1.00 -> with flora 9.17; est 0.92 MB -> 5.74 MB per chunk footprint (40 m tall area)
+              stamped trees 0
+[32m[13:20:06.045] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:06.470] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:06.796] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:07.138] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:08.256] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:08.256] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:20:08.263] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[region] ground 22.2..25.6 m -> chunks y 0..1 (8 chunks)
+[region] 8 chunks, 72130817 solid voxels, whole-region flora stamped 217; voxel mismatches 0, border mismatches 0 of 1572864
+[32m[13:20:19.274] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[f33 codec] terrain area 256x256x256: 5955 B (store 0.36 MB, dense 16.00 MB)
+[f33 malformed] 1657 B blob: every truncation refused; 6 of 2000 random corruptions decode to a valid store, the rest refused
+[f34 resample] 119 cells (1500 subcubes, 26759 microcubes): solid volume 92.26 -> 89.72 m^3 (-2.75 %)
+[f34 keep] 300 cells: 743 materials kept, 0 lost
+[32m[13:20:21.080] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 1 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.082] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 1 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.084] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 1 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.086] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 2 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.086] [INFO] [MainThreadJobs] job 1000000 started: worldforge: 3 sites[0m
+[32m[13:20:21.086] [INFO] [WorldForge] [WORLDFORGE] site 0 (town) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.086] [INFO] [WorldForge] [WORLDFORGE] site 1 (village) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.086] [INFO] [WorldForge] [WORLDFORGE] site 2 (village) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.086] [INFO] [MainThreadJobs] job 1000000 complete: worldforge: 3 sites (13 units)[0m
+[32m[13:20:21.089] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 2 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.089] [INFO] [MainThreadJobs] job 1000000 started: worldforge: 3 sites[0m
+[33m[13:20:21.089] [WARN] [WorldForge] [WORLDFORGE] site 0 (town) REFUSED: terrain too steep - no buildable plot[0m
+[33m[13:20:21.089] [WARN] [WorldForge] [WORLDFORGE] site 1 (village) REFUSED: terrain too steep - no buildable plot[0m
+[33m[13:20:21.089] [WARN] [WorldForge] [WORLDFORGE] site 2 (village) REFUSED: terrain too steep - no buildable plot[0m
+[32m[13:20:21.089] [INFO] [MainThreadJobs] job 1000000 complete: worldforge: 3 sites (7 units)[0m
+[32m[13:20:21.091] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 1 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.091] [INFO] [MainThreadJobs] job 1000000 started: worldforge: 3 sites[0m
+[33m[13:20:21.091] [WARN] [WorldForge] [WORLDFORGE] site 0 (town) REFUSED: residency_timeout[0m
+[33m[13:20:21.091] [WARN] [WorldForge] [WORLDFORGE] site 1 (village) REFUSED: residency_timeout[0m
+[33m[13:20:21.091] [WARN] [WorldForge] [WORLDFORGE] site 2 (village) REFUSED: residency_timeout[0m
+[32m[13:20:21.091] [INFO] [MainThreadJobs] job 1000000 complete: worldforge: 3 sites (16 units)[0m
+[32m[13:20:21.093] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 2 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.093] [INFO] [MainThreadJobs] job 1000000 started: worldforge: 3 sites[0m
+[32m[13:20:21.094] [INFO] [WorldForge] [WORLDFORGE] site 0 (town) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.094] [INFO] [WorldForge] [WORLDFORGE] site 1 (village) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.094] [INFO] [WorldForge] [WORLDFORGE] site 2 (village) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.094] [INFO] [MainThreadJobs] job 1000000 complete: worldforge: 3 sites (13 units)[0m
+[32m[13:20:21.094] [INFO] [MainThreadJobs] job 1000001 started: worldforge: 0 sites[0m
+[32m[13:20:21.094] [INFO] [MainThreadJobs] job 1000001 complete: worldforge: 0 sites (1 units)[0m
+[32m[13:20:21.096] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 47 segments in 2 ms (hash 17580432909071824106)[0m
+[32m[13:20:21.096] [INFO] [MainThreadJobs] job 1000000 started: worldforge: 1 sites[0m
+[32m[13:20:21.096] [INFO] [WorldForge] [WORLDFORGE] site 1 (village) BUILT: 4 buildings, 2 residents, 0 lot failures[0m
+[32m[13:20:21.096] [INFO] [MainThreadJobs] job 1000000 complete: worldforge: 1 sites (5 units)[0m
+[32m[13:20:21.115] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.133] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 15 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.150] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 15 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.167] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 15 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.186] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 17 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.207] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 15 roads, 2 bridges, 681 segments in 18 ms (hash 9087854481993593608)[0m
+[32m[13:20:21.229] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 19 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.247] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 16 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.264] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.287] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 1 bridges, 52 segments in 20 ms (hash 10696269276559264202)[0m
+[32m[13:20:21.302] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 1 bridges, 52 segments in 13 ms (hash 10696269276559264202)[0m
+[32m[13:20:21.318] [INFO] [WorldForge] [WORLDFORGE] plan baked: 4 sites, 3 roads, 1 bridges, 132 segments in 13 ms (hash 16487454871437280339)[0m
+[32m[13:20:21.334] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.351] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 15 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.368] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.391] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.406] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.423] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.438] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 15 ms (hash 14223618455714071673)[0m
+[32m[13:20:21.453] [INFO] [WorldForge] [WORLDFORGE] plan baked: 5 sites, 5 roads, 1 bridges, 219 segments in 14 ms (hash 18206298669951534089)[0m
+[32m[13:20:21.453] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:21.684] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 963 bodies[0m
+[32m[13:20:21.684] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2771 maxOrder=4 drainageComplete=1[0m
+[32m[13:20:21.686] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:20:29.156] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 1 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:20:29.156] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.33969 s[0m
+[32m[13:20:29.156] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 860 bodies[0m
+[32m[13:20:29.156] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1247 maxOrder=4 drainageComplete=1[0m
+[32m[13:20:29.156] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:20:29.157] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:29.160] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:20:37.481] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 12 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:20:37.482] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.13226 s[0m
+[32m[13:20:37.482] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 934 bodies[0m
+[32m[13:20:37.482] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2771 maxOrder=4 drainageComplete=1[0m
+[32m[13:20:37.482] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:20:37.485] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:37.849] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1050 bodies[0m
+[32m[13:20:37.849] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6372 maxOrder=5 drainageComplete=1[0m
+[32m[13:20:37.852] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:37.853] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:20:46.260] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 15 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:20:46.261] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.21578 s[0m
+[32m[13:20:46.261] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1034 bodies[0m
+[32m[13:20:46.261] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6372 maxOrder=5 drainageComplete=1[0m
+[32m[13:20:46.302] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 161 segments in 40 ms (hash 13781989206157454308)[0m
+[32m[13:20:46.302] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:20:46.303] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:46.304] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:20:46.348] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 161 segments in 40 ms (hash 13781989206157454308)[0m
+[32m[13:20:46.348] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:20:46.349] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:46.694] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1091 bodies[0m
+[32m[13:20:46.694] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1184 maxOrder=4 drainageComplete=1[0m
+[32m[13:20:46.698] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:20:54.847] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 9 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:20:54.848] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.96108 s[0m
+[32m[13:20:54.848] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 939 bodies[0m
+[32m[13:20:54.848] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=1184 maxOrder=4 drainageComplete=1[0m
+[32m[13:20:54.926] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 18 roads, 0 bridges, 1923 segments in 76 ms (hash 7810771695735186559)[0m
+[32m[13:20:54.926] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:20:54.926] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:20:55.251] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2886 bodies[0m
+[32m[13:20:55.251] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=4932 maxOrder=5 drainageComplete=1[0m
+[32m[13:20:55.254] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:21:04.379] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 109 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:21:04.380] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 8.89454 s[0m
+[32m[13:21:04.380] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 2799 bodies[0m
+[32m[13:21:04.380] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=4932 maxOrder=5 drainageComplete=1[0m
+[32m[13:21:04.493] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 14 roads, 0 bridges, 1852 segments in 112 ms (hash 672364533952174636)[0m
+[32m[13:21:04.493] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:21:04.494] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:04.497] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:21:04.580] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 18 roads, 0 bridges, 1923 segments in 79 ms (hash 7810771695735186559)[0m
+[32m[13:21:04.580] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:21:04.581] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:04.584] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:21:04.665] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 18 roads, 0 bridges, 1923 segments in 77 ms (hash 7810771695735186559)[0m
+[32m[13:21:04.665] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:21:04.669] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:04.672] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:21:04.688] [INFO] [WorldForge] [WORLDFORGE] plan baked: 3 sites, 2 roads, 0 bridges, 94 segments in 13 ms (hash 390629209938214499)[0m
+[32m[13:21:04.688] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[WORLDFORGE] canonical road steep-step fraction: 0.000694444 (1/1440)
+[32m[13:21:04.698] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:04.702] [INFO] [WorldGenerator] flora: a pre-forge recipe -- upgraded to forge-v2 from resources[0m
+[32m[13:21:04.815] [INFO] [WorldForge] [WORLDFORGE] plan baked: 8 sites, 14 roads, 0 bridges, 1852 segments in 109 ms (hash 672364533952174636)[0m
+[32m[13:21:04.815] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[WORLDFORGE] mountain road steep-step fraction: 0.00400167 (115/28738)
+[32m[13:21:05.016] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:21:15.669] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:21:15.670] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:15.905] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[13:21:15.905] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:21:15.906] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:21:23.487] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[13:21:23.488] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.4428 s[0m
+[32m[13:21:23.488] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[13:21:23.488] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[13:21:23.488] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:21:28.339] [INFO] [ObjectTemplateManager] Loaded template: tree_apple with 0 cubes, 22 subcubes, 0 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:28.395] [INFO] [ObjectTemplateManager] Loaded template: forge_oak_m with 10 cubes, 5289 subcubes, 14261 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:30.859] [INFO] [ObjectTemplateManager] Loaded template: forge_birch_m with 8 cubes, 3491 subcubes, 9307 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:30.973] [INFO] [ObjectTemplateManager] Loaded template: forge_palm_m with 0 cubes, 128 subcubes, 1125 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:31.092] [INFO] [ObjectTemplateManager] Loaded template: forge_acacia_m with 9 cubes, 4028 subcubes, 5562 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:31.436] [INFO] [ObjectTemplateManager] Loaded template: forge_jungle_m with 31 cubes, 7400 subcubes, 10866 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:45.374] [INFO] [ObjectTemplateManager] Loaded template: forge_fir_m with 4 cubes, 1236 subcubes, 3206 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[32m[13:21:45.973] [INFO] [ObjectTemplateManager] Loaded template: forge_pine_m with 5 cubes, 2571 subcubes, 4883 microcubes, 0 fine voxels, 0 interaction points, 1 parts[0m
+[far mesh] 20 trees: apple age 40 decay 0 bucket 2: new 0.51 old 0.26; oak age 322 decay 0 bucket 2: new 0.77 old 0.16; oak age 272 decay 0 bucket 2: new 0.79 old 0.14; oak age 291 decay 0 bucket 2: new 0.82 old 0.13; apple age 29 decay 0 bucket 2: new 0.71 old 0.30; birch age 49 decay 0 bucket 2: new 0.68 old 0.51; coconut_palm age 49 decay 0 bucket 3: new 0.53 old 0.16; apple age 27 decay 0 bucket 2: new 0.54 old 0.34; acacia age 265 decay 0 bucket 3: new 0.47 old 0.47; acacia age 237 decay 0 bucket 2: new 0.61 old 0.63; kapok age 97 decay 0 bucket 3: new 0.66 old 0.10; kapok age 88 decay 0 bucket 3: new 0.61 old 0.14; acacia age 208 decay 0 bucket 2: new 0.60 old 0.70; coconut_palm age 34 decay 0 bucket 2: new 0.47 old 0.18; coconut_palm age 35 decay 0 bucket 2: new 0.44 old 0.21; kapok age 89 decay 0 bucket 3: new 0.78 old 0.10; fir age 165 decay 0 bucket 2: new 0.74 old 0.13; scots_pine age 204 decay 0 bucket 2: new 0.75 old 0.22; scots_pine age 231 decay 0 bucket 2: new 0.79 old 0.22; fir age 199 decay 0 bucket 2: new 0.75 old 0.13; 
+[far mesh] silhouette IoU median: NEW 0.680, OLD (template, unscaled) 0.206, POOL-v1 baseline 0.829 (8 templates)
+[32m[13:21:53.615] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:53.615] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:21:53.622] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:21:53.622] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:53.623] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:21:53.629] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:21:56.838] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:21:56.839] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:21:56.846] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far refresh] G=0: 17 trees; re-planned at G=60 + a placed oak: 15 (0 identical to G=0); from scratch at G=60: 15; equal: yes; placed oak present: yes; epoch 1
+[32m[13:22:00.082] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:22:00.082] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:22:00.089] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:22:00.089] [INFO] [FarTerrain] Configured far-terrain mesher (threaded=1)[0m
+[far state] after unconfigure: state set 0, epoch 2
+[32m[13:22:00.090] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:22:00.090] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:22:00.097] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far notch] dead notched oak: 30 G samples at decay >= 6, 0 with a far instance above the notch; 30 snag samples before stage 6
+[32m[13:22:02.153] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:22:02.153] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:22:02.160] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[13:22:07.879] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:22:07.879] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:22:07.885] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far stand age] before 17 trees; with a 300-year override: fresh plan 12 (== from scratch 12: yes); kept (stale) plan 17 (== from scratch: no)
+[32m[13:22:10.654] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[13:22:10.654] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[13:22:10.660] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far size] eligible 234, matched 234, extra far instances 0, dead-not-bare 0, within 0.5 m of the 2 m cut 10
+[far size] height rel. error median 0.064 p90 0.136 max 0.205 | crown median 0.084 p90 0.147 max 1.256
+[far size] missing by species: 
+[far size] matched by species: acacia 36; apple 16; birch 10; coconut_palm 17; fir 5; kapok 59; oak 80; scots_pine 6; spruce 5; 
+[far size] dead (decay >= 2) far plants checked: 2
+[==========] 279 tests from 51 test suites ran. (1176075 ms total)
+[  PASSED  ] 278 tests.
+[  SKIPPED ] 1 test.
+
+  YOU HAVE 1 DISABLED TEST
+

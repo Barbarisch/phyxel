@@ -741,6 +741,38 @@ void RenderCoordinator::tickStructureLod(std::vector<TreeLodRenderPipeline::Mesh
     }
 }
 
+void RenderCoordinator::setFloraLights(std::vector<Core::VoxFound::FloraStampStats::PlantLight> lights) {
+    std::map<std::pair<uint64_t, int>, int> next;
+    for (const auto& l : lights) {
+        const std::pair<uint64_t, int> k{l.plantId, l.index};
+        if (next.count(k)) continue;   // one owner per plant: a duplicate key would be a registration bug -- keep one
+        PointLight pl;
+        pl.position = l.worldPos;
+        pl.color = l.color;
+        pl.intensity = l.intensity;
+        pl.radius = l.radius;
+        auto it = m_floraLightIds.find(k);
+        if (it != m_floraLightIds.end() && !lightManager.getPointLight(it->second)) {   // removed from outside (API /
+            m_floraLightIds.erase(it);                                                  // editor): add it again
+            it = m_floraLightIds.end();
+        }
+        if (it != m_floraLightIds.end()) {
+            pl.id = it->second;
+            const PointLight* cur = lightManager.getPointLight(it->second);
+            if (!cur || cur->position != pl.position || cur->color != pl.color || cur->intensity != pl.intensity ||
+                cur->radius != pl.radius)
+                lightManager.updatePointLight(it->second, pl);   // same id: a stage change moves / dims, never re-adds
+            next[k] = it->second;
+            m_floraLightIds.erase(it);
+        } else {
+            const int id = lightManager.addPointLight(LightSource::Flora, pl);
+            if (id >= 0) next[k] = id;
+        }
+    }
+    for (const auto& [k, id] : m_floraLightIds) lightManager.removeLight(id);
+    m_floraLightIds = std::move(next);
+}
+
 std::vector<RenderCoordinator::StructureLodInfo> RenderCoordinator::structureLodReport() const {
     std::vector<StructureLodInfo> out;
     out.reserve(structureLod.size());
@@ -796,7 +828,12 @@ void RenderCoordinator::setBloomClampMul(float c) {
 RenderCoordinator::~RenderCoordinator() {
     // Explicit, not `= default`: the light-occupancy buffers must be released while the Vulkan
     // device is still alive.
+    destroyScreenshotReadbackResources(true);
     if (m_lightOccupancy) m_lightOccupancy->cleanup();
+    if (vulkanDevice && !m_retiredBuffers.empty()) {   // phase 4 budget: the retired buffers too
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        reapRetiredBuffers(true);
+    }
     releaseVoxFoundBuffer();
     releaseVoxFoundPoolStage();   // F2.17
     releaseVoxFoundTexBuffer();
@@ -896,7 +933,10 @@ void RenderCoordinator::updateLightOccupancy() {
         }
         const RepackPlan plan = chooseRepackOrder(changed, budget);
         for (const size_t i : plan.order) {
-            if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
+            Graphics::ChunkLightOccupancy ready;   // phase 4 budget: a re-stamp worker's, when it has one
+            if (m_voxFoundOcc->takeReady && m_voxFoundOcc->takeReady(vfChanged[i].first, vfChanged[i].second, ready))
+                m_lightOccupancy->setChunk(changed[i].origin, std::move(ready));
+            else if (const Core::VoxFound::BlockStore* st = m_voxFoundOcc->storeOf(vfChanged[i].first))
                 m_lightOccupancy->setChunk(changed[i].origin, Core::VoxFound::lightOccupancyOf(*st));
             m_lightOccRevisions[changed[i].origin] = vfChanged[i].second;
         }
@@ -923,7 +963,8 @@ void RenderCoordinator::updateLightOccupancy() {
     // command buffer is recorded -- a frame where the two disagreed would read every chunk at the
     // wrong offset.
     vulkanDevice->setLightOccupancyBox(m_lightOccupancy->stats().boxMinChunk,
-                                       m_lightOccupancy->ready());
+                                       m_lightOccupancy->ready(),
+                                       m_lightOccupancy->microPerAxis());
 }
 
 void RenderCoordinator::drawSky(VkCommandBuffer cmd, const glm::mat4* viewOverride) {
@@ -967,7 +1008,7 @@ void RenderCoordinator::drawSky(VkCommandBuffer cmd, const glm::mat4* viewOverri
     // The primary STAR, not the dominant light: the atmosphere is lit by the sun even when
     // the moon is what is lighting the ground.
     push.toSun      = glm::vec4(m_skyStarDir, static_cast<float>(m_tonemapCurve));
-    push.toMoon     = glm::vec4(skyMoonToward(), 0.0f);
+    push.toMoon     = glm::vec4(skyMoonToward(), m_skyBodies.fullSphereSpace ? 1.0f : 0.0f);
 
     // This pass runs before the scene pass sets its own dynamic state, so it sets its own.
     VkViewport viewport{};
@@ -1171,27 +1212,88 @@ void RenderCoordinator::updateVfx(float dt) {
         for (const auto& e : m_voxFoundEmissive) {   // the switched world's (D4 follow-up; was today's Chunks')
             mix(e.worldPos.x); mix(e.worldPos.y); mix(e.worldPos.z);
             mix(e.color.r); mix(e.color.g); mix(e.color.b);
-            mix(e.intensity); mix(e.radius); mix(e.extent);
+            mix(e.baseIntensity > 0.0f ? e.baseIntensity : e.intensity); mix(e.radius); mix(e.extent);
+            mix(e.areaHalfExtent.x); mix(e.areaHalfExtent.y); mix(e.areaHalfExtent.z);
+            mix(float(e.lobeCount));
+            for (uint32_t li = 0; li < e.lobeCount && li < 4; ++li) {
+                mix(e.lobeCenterOffset[li].x); mix(e.lobeCenterOffset[li].y); mix(e.lobeCenterOffset[li].z);
+                mix(e.lobeHalfExtent[li].x); mix(e.lobeHalfExtent[li].y); mix(e.lobeHalfExtent[li].z);
+            }
             ++count;
         }
         const auto hashEnd = std::chrono::steady_clock::now();
         m_emitterStats.hashMs = std::chrono::duration<double, std::milli>(hashEnd - reconcileStart).count();
         m_emitterStats.emitters = count;
         if (h != m_emissiveLightHash || count != m_emissiveLightIds.size()) {
-            for (int id : m_emissiveLightIds) lightManager.removeLight(id);
-            m_emissiveLightIds.clear();
-            m_emissiveLightIds.reserve(count);
+            // Circuit sources carry an authored stable identity. Reuse their
+            // LightManager entry across lobe/intensity edits so selection and
+            // GPU ordering do not churn when a room is iterated or reloaded.
+            std::unordered_map<uint64_t, int> reusable;
+            for (size_t i = 0; i < m_emissiveLightIds.size() && i < m_emissiveLightIdentities.size(); ++i)
+                if (m_emissiveLightIdentities[i]) reusable.emplace(m_emissiveLightIdentities[i], m_emissiveLightIds[i]);
+            std::vector<int> nextIds;
+            std::vector<uint64_t> nextIdentities;
+            nextIds.reserve(count);
+            nextIdentities.reserve(count);
             for (const auto& e : m_voxFoundEmissive) {
-                const int id = lightManager.addPointLight(LightSource::EmissiveVoxel, e.worldPos, e.color, e.intensity,
-                                                           e.radius, e.extent);
-                if (id >= 0) m_emissiveLightIds.push_back(id);
+                PointLight light;
+                light.position = e.worldPos;
+                light.color = e.color;
+                light.intensity = e.intensity;
+                light.radius = e.radius;
+                light.extent = e.extent;
+                light.areaHalfExtent = e.areaHalfExtent;
+                light.lobeCount = std::min<uint32_t>(e.lobeCount, MAX_POINT_LIGHT_LOBES);
+                for (uint32_t li = 0; li < light.lobeCount; ++li) {
+                    light.lobeCenterOffset[li] = e.lobeCenterOffset[li];
+                    light.lobeHalfExtent[li] = e.lobeHalfExtent[li];
+                }
+                int id = -1;
+                const auto old = e.stableIdentity ? reusable.find(e.stableIdentity) : reusable.end();
+                if (old != reusable.end()) {
+                    id = old->second;
+                    lightManager.updatePointLight(id, light);
+                    reusable.erase(old);
+                } else {
+                    id = lightManager.addPointLight(LightSource::EmissiveVoxel, light);
+                }
+                if (id >= 0) {
+                    nextIds.push_back(id);
+                    nextIdentities.push_back(e.stableIdentity);
+                }
             }
+            for (const auto& [identity, id] : reusable) lightManager.removeLight(id);
+            // Non-circuit emitters have no reusable identity and are replaced.
+            for (size_t i = 0; i < m_emissiveLightIds.size(); ++i) {
+                const uint64_t identity = i < m_emissiveLightIdentities.size() ? m_emissiveLightIdentities[i] : 0;
+                if (!identity) lightManager.removeLight(m_emissiveLightIds[i]);
+            }
+            m_emissiveLightIds = std::move(nextIds);
+            m_emissiveLightIdentities = std::move(nextIdentities);
             m_emissiveLightHash = h;
             m_emitterStats.lastRebuildMs = std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - hashEnd).count();
             ++m_emitterStats.rebuilds;
             LOG_INFO_FMT("Lighting", "U3.2: " << m_emissiveLightIds.size()
                          << " emissive voxel lights registered (" << count << " emitters found)");
+        }
+        m_emissiveCircuitTime += std::max(0.0f, dt);
+        for (size_t i = 0; i < m_voxFoundEmissive.size() && i < m_emissiveLightIds.size(); ++i) {
+            auto& e = m_voxFoundEmissive[i];
+            if (e.circuitId.empty() || e.baseIntensity <= 0.0f) continue;
+            const bool storyEnabled = e.flicker.storyEnable.empty() ||
+                                      (m_emissiveCircuitStoryResolver &&
+                                       m_emissiveCircuitStoryResolver(e.flicker.storyEnable));
+            const float factor = Core::VoxFound::circuitFlickerFactor(
+                e.flicker, m_emissiveCircuitTime, storyEnabled);
+            const float current = e.baseIntensity * factor;
+            if (std::abs(current - e.intensity) <= 1.0e-5f) continue;
+            e.intensity = current;
+            if (const PointLight* existing = lightManager.getPointLight(m_emissiveLightIds[i])) {
+                PointLight updated = *existing;
+                updated.intensity = current;
+                lightManager.updatePointLight(m_emissiveLightIds[i], updated);
+            }
         }
     }
 
@@ -1232,17 +1334,19 @@ size_t RenderCoordinator::renderStaticGeometry(StaticDrawPass pass) {
 }
 
 void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>>& chunks) {
+    std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>> refs;
+    refs.reserve(chunks.size());
+    for (const auto& [o, v] : chunks) refs.emplace_back(o, &v);
+    setVoxFoundGrass(refs);
+}
+
+void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>& chunks) {
     if (!vulkanDevice) return;
-    if (m_vfGrassBuffer != VK_NULL_HANDLE) {
-        vkDeviceWaitIdle(vulkanDevice->getDevice());
-        vkDestroyBuffer(vulkanDevice->getDevice(), m_vfGrassBuffer, nullptr);
-        vkFreeMemory(vulkanDevice->getDevice(), m_vfGrassMemory, nullptr);
-        m_vfGrassBuffer = VK_NULL_HANDLE;
-        m_vfGrassMemory = VK_NULL_HANDLE;
-    }
+    // phase 4 budget: the old buffer is retired (freed after the frames in flight), not freed after a device wait
+    if (m_vfGrassBuffer != VK_NULL_HANDLE) retireBuffer(m_vfGrassBuffer, m_vfGrassMemory);
     m_vfGrass.clear();
     m_vfGrassTotal = 0;
-    for (const auto& [o, v] : chunks) m_vfGrassTotal += v.size();
+    for (const auto& [o, v] : chunks) m_vfGrassTotal += v->size();
     if (m_vfGrassTotal == 0) return;
     const VkDeviceSize bytes = VkDeviceSize(m_vfGrassTotal) * sizeof(GrassInstanceData);
     vulkanDevice->createBuffer(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -1253,7 +1357,8 @@ void RenderCoordinator::setVoxFoundGrass(const std::vector<std::pair<glm::ivec3,
     vkMapMemory(vulkanDevice->getDevice(), m_vfGrassMemory, 0, bytes, 0, &mapped);
     auto* dst = static_cast<GrassInstanceData*>(mapped);
     uint32_t at = 0;
-    for (const auto& [o, v] : chunks) {
+    for (const auto& [o, vp] : chunks) {
+        const auto& v = *vp;
         if (v.empty()) continue;
         std::memcpy(dst + at, v.data(), v.size() * sizeof(GrassInstanceData));
         m_vfGrass.push_back({o, at, uint32_t(v.size())});
@@ -1580,23 +1685,25 @@ void RenderCoordinator::renderFarTerrain() {
                 const glm::vec2 band(li <= 1 ? 0.0f : s_treeMeshLevelDist[li - 2],
                                      li >= 5 ? 3.0e8f : s_treeMeshLevelDist[li - 1]);
                 for (const auto& range : t.treeRanges) {
-                    const auto* gl = treeLodMeshes->level(int(range.speciesId), li);
+                    const auto* gl = treeLodMeshes->level(int(range.speciesId), int(range.bucket), li);
+                    // 2d.2: a forge-v2 bucket mesh is normalized -- baseHeight -1 tells the shaders to scale it by each
+                    // instance's own height / canopyR; template meshes keep the card height (unused, drawn unscaled)
+                    const float meshBase = range.bucket ? -1.0f : speciesRows[range.speciesId % speciesN].height;
                     if (gl) {
                         meshDraws.push_back({gl->vertexBuffer, gl->indexBuffer, gl->indexCount,
                                              t.treeBuffer, range.first, range.count,
-                                             t.draw.origin,
-                                             speciesRows[range.speciesId % speciesN].height,
+                                             t.draw.origin, meshBase,
                                              minFade, band});
                         ++lastFrameStats.farTreeMeshDrawsByLevel[li];
                         // Far-cascade caster: same instances at the COARSEST level, once per
                         // range (guarded so split tiles don't duplicate their casters).
                         if (li == liNear) {
                             if (const auto* gl5 =
-                                    treeLodMeshes->level(int(range.speciesId), 5)) {
+                                    treeLodMeshes->level(int(range.speciesId), int(range.bucket), 5)) {
                                 m_cachedTreeMeshDraws.push_back(
                                     {gl5->vertexBuffer, gl5->indexBuffer, gl5->indexCount,
                                      t.treeBuffer, range.first, range.count, t.draw.origin,
-                                     speciesRows[range.speciesId % speciesN].height, 0.0f});
+                                     meshBase, 0.0f});
                             }
                         }
                     } else if (li == liNear) {
@@ -1613,7 +1720,7 @@ void RenderCoordinator::renderFarTerrain() {
             // Annuli count instances once per tile (draw splitting must not double-count
             // the deadzone metric).
             for (const auto& range : t.treeRanges)
-                if (treeLodMeshes->level(int(range.speciesId), liNear))
+                if (treeLodMeshes->level(int(range.speciesId), int(range.bucket), liNear))
                     spreadAnnuli(lastFrameStats.farTreeMeshAnnuli, range.count,
                                  tileDMin, tileDMax);
         } else {
@@ -2118,12 +2225,38 @@ void RenderCoordinator::renderMatSimDebug() {
     vkCmdDraw(cmd, 6, n, 0, 0);
 }
 
-void RenderCoordinator::releaseVoxFoundBuffer() {
+void RenderCoordinator::retireBuffer(VkBuffer& buffer, VkDeviceMemory& memory, void** mapped) {
+    if (!vulkanDevice || (buffer == VK_NULL_HANDLE && memory == VK_NULL_HANDLE)) return;
+    if (mapped && *mapped) {
+        vkUnmapMemory(vulkanDevice->getDevice(), memory);
+        *mapped = nullptr;
+    }
+    m_retiredBuffers.push_back({buffer, memory, Vulkan::VulkanDevice::maxFramesInFlight() + 1});
+    buffer = VK_NULL_HANDLE;
+    memory = VK_NULL_HANDLE;
+}
+
+void RenderCoordinator::reapRetiredBuffers(bool all) {
+    if (!vulkanDevice) return;
+    for (auto it = m_retiredBuffers.begin(); it != m_retiredBuffers.end();) {
+        if (!all && --it->fencesLeft > 0) { ++it; continue; }
+        if (it->buffer != VK_NULL_HANDLE) vkDestroyBuffer(vulkanDevice->getDevice(), it->buffer, nullptr);
+        if (it->memory != VK_NULL_HANDLE) vkFreeMemory(vulkanDevice->getDevice(), it->memory, nullptr);
+        it = m_retiredBuffers.erase(it);
+    }
+}
+
+void RenderCoordinator::releaseVoxFoundBuffer(bool deferred) {
     if (m_voxFoundBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
-    vkDeviceWaitIdle(vulkanDevice->getDevice());
-    if (m_voxFoundMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundMemory);
-    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundBuffer, nullptr);
-    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundMemory, nullptr);
+    if (deferred) {
+        void* mp = m_voxFoundMapped;
+        retireBuffer(m_voxFoundBuffer, m_voxFoundMemory, &mp);
+    } else {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        if (m_voxFoundMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundMemory);
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundMemory, nullptr);
+    }
     m_voxFoundBuffer = VK_NULL_HANDLE;
     m_voxFoundMemory = VK_NULL_HANDLE;
     m_voxFoundMapped = nullptr;
@@ -2131,7 +2264,7 @@ void RenderCoordinator::releaseVoxFoundBuffer() {
     m_voxFoundRevision = UINT64_MAX;
     m_voxFoundFacesDevice = false;   // F2.17
     m_voxFoundPoolStats.deviceLocal = false;
-    releaseVoxFoundSprigBuffer();
+    releaseVoxFoundSprigBuffer(deferred);
 }
 
 // ---- F2.17 (§4.6 item 10): the face pool ----------------------------------------------------------------------------
@@ -2202,7 +2335,7 @@ void RenderCoordinator::recordVoxFoundPoolUpdate(VkCommandBuffer cmd) {
     } else {
         // the whole list into a device-local buffer (made again, after a device wait, only when it grows)
         if (!m_voxFoundFacesDevice || pv.faces.size() > m_voxFoundCapacity) {
-            releaseVoxFoundBuffer();
+            releaseVoxFoundBuffer(/*deferred*/ true);   // phase 4 budget: no device wait on a runtime growth
             size_t cap = 1u << 16;
             while (cap < pv.faces.size()) cap *= 2;
             vulkanDevice->createBuffer(VkDeviceSize(cap) * sizeof(PackedFace),
@@ -2248,7 +2381,8 @@ void RenderCoordinator::recordVoxFoundPoolUpdate(VkCommandBuffer cmd) {
             std::vector<glm::ivec4> origins(r.count);
             for (uint32_t i = 0; i < r.count; ++i) {
                 const auto& c = all[r.first + i];
-                cl[i] = {c.lo, c.hi, c.firstFace, c.count, c.chunk, c.level, c.dir};
+                const uint32_t visibilityKey = m_voxFoundPortalVisibility.empty() ? c.chunk : r.first + i;
+                cl[i] = {c.lo, c.hi, c.firstFace, c.count, visibilityKey, c.level, c.dir};
                 const glm::dvec3 o = c.chunk < pv.chunks.size() ? pv.chunks[c.chunk].originMetres : glm::dvec3(0.0);
                 origins[i] = glm::ivec4(glm::ivec3(glm::round(o)),
                                         int(Core::VoxFound::lodFlagBits(int(c.level), pv.lodMaxLevel, 0) & ~(1u << 23)));
@@ -2290,12 +2424,16 @@ void RenderCoordinator::releaseVoxFoundTexBuffer() {
     if (renderPipeline) renderPipeline->forgetVoxFoundSets();   // F2.16
 }
 
-void RenderCoordinator::releaseVoxFoundSprigBuffer() {
+void RenderCoordinator::releaseVoxFoundSprigBuffer(bool deferred) {
     if (m_voxFoundSprigBuffer == VK_NULL_HANDLE || !vulkanDevice) return;
-    vkDeviceWaitIdle(vulkanDevice->getDevice());
-    if (m_voxFoundSprigMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory);
-    vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundSprigBuffer, nullptr);
-    vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory, nullptr);
+    if (deferred) {
+        retireBuffer(m_voxFoundSprigBuffer, m_voxFoundSprigMemory, &m_voxFoundSprigMapped);
+    } else {
+        vkDeviceWaitIdle(vulkanDevice->getDevice());
+        if (m_voxFoundSprigMapped) vkUnmapMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory);
+        vkDestroyBuffer(vulkanDevice->getDevice(), m_voxFoundSprigBuffer, nullptr);
+        vkFreeMemory(vulkanDevice->getDevice(), m_voxFoundSprigMemory, nullptr);
+    }
     m_voxFoundSprigBuffer = VK_NULL_HANDLE;
     m_voxFoundSprigMemory = VK_NULL_HANDLE;
     m_voxFoundSprigMapped = nullptr;
@@ -2439,13 +2577,17 @@ void RenderCoordinator::recordVoxFoundCull(VkCommandBuffer cmd) {
         compact.solid = m_voxFoundMdiSolid;
         for (size_t i = 0; i < cl.size(); ++i) {
             const auto& c = srcClusters[i];
-            cl[i] = {c.lo, c.hi, c.firstFace, c.count, c.chunk, c.level, c.dir};
+            const uint32_t visibilityKey = m_voxFoundPortalVisibility.empty() ? c.chunk : uint32_t(i);
+            cl[i] = {c.lo, c.hi, c.firstFace, c.count, visibilityKey, c.level, c.dir};
             compact.origins[i] = glm::ivec4(glm::ivec3(glm::round(pv.chunks[c.chunk].originMetres)),
                                             int(Core::VoxFound::lodFlagBits(int(c.level), pv.lodMaxLevel, 0) &
                                                 ~(1u << 23)));
         }
         std::string err;
-        if (!m_voxFoundCull->upload(cl, vulkanDevice->chunkIndexCount(), uint32_t(pv.chunks.size()),
+        const uint32_t visibilityKeys = m_voxFoundPortalVisibility.empty()
+                                                ? uint32_t(pv.chunks.size())
+                                                : uint32_t(cl.size());
+        if (!m_voxFoundCull->upload(cl, vulkanDevice->chunkIndexCount(), visibilityKeys,
                                     vulkanDevice->getGraphicsQueue(), vulkanDevice->getGraphicsQueueFamily(), &err,
                                     &compact)) {
             LOG_ERROR("RenderCoordinator", "voxfound MDI upload: " + err);
@@ -2492,13 +2634,37 @@ void RenderCoordinator::recordVoxFoundCull(VkCommandBuffer cmd) {
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tCullUpload).count();
     }
     // this frame's per-chunk decision (F2.9 + F2.10), by index into pv.chunks
-    std::vector<uint32_t> mask(pv.chunks.size(), 0u);
-    for (const auto& r : voxFoundVisibleRanges())
+    std::vector<uint32_t> chunkMask(pv.chunks.size(), 0u);
+    const auto visibleRanges = voxFoundVisibleRanges();
+    m_voxFoundRangesDrawn = uint32_t(visibleRanges.size());
+    m_voxFoundRangesCulled = uint32_t(pv.ranges().size() - visibleRanges.size());
+    for (const auto& r : visibleRanges)
         for (size_t i = 0; i < pv.chunks.size(); ++i)
             if (pv.chunks[i].chunk == r.chunk) {
-                mask[i] = 1u;
+                chunkMask[i] = 1u;
                 break;
             }
+    std::vector<uint32_t> mask;
+    m_voxFoundPortalClustersCulled = 0;
+    m_voxFoundPortalRoomsVisible = 0;
+    if (m_voxFoundPortalVisibility.empty()) {
+        mask = std::move(chunkMask);
+    } else {
+        const glm::vec3 cameraWorld = camera->getPosition();
+        const glm::mat4 worldView = glm::lookAt(cameraWorld, cameraWorld + camera->getFront(), camera->getUp());
+        const auto visibleRooms = m_voxFoundPortalVisibility.visibleRooms(
+            cameraWorld, cachedProjectionMatrix * worldView);
+        m_voxFoundPortalRoomsVisible = uint32_t(std::count(visibleRooms.begin(), visibleRooms.end(), char(1)));
+        mask.resize(srcClusters.size(), 0u);
+        for (size_t i = 0; i < srcClusters.size(); ++i) {
+            const auto& c = srcClusters[i];
+            if (c.chunk >= chunkMask.size() || !chunkMask[c.chunk]) continue;
+            const glm::vec3 lo = glm::vec3(pv.anchorMetres) + c.lo;
+            const glm::vec3 hi = glm::vec3(pv.anchorMetres) + c.hi;
+            if (m_voxFoundPortalVisibility.clusterVisible(lo, hi, visibleRooms)) mask[i] = 1u;
+            else ++m_voxFoundPortalClustersCulled;
+        }
+    }
     m_voxFoundCull->setChunkVisible(uint32_t(currentFrame), mask);
     // the camera frustum in anchor space (the boxes are relative to pv.anchorMetres)
     const glm::vec3 camRel = glm::vec3(glm::dvec3(camera->getPosition()) - pv.anchorMetres);
@@ -2732,7 +2898,7 @@ void RenderCoordinator::renderVoxFoundSprigs() {
     if (!m_voxFoundPreview || !m_voxFoundPreview->shown || m_voxFoundPreview->sprigs.empty() || !foliagePipeline || !vulkanDevice) return;
     const auto& sprigs = m_voxFoundPreview->sprigs;
     if (sprigs.size() > m_voxFoundSprigCapacity) {
-        releaseVoxFoundSprigBuffer();
+        releaseVoxFoundSprigBuffer(/*deferred*/ true);   // phase 4 budget: no device wait on a runtime growth
         size_t cap = 1u << 14;
         while (cap < sprigs.size()) cap *= 2;
         const VkDeviceSize bytes = VkDeviceSize(cap) * sizeof(Core::VoxFound::PreviewSprig);
@@ -2764,7 +2930,11 @@ void RenderCoordinator::renderVoxFoundSprigs() {
     const float lodC = handoff ? Core::VoxFound::lodScaleFromCode(voxFoundLodCode()) : 0.0f;
     const glm::dvec3 cam(camera->getPosition());
     m_voxFoundSprigChunksHandedOff = 0;
-    for (const auto& r : voxFoundVisibleRanges()) {   // F2.9: per-chunk distance + frustum
+    // TreeSystemPlan phase 4 (dense-forest sprig cost): with the pre-pass on, every range is drawn depth-only first,
+    // then lit over it -- the lighting runs for the front card of each pixel only
+    const std::vector<Core::VoxFound::PreviewChunk> visible = voxFoundVisibleRanges();   // F2.9: distance + frustum
+    std::vector<const Core::VoxFound::PreviewChunk*> draw;
+    for (const auto& r : visible) {
         if (r.sprigCount == 0) continue;
         if (handoff) {
             const glm::vec3 lo(r.originMetres - cam);
@@ -2774,12 +2944,17 @@ void RenderCoordinator::renderVoxFoundSprigs() {
                 continue;
             }
         }
-        foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
-                                        vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
-                                        r.sprigCount, r.originMetres,
-                                        VkDeviceSize(r.firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC, handoff);
+        draw.push_back(&r);
         m_voxFoundSprigsDrawn += r.sprigCount;
     }
+    const bool prepass = foliagePipeline->voxFoundPrepassReady();   // audit: falls back to one lit pass
+    for (int pass : prepass ? std::vector<int>{1, 2} : std::vector<int>{0})
+        for (const auto* r : draw)
+            foliagePipeline->renderVoxFound(vulkanDevice->getCommandBuffer(currentFrame),
+                                            vulkanDevice->getDescriptorSet(currentFrame), m_voxFoundSprigBuffer,
+                                            r->sprigCount, r->originMetres,
+                                            VkDeviceSize(r->firstSprig) * sizeof(Core::VoxFound::PreviewSprig), lodC,
+                                            handoff, pass);
 }
 
 // docs/VoxelFoundationPlan.md F2.2: the 1/8 m face preview — faces built by the GPU face builder, drawn by
@@ -3840,6 +4015,12 @@ void RenderCoordinator::drawFrame() {
 
     // Skip rendering when window is minimized (0x0 extent is invalid in Vulkan)
     if (windowManager->getWidth() == 0 || windowManager->getHeight() == 0) {
+        // audit 2026-12-08: no fence wait runs while minimized, so buffers retired by update ticks would pile up --
+        // free them here (a device wait costs nothing visible while the window is minimized)
+        if (!m_retiredBuffers.empty() && vulkanDevice) {
+            vkDeviceWaitIdle(vulkanDevice->getDevice());
+            reapRetiredBuffers(true);
+        }
         return;
     }
 
@@ -3924,6 +4105,7 @@ void RenderCoordinator::drawFrame() {
     // signalled this fence), so it is safe to rewrite it with the latest pack. The OTHER slot may
     // still be in flight and is left alone until its own fence.
     if (m_lightOccupancy) m_lightOccupancy->uploadToSlot(static_cast<uint32_t>(currentFrame));
+    reapRetiredBuffers(false);   // phase 4 budget: buffers replaced at runtime, once no frame in flight reads them
 
     // Acquire next image (don't reset fence yet — if acquire fails, the still-signaled
     // fence lets the next frame's waitForFence pass instead of deadlocking)
@@ -4009,6 +4191,11 @@ void RenderCoordinator::drawFrame() {
     }
 
     // Acquire succeeded — now reset fence before submitting work.
+    // Screenshot buffers are sized to the live swapchain. Do this after a
+    // successful acquire but before resetting the frame fence: a failed
+    // allocation can disable capture without stranding an unsignalled fence.
+    if (m_screenshotCaptureEnabled) ensureScreenshotReadbackResources();
+
     // The queue submit at the end of this frame will re-signal it.
     vulkanDevice->resetFence(currentFrame);
 
@@ -4026,7 +4213,7 @@ void RenderCoordinator::drawFrame() {
     // Projection matrix. Recomputed each frame from the camera so a rig switching
     // between perspective and orthographic (overhead/isometric) takes effect
     // immediately. Camera::getProjectionMatrix() applies the Vulkan Y-flip and
-    // keeps the engine's fixed 45deg perspective FOV.
+    // uses the live vertical FOV supplied by the active rig/settings.
     {
         const float aspect = (float)windowManager->getWidth() / (float)windowManager->getHeight();
         if (camera) {
@@ -4099,7 +4286,8 @@ void RenderCoordinator::drawFrame() {
                                altitudeM);
             const glm::vec3 toMoon = skyMoonToward();   // the sky bodies' moon (G-164)
             (void)toMoon;
-            const int dominant = m_skyBodies.dominantLightIndex();
+            const bool skyLightsWorld = !m_skyBodies.fullSphereSpace || m_skyBodies.lightsWorld;
+            const int dominant = skyLightsWorld ? m_skyBodies.dominantLightIndex() : -1;
 
             // The sky's SCATTERING follows the primary STAR, never the dominant light. These
             // are different questions: "what lights the ground right now" becomes the moon at
@@ -4129,10 +4317,11 @@ void RenderCoordinator::drawFrame() {
             //    dominant -- measured as a moonlit ground frame going from 48% to 65% crushed.
             glm::vec3 moonlight(0.0f);
             glm::vec3 allBodyLight(0.0f);
-            for (size_t i = 0; i < m_skyBodies.lightColors.size(); ++i) {
-                allBodyLight += m_skyBodies.lightColors[i];
-                if (static_cast<int>(i) != dominant) moonlight += m_skyBodies.lightColors[i];
-            }
+            if (skyLightsWorld)
+                for (size_t i = 0; i < m_skyBodies.lightColors.size(); ++i) {
+                    allBodyLight += m_skyBodies.lightColors[i];
+                    if (static_cast<int>(i) != dominant) moonlight += m_skyBodies.lightColors[i];
+                }
             // The star's own contribution already reaches ambient through skyIrradiance below,
             // so only the NON-star bodies are added on top; otherwise daylight double-counts.
             glm::vec3 reflectedAmbient = allBodyLight;
@@ -4149,11 +4338,15 @@ void RenderCoordinator::drawFrame() {
             // + the moonless-night fill (starlight/airglow, cheated to be playable - G-164
             // follow-up): a new-moon night measured black (world luma 2.6 of 255). It lights the
             // WORLD only; the sky dome keeps its own airglow, which twilight bounds from above.
-            a.ambientColor     = Atmosphere::skyIrradiance(toSun, altitudeM)
-                               + reflectedAmbient * kMoonSkyShare
-                               + m_skyBodies.nightFillAmbient(toSun);   // sky "nightFill"
-            a.hazeHorizonColor = Atmosphere::hazeHorizon(toSun, altitudeM);
-            a.hazeZenithColor  = Atmosphere::hazeZenith(toSun, altitudeM);
+            a.ambientColor     = skyLightsWorld
+                               ? Atmosphere::skyIrradiance(toSun, altitudeM)
+                                   + reflectedAmbient * kMoonSkyShare
+                                   + m_skyBodies.nightFillAmbient(toSun)
+                               : glm::vec3(0.0f);   // visual-only space backdrop
+            a.hazeHorizonColor = m_skyBodies.fullSphereSpace
+                               ? glm::vec3(0.0f) : Atmosphere::hazeHorizon(toSun, altitudeM);
+            a.hazeZenithColor  = m_skyBodies.fullSphereSpace
+                               ? glm::vec3(0.0f) : Atmosphere::hazeZenith(toSun, altitudeM);
             a.moonDirection    = -skyMoonToward();   // light-travel convention, like the cycle's
             a.moonColor        = moonlight;
             a.exposure         = m_exposure;
@@ -4173,7 +4366,8 @@ void RenderCoordinator::drawFrame() {
                 a.bodyDisc[i]      = glm::vec4(b.tint * b.discBrightness, b.emissive ? 0.0f : 1.0f);
                 a.bodyLitDir[i]    = glm::vec4(m_skyBodies.directions[src],
                                                (i == dominant) ? 1.0f : 0.0f);
-                a.bodyLight[i]     = glm::vec4(m_skyBodies.lightColors[i], 0.0f);
+                a.bodyLight[i]     = glm::vec4(skyLightsWorld ? m_skyBodies.lightColors[i]
+                                                              : glm::vec3(0.0f), 0.0f);
             }
             if (vulkanDevice) vulkanDevice->setAtmosphereUniforms(a);
             // U1: cache what the shaders were just given, so CPU-side consumers use the SAME
@@ -4183,7 +4377,9 @@ void RenderCoordinator::drawFrame() {
             // The sun's own colour comes from the same transmittance as its rendered disc, so the
             // two can never disagree. Only when the cycle is driving time — with it off, the fixed
             // debug sun direction and white colour stay as they were.
-            if (m_dayNightCycle.isEnabled()) {
+            if (!skyLightsWorld) {
+                sunColor = glm::vec3(0.0f);
+            } else if (m_dayNightCycle.isEnabled()) {
                 if (dominant >= 0) {
                     // The brightest body currently ABOVE the horizon owns the shadowed key light and
                     // therefore the cascades. On a moonless night dominant is -1 and we leave the
@@ -4483,7 +4679,8 @@ void RenderCoordinator::drawFrame() {
         // above) -- the debris contact passes read that slot (DebrisInteractionPlan 1c).
         if (m_lightOccupancy)
             m_gpuParticles->setStaticOccupancyBox(m_lightOccupancy->stats().boxMinChunk,
-                                                  m_lightOccupancy->ready());
+                                                  m_lightOccupancy->ready(),
+                                                  m_lightOccupancy->microPerAxis());
         m_gpuParticles->recordComputeCommands(cmd, currentFrame, gpuProfiler.get());
     }
 
@@ -4546,7 +4743,8 @@ void RenderCoordinator::drawFrame() {
                                      glm::vec3(GiProbeField::gridFor(camera->getPosition())),
                                      m_lastAmbientColor,
                                      vulkanDevice->getOccupancyBox(),
-                                     sunDirection, m_lastSunColor);
+                                     sunDirection, m_lastSunColor,
+                                     camera->getPosition());
         }
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Visibility Barrier");
@@ -4984,6 +5182,14 @@ void RenderCoordinator::drawFrame() {
 
     // End Post Process Render Pass
     postProcessor->endPostProcessRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
+    // The render pass has transitioned this acquired image to PRESENT_SRC, but
+    // it has not been presented yet. Read it back here, while the application
+    // still owns it, then restore PRESENT_SRC before queue submission.
+    if (m_screenshotCaptureEnabled) {
+        recordScreenshotReadback(vulkanDevice->getCommandBuffer(currentFrame),
+                                 currentFrame,
+                                 vulkanDevice->getSwapChainImage(imageIndex));
+    }
     // Last command in the buffer: closes the whole-frame GPU timestamp bracket (I1).
     gpuProfiler->finishFrame(vulkanDevice->getCommandBuffer(currentFrame));
     m_tierDrawStatsLast = m_tierDrawStats;   // publish the complete frame's tier census
@@ -5122,6 +5328,7 @@ RenderCoordinator::getCharacterBlob(const Scene::RagdollCharacter* ch, int lod) 
                 const auto& lp = level.parts[range.start + k];
                 CharacterInstanceData d;
                 d.offset = lp.offset; d.scale = lp.scale; d.color = tinted(lp.color);
+                d.surface = lp.surface;
                 d.boneIndex = local;
                 blob.instances.push_back(d);
             }
@@ -5138,6 +5345,7 @@ RenderCoordinator::getCharacterBlob(const Scene::RagdollCharacter* ch, int lod) 
                 if (!p.active) continue;
                 CharacterInstanceData d;
                 d.offset = p.offset; d.scale = p.scale; d.color = tinted(p.color);
+                d.surface = glm::vec2(p.roughness, p.metallic);
                 d.boneIndex = local;
                 blob.instances.push_back(d);
             }
@@ -5209,6 +5417,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
 
     // Collect instanced characters: the animated player + animated/physics NPCs.
     m_cameraOwnerHidden = false;   // G-147: recomputed per frame from the camera's position
+    m_cameraOwnerAlpha = 1.0f;
     Scene::RagdollCharacter* cameraOwner =
         m_cameraOwnerProvider ? m_cameraOwnerProvider() : nullptr;
     std::vector<Scene::RagdollCharacter*> instancedCharacters;
@@ -5251,6 +5460,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         float distSq;
         bool  mainVisible;
         bool  shadowVisible;
+        float ownerAlpha;
     };
     std::vector<Candidate> candidates;
     candidates.reserve(instancedCharacters.size());
@@ -5266,20 +5476,22 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         bool       inMain   = cameraFrustum.intersects(rel, kCharacterCullRadius);
         const bool inShadow = lightFrustum.intersects(rel, kCharacterCullRadius);
 
-        // G-147: the camera's OWN character, with the camera inside its body — the boom zoomed to
-        // an eye view, or shortened into the torso by a wall. Drop it from the MAIN pass only: it
-        // keeps casting a shadow, which is what every game hiding the body in first person keeps.
+        // G-147 + Endar Spire: fade the camera's OWN character as a wall-compressed boom
+        // approaches it, then drop it from the MAIN pass at the body. It keeps casting a shadow.
         // `rel` is already camera-relative, so the camera is the origin and `rel` is the feet.
+        float ownerAlpha = 1.0f;
         if (ch == cameraOwner && cameraOwner && inMain) {
             const Utils::BodyCapsule own{rel, m_cameraOwnerHeight, m_cameraOwnerRadius};
-            if (Utils::pointInsideCapsule(glm::vec3(0.0f), own)) {
+            ownerAlpha = Utils::cameraOwnerOpacity(glm::vec3(0.0f), own);
+            m_cameraOwnerAlpha = ownerAlpha;
+            if (ownerAlpha <= 0.0f) {
                 inMain = false;
                 m_cameraOwnerHidden = true;
             }
         }
         if (!inMain && !inShadow) { ++m_charStats.culled; continue; }
 
-        candidates.push_back({ch, distSq, inMain, inShadow});
+        candidates.push_back({ch, distSq, inMain, inShadow, ownerAlpha});
     }
     if (candidates.empty()) return;
 
@@ -5328,7 +5540,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
 
         // Batch optimistically, then roll back if this character overran the budget.
         // The obvious alternative — pre-counting active parts — costs a second full
-        // sweep of the parts array, and RagdollPart is fat (~112 B, it carries a
+        // sweep of the parts array, and RagdollPart is fat (~120 B, it carries a
         // std::string), so that sweep alone touched ~11 MB per frame at 100 characters.
         // Overruns are rare, so paying for one wasted character beats paying for a
         // second pass over every character every frame.
@@ -5349,7 +5561,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
 
         // Part-count LOD by distance. Bone transforms always come from the
         // full-resolution groups (the animation path only updates those); the LOD level
-        // supplies decimated offset/scale/color for the same bone groups.
+        // supplies decimated offset/scale/color/surface for the same bone groups.
         const int lod = lodForDistanceSq(candidates[ci].distSq);
         const CharacterBlob& blob = getCharacterBlob(ch, lod);
 
@@ -5387,6 +5599,13 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
             const size_t base = instanceData.size();
             instanceData.insert(instanceData.end(),
                                 blob.instances.begin(), blob.instances.end());
+            // Keep the cached blob immutable: only this frame's copied owner slice receives the
+            // proximity fade, avoiding a partsVersion bump and blob rebuild as wall collision
+            // changes the boom from frame to frame.
+            if (candidates[ci].ownerAlpha < 1.0f) {
+                for (size_t i = base; i < instanceData.size(); ++i)
+                    instanceData[i].color.a *= candidates[ci].ownerAlpha;
+            }
 
             // Per-group spans for the shadow pass (which still draws per bone group).
             // Precomputed in the blob — deriving them here would rescan every instance.
@@ -5438,7 +5657,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
             draw.bakedLight    = charLight;
             draw.charIndex     = static_cast<int>(ci);
             draw.boneBase      = boneBase;
-            draw.translucent   = ch->isTranslucent();
+            draw.translucent   = ch->isTranslucent() || candidates[ci].ownerAlpha < 1.0f;
             m_charDrawsMain.push_back(draw);
         }
 
@@ -5578,6 +5797,122 @@ void RenderCoordinator::renderEntities(VkCommandBuffer commandBuffer) {
 // Screenshot Capture
 // ============================================================================
 
+void RenderCoordinator::setScreenshotCaptureEnabled(bool enabled) {
+    if (m_screenshotCaptureEnabled == enabled) return;
+    m_screenshotCaptureEnabled = enabled;
+    if (!enabled) destroyScreenshotReadbackResources(true);
+}
+
+void RenderCoordinator::destroyScreenshotReadbackResources(bool waitForGpu) {
+    if (!vulkanDevice) return;
+    VkDevice device = vulkanDevice->getDevice();
+    if (device == VK_NULL_HANDLE) return;
+
+    const bool hasResources = std::any_of(
+        m_screenshotReadbacks.begin(), m_screenshotReadbacks.end(),
+        [](const ScreenshotReadback& rb) {
+            return rb.buffer != VK_NULL_HANDLE || rb.memory != VK_NULL_HANDLE;
+        });
+    if (waitForGpu && hasResources) vkDeviceWaitIdle(device);
+
+    for (auto& rb : m_screenshotReadbacks) {
+        if (rb.buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, rb.buffer, nullptr);
+        if (rb.memory != VK_NULL_HANDLE) vkFreeMemory(device, rb.memory, nullptr);
+        rb = {};
+    }
+    m_screenshotReadbackExtent = {0, 0};
+    m_screenshotReadbackBytes = 0;
+    m_hasScreenshotReadback = false;
+}
+
+bool RenderCoordinator::ensureScreenshotReadbackResources() {
+    if (!m_screenshotCaptureEnabled || !vulkanDevice) return false;
+    const VkExtent2D extent = vulkanDevice->getSwapChainExtent();
+    if (extent.width == 0 || extent.height == 0) return false;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(extent.width) * extent.height * 4;
+    if (m_screenshotReadbacks[0].buffer != VK_NULL_HANDLE &&
+        m_screenshotReadbacks[1].buffer != VK_NULL_HANDLE &&
+        m_screenshotReadbackExtent.width == extent.width &&
+        m_screenshotReadbackExtent.height == extent.height &&
+        m_screenshotReadbackBytes == bytes) {
+        return true;
+    }
+
+    destroyScreenshotReadbackResources(true);
+    try {
+        for (auto& rb : m_screenshotReadbacks) {
+            vulkanDevice->createBuffer(
+                bytes,
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                rb.buffer,
+                rb.memory);
+        }
+    } catch (const std::exception& e) {
+        LOG_ERROR("RenderCoordinator", "Could not allocate screenshot readback buffers: {}", e.what());
+        destroyScreenshotReadbackResources(false);
+        m_screenshotCaptureEnabled = false;
+        return false;
+    }
+
+    m_screenshotReadbackExtent = extent;
+    m_screenshotReadbackBytes = bytes;
+    LOG_INFO("RenderCoordinator", "Screenshot readback enabled: {}x{} (two frame slots)",
+             extent.width, extent.height);
+    return true;
+}
+
+void RenderCoordinator::recordScreenshotReadback(VkCommandBuffer commandBuffer,
+                                                 uint32_t frameSlot,
+                                                 VkImage swapchainImage) {
+    if (commandBuffer == VK_NULL_HANDLE || swapchainImage == VK_NULL_HANDLE ||
+        frameSlot >= m_screenshotReadbacks.size() ||
+        !ensureScreenshotReadbackResources()) {
+        return;
+    }
+
+    VkImageMemoryBarrier toTransfer{};
+    toTransfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    toTransfer.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    toTransfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    toTransfer.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    toTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toTransfer.image = swapchainImage;
+    toTransfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    toTransfer.subresourceRange.levelCount = 1;
+    toTransfer.subresourceRange.layerCount = 1;
+    vkCmdPipelineBarrier(commandBuffer,
+                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &toTransfer);
+
+    VkBufferImageCopy region{};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = {m_screenshotReadbackExtent.width,
+                          m_screenshotReadbackExtent.height, 1};
+    vkCmdCopyImageToBuffer(commandBuffer,
+                           swapchainImage,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           m_screenshotReadbacks[frameSlot].buffer,
+                           1, &region);
+
+    VkImageMemoryBarrier toPresent = toTransfer;
+    toPresent.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    toPresent.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
+    toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    vkCmdPipelineBarrier(commandBuffer,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &toPresent);
+
+    m_lastScreenshotReadbackSlot = frameSlot;
+    m_hasScreenshotReadback = true;
+}
+
 glm::mat4 RenderCoordinator::getWorldViewMatrix() const {
     // Absolute (eye-at-camera) view for CPU-side world->screen projection.
     // The cached render matrix is camera-RELATIVE, so it must never be used
@@ -5592,108 +5927,33 @@ glm::uvec2 RenderCoordinator::getSwapChainSize() const {
 }
 
 std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
-    VkDevice device = vulkanDevice->getDevice();
-    VkExtent2D extent = vulkanDevice->getSwapChainExtent();
-    uint32_t width = extent.width;
-    uint32_t height = extent.height;
-    VkFormat format = vulkanDevice->getSwapChainImageFormat();
-    VkImage srcImage = vulkanDevice->getSwapChainImage(m_lastImageIndex);
+    if (!vulkanDevice || !m_screenshotCaptureEnabled || !m_hasScreenshotReadback ||
+        m_lastScreenshotReadbackSlot >= m_screenshotReadbacks.size()) {
+        LOG_WARN("RenderCoordinator", "Screenshot requested before an enabled frame was available");
+        return {};
+    }
 
-    // The screenshot reads a presented graphics image. Waiting the entire device also drains the
-    // dedicated asynchronous water queue, which can be hundreds of milliseconds ahead and is
-    // unrelated to this image. Drain only the queues that rendered/presented the swapchain.
+    VkDevice device = vulkanDevice->getDevice();
+    const uint32_t width = m_screenshotReadbackExtent.width;
+    const uint32_t height = m_screenshotReadbackExtent.height;
+    VkFormat format = vulkanDevice->getSwapChainImageFormat();
+
+    // The transfer was recorded before presentation in the owning frame. Wait for that ordinary
+    // frame submission, then read its host-coherent slot; never issue work against an image already
+    // owned by the presentation engine. Waiting the entire device would also drain the dedicated
+    // asynchronous water queue, which is unrelated to this image, so drain only the queues that
+    // rendered/presented the swapchain.
     vkQueueWaitIdle(vulkanDevice->getGraphicsQueue());
     if (vulkanDevice->getPresentQueue() != vulkanDevice->getGraphicsQueue())
         vkQueueWaitIdle(vulkanDevice->getPresentQueue());
+    const auto& readback = m_screenshotReadbacks[m_lastScreenshotReadbackSlot];
 
-    // Create a host-visible staging buffer to copy the image into
-    VkDeviceSize bufferSize = static_cast<VkDeviceSize>(width) * height * 4;
-    VkBuffer stagingBuffer = VK_NULL_HANDLE;
-    VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
-
-    vulkanDevice->createBuffer(
-        bufferSize,
-        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        stagingBuffer,
-        stagingMemory
-    );
-
-    // Use single-time command buffer for the copy
-    VkCommandBuffer cmd = vulkanDevice->beginSingleTimeCommands();
-
-    // Transition swapchain image: PRESENT_SRC_KHR → TRANSFER_SRC_OPTIMAL
-    VkImageMemoryBarrier toTransferSrc{};
-    toTransferSrc.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toTransferSrc.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    toTransferSrc.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toTransferSrc.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toTransferSrc.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toTransferSrc.image = srcImage;
-    toTransferSrc.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    toTransferSrc.subresourceRange.baseMipLevel = 0;
-    toTransferSrc.subresourceRange.levelCount = 1;
-    toTransferSrc.subresourceRange.baseArrayLayer = 0;
-    toTransferSrc.subresourceRange.layerCount = 1;
-    toTransferSrc.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT;
-    toTransferSrc.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-
-    vkCmdPipelineBarrier(
-        cmd,
-        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        0,
-        0, nullptr,
-        0, nullptr,
-        1, &toTransferSrc
-    );
-
-    // Copy image to buffer
-    VkBufferImageCopy region{};
-    region.bufferOffset = 0;
-    region.bufferRowLength = 0;   // tightly packed
-    region.bufferImageHeight = 0; // tightly packed
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.mipLevel = 0;
-    region.imageSubresource.baseArrayLayer = 0;
-    region.imageSubresource.layerCount = 1;
-    region.imageOffset = {0, 0, 0};
-    region.imageExtent = {width, height, 1};
-
-    vkCmdCopyImageToBuffer(cmd, srcImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stagingBuffer, 1, &region);
-
-    // Transition swapchain image back: TRANSFER_SRC_OPTIMAL → PRESENT_SRC_KHR
-    VkImageMemoryBarrier toPresent{};
-    toPresent.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    toPresent.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    toPresent.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-    toPresent.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toPresent.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    toPresent.image = srcImage;
-    toPresent.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    toPresent.subresourceRange.baseMipLevel = 0;
-    toPresent.subresourceRange.levelCount = 1;
-    toPresent.subresourceRange.baseArrayLayer = 0;
-    toPresent.subresourceRange.layerCount = 1;
-    toPresent.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    toPresent.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
-
-    vkCmdPipelineBarrier(
-        cmd,
-        VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
-        0,
-        0, nullptr,
-        0, nullptr,
-        1, &toPresent
-    );
-
-    // Submit and wait (endSingleTimeCommands does vkQueueWaitIdle)
-    vulkanDevice->endSingleTimeCommands(cmd);
-
-    // Map staging buffer and read pixel data
+    // Map the completed frame's readback buffer.
     void* data = nullptr;
-    vkMapMemory(device, stagingMemory, 0, bufferSize, 0, &data);
+    if (vkMapMemory(device, readback.memory, 0, m_screenshotReadbackBytes, 0, &data) != VK_SUCCESS || !data) {
+        LOG_ERROR("RenderCoordinator", "Could not map screenshot readback buffer");
+        return {};
+    }
 
     // Convert BGRA → RGBA (swapchain uses VK_FORMAT_B8G8R8A8_SRGB)
     std::vector<uint8_t> pixels(width * height * 4);
@@ -5711,11 +5971,7 @@ std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
         std::memcpy(pixels.data(), src, pixels.size());
     }
 
-    vkUnmapMemory(device, stagingMemory);
-
-    // Clean up staging resources
-    vkDestroyBuffer(device, stagingBuffer, nullptr);
-    vkFreeMemory(device, stagingMemory, nullptr);
+    vkUnmapMemory(device, readback.memory);
 
     LOG_INFO("RenderCoordinator", "Screenshot captured: {}x{} pixels", width, height);
     return pixels;

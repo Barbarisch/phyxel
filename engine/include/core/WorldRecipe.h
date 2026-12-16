@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -25,19 +27,17 @@ struct WorldRecipe {
     struct FloraLayerTune {
         float density = 0.0f;
         int   spacing = 6;
-        std::string mode = "pool";
-        float fullness = 0.85f;
         std::vector<FloraItem> items;
+        float ageMin = -1.0f, ageMax = -1.0f;   // forge-v2 stand age, fraction of the species' maxLifespan (-1 = default)
     };
     struct BiomeTune {
         std::string name;
         float heightScale = 1.0f;          // terrain extremeness for this biome
-        std::string floraMode = "pool";    // "pool" (stamp templates) | "procedural" (generate)
-        float floraFullness = 0.85f;       // canopy density for procedural generation
         float floraDensity = 0.0f;
         int   floraSpacing = 6;
         std::vector<FloraItem> flora;            // layer 0
         std::vector<FloraLayerTune> extraLayers; // additional bands
+        float floraAgeMin = -1.0f, floraAgeMax = -1.0f;   // layer 0 stand age (forge-v2), -1 = default
     };
 
     // A control point of the continentalness → base-elevation shaping spline (the "how tall"
@@ -88,6 +88,29 @@ struct WorldRecipe {
     // floor along the channel from its sources. Changes river levels (a few tenths of a metre in places), so absent -> false; new
     // worlds get it from makeRecipe(). Written only when true.
     bool fallingRiverStage = false;
+    // docs/TreeSystemPlan.md §3.8: the flora generator -- "forge-v2", the only one since phase 6 (the pool-v1 templates
+    // are deleted; owner 2026-12-04: old pool-v1 worlds need not be preserved). A LEGACY recipe (no "flora" key, or
+    // "pool-v1") loads as forge-v2 with floraLegacyUpgrade set: its species table + map are taken from today's resource
+    // files at apply (and written into the recipe from then on). The species table is snapshotted into the recipe
+    // (resources/tree_growth.json text) so editing the global file never changes a world.
+    // regrowth is a creation-time value (§2.7), independent of the growth mode.
+    std::string floraGenerator = "forge-v2";
+    // phase 6: no snapshot of its own -- a pre-forge recipe, or one built in code -- so the species table + map come from
+    // today's resources at apply. fromJson clears it when the JSON carries a flora block.
+    bool floraLegacyUpgrade = true;
+    bool floraRegrowth = true;
+    std::string floraGrowthMode = "frozen";      // frozen | clock | scripted (§3.4)
+    float floraYearsPerDay = 1.0f;
+    int floraMaxDaysPerStep = 3650;
+    std::string floraSpeciesJson;                // tree_growth.json text (forge-v2)
+    std::string floraSpeciesMapJson;             // resources/flora_species_map.json text (forge-v2)
+    bool floraInvalid = false;                   // the recipe's flora block did not parse: flora OFF
+    std::string floraRawJson;                    // that block VERBATIM: toJson writes it back (a rewrite never destroys it)
+    int floraGeneratorVersion = 0;               // kFloraGeneratorVersion the world was made with (forge-v2)
+    /// docs/TreeSystemPlan.md §4 (phase 3.5) "paint stand age": rectangles (world metres, inclusive) whose implicit
+    /// plants take their age at G = 0 from [minYears, maxYears] (the plant's own hash picks within it); later wins.
+    struct FloraStandAgeOverride { int x0 = 0, z0 = 0, x1 = 0, z1 = 0; float minYears = 0, maxYears = 0; };
+    std::vector<FloraStandAgeOverride> floraStandAgeOverrides;
 
     std::string toJson() const {
         nlohmann::json root;
@@ -106,18 +129,20 @@ struct WorldRecipe {
                 nlohmann::json litems = nlohmann::json::array();
                 for (const auto& f : L.items)
                     litems.push_back({{"template", f.templateName}, {"weight", f.weight}});
-                layers.push_back({{"mode", L.mode}, {"fullness", L.fullness},
-                                  {"density", L.density}, {"spacing", L.spacing},
-                                  {"items", litems}});
+                nlohmann::json lj = {{"density", L.density}, {"spacing", L.spacing},
+                                     {"items", litems}};
+                if (L.ageMin >= 0.0f) lj["standAge"] = {L.ageMin, L.ageMax};   // forge-v2
+                layers.push_back(lj);
             }
-            barr.push_back({
+            nlohmann::json bj = {
                 {"name", b.name},
                 {"extremeness", {{"heightScale", b.heightScale}}},
-                {"flora", {{"mode", b.floraMode}, {"fullness", b.floraFullness},
-                           {"density", b.floraDensity}, {"spacing", b.floraSpacing},
+                {"flora", {{"density", b.floraDensity}, {"spacing", b.floraSpacing},
                            {"items", items}}},
                 {"floraLayers", layers},
-            });
+            };
+            if (b.floraAgeMin >= 0.0f) bj["flora"]["standAge"] = {b.floraAgeMin, b.floraAgeMax};
+            barr.push_back(bj);
         }
         root["biomes"] = barr;
         if (!heightSpline.empty()) {
@@ -131,13 +156,89 @@ struct WorldRecipe {
         if (bakeFloodsTerrain) { root["bakeFloodsTerrain"] = true; root["bakeMinStride"] = bakeMinStride; }
         if (levelRivers) root["levelRivers"] = true;
         if (fallingRiverStage) root["fallingRiverStage"] = true;
+        // phase 6 (audit #1): a forge-v2 recipe writes its flora block; a LEGACY recipe without a snapshot writes NONE,
+        // so a writer's round trip (fromJson(stored) -> toJson) keeps it legacy (upgraded at apply) instead of turning
+        // it into "forge-v2 without its snapshot" (flora OFF)
+        if (!(floraLegacyUpgrade && floraSpeciesJson.empty())) {
+            nlohmann::json fl = {{"generator", floraGenerator}, {"regrowth", floraRegrowth},
+                                 {"growth", {{"mode", floraGrowthMode}, {"yearsPerDay", floraYearsPerDay},
+                                             {"maxDaysPerStep", floraMaxDaysPerStep}}}};
+            if (floraGeneratorVersion > 0) fl["generatorVersion"] = floraGeneratorVersion;
+            if (!floraStandAgeOverrides.empty()) {
+                nlohmann::json ov = nlohmann::json::array();
+                for (const auto& o : floraStandAgeOverrides) ov.push_back({o.x0, o.z0, o.x1, o.z1, o.minYears, o.maxYears});
+                fl["standAgeOverrides"] = ov;
+            }
+            // an unparseable snapshot is kept as a STRING (never dropped: dropping it made apply read the global file)
+            if (!floraSpeciesJson.empty()) {
+                try { fl["species"] = nlohmann::json::parse(floraSpeciesJson); } catch (...) { fl["species"] = floraSpeciesJson; }
+            }
+            if (!floraSpeciesMapJson.empty()) {
+                try { fl["map"] = nlohmann::json::parse(floraSpeciesMapJson); } catch (...) { fl["map"] = floraSpeciesMapJson; }
+            }
+            root["flora"] = fl;
+        }
+        if (floraInvalid && !floraRawJson.empty())   // a malformed block round-trips verbatim (still flora OFF)
+            root["flora"] = nlohmann::json::parse(floraRawJson);
         return root.dump(2);
+    }
+
+    /// `o.standAge` when it is two numbers (malformed: ignored -- it must never throw out of the biome parse, which
+    /// would drop the flora block and demote a forge-v2 world to pool-v1)
+    static bool standAgePair(const nlohmann::json& o, float& lo, float& hi) {
+        if (!o.contains("standAge")) return false;
+        const auto& a = o["standAge"];
+        if (!a.is_array() || a.size() != 2 || !a[0].is_number() || !a[1].is_number()) return false;
+        const float l = a[0].get<float>(), h = a[1].get<float>();
+        if (!std::isfinite(l) || !std::isfinite(h) || l < 0.0f || l > h) return false;   // 0 <= lo <= hi, or ignored
+        lo = l;
+        hi = h;
+        return true;
     }
 
     static WorldRecipe fromJson(const std::string& s) {
         WorldRecipe r;
         try {
             nlohmann::json root = nlohmann::json::parse(s);
+            // docs/TreeSystemPlan.md §3.8: the flora block FIRST, on its own -- absent -> a legacy world (phase 6:
+            // upgraded to forge-v2 at apply); present but malformed -> forge-v2 marked invalid (flora OFF at apply),
+            // never a half-parsed recipe
+            r.floraLegacyUpgrade = !root.contains("flora");
+            if (root.contains("flora")) {
+                const auto& fl = root["flora"];
+                try {
+                    r.floraGenerator = fl.at("generator").get<std::string>();
+                    if (r.floraGenerator != "pool-v1" && r.floraGenerator != "forge-v2")
+                        throw std::runtime_error("unknown flora generator " + r.floraGenerator);
+                    if (r.floraGenerator == "pool-v1") {   // phase 6: a legacy world -- upgraded at apply
+                        r.floraGenerator = "forge-v2";
+                        r.floraLegacyUpgrade = true;
+                    }
+                    r.floraRegrowth = fl.value("regrowth", true);
+                    if (fl.contains("growth")) {
+                        r.floraGrowthMode = fl["growth"].value("mode", std::string("frozen"));
+                        r.floraYearsPerDay = fl["growth"].value("yearsPerDay", 1.0f);
+                        r.floraMaxDaysPerStep = fl["growth"].value("maxDaysPerStep", 3650);
+                    }
+                    r.floraGeneratorVersion = fl.value("generatorVersion", 0);
+                    if (fl.contains("standAgeOverrides"))
+                        for (const auto& o : fl.at("standAgeOverrides")) {
+                            if (!o.is_array() || o.size() != 6) throw std::runtime_error("standAgeOverrides entry");
+                            r.floraStandAgeOverrides.push_back({o[0].get<int>(), o[1].get<int>(), o[2].get<int>(),
+                                                                o[3].get<int>(), o[4].get<float>(), o[5].get<float>()});
+                        }
+                    if (fl.contains("species"))
+                        r.floraSpeciesJson = fl["species"].is_string() ? fl["species"].get<std::string>() : fl["species"].dump();
+                    if (fl.contains("map"))
+                        r.floraSpeciesMapJson = fl["map"].is_string() ? fl["map"].get<std::string>() : fl["map"].dump();
+                } catch (...) {
+                    r.floraGenerator = "forge-v2";
+                    r.floraInvalid = true;
+                    r.floraRawJson = fl.dump();
+                    r.floraSpeciesJson.clear();
+                    r.floraSpeciesMapJson.clear();
+                }
+            }
             r.version = root.value("version", 1);
             r.seed = root.value("seed", 0u);
             r.type = root.value("type", std::string("Perlin"));
@@ -153,24 +254,24 @@ struct WorldRecipe {
                         bt.heightScale = b["extremeness"].value("heightScale", 1.0f);
                     if (b.contains("flora")) {
                         const auto& f = b["flora"];
-                        bt.floraMode = f.value("mode", std::string("pool"));
-                        bt.floraFullness = f.value("fullness", 0.85f);
+                        // (TreeSystemPlan phase 6: an old recipe's "mode" / "fullness" -- the deleted procedural
+                        // trees -- are ignored)
                         bt.floraDensity = f.value("density", 0.0f);
                         bt.floraSpacing = f.value("spacing", 6);
                         if (f.contains("items") && f["items"].is_array())
                             for (const auto& it : f["items"])
                                 bt.flora.push_back({it.value("template", ""), it.value("weight", 1)});
+                        if (standAgePair(f, bt.floraAgeMin, bt.floraAgeMax)) {}   // ignored unless two numbers
                     }
                     if (b.contains("floraLayers") && b["floraLayers"].is_array()) {
                         for (const auto& lj : b["floraLayers"]) {
                             FloraLayerTune L;
-                            L.mode = lj.value("mode", std::string("pool"));
-                            L.fullness = lj.value("fullness", 0.85f);
                             L.density = lj.value("density", 0.0f);
                             L.spacing = lj.value("spacing", 6);
                             if (lj.contains("items") && lj["items"].is_array())
                                 for (const auto& it : lj["items"])
                                     L.items.push_back({it.value("template", ""), it.value("weight", 1)});
+                            if (standAgePair(lj, L.ageMin, L.ageMax)) {}
                             if (!L.items.empty()) bt.extraLayers.push_back(std::move(L));
                         }
                     }
@@ -194,5 +295,7 @@ struct WorldRecipe {
         return r;
     }
 };
+
+
 
 } // namespace Phyxel

@@ -4,7 +4,9 @@
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
 #include "core/voxfound/EmissiveLights.h"
+#include "core/voxfound/MaterialFaceFlags.h"
 #include "core/voxfound/BootConfig.h"
+#include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the re-stamp worker reduces occupancy
 #include "core/voxfound/BlastEnergy.h"
 #include <unordered_map>
 #include "core/voxfound/WorldReads.h"
@@ -37,6 +39,8 @@
 #include "core/RpgItem.h"
 #include "core/DamageSystem.h"
 #include "core/DamageStage.h"
+#include "core/voxfound/Collides.h"
+#include "core/voxfound/FloraForge.h"
 #include "utils/GpuProfiler.h"
 #include "scene/VoxelInteractionSystem.h"
 #include "scene/AnimatedVoxelCharacter.h"
@@ -75,6 +79,7 @@
 #include "core/WorldForgeLedger.h"
 #include "core/WorldForgePlan.h"
 #include "core/WorldRecipe.h"
+#include "core/voxfound/FloraApi.h"
 #include "core/HydrologyMap.h"
 #include "core/WaterProfile.h"
 #include "core/WaterOccupancy.h"
@@ -137,6 +142,7 @@
 #include <unordered_set>
 #include "core/WaterSpanGridKey.h"
 #include <set>
+#include <tuple>
 #include <chrono>
 #include <thread>
 #include <cstring>
@@ -155,7 +161,6 @@
 
 namespace Phyxel {
 std::unique_ptr<IWorldEditor> makeRegionWorldEditor(VoxFoundWorld& app);   // F7.4 (defined with RegionWorldEditor)
-uint32_t voxFoundMaterialFlags(const std::string& name);   // D4 follow-up (glass), below
 
 
 // docs/VoxelFoundationPlan.md F2.2 -- POST /api/debug/voxfound_preview (registered in registerMatSimCommands).
@@ -182,6 +187,65 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         }
         if (!vulkanDevice || !renderCoordinator) {
             response = {{"error", "no Vulkan device / renderer"}};
+            return;
+        }
+        // {"count_box":{"lo":[x,y,z],"hi":[x,y,z]}} (1 m cubes, inclusive): TreeSystemPlan phase 4 rig read-back, on the
+        // MAIN thread (race-free: the per-cube GET runs on the HTTP thread) -- every material's voxel count in the box
+        // and the same for the GENERATOR's voxels only (store == edit-layer base, RegionEdit::baseAt): a structure's Log
+        // trim is not a plant. Capped at 4,096 cubes per call.
+        // {"voxel_column":{"vx":v,"vz":v,"y0":m,"y1":m}}: TreeSystemPlan phase 2c Rig E (2026-12-08) -- one 1/8 m voxel
+        // column's materials from y0 m (inclusive) to y1 m (exclusive), bottom to top, on the main thread: a plant's
+        // stem column read back (the rigs' 1 m cube counts cannot place the ground under one stem)
+        if (cmd.params.contains("voxel_column")) {
+            const auto& vc = cmd.params["voxel_column"];
+            if (voxFoundEdit.empty()) {
+                response = {{"error", "voxel_column: no switched region"}};
+                return;
+            }
+            const int vx = vc.value("vx", 0), vz = vc.value("vz", 0);
+            const int y0 = vc.value("y0", 0) * Core::VoxFound::kVoxelsPerM, y1 = vc.value("y1", 0) * Core::VoxFound::kVoxelsPerM;
+            if (y1 <= y0 || y1 - y0 > 512 * Core::VoxFound::kVoxelsPerM) {
+                response = {{"error", "voxel_column: y1 must be above y0, at most 512 m"}};
+                return;
+            }
+            nlohmann::json mats = nlohmann::json::array();
+            for (int y = y0; y < y1; ++y) {
+                const uint8_t m = voxFoundEdit.voxelAt({vx, y, vz});
+                mats.push_back(m && m < voxFoundPalette.size() ? voxFoundPalette[m] : std::string());
+            }
+            response = {{"vy0", y0}, {"materials", mats}};
+            return;
+        }
+        if (cmd.params.contains("count_box")) {
+            const auto& cb = cmd.params["count_box"];
+            if (voxFoundEdit.empty() || !cb.contains("lo") || !cb.contains("hi")) {
+                response = {{"error", "count_box: needs lo / hi and a switched region"}};
+                return;
+            }
+            const glm::ivec3 a(cb["lo"][0].get<int>(), cb["lo"][1].get<int>(), cb["lo"][2].get<int>());
+            const glm::ivec3 b(cb["hi"][0].get<int>(), cb["hi"][1].get<int>(), cb["hi"][2].get<int>());
+            const glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b), ext = hi - lo + 1;
+            if (int64_t(ext.x) * ext.y * ext.z > 4096) {
+                response = {{"error", "count_box: over 4,096 cubes"}};
+                return;
+            }
+            constexpr int V = Core::VoxFound::kVoxelsPerM;
+            std::vector<size_t> all(256, 0), gen(256, 0);
+            for (int x = lo.x * V; x < (hi.x + 1) * V; ++x)
+                for (int y = lo.y * V; y < (hi.y + 1) * V; ++y)
+                    for (int z = lo.z * V; z < (hi.z + 1) * V; ++z) {
+                        const glm::ivec3 v(x, y, z);
+                        const uint8_t m = voxFoundEdit.voxelAt(v);
+                        if (!m) continue;
+                        ++all[m];
+                        if (voxFoundEdit.baseAt(v) == m) ++gen[m];
+                    }
+            nlohmann::json ja = nlohmann::json::object(), jg = nlohmann::json::object();
+            for (size_t m = 1; m < 256 && m < voxFoundPalette.size(); ++m) {
+                if (all[m]) ja[voxFoundPalette[m]] = all[m];
+                if (gen[m]) jg[voxFoundPalette[m]] = gen[m];
+            }
+            response = {{"materials", ja}, {"generated_materials", jg}, {"cubes", int64_t(ext.x) * ext.y * ext.z}};
             return;
         }
         // {"pick":{"origin":[x,y,z] metres,"dir":[x,y,z],"max_m":m,"size":s}}: F3.2b -- the first solid voxel of the
@@ -479,11 +543,21 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         }
         if (cmd.params.value("emissive_status", false)) {   // D4 follow-up (U3.2 on the switched world)
             nlohmann::json ls = nlohmann::json::array();
-            if (renderCoordinator)
-                for (const auto& e : renderCoordinator->voxFoundEmissiveLights())
-                    if (ls.size() < 16)
-                        ls.push_back({{"pos", {e.worldPos.x, e.worldPos.y, e.worldPos.z}}, {"intensity", e.intensity},
-                                      {"radius", e.radius}, {"extent", e.extent}});
+            if (renderCoordinator) {
+                const auto appendLight = [&ls](const auto& e) {
+                    ls.push_back({{"pos", {e.worldPos.x, e.worldPos.y, e.worldPos.z}}, {"intensity", e.intensity},
+                                  {"base_intensity", e.baseIntensity > 0.0f ? e.baseIntensity : e.intensity},
+                                  {"modulated_intensity", e.intensity}, {"circuit_id", e.circuitId},
+                                  {"lobe_count", e.lobeCount}, {"radius", e.radius}, {"extent", e.extent}});
+                };
+                const auto& lights = renderCoordinator->voxFoundEmissiveLights();
+                // Authored circuits are the diagnostic subject and must remain visible in a
+                // light-heavy world even when the compact response is capped at 16 entries.
+                for (const auto& e : lights)
+                    if (!e.circuitId.empty() && ls.size() < 16) appendLight(e);
+                for (const auto& e : lights)
+                    if (e.circuitId.empty() && ls.size() < 16) appendLight(e);
+            }
             response = {{"emissive_lights", voxFoundEmissiveCount}, {"scan_ms", voxFoundEmissiveScanMs},
                         {"chunks_scanned", voxFoundEmissiveChunksScanned},
                         {"flaming_burning", renderCoordinator ? renderCoordinator->flamingBurning() : 0},
@@ -851,6 +925,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             if (voxelInteractionSystem) voxelInteractionSystem->setWorldEditor(nullptr);   // F7.4
             voxFoundWorldEditor.reset();
             renderCoordinator->setVoxFoundOccupancy(nullptr);   // F7.3b
+            voxFoundOccReady.clear();
             DamageSystem::setDestructionOverride(nullptr);       // F7.5
             nlohmann::json loadReport;
             if (on) voxFoundSwitchLoadSaved = cmd.params.value("load_saved", true);   // F7.9b: a shift reuses it
@@ -864,7 +939,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             voxFoundPhysSwitch(on);   // F7.8: the physics occupancy follows the switch
             // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
             if (!on && chunkManager) chunkManager->clearVoxFoundPlayBounds();   // F8.3b
-            if (!on && renderCoordinator && !voxFoundStreamSwapping) renderCoordinator->setVoxFoundGrass({});   // F7.29
+            if (!on && renderCoordinator && !voxFoundStreamSwapping) renderCoordinator->setVoxFoundGrass(std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>{});   // F7.29
             if (!on && chunkManager && !voxFoundStreamSwapping) {   // F7.18: today's chunks hold the spans again
                 chunkManager->setVoxFoundSpansOn(false);
                 chunkManager->bumpWaterSpanRevision();
@@ -896,6 +971,15 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                     });
                 else
                     chunkManager->setVoxFoundWrite(nullptr);
+                // §3.2 (TreeSystemPlan 3.4b): structure lots remove their plants through the records (felled, noRegrow)
+                if (on)
+                    chunkManager->setFloraLotClear([this](int x0, int z0, int x1, int z1) -> int {
+                        const nlohmann::json r = handleFloraApi("clear_lot", {{"x0", x0}, {"z0", z0}, {"x1", x1}, {"z1", z1},
+                                                                              {"cause", "structure"}});
+                        return r.contains("error") ? 0 : int(r.value("plants_felled", size_t(0)));
+                    });
+                else
+                    chunkManager->setFloraLotClear(nullptr);
                 if (on && !voxFoundWriterStub)   // F7.13: whole-cube clears as boxes (RegionEdit::applyBox), one assemble
                     chunkManager->setVoxFoundClearBoxes([this](const std::vector<std::pair<glm::ivec3, glm::ivec3>>& boxes,
                                                                const std::string& label) -> size_t {
@@ -944,10 +1028,10 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                         const glm::ivec3 c(cube.x >> 5, cube.y >> 5, cube.z >> 5);
                         const Core::VoxFound::BlockStore* st = voxFoundEdit.chunkStore(c);
                         if (!st) return false;
-                        auto veg = [this](uint8_t m) {
-                            return m && m < voxFoundPalette.size() &&
-                                   (voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0);
-                        };
+                        // §3.10: TREE matter by category (was a Leaf* / Log* name prefix: missed enchanted_log), from
+                        // the table rebuilt when the palette changes (never per cell)
+                        const std::vector<uint8_t>* plant = voxFoundTreeMatter.load(std::memory_order_acquire);
+                        auto veg = [&plant](uint8_t m) { return plant && m < plant->size() && (*plant)[m]; };
                         const glm::ivec3 b(cube.x & 31, cube.y & 31, cube.z & 31);   // the cube's block in the chunk
                         uint8_t u = 0;
                         if (st->uniformBlock(b, u)) return veg(u);
@@ -966,6 +1050,14 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                 voxFoundOccSource.revisionOf = [this](glm::ivec3 c) {
                     auto it = voxFoundOccRevision.find({c.x, c.y, c.z});
                     return 1u + (it == voxFoundOccRevision.end() ? 0u : it->second);   // never 0 (today's revisions start there)
+                };
+                voxFoundOccSource.takeReady = [this](glm::ivec3 c, uint32_t rev, Graphics::ChunkLightOccupancy& out) {
+                    auto it = voxFoundOccReady.find({c.x, c.y, c.z});
+                    if (it == voxFoundOccReady.end()) return false;
+                    const bool fresh = it->second.first == rev;   // edited since the swap: stale, the store is reduced
+                    if (fresh) out = std::move(it->second.second);
+                    voxFoundOccReady.erase(it);
+                    return fresh;
                 };
                 renderCoordinator->setVoxFoundOccupancy(&voxFoundOccSource, voxFoundOccStub);
                 DamageSystem::setDestructionOverride(   // F7.5: blasts / spells / chops break the switched world
@@ -990,7 +1082,12 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                     },
                     voxFoundDamageStub);
                 voxFoundWorldReads = std::make_unique<WorldReads>(
-                    [this](glm::ivec3 c) { return voxFoundEdit.chunkStore(c); }, voxFoundEdit.chunkCoords());
+                    [this](glm::ivec3 c) { return voxFoundEdit.chunkStore(c); },
+                    voxFoundEdit.chunkCoords(),
+                    [this](uint8_t id) {
+                        return id < voxFoundPalette.size() ? voxFoundPalette[id] : std::string();
+                    });
+                voxFoundWorldReads->setCollidesSource([this] { return voxFoundCollidesNow(); });   // §3.10
                 if (chunkManager && !voxFoundWorldSwitchStub) chunkManager->setVoxFoundReads(voxFoundWorldReads.get());
                 // (merge: the old CA water sync went with WaterManager, deleted on main W4.3b)
                 if (chunkManager && !voxFoundBoundsStub) {   // F8.3b: the switched world's play bounds
@@ -1104,6 +1201,8 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                         {"ranges_culled", renderCoordinator->voxFoundRangesCulled()},
                         {"chunk_cull", renderCoordinator->voxFoundChunkCull()},
                         {"ranges_occluded", renderCoordinator->voxFoundRangesOccluded()},
+                        {"portal_rooms_visible", renderCoordinator->voxFoundPortalRoomsVisible()},
+                        {"portal_clusters_culled", renderCoordinator->voxFoundPortalClustersCulled()},
                         {"occlusion", renderCoordinator->voxFoundOcclusion()},
                         {"mdi", renderCoordinator->voxFoundMdi()},
                         {"clusters", renderCoordinator->voxFoundCullStats()[0]},
@@ -1165,9 +1264,10 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         WorldGenerator::GenerationType type = WorldGenerator::GenerationType::Perlin;
         if (typeName == "Mountains") type = WorldGenerator::GenerationType::Mountains;
         else if (typeName == "Flat") type = WorldGenerator::GenerationType::Flat;
+        else if (typeName == "Empty") type = WorldGenerator::GenerationType::Empty;
         else if (typeName != "Perlin" && cmd.params.value("source", std::string("generator")) == "generator") {
             // F7.27: a converted source (today / world_db) uses no generator -- its type does not matter
-            response = {{"error", "type must be Perlin, Mountains or Flat"}};
+            response = {{"error", "type must be Perlin, Mountains, Flat or Empty"}};
             return;
         }
         const uint32_t seed = cmd.params.value("seed", 7u);
@@ -1185,6 +1285,8 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         }
         WorldGenerator gen(type, seed);
         gen.loadBiomes("resources/biomes.json");
+        // TreeSystemPlan phase 6 (audit #3): forge-v2 plants only through a recipe -- a fresh one (a new world's)
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
         float lo = std::numeric_limits<float>::max(), hi = -lo;
         for (int x = x0 - 1; x <= x0 + size; ++x)
             for (int z = z0 - 1; z <= z0 + size; ++z) {
@@ -1345,6 +1447,7 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
             return -1;
         }
         voxFoundPalette.push_back(name);
+        voxFoundFloraTablesRefresh();   // §3.10: the appended material's collides / tree-matter entries
         voxFoundLeafTex.resize(voxFoundPalette.size(), 0);
         for (int f = 0; f < 6; ++f) {
             const uint16_t t = Core::MaterialRegistry::instance().getTextureIndex(name, f);
@@ -1365,6 +1468,12 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
 // (voxfound_chunk_blobs); chunks the generator still produces are not saved (Ã‚Â§3.5a point 7).
 void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
     using namespace Core::VoxFound;
+    for (const auto& [id, tx] : voxFoundPatches)
+        if (tx.state == "open") {
+            response = {{"error", "An open room patch is preview-only; commit or roll it back before saving"},
+                        {"patch_id", id}};
+            return;
+        }
     auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
     if (!ws || !ws->getDb()) {
         response = {{"error", "no world storage (world.db) open"}};
@@ -1383,7 +1492,9 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
         if (!c.edited) continue;
         std::string err;
         const auto t0 = std::chrono::steady_clock::now();
-        const std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+        // §3.1 (3.3): a forge-v2 world saves the EDIT LAYER (diffed against the chunk's generated base); pool-v1 the
+        // full snapshot as before
+        const std::vector<uint8_t> blob = encodeEditLayer(c.store, voxFoundEditLayerBase(c), voxFoundPalette, &err);
         const auto t1 = std::chrono::steady_clock::now();
         if (blob.empty()) {
             response = {{"error", err}, {"chunk", {c.chunk.x, c.chunk.y, c.chunk.z}}};
@@ -1393,6 +1504,7 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
             response = {{"error", "world.db write failed"}, {"chunk", {c.chunk.x, c.chunk.y, c.chunk.z}}};
             return;
         }
+        voxFoundEdit.markChunkSaved(i);
         const auto t2 = std::chrono::steady_clock::now();
         encodeMs += ms(t0, t1);
         writeMs += ms(t1, t2);
@@ -1404,6 +1516,7 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
                         {"store_bytes", c.store.memoryBytes()}, {"encode_ms", ms(t0, t1)}});
     }
     ws->setMeta("voxfound_structures", voxFoundStructuresJson().dump());   // F8.4: the structure registry
+    voxFoundFloraSave(ws);   // §3.3 / §3.4: G, the changed records, the recipe's flora fields -- with the voxels
     if (chunkManager && chunkManager->voxFoundSpansOn()) {   // F7.19: the store's edited water spans
         nlohmann::json sp = nlohmann::json::array();
         for (const auto& [cc, l] : chunkManager->voxFoundEditedSpans()) {
@@ -1454,7 +1567,9 @@ nlohmann::json VoxFoundWorld::loadVoxFoundSaved(bool fromDb) {
         std::vector<std::string> names;
         std::string err;
         const auto t0 = std::chrono::steady_clock::now();
-        if (!BlockStore::decodeV3(blob.data(), blob.size(), saved, names, &err)) {
+        // §3.1 (3.3): compose the blob over the chunk as just generated (at today's G and records): @gen voxels take
+        // the generated value, so plants keep growing under a saved edit; a legacy blob is its old full snapshot
+        if (!composeChunk(blob.data(), blob.size(), &voxFoundEdit.chunk(i).store, voxFoundPalette, saved, names, &err)) {
             errors.push_back({{"chunk", {cc.x, cc.y, cc.z}}, {"error", err}});
             continue;
         }
@@ -1472,6 +1587,7 @@ nlohmann::json VoxFoundWorld::loadVoxFoundSaved(bool fromDb) {
         saved.remapMaterials(map);
         const auto t1 = std::chrono::steady_clock::now();
         const RegionEdit::Stats st = voxFoundEdit.loadChunk(i, saved);
+        voxFoundEdit.markChunkSaved(i);
         voxFoundOccBump(std::vector<size_t>{i});   // F7.6a: the switched light occupancy repacks a loaded chunk
         voxFoundLodMark(st);                       // F7.6d
         const auto t2 = std::chrono::steady_clock::now();
@@ -1726,6 +1842,25 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
     if (cells.empty()) return {{"voxels_changed", 0}, {"undo", "no_change"}};
     glm::ivec3 lo(std::numeric_limits<int>::max()), hi(std::numeric_limits<int>::min());
     for (const auto& [p, m] : cells) lo = glm::min(lo, p), hi = glm::max(hi, p);
+    const int chunkVoxels = Core::VoxFound::kChunkM * Core::VoxFound::kVoxelsPerM;
+    auto chunkOf = [chunkVoxels](glm::ivec3 p) {
+        return glm::ivec3(Core::VoxFound::floorDiv(p.x, chunkVoxels),
+                          Core::VoxFound::floorDiv(p.y, chunkVoxels),
+                          Core::VoxFound::floorDiv(p.z, chunkVoxels));
+    };
+    for (const auto& [id, tx] : voxFoundPatches) {
+        if (tx.state != "open") continue;
+        const bool touchesPatchChunks =
+            glm::all(glm::lessThanEqual(chunkOf(lo), chunkOf(tx.hi))) &&
+            glm::all(glm::greaterThanEqual(chunkOf(hi), chunkOf(tx.lo)));
+        const bool contained = glm::all(glm::greaterThanEqual(lo, tx.lo)) &&
+                               glm::all(glm::lessThanEqual(hi, tx.hi));
+        if (touchesPatchChunks && !contained)
+            return {{"error", "Edit refused: it shares chunks with an open patch but exceeds its exact bounds"},
+                    {"patch_id", id}, {"patch_lo", {tx.lo.x, tx.lo.y, tx.lo.z}},
+                    {"patch_hi", {tx.hi.x, tx.hi.y, tx.hi.z}},
+                    {"edit_lo", {lo.x, lo.y, lo.z}}, {"edit_hi", {hi.x, hi.y, hi.z}}};
+    }
     const auto read = [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); };
     const auto t0 = std::chrono::steady_clock::now();
     const bool pending = voxFoundHistory.begin(label, lo, hi, read);
@@ -1843,7 +1978,10 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
     nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells);
-    r["success"] = r.value("error", std::string()).empty();
+    const size_t clipped = r.value("clipped_outside_region", size_t(0));
+    r["success"] = r.value("error", std::string()).empty() && clipped == 0;
+    if (clipped && r.value("error", std::string()).empty())
+        r["error"] = "template extends outside the editable region (" + std::to_string(clipped) + " cells clipped)";
     if (r["success"].get<bool>() && chunkManager && !csm.flamingVoxels.empty()) {   // D4 follow-up: the fire VFX's embers
         std::vector<glm::vec3> pts;
         for (const auto& f : csm.flamingVoxels)
@@ -1879,7 +2017,7 @@ nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canva
     // objects the old vegetation gate removes (found live: the first seat landed on a canopy 20 m up)
     std::vector<char> vegetation(256, 0);
     for (size_t m = 1; m < voxFoundPalette.size() && m < 256; ++m)
-        vegetation[m] = voxFoundPalette[m].rfind("Leaf", 0) == 0 || voxFoundPalette[m].rfind("Log", 0) == 0;
+        vegetation[m] = Core::VoxFound::isTreeMatter(voxFoundPalette[m]) ? 1 : 0;   // §3.10: tree matter, by category
     // F8.4: registered structures this one's footprint overlaps are cleared first (no stacking -- the old pipeline's
     // rule): air over each one's box from its floor surface up (its slab / foundation stay)
     nlohmann::json overlapsCleared = nlohmann::json::array();
@@ -2034,6 +2172,93 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
         // world, as main opens it -- not "no boot"
         nlohmann::json g = ::Phyxel::Core::VoxFound::readBootGameDefinition(gameJsonPath);
         if (g.is_null()) return;
+        voxFoundPortalVisibility = {};
+        const nlohmann::json* visibility = nullptr;
+        for (const char* key : {"interiorVisibility", "visibility"}) {
+            if (g.contains(key) && g[key].is_object()) { visibility = &g[key]; break; }
+            if (g.contains("world") && g["world"].is_object() &&
+                g["world"].contains(key) && g["world"][key].is_object()) {
+                visibility = &g["world"][key];
+                break;
+            }
+        }
+        auto vec3 = [](const nlohmann::json& j, glm::vec3& out) {
+            if (!j.is_array() || j.size() != 3 || !j[0].is_number() ||
+                !j[1].is_number() || !j[2].is_number()) return false;
+            out = {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()};
+            return true;
+        };
+        if (visibility) {
+            std::set<std::string> roomIds;
+            for (const auto& rj : visibility->value("rooms", nlohmann::json::array())) {
+                Core::VoxFound::VisibilityRoom room;
+                glm::vec3 a, b;
+                room.id = rj.value("id", std::string());
+                if (room.id.empty() || !rj.contains("min") || !rj.contains("max") ||
+                    !vec3(rj["min"], a) || !vec3(rj["max"], b) || !roomIds.insert(room.id).second)
+                    continue;
+                room.lo = glm::min(a, b);
+                room.hi = glm::max(a, b);
+                voxFoundPortalVisibility.rooms.push_back(std::move(room));
+            }
+            for (const auto& pj : visibility->value("portals", nlohmann::json::array())) {
+                Core::VoxFound::VisibilityPortal portal;
+                glm::vec3 a, b;
+                if (pj.contains("rooms") && pj["rooms"].is_array() && pj["rooms"].size() == 2 &&
+                    pj["rooms"][0].is_string() && pj["rooms"][1].is_string()) {
+                    portal.a = pj["rooms"][0].get<std::string>();
+                    portal.b = pj["rooms"][1].get<std::string>();
+                } else {
+                    portal.a = pj.value("a", std::string());
+                    portal.b = pj.value("b", std::string());
+                }
+                if (!roomIds.count(portal.a) || !roomIds.count(portal.b) || portal.a == portal.b ||
+                    !pj.contains("min") || !pj.contains("max") ||
+                    !vec3(pj["min"], a) || !vec3(pj["max"], b))
+                    continue;
+                portal.lo = glm::min(a, b);
+                portal.hi = glm::max(a, b);
+                portal.open = pj.value("open", true);
+                voxFoundPortalVisibility.portals.push_back(std::move(portal));
+            }
+        }
+        if (renderCoordinator) renderCoordinator->setVoxFoundPortalVisibility(voxFoundPortalVisibility);
+        voxFoundLightCircuits.clear();
+        const nlohmann::json* circuitDefs = nullptr;
+        if (g.contains("lightCircuits") && g["lightCircuits"].is_array()) circuitDefs = &g["lightCircuits"];
+        else if (g.contains("world") && g["world"].is_object() &&
+                 g["world"].contains("lightCircuits") && g["world"]["lightCircuits"].is_array())
+            circuitDefs = &g["world"]["lightCircuits"];
+        if (circuitDefs)
+            for (const auto& cj : *circuitDefs) {
+                Core::VoxFound::EmissiveCircuit circuit;
+                circuit.id = cj.value("id", std::string());
+                circuit.intensity = glm::clamp(cj.value("intensity", 1.0f), 0.0f, 100.0f);
+                if (cj.contains("flicker") && cj["flicker"].is_object()) {
+                    const auto& fj = cj["flicker"];
+                    circuit.flicker.enabled = fj.value("enabled", true);
+                    circuit.flicker.seed = fj.value("seed", 0u);
+                    circuit.flicker.amplitude = glm::clamp(fj.value("amplitude", 0.0f), 0.0f, 1.0f);
+                    circuit.flicker.frequencyMin = glm::clamp(fj.value("frequencyMin", 1.0f), 0.01f, 100.0f);
+                    circuit.flicker.frequencyMax = glm::clamp(fj.value("frequencyMax", circuit.flicker.frequencyMin),
+                                                              0.01f, 100.0f);
+                    circuit.flicker.duty = glm::clamp(fj.value("duty", 1.0f), 0.0f, 1.0f);
+                    circuit.flicker.burstSeconds = std::max(0.0f, fj.value("burstSeconds", 0.0f));
+                    circuit.flicker.restSeconds = std::max(0.0f, fj.value("restSeconds", 0.0f));
+                    circuit.flicker.attackSeconds = std::max(0.0f, fj.value("attackSeconds", 0.02f));
+                    circuit.flicker.recoverySeconds = std::max(0.0f, fj.value("recoverySeconds", 0.08f));
+                    circuit.flicker.storyEnable = fj.value("storyEnable", std::string());
+                }
+                for (const auto& lj : cj.value("lobes", nlohmann::json::array())) {
+                    if (circuit.lobes.size() >= 4 || !lj.contains("min") || !lj.contains("max") ||
+                        !lj["min"].is_array() || !lj["max"].is_array() ||
+                        lj["min"].size() != 3 || lj["max"].size() != 3) continue;
+                    const glm::vec3 a(lj["min"][0].get<float>(), lj["min"][1].get<float>(), lj["min"][2].get<float>());
+                    const glm::vec3 b(lj["max"][0].get<float>(), lj["max"][1].get<float>(), lj["max"][2].get<float>());
+                    circuit.lobes.push_back({glm::min(a, b), glm::max(a, b)});
+                }
+                if (!circuit.id.empty() && !circuit.lobes.empty()) voxFoundLightCircuits.push_back(std::move(circuit));
+            }
         // docs/VoxelFoundationPlan.md step 7 D3b: THE OPT-OUT WAS REMOVED -- the switched world is the only world.
         // enabled:false (world.voxfound or top-level voxfound) and today_world are ignored, with a warning.
         auto warnRemoved = [&](const std::string& what) {
@@ -2089,6 +2314,7 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
 // the camera (the world's type / seed / flora; flora_window open, which streaming needs), switch on, stream.
 void VoxFoundWorld::voxFoundBoot() {
     const auto t0 = std::chrono::steady_clock::now();
+    if (renderCoordinator) renderCoordinator->setVoxFoundPortalVisibility(voxFoundPortalVisibility);
     // Merge miss 7 (docs/archive/VoxFoundMerge.md): a boot starts a NEW world, so the last world's streaming goes first, as
     // sceneSave does for a scene. A project opened after a streaming one (WaterBench_Dry -> WaterBench_Small) kept the
     // stream switch on and its in-flight shift: the shift then built one chunk of the OLD world's box per frame
@@ -2100,6 +2326,7 @@ void VoxFoundWorld::voxFoundBoot() {
     voxFoundStreamOn = false;
     voxFoundStreamCache.clear();   // the last world's streamed-out chunks
     voxFoundFocusGen.reset();      // S14's focus surface sampler is a copy of the LAST world's generator
+    voxFoundFloraReset();          // audit 3 #1: G, records and recipe belong to the LAST world
     voxFoundFocusCol = glm::ivec2(INT_MIN, INT_MIN);
     const nlohmann::json& w = voxFoundBootConfig;
     const nlohmann::json& v = w["voxfound"];
@@ -2109,6 +2336,31 @@ void VoxFoundWorld::voxFoundBoot() {
     const int cx = int(std::floor(cam.x / 32.0f)), cz = int(std::floor(cam.z / 32.0f));
     const int y0 = v.value("y_from", 0);
     glm::ivec3 lo(cx - size[0] / 2, y0, cz - size[2] / 2), hi = lo + glm::ivec3(size[0], size[1], size[2]) - 1;
+    // Fixed game definitions can name their complete authored chunk box. Keep
+    // it exact instead of recentering an arbitrary window on the camera.
+    auto readCoord = [](const nlohmann::json& p, glm::ivec3& out) {
+        if (p.is_array() && p.size() == 3 && p[0].is_number_integer() &&
+            p[1].is_number_integer() && p[2].is_number_integer()) {
+            out = {p[0].get<int>(), p[1].get<int>(), p[2].get<int>()};
+            return true;
+        }
+        if (p.is_object() && p.contains("x") && p.contains("y") && p.contains("z") &&
+            p["x"].is_number_integer() && p["y"].is_number_integer() && p["z"].is_number_integer()) {
+            out = {p["x"].get<int>(), p["y"].get<int>(), p["z"].get<int>()};
+            return true;
+        }
+        return false;
+    };
+    if (v.contains("region") && v["region"].is_object()) {
+        glm::ivec3 authoredLo, authoredHi;
+        const auto& region = v["region"];
+        if (region.contains("from") && region.contains("to") &&
+            readCoord(region["from"], authoredLo) && readCoord(region["to"], authoredHi) &&
+            glm::all(glm::lessThanEqual(authoredLo, authoredHi))) {
+            lo = authoredLo;
+            hi = authoredHi;
+        }
+    }
     bool fromDb = v.value("source", std::string()) == "world_db";
     std::string dbFallback;
     if (fromDb) {   // D1: the box of the DB's STORED chunks (no Chunk object read)
@@ -2148,6 +2400,10 @@ void VoxFoundWorld::voxFoundBoot() {
     if (!r.contains("error")) {
         c.params = {{"world_switch", true}, {"load_saved", v.value("load_saved", true)}};
         handleVoxFoundPreview(c, on);
+        if (!on.contains("error")) {
+            voxFoundSnapshotsLoad();
+            voxFoundPatchesLoad();
+        }
         if (v.value("stream", true)) {
             c.params = {{"stream", true}};
             handleVoxFoundPreview(c, st);
@@ -2184,6 +2440,26 @@ void VoxFoundWorld::voxFoundBoot() {
     if (voxFoundWorldReads) {   // D3c-1: the world is up -- the loader content deferred until now
         Core::GameDefinitionLoader::setSwitchedReady(true);
         voxFoundBootReport["deferred_content"] = Core::GameDefinitionLoader::applyDeferred();
+        // GameDefinitionLoader initially asks NPCManager for navigation before
+        // the deferred switched world exists, so that attempt correctly sees
+        // no chunks. Rebuild after both the region and its authored templates
+        // are present; ChunkManager's routed WorldReads makes the existing
+        // grid-8 NavGraph path consume this world at eight cells per metre.
+        if (npcManager && npcManager->getNPCCount() > 0) {
+            npcManager->buildNavGrid();
+            voxFoundBootReport["navigation"] = {
+                {"grid_cells", npcManager->getNavGrid()
+                                   ? npcManager->getNavGrid()->cellCount() : 0},
+                {"graph_columns", npcManager->getNavGraph()
+                                      ? npcManager->getNavGraph()->columnCount() : 0},
+                {"path_service", npcManager->getPathService() != nullptr},
+            };
+        } else {
+            voxFoundBootReport["navigation"] = {
+                {"deferred", true},
+                {"reason", "no NPCs require navigation"}
+            };
+        }
     }
 }
 
@@ -2279,7 +2555,7 @@ void VoxFoundWorld::voxFoundStructureAttachLights(int structureId, const nlohman
 // (no lawn-edge taper), the topmost surface only, rebuilt at switch-on (edits do not refresh it yet).
 void VoxFoundWorld::voxFoundGrassFill() {
     if (!renderCoordinator || voxFoundEdit.empty() || voxFoundGrassStub) {
-        if (renderCoordinator) renderCoordinator->setVoxFoundGrass({});
+        if (renderCoordinator) renderCoordinator->setVoxFoundGrass(std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>>{});
         voxFoundGrassCount = 0;
         return;
     }
@@ -2327,12 +2603,12 @@ std::vector<int16_t> VoxFoundWorld::voxFoundGrassTex() const {
 
 void VoxFoundWorld::voxFoundGrassUpload() {
     if (!renderCoordinator) return;
-    std::vector<std::pair<glm::ivec3, std::vector<GrassInstanceData>>> chunks;
+    std::vector<std::pair<glm::ivec3, const std::vector<GrassInstanceData>*>> chunks;   // phase 4 budget: no copies
     size_t total = 0;
     for (size_t i = 0; i < voxFoundGrassPerChunk.size() && i < voxFoundEdit.chunkCount(); ++i) {
         total += voxFoundGrassPerChunk[i].size();
         if (!voxFoundGrassPerChunk[i].empty())
-            chunks.push_back({voxFoundEdit.chunk(i).originVoxel / 8, voxFoundGrassPerChunk[i]});
+            chunks.push_back({voxFoundEdit.chunk(i).originVoxel / 8, &voxFoundGrassPerChunk[i]});
     }
     renderCoordinator->setVoxFoundGrass(chunks);
     voxFoundGrassCount = total;
@@ -2344,9 +2620,16 @@ void VoxFoundWorld::voxFoundGrassRefreshTick() {
     if (std::chrono::steady_clock::now() - voxFoundGrassLastEdit < std::chrono::milliseconds(250)) return;
     if (voxFoundGrassPerChunk.size() != voxFoundEdit.chunkCount()) voxFoundGrassPerChunk.assign(voxFoundEdit.chunkCount(), {});
     const auto grassTex = voxFoundGrassTex();
-    for (size_t i : voxFoundGrassDirty)
-        if (i < voxFoundEdit.chunkCount()) voxFoundGrassPerChunk[i] = voxFoundGrassOf(i, grassTex);
-    voxFoundGrassDirty.clear();
+    // TreeSystemPlan phase 4 budget (2026-12-08, live S1: 71.6 ms when a 32-chunk re-stamp dirtied every chunk's grass
+    // at once): rebuild chunks until ~3 ms are spent (ENGINEERING CHOICE; at least one a frame), and upload only when the
+    // set is empty -- the re-stamp's grass changes still appear together, a few frames later
+    const auto t0 = std::chrono::steady_clock::now();
+    for (auto it = voxFoundGrassDirty.begin(); it != voxFoundGrassDirty.end();) {
+        if (*it < voxFoundEdit.chunkCount()) voxFoundGrassPerChunk[*it] = voxFoundGrassOf(*it, grassTex);
+        it = voxFoundGrassDirty.erase(it);
+        if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() > 3.0) break;
+    }
+    if (!voxFoundGrassDirty.empty()) return;
     voxFoundGrassUpload();
     ++voxFoundGrassRefreshes;
 }
@@ -2367,7 +2650,17 @@ bool VoxFoundWorld::voxFoundChunkForProxy(const glm::ivec3& cc, Core::VoxFound::
     auto cit = voxFoundStreamCache.find({cc.x, cc.y, cc.z});
     if (cit != voxFoundStreamCache.end()) blob = cit->second;
     else if (ws && ws->getDb()) ws->loadVoxFoundBlob(cc, blob);
-    if (!blob.empty()) return BlockStore::decodeV3(blob.data(), blob.size(), out, names, nullptr);
+    if (!blob.empty()) {
+        // §3.1 (3.3): an edit-layer blob needs its generated base -- generated here for a non-resident chunk
+        std::string err;
+        if (composeChunk(blob.data(), blob.size(), nullptr, {}, out, names, &err)) return true;
+        if (!voxFoundRegionGen) return false;
+        WorldGenerator g(*voxFoundRegionGen);
+        std::vector<std::string> baseNames;
+        const std::string dir = "resources/templates_g8/nature";
+        const BlockStore base = generateChunkBase(g, cc, voxFoundRegionRequest.value("flora", false) ? &dir : nullptr, baseNames);
+        return composeChunk(blob.data(), blob.size(), &base, baseNames, out, names, nullptr);
+    }
     if (ws && ws->getDb() && ws->readChunkBlob(cc, blob) && !blob.empty())
         return convertPxb2(blob.data(), blob.size(), out, names, nullptr, nullptr);
     return false;
@@ -2410,6 +2703,7 @@ nlohmann::json VoxFoundWorld::voxFoundOverlayStored(const std::vector<glm::ivec3
         }
         s.remapMaterials(map);
         const RegionEdit::Stats st = voxFoundEdit.loadChunk(size_t(i), s);
+        voxFoundEdit.markChunkSaved(size_t(i));
         voxFoundOccBump(std::vector<size_t>{size_t(i)});
         voxFoundLodMark(st);
         ++overlaid;
@@ -2467,6 +2761,7 @@ void VoxFoundWorld::voxFoundStructuresLoad() {
 // build. Bodies in flight (the F7.5 world rig) are not carried across a shift.
 nlohmann::json VoxFoundWorld::voxFoundStreamShift(glm::ivec3 newLo) {
     using namespace Core::VoxFound;
+    if (voxFoundRegenApplying()) voxFoundRegenCancel();   // audit 4 #3: an explicit shift wins over a landing re-stamp
     if (voxFoundRegionRequest.is_null() || !voxFoundRegionRequest.contains("region"))
         return {{"error", "no editable region request to shift"}};
     const auto t0 = std::chrono::steady_clock::now();
@@ -2479,7 +2774,7 @@ nlohmann::json VoxFoundWorld::voxFoundStreamShift(glm::ivec3 newLo) {
         const auto& c = voxFoundEdit.chunk(i);
         if (!c.edited) continue;
         std::string err;
-        std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+        std::vector<uint8_t> blob = encodeEditLayer(c.store, voxFoundEditLayerBase(c), voxFoundPalette, &err);   // §3.1
         if (blob.empty()) return {{"error", "encode: " + err}};
         voxFoundStreamCache[{c.chunk.x, c.chunk.y, c.chunk.z}] = std::move(blob);
         ++cached;
@@ -2517,6 +2812,9 @@ nlohmann::json VoxFoundWorld::voxFoundStreamShift(glm::ivec3 newLo) {
 
 void VoxFoundWorld::voxFoundStreamTick() {
     if (!voxFoundStreamOn || voxFoundStreamStub || !voxFoundWorldReads || !camera || voxFoundRegionRequest.is_null()) return;
+    // audit 4 #2: a re-stamp being applied writes chunks by index and shows plants whole at plant boundaries -- the
+    // region is not re-boxed (no swap, no new shift) until it lands. Measured: an 80-year oak stand lands in ~6.5 s.
+    if (voxFoundRegenApplying()) return;
     if (voxFoundStreamJob) {   // F7.9c: a background shift in flight finishes first
         voxFoundStreamBgTick(voxFoundStreamJob->lo);
         return;
@@ -2575,6 +2873,7 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
                 for (int z = job->lo.z; z <= job->hi.z; ++z)
                     if (voxFoundEdit.indexOf({x, y, z}) < 0) job->entering.push_back({x, y, z});
         job->areas.resize(job->entering.size());
+        job->lights.resize(job->entering.size());
         job->start = std::chrono::steady_clock::now();
         const bool flora = voxFoundRegionRequest.value("flora", false);
         auto* raw = job.get();
@@ -2589,7 +2888,11 @@ void VoxFoundWorld::voxFoundStreamBgTick(glm::ivec3 newLo) {
                     const std::string dir = "resources/templates_g8/nature";
                     for (size_t k; (k = next.fetch_add(1)) < raw->entering.size();) {
                         raw->areas[k] = buildTerrainArea(g, raw->entering[k] * kChunkM - 1, glm::ivec3(kChunkM + 2));
-                        if (flora) stampFlora(raw->areas[k], g, dir, 24, nullptr);
+                        if (flora) {   // §3.7: the recipe's margin; §3.12: this chunk owns its stems' glow lights
+                            const int N = kChunkM * kVoxelsPerM;
+                            const std::pair<glm::ivec3, glm::ivec3> owner{raw->entering[k] * N, raw->entering[k] * N + (N - 1)};
+                            raw->lights[k] = stampFlora(raw->areas[k], g, dir, -1, nullptr, &owner).lights;
+                        }
                     }
                 } catch (const std::exception& e) {
                     std::lock_guard<std::mutex> lk(errMu);
@@ -2686,7 +2989,7 @@ nlohmann::json VoxFoundWorld::voxFoundStreamSwap() {
         const bool leaving = glm::any(glm::lessThan(c.chunk, job.lo)) || glm::any(glm::greaterThan(c.chunk, job.hi));
         if (!leaving || !c.edited) continue;
         std::string err;
-        std::vector<uint8_t> blob = c.store.encodeV3(voxFoundPalette, &err);
+        std::vector<uint8_t> blob = encodeEditLayer(c.store, voxFoundEditLayerBase(c), voxFoundPalette, &err);   // §3.1
         if (!blob.empty()) voxFoundStreamCache[{c.chunk.x, c.chunk.y, c.chunk.z}] = std::move(blob), ++kept;
     }
     Core::APICommand cmd;
@@ -2697,6 +3000,13 @@ nlohmann::json VoxFoundWorld::voxFoundStreamSwap() {
     voxFoundStreamSwapping = false;
     voxFoundEdit.rebox(job.lo, job.hi);
     for (auto& c : job.ready) voxFoundEdit.insertChunk(std::move(c));
+    // §3.12 (audit 2d #1): the entering chunks' owned glow lights, applied only NOW that the chunks are resident -- the
+    // per-frame prune drops any owner chunk voxFoundEdit does not hold, so storing them at prepare lost them all
+    for (size_t k = 0; k < job.entering.size() && k < job.lights.size(); ++k) {
+        const glm::ivec3 ec = job.entering[k];
+        voxFoundFloraLights[{ec.x, ec.y, ec.z}] = std::move(job.lights[k]);
+    }
+    ++voxFoundFloraLightsRev;
     if (voxFoundOverlayDb) voxFoundOverlayStored(job.entering);   // D1b: stored chunks entering the region
     if (voxFoundBuilder) voxFoundBuilder->dropResident();
     // the preview: one entry per chunk in the store's order; level 0 only (coarse levels dropped: stated)
@@ -2749,13 +3059,363 @@ void VoxFoundWorld::voxFoundPhysSwitch(bool on) {
         g->setExternalQuery([this, i](const glm::vec3& mn, const glm::vec3& mx, std::vector<Physics::OccupiedBox>& out) {
             if (i >= voxFoundEdit.chunkCount()) return;
             const auto& ch = voxFoundEdit.chunk(i);
+            const std::vector<uint8_t>* collides = voxFoundCollidesNow();   // §3.10: passable plant matter emits no box
             Core::VoxFound::storeBoxes(ch.store, ch.originVoxel, mn, mx, [&](glm::vec3 lo, glm::vec3 hi) {
                 out.push_back({(lo + hi) * 0.5f, (hi - lo) * 0.5f});
-            });
+            }, collides);
         });
         vw->setGridOverride(c, g.get());
         voxFoundPhysGrids.push_back(std::move(g));
     }
+}
+
+namespace {
+constexpr const char* kVoxFoundSnapshotsMeta = "voxfound_snapshots_v1";
+
+int64_t unixTimeMsNow() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+nlohmann::json ivec3Json(const glm::ivec3& v) {
+    return nlohmann::json::array({v.x, v.y, v.z});
+}
+} // namespace
+
+bool VoxFoundWorld::voxFoundSnapshotsPersistLocked(std::string* error) {
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb()) {
+        if (error) *error = "no world storage (world.db) open";
+        return false;
+    }
+
+    nlohmann::json root = {{"version", 1}, {"palette", voxFoundPalette},
+                           {"snapshots", nlohmann::json::array()}};
+    for (const auto& [name, box] : voxFoundSnapshots) {
+        nlohmann::json runs = nlohmann::json::array();
+        for (size_t begin = 0; begin < box.mats.size();) {
+            size_t end = begin + 1;
+            while (end < box.mats.size() && box.mats[end] == box.mats[begin] &&
+                   end - begin < uint32_t(-1)) ++end;
+            runs.push_back({end - begin, box.mats[begin]});
+            begin = end;
+        }
+        const size_t solid = std::count_if(box.mats.begin(), box.mats.end(),
+                                           [](uint8_t m) { return m != 0; });
+        root["snapshots"].push_back({{"name", name}, {"lo", ivec3Json(box.lo)},
+                                      {"size", ivec3Json(box.size)},
+                                      {"created_at_ms", box.createdAtMs},
+                                      {"voxel_count", solid}, {"runs", std::move(runs)}});
+    }
+    if (!ws->setMeta(kVoxFoundSnapshotsMeta, root.dump())) {
+        if (error) *error = "world.db snapshot metadata write failed";
+        return false;
+    }
+    for (auto& [name, box] : voxFoundSnapshots) box.persistent = true;
+    return true;
+}
+
+void VoxFoundWorld::voxFoundSnapshotsLoad() {
+    std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+    voxFoundSnapshots.clear();
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb() || !ws->hasMeta(kVoxFoundSnapshotsMeta)) return;
+    try {
+        const nlohmann::json root = nlohmann::json::parse(ws->getMeta(kVoxFoundSnapshotsMeta));
+        if (root.value("version", 0) != 1 || !root.contains("snapshots") ||
+            !root["snapshots"].is_array()) throw std::runtime_error("unsupported snapshot registry");
+        const std::vector<std::string> savedPalette =
+            root.value("palette", std::vector<std::string>{"air"});
+        std::vector<uint8_t> remap(savedPalette.size(), 0);
+        for (size_t i = 1; i < savedPalette.size(); ++i) {
+            const int mapped = voxFoundMaterial(savedPalette[i], nullptr);
+            if (mapped >= 0 && mapped <= 255) remap[i] = uint8_t(mapped);
+        }
+        constexpr size_t kMaxVoxels = size_t(64) * 1024 * 1024;
+        for (const auto& entry : root["snapshots"]) {
+            const std::string name = entry.value("name", std::string());
+            if (name.empty() || !entry.contains("lo") || !entry.contains("size") ||
+                !entry["lo"].is_array() || entry["lo"].size() != 3 ||
+                !entry["size"].is_array() || entry["size"].size() != 3) continue;
+            VoxFoundBox box;
+            box.lo = {entry["lo"][0].get<int>(), entry["lo"][1].get<int>(), entry["lo"][2].get<int>()};
+            box.size = {entry["size"][0].get<int>(), entry["size"][1].get<int>(), entry["size"][2].get<int>()};
+            if (glm::any(glm::lessThanEqual(box.size, glm::ivec3(0)))) continue;
+            const int64_t volume64 = int64_t(box.size.x) * box.size.y * box.size.z;
+            if (volume64 <= 0 || uint64_t(volume64) > kMaxVoxels) continue;
+            box.mats.reserve(size_t(volume64));
+            for (const auto& run : entry.value("runs", nlohmann::json::array())) {
+                if (!run.is_array() || run.size() != 2) throw std::runtime_error("invalid snapshot run");
+                const size_t count = run[0].get<size_t>();
+                const size_t oldMat = run[1].get<size_t>();
+                if (count > size_t(volume64) - box.mats.size()) throw std::runtime_error("snapshot run overflow");
+                const uint8_t mat = oldMat < remap.size() ? remap[oldMat] : 0;
+                box.mats.insert(box.mats.end(), count, mat);
+            }
+            if (box.mats.size() != size_t(volume64)) throw std::runtime_error("snapshot volume mismatch");
+            box.createdAtMs = entry.value("created_at_ms", int64_t(0));
+            box.persistent = true;
+            voxFoundSnapshots.emplace(name, std::move(box));
+        }
+    } catch (const std::exception& ex) {
+        voxFoundSnapshots.clear();
+        LOG_WARN("VoxFound", std::string("snapshot registry not read: ") + ex.what());
+    }
+}
+
+bool VoxFoundWorld::voxFoundPatchesPersist(std::string* error) {
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb()) {
+        if (error) *error = "no world storage (world.db) open";
+        return false;
+    }
+    nlohmann::json entries = nlohmann::json::array();
+    for (const auto& [id, tx] : voxFoundPatches)
+        entries.push_back({{"id", id}, {"room", tx.room}, {"snapshot", tx.snapshot},
+                           {"lo", ivec3Json(tx.lo)}, {"hi", ivec3Json(tx.hi)}, {"state", tx.state},
+                           {"created_at_ms", tx.createdAtMs}, {"committed_at_ms", tx.committedAtMs}});
+    if (!ws->setMeta("voxfound_patch_transactions_v1",
+                     nlohmann::json({{"version", 1}, {"transactions", entries}}).dump())) {
+        if (error) *error = "world.db patch transaction metadata write failed";
+        return false;
+    }
+    return true;
+}
+
+void VoxFoundWorld::voxFoundPatchesLoad() {
+    voxFoundPatches.clear();
+    auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+    if (!ws || !ws->getDb() || !ws->hasMeta("voxfound_patch_transactions_v1")) return;
+    try {
+        const auto root = nlohmann::json::parse(ws->getMeta("voxfound_patch_transactions_v1"));
+        if (root.value("version", 0) != 1) throw std::runtime_error("unsupported patch transaction registry");
+        for (const auto& e : root.value("transactions", nlohmann::json::array())) {
+            VoxFoundPatchTransaction tx;
+            tx.id = e.value("id", std::string());
+            tx.room = e.value("room", std::string());
+            tx.snapshot = e.value("snapshot", std::string());
+            if (tx.id.empty() || tx.snapshot.empty() || !e.contains("lo") || !e.contains("hi") ||
+                e["lo"].size() != 3 || e["hi"].size() != 3) continue;
+            tx.lo = {e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>()};
+            tx.hi = {e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>()};
+            tx.state = e.value("state", std::string("open"));
+            tx.createdAtMs = e.value("created_at_ms", int64_t(0));
+            tx.committedAtMs = e.value("committed_at_ms", int64_t(0));
+            if (voxFoundSnapshots.count(tx.snapshot)) voxFoundPatches.emplace(tx.id, std::move(tx));
+        }
+    } catch (const std::exception& ex) {
+        voxFoundPatches.clear();
+        LOG_WARN("VoxFound", std::string("patch transaction registry not read: ") + ex.what());
+    }
+}
+
+bool VoxFoundWorld::voxFoundApiPatch(const std::string& action, const nlohmann::json& p,
+                                     nlohmann::json& response) {
+    using namespace Core::VoxFound;
+    if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
+    auto metadata = [&](const VoxFoundPatchTransaction& tx) {
+        size_t changed = 0, volume = 0;
+        {
+            std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+            const auto it = voxFoundSnapshots.find(tx.snapshot);
+            if (it != voxFoundSnapshots.end()) {
+                const VoxFoundBox& before = it->second;
+                volume = before.mats.size();
+                size_t i = 0;
+                for (int x = 0; x < before.size.x; ++x)
+                    for (int y = 0; y < before.size.y; ++y)
+                        for (int z = 0; z < before.size.z; ++z, ++i)
+                            changed += voxFoundEdit.voxelAt(before.lo + glm::ivec3(x, y, z)) != before.mats[i];
+            }
+        }
+        return nlohmann::json{{"id", tx.id}, {"room", tx.room}, {"snapshot", tx.snapshot},
+                              {"min", {{"x", tx.lo.x}, {"y", tx.lo.y}, {"z", tx.lo.z}}},
+                              {"max", {{"x", tx.hi.x}, {"y", tx.hi.y}, {"z", tx.hi.z}}},
+                              {"volume", volume}, {"changed_cell_count", changed}, {"state", tx.state},
+                              {"dirty", tx.state == "open" && changed != 0},
+                              {"created_at_ms", tx.createdAtMs}, {"committed_at_ms", tx.committedAtMs},
+                              {"persistent", true}, {"world", "voxfound"}};
+    };
+    if (action == "patch_begin") {
+        for (const auto& [id, tx] : voxFoundPatches)
+            if (tx.state == "open") {
+                response = {{"error", "A patch transaction is already open"}, {"active", metadata(tx)}};
+                return true;
+            }
+        const bool voxelUnits = p.value("units", std::string("voxel")) == "voxel";
+        const int scale = voxelUnits ? 1 : kVoxelsPerM;
+        glm::ivec3 a(p.value("x1", 0), p.value("y1", 0), p.value("z1", 0));
+        glm::ivec3 b(p.value("x2", 0), p.value("y2", 0), p.value("z2", 0));
+        glm::ivec3 lo = glm::min(a, b) * scale;
+        glm::ivec3 hi = glm::max(a, b) * scale + glm::ivec3(scale - 1);
+        if (glm::any(glm::lessThan(lo, voxFoundEdit.voxelLo())) ||
+            glm::any(glm::greaterThan(hi, voxFoundEdit.voxelHi()))) {
+            response = {{"error", "Patch bounds are outside the editable region"}, {"world", "voxfound"}};
+            return true;
+        }
+        // A patch commit writes whole storage chunks. Refuse to begin over a
+        // chunk that already has unrelated unsaved edits, otherwise committing
+        // this small room patch could silently persist adjacent work.
+        for (size_t ci : voxFoundEdit.chunksNear(lo, hi, 0)) {
+            const auto& chunk = voxFoundEdit.chunk(ci);
+            if (!chunk.edited) continue;
+            response = { {"error", "Patch bounds overlap a chunk with pre-existing unsaved edits; save or undo them first"},
+                         {"chunk", {chunk.chunk.x, chunk.chunk.y, chunk.chunk.z}},
+                         {"world", "voxfound"} };
+            return true;
+        }
+        const int64_t now = unixTimeMsNow();
+        std::string id = p.value("id", std::string());
+        if (id.empty()) id = "patch_" + std::to_string(now);
+        if (voxFoundPatches.count(id)) {
+            response = {{"error", "Patch transaction ID already exists"}, {"id", id}};
+            return true;
+        }
+        const std::string snapshot = "__patch_" + id + "_before";
+        nlohmann::json createParams = {{"name", snapshot}, {"units", "voxel"},
+                                       {"x1", lo.x}, {"y1", lo.y}, {"z1", lo.z},
+                                       {"x2", hi.x}, {"y2", hi.y}, {"z2", hi.z},
+                                       {"persistent", true}};
+        nlohmann::json created;
+        voxFoundApiRegion("create_snapshot", createParams, created);
+        if (created.contains("error")) { response = created; return true; }
+        VoxFoundPatchTransaction tx;
+        tx.id = id;
+        tx.room = p.value("room", p.value("room_id", std::string()));
+        tx.snapshot = snapshot;
+        tx.lo = lo;
+        tx.hi = hi;
+        tx.createdAtMs = now;
+        voxFoundPatches.emplace(id, tx);
+        std::string error;
+        if (!voxFoundPatchesPersist(&error)) {
+            voxFoundPatches.erase(id);
+            nlohmann::json ignored;
+            voxFoundApiRegion("delete_snapshot", {{"name", snapshot}}, ignored);
+            response = {{"error", error}, {"id", id}};
+            return true;
+        }
+        response = metadata(tx);
+        response["success"] = true;
+        response["preview_saved"] = false;
+        return true;
+    }
+
+    const std::string id = p.value("id", std::string());
+    if (action == "patch_list") {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& [key, tx] : voxFoundPatches) arr.push_back(metadata(tx));
+        response = {{"transactions", std::move(arr)}, {"count", voxFoundPatches.size()},
+                    {"world", "voxfound"}};
+        return true;
+    }
+    auto it = voxFoundPatches.find(id);
+    if (it == voxFoundPatches.end()) {
+        response = {{"error", "Patch transaction not found"}, {"id", id}, {"world", "voxfound"}};
+        return true;
+    }
+    VoxFoundPatchTransaction& tx = it->second;
+    if (action == "patch_status") { response = metadata(tx); return true; }
+    if (action == "patch_rollback" && (tx.state == "open" || tx.state == "committed")) {
+        const bool undoingCommitted = tx.state == "committed";
+        nlohmann::json restored;
+        voxFoundApiRegion("restore_snapshot", {{"name", tx.snapshot}}, restored);
+        if (restored.contains("error")) { response = restored; return true; }
+        size_t saved = 0, bytes = 0;
+        if (undoingCommitted) {
+            auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+            if (!ws || !ws->getDb()) {
+                response = {{"error", "no world storage (world.db) open; committed rollback remains unsaved"}};
+                return true;
+            }
+            for (size_t ci : voxFoundEdit.chunksNear(tx.lo, tx.hi, 0)) {
+                const auto& chunk = voxFoundEdit.chunk(ci);
+                if (!chunk.edited) continue;
+                std::string saveError;
+                const auto blob = encodeEditLayer(chunk.store, voxFoundEditLayerBase(chunk), voxFoundPalette,
+                                                 &saveError);   // §3.1: the edit layer, as every save
+                if (blob.empty() || !ws->saveVoxFoundBlob(chunk.chunk, blob)) {
+                    response = {{"error", saveError.empty() ? "world.db rollback write failed" : saveError},
+                                {"chunk", {chunk.chunk.x, chunk.chunk.y, chunk.chunk.z}}};
+                    return true;
+                }
+                voxFoundEdit.markChunkSaved(ci);
+                ++saved;
+                bytes += blob.size();
+            }
+        }
+        tx.state = "rolled_back";
+        tx.committedAtMs = unixTimeMsNow();
+        std::string error;
+        if (!voxFoundPatchesPersist(&error)) { response = {{"error", error}}; return true; }
+        response = metadata(tx);
+        response["success"] = true;
+        response["restore"] = std::move(restored);
+        response["saved_chunks"] = saved;
+        response["saved_bytes"] = bytes;
+        response["durable"] = undoingCommitted;
+        return true;
+    }
+    if (tx.state != "open") {
+        response = {{"error", "Patch transaction is not open"}, {"transaction", metadata(tx)}};
+        return true;
+    }
+    if (action == "patch_apply") {
+        if (!p.contains("voxels") || !p["voxels"].is_array()) {
+            response = {{"error", "patch_apply requires a voxels array"}, {"id", id}};
+            return true;
+        }
+        std::vector<std::pair<glm::ivec3, uint8_t>> cells;
+        cells.reserve(p["voxels"].size());
+        for (const auto& v : p["voxels"]) {
+            glm::ivec3 q(v.value("x", 0), v.value("y", 0), v.value("z", 0));
+            if (glm::any(glm::lessThan(q, tx.lo)) || glm::any(glm::greaterThan(q, tx.hi))) {
+                response = {{"error", "Patch edit falls outside transaction bounds"},
+                            {"voxel", {q.x, q.y, q.z}}, {"transaction", metadata(tx)}};
+                return true;
+            }
+            std::string err;
+            const int m = voxFoundMaterial(v.value("material", std::string("air")), &err);
+            if (m < 0) { response = {{"error", err}, {"voxel", {q.x, q.y, q.z}}}; return true; }
+            cells.push_back({q, uint8_t(m)});
+        }
+        response = voxFoundPaintCells("patch_preview:" + id, cells);
+        response["transaction"] = metadata(tx);
+        response["success"] = response.value("error", std::string()).empty();
+        response["preview_saved"] = false;
+        return true;
+    }
+    if (action == "patch_commit") {
+        auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+        if (!ws || !ws->getDb()) { response = {{"error", "no world storage (world.db) open"}}; return true; }
+        size_t saved = 0, bytes = 0;
+        for (size_t ci : voxFoundEdit.chunksNear(tx.lo, tx.hi, 0)) {
+            const auto& chunk = voxFoundEdit.chunk(ci);
+            if (!chunk.edited) continue;
+            std::string error;
+            const auto blob = encodeEditLayer(chunk.store, voxFoundEditLayerBase(chunk), voxFoundPalette,
+                                             &error);   // §3.1: the edit layer, as every save
+            if (blob.empty() || !ws->saveVoxFoundBlob(chunk.chunk, blob)) {
+                response = {{"error", error.empty() ? "world.db patch write failed" : error},
+                            {"chunk", {chunk.chunk.x, chunk.chunk.y, chunk.chunk.z}}};
+                return true;
+            }
+            voxFoundEdit.markChunkSaved(ci);
+            ++saved;
+            bytes += blob.size();
+        }
+        tx.state = "committed";
+        tx.committedAtMs = unixTimeMsNow();
+        std::string error;
+        if (!voxFoundPatchesPersist(&error)) { response = {{"error", error}}; return true; }
+        response = metadata(tx);
+        response["success"] = true;
+        response["saved_chunks"] = saved;
+        response["saved_bytes"] = bytes;
+        response["rollback_snapshot_retained"] = true;
+        return true;
+    }
+    return false;
 }
 
 // F7.6c (docs/VoxelFoundationPlan.md section 7 step 6, section 12): the voxel API on the switched world. The JSON keeps
@@ -2770,6 +3430,52 @@ void VoxFoundWorld::voxFoundPhysSwitch(bool on) {
 // cube (512 voxels) or, in voxel units, one voxel.
 bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann::json& p, nlohmann::json& response) {
     if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
+    if (action == "list_snapshots") {
+        std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& [name, box] : voxFoundSnapshots) {
+            const glm::ivec3 hi = box.lo + box.size - glm::ivec3(1);
+            const size_t solid = std::count_if(box.mats.begin(), box.mats.end(),
+                                               [](uint8_t m) { return m != 0; });
+            arr.push_back({{"name", name}, {"world", "voxfound"},
+                           {"min", {{"x", box.lo.x}, {"y", box.lo.y}, {"z", box.lo.z}}},
+                           {"max", {{"x", hi.x}, {"y", hi.y}, {"z", hi.z}}},
+                           {"size", {{"x", box.size.x}, {"y", box.size.y}, {"z", box.size.z}}},
+                           {"volume", box.mats.size()}, {"voxel_count", solid},
+                           {"created_at_ms", box.createdAtMs}, {"persistent", box.persistent}});
+        }
+        response = {{"snapshots", std::move(arr)}, {"count", voxFoundSnapshots.size()},
+                    {"world", "voxfound"}, {"authoritative", true}};
+        return true;
+    }
+    if (action == "delete_snapshot") {
+        const std::string name = p.value("name", std::string());
+        if (name.empty()) { response = {{"error", "Missing 'name'"}, {"world", "voxfound"}}; return true; }
+        for (const auto& [patchId, tx] : voxFoundPatches)
+            if (tx.snapshot == name && (tx.state == "open" || tx.state == "committed")) {
+                response = {{"success", false}, {"name", name},
+                            {"error", "Snapshot is the protected rollback point for patch transaction " + patchId},
+                            {"patch_id", patchId}, {"world", "voxfound"}};
+                return true;
+            }
+        std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+        const auto it = voxFoundSnapshots.find(name);
+        if (it == voxFoundSnapshots.end()) {
+            response = {{"success", false}, {"name", name}, {"error", "Snapshot not found"},
+                        {"world", "voxfound"}};
+            return true;
+        }
+        VoxFoundBox removed = std::move(it->second);
+        voxFoundSnapshots.erase(it);
+        std::string error;
+        if (removed.persistent && !voxFoundSnapshotsPersistLocked(&error)) {
+            voxFoundSnapshots.emplace(name, std::move(removed));
+            response = {{"success", false}, {"name", name}, {"error", error}, {"world", "voxfound"}};
+            return true;
+        }
+        response = {{"success", true}, {"name", name}, {"world", "voxfound"}, {"persistent", true}};
+        return true;
+    }
     const bool vu = p.value("units", std::string("cube")) == "voxel";
     const int k = vu ? 1 : 8;
     auto boxOf = [&](const char* a1, const char* a2) {
@@ -2829,6 +3535,7 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
         const auto [lo, size] = boxOf("1", "2");
         if (tooBig(size)) { response = {{"error", "Region too large"}, {"world", "voxfound"}}; return true; }
         VoxFoundBox bx = capture(lo, size);
+        int64_t createdAtMs = 0;
         size_t solid = 0;
         for (uint8_t m : bx.mats) solid += m != 0;
         if (action == "copy_region") {
@@ -2837,10 +3544,39 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
         } else {
             const std::string name = p.value("name", std::string());
             if (name.empty()) { response = {{"error", "Missing 'name'"}, {"world", "voxfound"}}; return true; }
+            createdAtMs = unixTimeMsNow();
+            bx.createdAtMs = createdAtMs;
+            const bool requirePersistent = p.value("persistent", true);
+            std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+            if (voxFoundSnapshots.count(name) && !p.value("replace", false)) {
+                response = {{"error", "Snapshot name already exists"}, {"name", name}, {"world", "voxfound"}};
+                return true;
+            }
+            auto previous = voxFoundSnapshots.find(name);
+            const bool hadPrevious = previous != voxFoundSnapshots.end();
+            VoxFoundBox old;
+            if (hadPrevious) old = std::move(previous->second);
             voxFoundSnapshots[name] = std::move(bx);
+            std::string persistError;
+            if (requirePersistent && !voxFoundSnapshotsPersistLocked(&persistError)) {
+                voxFoundSnapshots.erase(name);
+                if (hadPrevious) voxFoundSnapshots.emplace(name, std::move(old));
+                response = {{"error", persistError}, {"name", name}, {"world", "voxfound"},
+                            {"persistent", false}};
+                return true;
+            }
+            if (!requirePersistent) voxFoundSnapshots[name].persistent = false;
         }
         response = {{"success", true}, {"world", "voxfound"}, {"voxel_count", solid},
+                    {"volume", size_t(size.x) * size.y * size.z},
+                    {"min", {{"x", lo.x}, {"y", lo.y}, {"z", lo.z}}},
+                    {"max", {{"x", lo.x + size.x - 1}, {"y", lo.y + size.y - 1}, {"z", lo.z + size.z - 1}}},
                     {"size_voxels", {size.x, size.y, size.z}}, {"units", vu ? "voxel" : "cube"}};
+        if (action == "create_snapshot") {
+            response["name"] = p.value("name", std::string());
+            response["created_at_ms"] = createdAtMs;
+            response["persistent"] = p.value("persistent", true);
+        }
         return true;
     } else if (action == "paste_region") {
         if (!voxFoundClipSet) { response = {{"error", "Clipboard is empty  --  use copy_region first"}, {"world", "voxfound"}}; return true; }
@@ -2865,9 +3601,13 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
         extra = {{"moved_voxels", std::count_if(src.mats.begin(), src.mats.end(), [](uint8_t v) { return v != 0; })}};
     } else if (action == "restore_snapshot") {
         const std::string name = p.value("name", std::string());
-        auto it = voxFoundSnapshots.find(name);
-        if (it == voxFoundSnapshots.end()) { response = {{"error", "Snapshot not found"}, {"name", name}, {"world", "voxfound"}}; return true; }
-        const VoxFoundBox& bx = it->second;
+        VoxFoundBox bx;
+        {
+            std::lock_guard<std::mutex> lock(voxFoundSnapshotsMutex);
+            auto it = voxFoundSnapshots.find(name);
+            if (it == voxFoundSnapshots.end()) { response = {{"error", "Snapshot not found"}, {"name", name}, {"world", "voxfound"}}; return true; }
+            bx = it->second;
+        }
         size_t i = 0;
         for (int x = 0; x < bx.size.x; ++x)
             for (int y = 0; y < bx.size.y; ++y)
@@ -2888,7 +3628,12 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
 
 bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::json& p, nlohmann::json& response) {
     if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
-    if (action == "spawn_template") {   // game.json "template" structures (GameDefinitionLoader)
+    // Static game-definition templates use this same bridge as the public
+    // switched-world edit actions. Do not let an unknown action fall through
+    // to the fill-region decoder: with no x1..z2 fields that becomes a
+    // successful one-cell edit at the origin and falsely reports the template
+    // as placed while rendering/collision remain empty.
+    if (action == "spawn_template") {
         try {
             response = voxFoundSpawnTemplate(p);
         } catch (const std::exception& e) {
@@ -2910,7 +3655,7 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         const glm::vec3 s(p.value("sx", 0), p.value("sy", 0), p.value("sz", 0));
         const glm::ivec3 v = at * 8 + glm::ivec3(glm::floor((s + 0.5f) * 8.0f / 3.0f));
         ej = {{"brush", {{"at", {v.x, v.y, v.z}}, {"size", 2}}}, {"material", material}};
-    } else {   // fill_region / clear_region
+    } else if (action == "fill_region" || action == "clear_region") {
         const glm::ivec3 a(p.value("x1", 0), p.value("y1", 0), p.value("z1", 0));
         const glm::ivec3 b(p.value("x2", 0), p.value("y2", 0), p.value("z2", 0));
         glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b);
@@ -2921,6 +3666,8 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
             if (p.value("hollow", false)) ej["hollow"] = vu ? 1 : 8;
             if (!p.value("replace", false)) ej["only_air"] = true;
         }
+    } else {
+        return false;
     }
     nlohmann::json r;
     try {
@@ -2965,6 +3712,14 @@ nlohmann::json VoxFoundWorld::voxFoundQuery(int x, int y, int z) const {
         const std::string name = best < voxFoundPalette.size() ? voxFoundPalette[best] : std::string();
         r["material"] = name;
         vf["material"] = name;
+        // TreeSystemPlan phase 4 (rig read-back): every material's voxel count in the cube, not only the majority --
+        // a cube holding trunk AND ground read as one of them, hiding plant voxels from the rigs
+        nlohmann::json mats = nlohmann::json::object();
+        for (size_t m = 1; m < count.size(); ++m)
+            if (count[m] && m < voxFoundPalette.size()) mats[voxFoundPalette[m]] = count[m];
+        vf["materials"] = mats;
+        // (audit 2026-12-07: generator-only counts are NOT served here -- this runs on the HTTP thread and the edit
+        // layer's base is reassigned on the main thread; voxfound_preview {"count_box"} serves them race-free)
     }
     r["voxfound"] = vf;
     return r;
@@ -2981,8 +3736,686 @@ void VoxFoundWorld::voxFoundAssemble(const std::vector<uint16_t>& leafTex, const
     voxFoundEdit.assemble(voxFoundPreview, leafTex, changed);
 }
 
+void VoxFoundWorld::voxFoundFloraLightsSet(const std::vector<Core::VoxFound::FloraStampStats::PlantLight>& lights,
+                                           bool clearFirst) {
+    if (clearFirst) voxFoundFloraLights.clear();
+    for (const auto& l : lights) voxFoundFloraLights[{l.ownerChunk.x, l.ownerChunk.y, l.ownerChunk.z}].push_back(l);
+    ++voxFoundFloraLightsRev;
+}
+
+void VoxFoundWorld::voxFoundFloraReset() {
+    voxFoundRegenCancel();   // joins: a re-stamp of the last world never lands in the next
+    voxFoundRegenHeld = false;   // audit 6 S5
+    voxFoundHeld.clear();
+    voxFoundFloraAppliedKey = 0;
+    voxFoundAppliedG = 0;
+    voxFoundAppliedRecords.reset();
+    voxFoundAppliedStand.clear();
+    voxFoundGrowthLoaded = false;
+    voxFoundGrowth = Core::VoxFound::FloraGrowthClock{};
+    voxFoundFloraRecords = Core::VoxFound::FloraRecordIndex{};
+    voxFoundFloraRecordsSnapshot.reset();
+    voxFoundFloraRecipe = WorldRecipe{};
+    voxFoundFloraRecipeLoaded = false;
+    voxFoundFloraWorld = nullptr;
+    voxFoundFloraDirty.clear();
+    voxFoundFloraRecipeDirty = false;
+}
+
+void VoxFoundWorld::voxFoundFloraSave(WorldStorage* ws) {
+    if (!ws || !voxFoundGrowthLoaded) return;
+    ws->setMeta("flora_growth", voxFoundGrowth.toJson());   // §3.4
+    for (const auto& k : voxFoundFloraDirty) {               // §3.3: the records the API changed since the last save
+        if (const auto* r = voxFoundFloraRecords.find(k)) ws->saveFloraRecord(k.placed ? 1 : 0, k.a, k.b, k.c, r->toJson().dump());
+        else ws->deleteFloraRecord(k.placed ? 1 : 0, k.a, k.b, k.c);
+    }
+    voxFoundFloraDirty.clear();
+    if (voxFoundFloraRecipeDirty && voxFoundFloraRecipeLoaded) {
+        // audit 3 #3: merge the flora fields into the recipe AS STORED NOW (another writer -- worldforge apply -- may
+        // have changed other fields since this world loaded); never write back a stale whole copy
+        WorldRecipe cur = ws->hasMeta("recipe") ? WorldRecipe::fromJson(ws->getMeta("recipe")) : voxFoundFloraRecipe;
+        cur.floraStandAgeOverrides = voxFoundFloraRecipe.floraStandAgeOverrides;
+        cur.floraGrowthMode = voxFoundFloraRecipe.floraGrowthMode;
+        cur.floraYearsPerDay = voxFoundFloraRecipe.floraYearsPerDay;
+        cur.floraMaxDaysPerStep = voxFoundFloraRecipe.floraMaxDaysPerStep;
+        ws->setMeta("recipe", cur.toJson());
+        voxFoundFloraRecipeDirty = false;
+    }
+}
+
+nlohmann::json VoxFoundWorld::voxFoundFloraChopRecord(const glm::vec3& contact, float bandY, const glm::vec3& toward,
+                                                      double fraction, bool felled) {
+    // the plant the contact belongs to (the flora API's "at (x, z)": the nearest stem within 2 m); its stem ground
+    const nlohmann::json st = handleFloraApi("state", {{"x", contact.x}, {"z", contact.z}, {"woody", true}, {"radius", 6.0}});
+    if (st.contains("error")) return {{"recorded", false}, {"reason", st["error"]}};
+    const int sx = st.value("x", 0), sz = st.value("z", 0);
+    const double ground = voxFoundRegionGen ? double(Core::VoxFound::floraStemGroundVoxelY(*voxFoundRegionGen, sx, sz)) /
+                                                  Core::VoxFound::kVoxelsPerM
+                                            : 0.0;
+    nlohmann::json q = {{"x", sx + 0.5}, {"z", sz + 0.5}, {"woody", true}, {"radius", 0.75}, {"cause", "chop"},
+                        {"height", std::max(0.0, double(bandY) - ground)}};
+    if (felled) q["kind"] = "fell";
+    else {
+        q["kind"] = "notch";
+        q["notch_fraction"] = fraction;
+        q["dir"] = std::atan2(double(toward.z), double(toward.x));
+    }
+    nlohmann::json out = handleFloraApi("damage", q);
+    out["recorded"] = !out.contains("error");
+    return out;
+}
+
+nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nlohmann::json& params) {
+    using namespace Core::VoxFound;
+    if (!voxFoundRegionGen) return {{"error", "flora api: no streaming VoxFound world (load a region with editable:true)"}};
+    auto* ws = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+    FloraApiContext c;
+    c.gen = voxFoundRegionGen.get();
+    c.records = &voxFoundFloraRecords;
+    c.growth = &voxFoundGrowth;
+    c.recipe = voxFoundFloraRecipeLoaded ? &voxFoundFloraRecipe : nullptr;
+    // audit 3 #8: the API marks what it changed; handleVoxFoundSave writes it with the voxels (a quit without saving
+    // loses a chop's record exactly as it loses the chop's voxels)
+    (void)ws;
+    c.saveRecord = [this](const FloraRecord& r) { voxFoundFloraDirty.insert(r.key); };
+    c.saveRecipe = [this](const WorldRecipe& rec) {
+        voxFoundFloraRecipeDirty = true;
+        // phase 4: a stand-age change re-stamps (growth-param changes do not: the same G shows the same world)
+        auto same = [](const auto& a, const auto& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[i].x0 != b[i].x0 || a[i].z0 != b[i].z0 || a[i].x1 != b[i].x1 || a[i].z1 != b[i].z1 ||
+                    a[i].minYears != b[i].minYears || a[i].maxYears != b[i].maxYears) return false;
+            return true;
+        };
+        if (!same(rec.floraStandAgeOverrides, voxFoundAppliedStand)) ++voxFoundFloraStandRev;
+    };
+    c.saveGrowth = [] {};   // G is written by every save
+    c.recordsChanged = [this] {   // every later stream job copies the region generator: it now holds the new snapshot
+        voxFoundFloraRecordsSnapshot = std::make_shared<const FloraRecordIndex>(voxFoundFloraRecords);
+    };
+    nlohmann::json out = floraApi(c, action, params);
+    // phase 4: the re-stamp's state on every flora response (rigs read it instead of the log): pending = the resident
+    // chunks do not show today's G / records yet
+    if (out.is_object() && !out.contains("error")) {
+        // live run 2026-12-07: plants HELD by a character (retried every 3 s) are pending too
+        out["restamp_pending"] = voxFoundFloraKey() != voxFoundFloraAppliedKey || voxFoundRegenJob != nullptr ||
+                                 voxFoundRegenSnapping != nullptr || voxFoundRegenHeld;
+        out["restamp_held"] = voxFoundHeld.size();
+        out["restamp_waiting"] = voxFoundRegenJob && voxFoundRegenJob->waiting;   // blocked by a character (§3.4)
+        out["restamp_last"] = voxFoundRegenLast;
+    }
+    return out;
+}
+
+const Core::VoxFound::BlockStore* VoxFoundWorld::voxFoundEditLayerBase(const Core::VoxFound::RegionEdit::Chunk& c) const {
+    // §3.1 (3.3): the edit layer applies to forge-v2 worlds (plants change with time); pool-v1 keeps full snapshots
+    return (voxFoundRegionGen && voxFoundRegionGen->floraForgeV2()) ? c.base.get() : nullptr;
+}
+
+void VoxFoundWorld::voxFoundGrowthLoad(const WorldRecipe* recipe) {
+    Core::VoxFound::FloraGrowthParams p;
+    if (recipe) {
+        p.mode = recipe->floraGrowthMode;
+        p.yearsPerDay = recipe->floraYearsPerDay;
+        p.maxDaysPerStep = recipe->floraMaxDaysPerStep;
+    }
+    auto* wsKey = chunkManager ? chunkManager->getWorldStorage() : nullptr;
+    if (voxFoundGrowthLoaded && wsKey != voxFoundFloraWorld) voxFoundFloraReset();   // audit 3 #1: another world's state
+    if (!voxFoundGrowthLoaded) {   // once per world: G and the day mark from world_meta (absent = a new world, G = 0)
+        auto* ws = wsKey;
+        voxFoundFloraWorld = wsKey;
+        if (ws && ws->hasMeta("flora_growth") && !voxFoundGrowth.fromJson(ws->getMeta("flora_growth")))
+            LOG_WARN("VoxFound", "flora_growth unreadable -- G starts at 0 (the stored value is kept until a save)");
+        // §3.3: the plant records; a malformed row is skipped and reported (never silently reinterpreted)
+        voxFoundFloraRecords = Core::VoxFound::FloraRecordIndex{};
+        if (ws) {
+            size_t bad = 0;
+            for (const auto& row : ws->loadFloraRecords()) {
+                Core::VoxFound::FloraRecord rec;
+                const auto j = nlohmann::json::parse(row, nullptr, false);
+                if (!j.is_discarded() && Core::VoxFound::FloraRecord::fromJson(j, rec)) voxFoundFloraRecords.upsert(rec);
+                else ++bad;
+            }
+            if (bad) LOG_WARN_FMT("VoxFound", "flora_plants: " << bad << " unreadable record rows skipped");
+        }
+        voxFoundFloraRecordsSnapshot = std::make_shared<const Core::VoxFound::FloraRecordIndex>(voxFoundFloraRecords);
+        voxFoundGrowthLoaded = true;
+    }
+    voxFoundGrowth.setParams(p);
+}
+
+void VoxFoundWorld::voxFoundGrowthTick() {
+    if (!voxFoundGrowthLoaded || !renderCoordinator) return;
+    const auto s = voxFoundGrowth.observeDay(renderCoordinator->getDayNightCycle().getDayNumber());
+    if (s.daysClamped > 0)
+        LOG_WARN_FMT("VoxFound", "flora growth: a jump of " << (s.daysCounted + s.daysClamped) << " days counted "
+                     << s.daysCounted << " (maxDaysPerStep)");
+    if (s.changed && voxFoundRegionGen) voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
+}
+
+void VoxFoundWorld::voxFoundRegenCancel() {
+    voxFoundRegenSnapping.reset();   // phase 4 budget: a snapshot in progress (no worker yet)
+    if (!voxFoundRegenJob) return;
+    voxFoundRegenJob.reset();   // joins
+    voxFoundEdit.endGenerated();
+}
+
+void VoxFoundWorld::voxFoundRegenTick() {
+    using namespace Core::VoxFound;
+    auto msSince = [](auto t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); };
+    const int N = kChunkM * kVoxelsPerM;
+    if (voxFoundRegenJob) {
+        VoxFoundRegenJob& job = *voxFoundRegenJob;
+        if (!job.done) return;
+        if (job.worker.joinable()) job.worker.join();
+        // audit 5 B1: a job WAITING on a character is superseded by a newer G / records / stand state (cancelled; the
+        // next re-stamp starts from the unchanged applied state)
+        if (job.waiting && voxFoundFloraKey() != job.key) {
+            LOG_INFO("VoxFound", "flora re-stamp superseded while it waited on a character");
+            voxFoundRegenCancel();
+            return;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        auto finish = [&](const std::string& how, size_t swapped, size_t voxels, size_t keptN = 0) {
+            if (job.error.empty()) {   // the lights of the new state (stable ids per plant)
+                for (size_t k = 0; k < job.chunks.size(); ++k) {
+                    if (voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
+                    const glm::ivec3 c = job.chunks[k];
+                    voxFoundFloraLights[{c.x, c.y, c.z}] = std::move(job.lights[k]);
+                }
+                ++voxFoundFloraLightsRev;
+                voxFoundAppliedG = job.g;
+                voxFoundAppliedRecords = job.records;
+                voxFoundAppliedStand = job.stand;
+            } else {
+                LOG_ERROR("VoxFound", "flora re-stamp failed: " + job.error);
+            }
+            voxFoundFloraAppliedKey = job.key;   // audit 4 #4: a failed key is not retried
+            if (job.error.empty()) voxFoundHeld = std::move(job.heldOut);   // audit 6 B2: what held plants show
+            if (job.error.empty() && job.heldPlants > 0) {   // 4.9: held plants land on a later try
+                voxFoundRegenHeld = true;
+                voxFoundRegenRetryAt = std::chrono::steady_clock::now() + std::chrono::seconds(3);   // ENGINEERING CHOICE
+            }
+            job.swapMs = msSince(t0);
+            voxFoundRegenLast = {{"key", job.key}, {"mode", how}, {"chunks", job.chunks.size()}, {"swapped", swapped},
+                                 {"voxels_changed", voxels}, {"edits_kept", keptN}, {"gen_ms", job.genMs},
+                                 {"pass1_ms", job.pass1Ms}, {"snapshot_ms", job.snapMs},
+                                 {"snapshot_frames", job.snapFrames},
+                                 {"swap_ms", job.swapMs}, {"max_frame_ms", std::max(job.snapMs, job.swapMs)},
+                                 {"frame_breakdown_ms", {{"snap_generator_copy", job.snapGenMs},
+                                                         {"snap_stores", job.snapStoreMs},
+                                                         {"swap_chunks_and_history", job.swapChunksMs},
+                                                         {"swap_chunk_moves", job.swapMoveMs},
+                                                         {"swap_history", job.swapHistoryMs},
+                                                         {"swap_forget_resident", job.swapForgetMs},
+                                                         {"swap_lod_grass_water_mark", job.swapMarkMs},
+                                                         {"swap_occupancy", job.swapOccMs},
+                                                         {"swap_assemble", job.swapAssembleMs}}},
+                                 {"deferrals", job.deferrals}, {"defer_wait_frames", job.deferWaitFrames},
+                                 {"held_plants", job.heldPlants}, {"restarts", voxFoundRegenRestarts},
+                                 {"characters", [&] {   // the character boxes the job saw (metres) -- the deferral's input
+                                      nlohmann::json a = nlohmann::json::array();
+                                      for (const auto& [lo, hi] : job.chars)
+                                          a.push_back({lo.x / 8.0, lo.y / 8.0, lo.z / 8.0, hi.x / 8.0, hi.y / 8.0, hi.z / 8.0});
+                                      return a;
+                                  }()},
+                                 {"error", job.error}};
+            LOG_INFO("VoxFound", "flora re-stamp: " + voxFoundRegenLast.dump());
+            voxFoundRegenJob.reset();
+        };
+        if (!job.error.empty()) { finish("error", 0, 0); return; }
+        // the swap set: the chunks the worker rebuilt whole (changed chunks + their 6 neighbours)
+        size_t voxels = 0, kept = 0;
+        std::vector<size_t> swapK;
+        for (size_t k = 0; k < job.chunks.size(); ++k) {
+            voxels += job.changes[k].size();
+            kept += job.keptPlayer[k];
+            if (job.meshed[k]) swapK.push_back(k);
+        }
+        // §3.4 solid-only deferral: a changed SOLID voxel inside a character waits (passable matter never does)
+        if (characterBoxes) {
+            std::vector<std::pair<glm::ivec3, glm::ivec3>> chars;
+            for (const auto& [mn, mx] : characterBoxes())
+                chars.push_back({glm::ivec3(glm::floor(mn * float(kVoxelsPerM))), glm::ivec3(glm::floor(mx * float(kVoxelsPerM)))});
+            const std::vector<uint8_t>* collides = voxFoundCollidesNow();
+            bool blocked = false;
+            for (size_t k = 0; k < job.chunks.size() && !blocked && !chars.empty(); ++k) {
+                const glm::ivec3 lo = job.chunks[k] * N, hi = lo + (N - 1);
+                bool touches = false;
+                for (const auto& [a, b] : chars)
+                    touches |= glm::all(glm::lessThanEqual(a, hi)) && glm::all(glm::greaterThanEqual(b, lo));
+                if (!touches) continue;
+                for (const auto& w : job.changes[k]) {
+                    if (!w.to || (collides && w.to < collides->size() && !(*collides)[w.to])) continue;   // air / passable
+                    for (const auto& [a, b] : chars)
+                        if (glm::all(glm::greaterThanEqual(w.p, a)) && glm::all(glm::lessThanEqual(w.p, b))) { blocked = true; break; }
+                    if (blocked) break;
+                }
+            }
+            if (blocked) { ++job.deferrals; ++job.deferWaitFrames; job.waiting = true; return; }
+            job.waiting = false;
+        }
+        // audit 6 B1/S2/S3/S4: the world moved under the job -- a swap-set chunk (or a neighbour whose border it reads,
+        // since an edit next door renews the revision) changed, or the region was re-boxed: its snapshot is stale.
+        // The job is DISCARDED and restarts (never the unbounded incremental path on the main thread); the applied
+        // state is unchanged, so the restart diffs from what is shown.
+        // audit 7 #1: a stream shift alone does NOT discard the job -- kept chunks keep their revisions (the swap goes by
+        // coordinate), entering chunks were generated at the new state. Stale = a chunk the job snapshotted whose
+        // revision moved, or a neighbour the job did NOT snapshot that holds player voxels (its edits are missing from
+        // the margin). audit 7 #7: a coordinate map, not a linear search per neighbour.
+        std::map<std::tuple<int, int, int>, size_t> jobAt;
+        for (size_t q = 0; q < job.chunks.size(); ++q) jobAt[{job.chunks[q].x, job.chunks[q].y, job.chunks[q].z}] = q;
+        bool stale = false;
+        for (size_t k = 0; k < job.chunks.size() && !stale; ++k) {
+            if (!job.meshed[k]) continue;
+            for (int dx = -1; dx <= 1 && !stale; ++dx)
+                for (int dy = -1; dy <= 1 && !stale; ++dy)
+                    for (int dz = -1; dz <= 1 && !stale; ++dz) {
+                        const glm::ivec3 c = job.chunks[k] + glm::ivec3(dx, dy, dz);
+                        const int i = voxFoundEdit.indexOf(c);
+                        if (i < 0) continue;
+                        const auto& ch = voxFoundEdit.chunk(size_t(i));
+                        auto it = jobAt.find({c.x, c.y, c.z});
+                        stale |= it == jobAt.end() ? (ch.base != nullptr) : ch.revision != job.snaps[it->second].revision;
+                    }
+        }
+        if (stale) {
+            ++voxFoundRegenRestarts;
+            LOG_INFO("VoxFound", "flora re-stamp discarded: the world changed under it (restart " +
+                                 std::to_string(voxFoundRegenRestarts) + ")");
+            voxFoundRegenJob.reset();   // the next tick starts again (the applied key did not move)
+            voxFoundRegenNotBefore = std::chrono::steady_clock::now() + std::chrono::seconds(5);   // ENGINEERING CHOICE
+            return;
+        }
+        std::vector<size_t> idx;
+        RegionEdit::Stats lod;
+        const auto tSwap = std::chrono::steady_clock::now();
+        std::vector<RegionEdit::Chunk> replaced;   // phase 4 budget: freed off the main thread below
+        replaced.reserve(job.chunks.size());
+        {
+            for (size_t k = 0; k < job.chunks.size(); ++k) {
+                if (!job.meshed[k]) continue;
+                const int i = voxFoundEdit.indexOf(job.chunks[k]);
+                if (i < 0) continue;
+                auto tp = std::chrono::steady_clock::now();
+                replaced.emplace_back();
+                voxFoundEdit.swapChunk(size_t(i), std::move(job.built[k]), job.newBases[k], &replaced.back());
+                job.swapMoveMs += msSince(tp);
+                tp = std::chrono::steady_clock::now();
+                voxFoundHistory.regeneratedBatch(job.changes[k]);   // audit 4 #5
+                job.swapHistoryMs += msSince(tp);
+                idx.push_back(size_t(i));
+                tp = std::chrono::steady_clock::now();
+                if (voxFoundBuilder) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(size_t(i)));
+                job.swapForgetMs += msSince(tp);
+                // audit 2026-12-08 (Rig B run 2: a one-plant re-stamp cost a 17 ms water re-sample): the box handed to the
+                // water spans / grass / coarse levels is the bounds of the voxels that CHANGED, not the swapped chunks
+                // (whole 32 m chunks + their neighbours) -- a neighbour rebuilt only for its border adds nothing
+                for (const auto& w : job.changes[k]) {
+                    lod.boxLo = glm::min(lod.boxLo, w.p);
+                    lod.boxHi = glm::max(lod.boxHi, w.p);
+                }
+            }
+            const auto tm = std::chrono::steady_clock::now();
+            if (!idx.empty()) voxFoundLodMark(lod);   // F7.6d: the coarse levels of the swapped chunks
+            job.swapMarkMs = msSince(tm);
+        }
+        if (voxFoundChunkFree.valid()) voxFoundChunkFree.wait();   // the last swap's (long done)
+        voxFoundChunkFree = std::async(std::launch::async, [r = std::move(replaced)]() mutable { r.clear(); });
+        job.swapChunksMs = msSince(tSwap);
+        if (!idx.empty()) {
+            std::sort(idx.begin(), idx.end());
+            idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+            const auto tOcc = std::chrono::steady_clock::now();
+            voxFoundOccBump(idx);                       // F7.6a: the switched light occupancy repacks them
+            // audit 2026-12-08: drop entries of chunks that left the region before the renderer took them (bounded memory)
+            for (auto it = voxFoundOccReady.begin(); it != voxFoundOccReady.end();) {
+                const auto& [x, y, z] = it->first;
+                it = voxFoundEdit.indexOf(glm::ivec3(x, y, z)) < 0 ? voxFoundOccReady.erase(it) : std::next(it);
+            }
+            // phase 4 budget: the worker's occupancy, under the revision just given (the renderer takes it)
+            for (size_t k = 0; k < job.chunks.size(); ++k) {
+                if (!job.meshed[k] || voxFoundEdit.indexOf(job.chunks[k]) < 0) continue;
+                const glm::ivec3 c = job.chunks[k];
+                voxFoundOccReady[{c.x, c.y, c.z}] = {voxFoundOccSource.revisionOf(c), std::move(job.occ[k])};
+            }
+            job.swapOccMs = msSince(tOcc);
+            const auto tAsm = std::chrono::steady_clock::now();
+            voxFoundAssemble(voxFoundLeafTex, &idx);    // the drawn lists -- every plant changes in this ONE frame
+            job.swapAssembleMs = msSince(tAsm);
+        }
+        finish("swap", idx.size(), voxels, kept);
+        return;
+    }
+    const auto frameStart = std::chrono::steady_clock::now();   // phase 4 budget: this frame's snapshot work
+    std::unique_ptr<VoxFoundRegenJob> job;
+    std::shared_ptr<WorldGenerator> newGen;
+    if (voxFoundRegenSnapping) {   // a snapshot in progress: continue it
+        job = std::move(voxFoundRegenSnapping);
+        newGen = job->gen;
+    } else {
+    if (!voxFoundGrowthLoaded || !voxFoundRegionGen || voxFoundEdit.empty() || voxFoundStreamJob) return;
+    const uint64_t key = voxFoundFloraKey();
+    // 4.9: plants held by a character are retried after a backoff even at the same key
+    const bool retryHeld = voxFoundRegenHeld && std::chrono::steady_clock::now() >= voxFoundRegenRetryAt;
+    if (key == voxFoundFloraAppliedKey && !retryHeld) return;
+    if (std::chrono::steady_clock::now() < voxFoundRegenNotBefore) return;   // audit 7 #1: backoff after a discard
+    voxFoundRegenHeld = false;
+    // every flora material in the region palette BEFORE the worker starts (it maps names to ids off-thread; the card /
+    // see-through sets it meshes with are copied below, after this)
+    for (const auto& md : Core::MaterialRegistry::instance().getAllMaterials())
+        if (isFlora(md.name)) { std::string err; voxFoundMaterial(md.name, &err); }
+    voxFoundRegionGen->setFloraGrowthG(voxFoundGrowth.G());
+    voxFoundRegionGen->setFloraRecords(voxFoundFloraRecordsSnapshot);
+    const auto tGen = std::chrono::steady_clock::now();
+    newGen = std::make_shared<WorldGenerator>(*voxFoundRegionGen);
+    const double genCopyMs = msSince(tGen);
+    job = std::make_unique<VoxFoundRegenJob>();
+    job->snapGenMs = genCopyMs;
+    job->key = key;
+    job->g = voxFoundGrowth.G();
+    job->records = voxFoundFloraRecordsSnapshot;
+    job->stand = voxFoundFloraRecipe.floraStandAgeOverrides;
+    job->chunks = voxFoundEdit.chunkCoords();
+    job->heldIn = voxFoundHeld;
+    job->layoutEpoch = voxFoundEdit.layoutEpoch();
+    if (key == voxFoundFloraAppliedKey && !voxFoundHeld.empty()) {
+        // audit 6 S5: a retry of held plants only -- the chunks within their reach (+ a ring for the swap set)
+        const int reach = voxFoundRegionGen->floraMarginMeters() + kChunkM;
+        std::vector<glm::ivec3> keep;
+        for (const glm::ivec3& c : job->chunks) {
+            bool close = false;   // (not "near": a Windows macro)
+            for (const auto& [k, h] : voxFoundHeld)
+                close |= std::abs(c.x * kChunkM + kChunkM / 2 - h.worldX) <= reach + kChunkM / 2 &&
+                        std::abs(c.z * kChunkM + kChunkM / 2 - h.worldZ) <= reach + kChunkM / 2;
+            if (close) keep.push_back(c);
+        }
+        // audit 7 #3: + one ring of resident chunks -- the swap set reaches one chunk past the changed ones, and their
+        // snapshots carry the player voxels the margins need
+        std::set<std::tuple<int, int, int>> ks;
+        for (const auto& c : keep) ks.insert({c.x, c.y, c.z});
+        std::vector<glm::ivec3> ring;
+        for (const glm::ivec3& c : job->chunks) {
+            if (ks.count({c.x, c.y, c.z})) continue;
+            bool adj = false;
+            for (int dx = -1; dx <= 1 && !adj; ++dx)
+                for (int dy = -1; dy <= 1 && !adj; ++dy)
+                    for (int dz = -1; dz <= 1 && !adj; ++dz) adj |= ks.count({c.x + dx, c.y + dy, c.z + dz}) > 0;
+            if (adj) ring.push_back(c);
+        }
+        keep.insert(keep.end(), ring.begin(), ring.end());
+        job->chunks = std::move(keep);
+        job->retryOnly = true;
+    }
+    job->snaps.resize(job->chunks.size());
+    job->gen = newGen;
+    }   // (a new job)
+    const size_t n = job->chunks.size();
+    ++job->snapFrames;
+    const auto tStores = std::chrono::steady_clock::now();
+    for (; job->snapNext < n; ++job->snapNext) {   // the snapshot: what each chunk shows now (store + edit-layer base)
+        const size_t k = job->snapNext;
+        const int ci = voxFoundEdit.indexOf(job->chunks[k]);
+        if (ci < 0) {   // phase 4 budget: a stream shift between two frames of the snapshot took a chunk -- start again
+            LOG_INFO("VoxFound", "flora re-stamp snapshot restarted: a chunk left the region while it was copied");
+            return;   // (job dropped; the applied key did not move, so the next tick starts a new one)
+        }
+        const auto& c = voxFoundEdit.chunk(size_t(ci));
+        job->snaps[k].store = c.store;
+        job->snaps[k].base = c.base;
+        job->snaps[k].revision = c.revision;
+        job->snaps[k].settings = voxFoundEdit.wholeChunkSettings(c.originVoxel);
+        job->snaps[k].settings.sprigs = voxFoundRegionRequest.value("leaves", std::string("cards")) != "voxels";
+        // ~2.5 ms of copies a frame (ENGINEERING CHOICE, under the 4 ms budget); at least one chunk a frame
+        if (job->snapNext + 1 < n && msSince(tStores) > 2.5) {
+            ++job->snapNext;
+            job->snapStoreMs += msSince(tStores);
+            job->snapMs = std::max(job->snapMs, msSince(frameStart));
+            voxFoundRegenSnapping = std::move(job);
+            return;
+        }
+    }
+    job->snapStoreMs += msSince(tStores);
+    for (size_t m = 1; m < voxFoundPalette.size(); ++m) job->nameToId[voxFoundPalette[m]] = uint8_t(m);
+    job->built.resize(n);
+    job->newBases.resize(n);
+    job->changes.resize(n);
+    job->keptPlayer.assign(n, 0);
+    job->meshed.assign(n, 0);
+    job->occ.resize(n);
+    job->lights.resize(n);
+    if (characterBoxes)   // 4.9: the characters at the start (the swap re-checks the ones that moved in since)
+        for (const auto& [mn, mx] : characterBoxes())
+            job->chars.push_back({glm::ivec3(glm::floor(mn * float(kVoxelsPerM))), glm::ivec3(glm::floor(mx * float(kVoxelsPerM)))});
+    if (const auto* col = voxFoundCollidesNow()) job->collides = *col;
+    job->oldG = voxFoundAppliedG;
+    job->oldRecords = voxFoundAppliedRecords;
+    job->snapMs = std::max(job->snapMs, msSince(frameStart));   // the worst single frame of the snapshot
+    const bool flora = voxFoundRegionRequest.value("flora", false);
+    // audit 4 #1: a BOUNDED region plants only inside its 8-column inset, as its build did
+    bool windowed = false;
+    glm::ivec4 window(0);
+    if (voxFoundRegionRequest.value("flora_window", std::string("bounded")) == "bounded" && voxFoundRegionRequest.contains("region")) {
+        const auto& rg = voxFoundRegionRequest["region"];
+        const glm::ivec3 a(rg["from"][0].get<int>(), rg["from"][1].get<int>(), rg["from"][2].get<int>());
+        const glm::ivec3 b(rg["to"][0].get<int>(), rg["to"][1].get<int>(), rg["to"][2].get<int>());
+        const glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b);
+        window = glm::ivec4(lo.x * kChunkM + 8, lo.z * kChunkM + 8, (hi.x + 1) * kChunkM - 1 - 8, (hi.z + 1) * kChunkM - 1 - 8);
+        windowed = true;
+    }
+    auto* raw = job.get();
+    job->worker = std::thread([raw, flora, newGen, windowed, window, N]() {
+      try {   // audit 6 S6: nothing may escape a worker thread (std::terminate) -- e.g. bad_alloc on a low-memory machine
+        const auto t0 = std::chrono::steady_clock::now();
+        std::map<std::tuple<int, int, int>, size_t> at;
+        for (size_t k = 0; k < raw->chunks.size(); ++k) at[{raw->chunks[k].x, raw->chunks[k].y, raw->chunks[k].z}] = k;
+        std::mutex errMu;
+        // the chunk's NEW generated area (region ids) with its neighbours' player voxels in the margin
+        auto areaOf = [&](WorldGenerator& gn, size_t k, bool withLights, std::vector<FloraStampStats::Placed>* placedOut) {
+            const std::string dir = "resources/templates_g8/nature";
+            const glm::ivec3 c = raw->chunks[k];
+            VoxelArea an = buildTerrainArea(gn, c * kChunkM - 1, glm::ivec3(kChunkM + 2));
+            if (flora) {
+                const std::pair<glm::ivec3, glm::ivec3> owner{c * N, c * N + (N - 1)};
+                // 4.13: the models are kept only when the deferral search needs them (a character is present)
+                auto st = stampFlora(an, gn, dir, -1, windowed ? &window : nullptr, &owner,
+                                     placedOut != nullptr && !raw->chars.empty());
+                if (withLights) raw->lights[k] = std::move(st.lights);
+                if (placedOut) *placedOut = std::move(st.placed);
+            }
+            std::vector<uint8_t> map(an.palette.size(), 0);
+            for (size_t m = 1; m < an.palette.size(); ++m) {
+                auto it = raw->nameToId.find(an.palette[m]);
+                if (it == raw->nameToId.end()) throw std::runtime_error("re-stamp: material not in the region palette: " + an.palette[m]);
+                map[m] = it->second;
+            }
+            for (uint8_t& v : an.grid.mat) v = map[v];
+            const glm::ivec3 o = an.originVoxel, d = an.grid.dim;
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dz = -1; dz <= 1; ++dz) {
+                        if ((dx | dy | dz) == 0) continue;
+                        auto it = at.find({c.x + dx, c.y + dy, c.z + dz});
+                        if (it == at.end() || !raw->snaps[it->second].base) continue;
+                        const auto& sn = raw->snaps[it->second];
+                        const glm::ivec3 nc = c + glm::ivec3(dx, dy, dz);
+                        const glm::ivec3 nlo = glm::max(nc * N - o, glm::ivec3(0)), nhi = glm::min((nc + 1) * N - o, d);
+                        for (int x = nlo.x; x < nhi.x; ++x)
+                            for (int y = nlo.y; y < nhi.y; ++y)
+                                for (int z = nlo.z; z < nhi.z; ++z) {
+                                    const glm::ivec3 l = o + glm::ivec3(x, y, z) - nc * N;
+                                    const uint8_t cur = sn.store.at(l);
+                                    if (cur != sn.base->at(l)) an.grid.mat[an.grid.idx({x, y, z})] = cur;
+                                }
+                    }
+            return an;
+        };
+        // 4.9 latency: more workers (bounded: the laptop's memory reaper killed jobs before)
+        const int nThreads = int(std::clamp(std::thread::hardware_concurrency() / 2u, 4u, 8u));
+        auto runPass = [&](const std::vector<size_t>& list, std::shared_ptr<WorldGenerator> genFor,
+                           const std::function<void(WorldGenerator&, size_t)>& one) {
+            std::atomic<size_t> next{0};
+            auto work = [&]() {
+                try {   // audit 7 #5: the generator copy too (bad_alloc on a low-memory machine)
+                    WorldGenerator gn(*genFor);
+                    for (size_t i; (i = next.fetch_add(1)) < list.size();) one(gn, list[i]);
+                } catch (const std::exception& e) {
+                    std::lock_guard<std::mutex> lk(errMu);
+                    raw->error = e.what();
+                } catch (...) {
+                    std::lock_guard<std::mutex> lk(errMu);
+                    raw->error = "re-stamp worker: unknown exception";
+                }
+            };
+            std::vector<std::thread> ts;
+            try {
+                for (int t = 0; t < nThreads; ++t) ts.emplace_back(work);
+            } catch (...) {   // a thread that failed to start: the ones started still run and are joined below
+                std::lock_guard<std::mutex> lk(errMu);
+                if (ts.empty()) raw->error = "re-stamp worker: no thread could be started";
+            }
+            for (auto& t : ts) t.join();
+        };
+        raw->areas.resize(raw->chunks.size());
+        // §3.4 / 4.9 per-plant deferral: the plants owning a changed SOLID voxel inside a character (taken at the start)
+        std::mutex heldMu;
+        std::map<uint64_t, FloraStampStats::Placed> held;           // key -> what holding it needs
+        std::vector<std::set<uint64_t>> keysIn(raw->chunks.size()); // the plants stamped in each chunk
+        auto pass1 = [&](WorldGenerator& gn, size_t k) {
+            std::vector<FloraStampStats::Placed> placed;
+            const VoxelArea an = areaOf(gn, k, true, &placed);
+            const auto& s = raw->snaps[k];
+            raw->changes[k].clear();
+            RegionEdit::diffChunkWhole(an.grid, kVoxelsPerM, s.store, s.base.get(), raw->chunks[k] * N, raw->changes[k],
+                                       &raw->keptPlayer[k]);
+            for (const auto& p : placed) keysIn[k].insert(p.key);
+            if (!raw->chars.empty())
+                for (const auto& w : raw->changes[k]) {
+                    if (!w.to || (w.to < raw->collides.size() && !raw->collides[w.to])) continue;   // air / passable
+                    bool inChar = false;
+                    for (const auto& [lo, hi] : raw->chars)
+                        inChar |= glm::all(glm::greaterThanEqual(w.p, lo)) && glm::all(glm::lessThanEqual(w.p, hi));
+                    if (!inChar) continue;
+                    const glm::ivec3 q = w.p - an.originVoxel;   // the owner: the LAST plant in stamp order solid there
+                    // audit 7 #4: EVERY plant solid there is held (overlapping wood: holding only the last-stamped one
+                    // let the other's change land inside the character)
+                    for (auto it = placed.rbegin(); it != placed.rend(); ++it) {
+                        if (!it->plant) continue;   // a stamp without models (keepPlants false)
+                        const glm::ivec3 cq = q - it->base;
+                        if (glm::any(glm::lessThan(cq, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(cq, it->plant->dim))) continue;
+                        if (!it->plant->mat[it->plant->idx(cq)]) continue;
+                        std::lock_guard<std::mutex> lk(heldMu);
+                        held.emplace(it->key, *it);
+                    }
+                }
+            // 4.9 latency: pass 2 reuses a CHANGED chunk's area (compressed); audit 6 S6: unchanged chunks keep none
+            raw->areas[k] = raw->changes[k].empty() ? BlockStore{} : BlockStore::fromGrid(an.grid);
+        };
+        // PASS 1 (every chunk): which chunks change -- generation + a voxel compare, no meshing
+        std::vector<size_t> all(raw->chunks.size());
+        for (size_t k = 0; k < all.size(); ++k) all[k] = k;
+        runPass(all, newGen, pass1);
+        // PASS 1b: plants a character stands in are HELD at the applied (old) state -- the worker's generator gets their
+        // old record (or none, for a plant that did not exist), its T shifted back to the old G; the chunks they touch
+        // run pass 1 again with it. Every other plant lands.
+        std::shared_ptr<WorldGenerator> genFor = newGen;
+        // audit 6 B2: plants held before keep what they SHOW even when no character blocks them this time? -- no:
+        // a plant held before and no longer blocked LANDS (it is simply not requested); a plant blocked again keeps
+        // its held entry (heldIn), so a retry never holds it at the newest applied state
+        if (raw->error.empty() && !held.empty()) {
+            std::vector<FloraHoldRequest> reqs;
+            for (const auto& [key, p] : held) {
+                FloraHoldRequest q;
+                q.placed = p.placed;
+                q.key = p.placed ? FloraRecordKey::placedAt(p.worldX, p.worldZ) : FloraRecordKey::generator(p.cellX, p.cellZ, p.layer);
+                q.implicit.key = q.key; q.implicit.worldX = p.worldX; q.implicit.worldZ = p.worldZ;
+                q.implicit.species = p.species; q.implicit.seed = key; q.implicit.age0 = p.age0; q.implicit.leafMat = p.leafMat;
+                reqs.push_back(q);
+            }
+            auto rec = floraHoldPlants(raw->records.get(), raw->g, reqs, raw->oldRecords.get(), raw->oldG, raw->heldIn, raw->heldOut);
+            genFor = std::make_shared<WorldGenerator>(*newGen);
+            genFor->setFloraRecords(rec);
+            // audit 6 S1: every chunk within the held plants' REACH (their old shape may reach chunks the new one does not)
+            const int reach = newGen->floraMarginMeters();
+            std::vector<size_t> again;
+            for (size_t k = 0; k < raw->chunks.size(); ++k) {
+                const glm::ivec3 c = raw->chunks[k];
+                bool touches = false;
+                for (const auto& [key, p] : held)
+                    touches |= p.worldX + reach >= c.x * kChunkM && p.worldX - reach < (c.x + 1) * kChunkM &&
+                               p.worldZ + reach >= c.z * kChunkM && p.worldZ - reach < (c.z + 1) * kChunkM;
+                if (touches) again.push_back(k);
+            }
+            raw->heldPlants = held.size();
+            auto charsSave = raw->chars;
+            raw->chars.clear();   // the held plants' own cells are now as shown: no second deferral search
+            runPass(again, genFor, pass1);
+            raw->chars = std::move(charsSave);
+        }
+        raw->pass1Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        // PASS 2 (the swap set: changed chunks + their 6 neighbours): rebuilt whole from pass 1's areas
+        std::vector<size_t> swapSet;
+        if (raw->error.empty()) {
+            std::set<std::tuple<int, int, int>> changed;
+            for (size_t k = 0; k < raw->chunks.size(); ++k)
+                if (!raw->changes[k].empty()) changed.insert({raw->chunks[k].x, raw->chunks[k].y, raw->chunks[k].z});
+            for (size_t k = 0; k < raw->chunks.size(); ++k) {
+                const glm::ivec3 c = raw->chunks[k];
+                bool in = changed.count({c.x, c.y, c.z}) > 0;
+                for (const glm::ivec3 d : {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0),
+                                           glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)})
+                    in |= changed.count({c.x + d.x, c.y + d.y, c.z + d.z}) > 0;
+                if (in) swapSet.push_back(k);
+                else raw->areas[k] = BlockStore{};   // not meshed: free it now
+            }
+            runPass(swapSet, genFor, [&](WorldGenerator& gn, size_t k) {
+                VoxelGrid g;
+                if (raw->areas[k].dim().x > 0) raw->areas[k].toGrid(g);
+                else g = areaOf(gn, k, false, nullptr).grid;   // an unchanged neighbour: generated again
+                raw->areas[k] = BlockStore{};
+                const auto& s = raw->snaps[k];
+                raw->built[k] = RegionEdit::rebuildChunkWhole(g, kVoxelsPerM, s.store, s.base.get(), raw->chunks[k],
+                                                              raw->chunks[k] * N, s.settings, &raw->newBases[k], nullptr);
+                raw->occ[k] = lightOccupancyOf(raw->built[k].store);   // phase 4 budget: off the main thread
+                raw->meshed[k] = 1;
+            });
+        }
+        raw->areas.clear();
+        raw->genMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      } catch (const std::exception& e) {
+        raw->error = std::string("re-stamp worker: ") + e.what();
+      } catch (...) {
+        raw->error = "re-stamp worker: unknown exception";
+      }
+        raw->done = true;
+    });
+    voxFoundRegenJob = std::move(job);
+}
+
 void VoxFoundWorld::voxFoundEmissiveTick() {
     if (!renderCoordinator) return;
+    {   // §3.12 (2d.3): flora glow -- per plant, owned by the stem's chunk, through RenderCoordinator's own flora path
+        const bool up = chunkManager && chunkManager->voxFoundReads() && !voxFoundEdit.empty();
+        if (!up && !voxFoundFloraLights.empty()) { voxFoundFloraLights.clear(); ++voxFoundFloraLightsRev; }
+        for (auto it = voxFoundFloraLights.begin(); it != voxFoundFloraLights.end();)   // owner chunk left: lights go
+            if (voxFoundEdit.indexOf({it->first[0], it->first[1], it->first[2]}) < 0) {
+                it = voxFoundFloraLights.erase(it);
+                ++voxFoundFloraLightsRev;
+            } else ++it;
+        if (voxFoundFloraLightsRev != voxFoundFloraLightsSent) {
+            std::vector<Core::VoxFound::FloraStampStats::PlantLight> all;
+            for (const auto& [k, v] : voxFoundFloraLights) all.insert(all.end(), v.begin(), v.end());
+            renderCoordinator->setFloraLights(std::move(all));
+            voxFoundFloraLightsSent = voxFoundFloraLightsRev;
+        }
+        // phase 4 (far-bucket invalidation): the far tier plans its trees at the state the near field SHOWS (the
+        // applied G / records -- so a re-stamp still landing never leaves far trees ahead of near ones). No-op unless
+        // it changed.
+        if (voxFoundGrowthLoaded)
+            if (auto* farTier = renderCoordinator->getFarTerrainManager())
+                farTier->setFloraState(voxFoundAppliedG, voxFoundAppliedRecords, voxFoundAppliedStand);
+    }
     const bool up = chunkManager && chunkManager->voxFoundReads() && !voxFoundEdit.empty();
     const uint64_t rev = up ? voxFoundPreview.revision : ~0ull - 1;
     if (rev == voxFoundEmissiveRevision) return;
@@ -3028,6 +4461,8 @@ void VoxFoundWorld::voxFoundEmissiveTick() {
                 ++voxFoundEmissiveChunksScanned;
             }
             for (const auto& [k, v] : voxFoundEmissiveByChunk) lights.insert(lights.end(), v.begin(), v.end());
+            lights = Core::VoxFound::groupConnectedEmissiveLights(lights);
+            lights = Core::VoxFound::applyEmissiveCircuits(lights, voxFoundLightCircuits);
             for (const auto& [k, mf] : voxFoundMirrorByChunk)
                 for (int d = 0; d < 6; ++d) mirror.count[d] += mf.count[d], mirror.sum[d] += mf.sum[d];
         }
@@ -3050,12 +4485,29 @@ void VoxFoundWorld::voxFoundEmissiveTick() {
     renderCoordinator->setVoxFoundEmissiveLights(std::move(lights));
 }
 
+// §3.10: the palette's tables are rebuilt where the palette CHANGES (the main thread: an edit appends, a region load
+// replaces) and published atomically; readers (physics workers, NavGraph build threads, the tree-cell test) only load.
+void VoxFoundWorld::voxFoundFloraTablesRefresh() {
+    auto c = std::make_shared<const std::vector<uint8_t>>(Core::VoxFound::collidesTable(voxFoundPalette));
+    auto t = std::make_shared<const std::vector<uint8_t>>(
+        Core::VoxFound::floraTable(voxFoundPalette, &Core::VoxFound::isTreeMatter));
+    voxFoundTablesKeep.push_back(c);
+    voxFoundTablesKeep.push_back(t);
+    voxFoundCollides.store(c.get(), std::memory_order_release);   // null before the first palette: all collide
+    voxFoundTreeMatter.store(t.get(), std::memory_order_release);
+}
+
 nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::vec3& fwdIn, float depthM, bool release) {
     using namespace Core::VoxFound;
     nlohmann::json r = {{"contact", false}};
     if (!voxFoundWorldReads || voxFoundEdit.empty()) return {{"contact", false}, {"error", "no switched world"}};
-    auto isLog = [&](uint8_t m) { return m && m < voxFoundPalette.size() && voxFoundPalette[m].rfind("Log", 0) == 0; };
-    auto isLeaf = [&](uint8_t m) { return m && m < voxFoundPalette.size() && voxFoundPalette[m].rfind("Leaf", 0) == 0; };
+    // §3.10: by category -- wood (incl. twig) is choppable, any other plant matter is foliage feedback (the name prefixes
+    // missed enchanted_log: an enchanted oak chopped as leaves only, red in §7.3)
+    auto solidPlant = [](const std::string& n) { return isFloraWood(n) || floraOf(n) == "succulent"; };
+    const auto woodT = floraTable(voxFoundPalette, +solidPlant);
+    const auto softT = floraTable(voxFoundPalette, &isPassable);
+    auto isLog = [&](uint8_t m) { return m < woodT.size() && woodT[m]; };   // wood, twig, cactus: the blade bites
+    auto isLeaf = [&](uint8_t m) { return m < softT.size() && softT[m] && !isLog(m); };   // passable: feedback only
     const float vm = 1.0f / float(kVoxelsPerM);
     const glm::ivec3 bv(glm::floor(blade * float(kVoxelsPerM)));
     // contact: the nearest Log voxel centre within 0.3 m of the blade (the blade bites wood whenever it reaches wood,
@@ -3146,6 +4598,23 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
         severed = !any;
     }
     r["severed"] = severed;
+    {   // §3.2 (phase 3.4b): the notch goes through the plant's RECORD (fraction = footprint columns cut through in
+        // the band; facing the chopper) -- a notch stunts, at the kill fraction it kills (the voxels are the edit layer)
+        size_t cut = 0;
+        for (const auto& [x, z] : foot) {
+            bool any = false;
+            for (int y = bandLo; y <= bandHi && !any; ++y) any = isLog(voxFoundEdit.voxelAt({x, y, z}));
+            cut += !any;
+        }
+        const double frac = foot.empty() ? 0.0 : std::max(double(cut) / double(foot.size()), 0.01);
+        // audit 3 #6: the plant is the WOODY one whose stem stands in this notch's footprint (its centroid), never the
+        // nearest stem of any layer to the contact
+        glm::vec2 fc(0.0f);
+        for (const auto& [x, z] : foot) fc += glm::vec2(float(x), float(z));
+        fc = (fc / float(std::max<size_t>(foot.size(), 1)) + 0.5f) * vm;
+        r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(fc.x, 0.0f, fc.y), (float(notch->bandY) + 0.5f) * vm, -fwd,
+                                                    severed ? 1.0 : frac, false);
+    }
     if (!severed) {   // where the notch's front now is (the next swing's target; a player steps around the trunk)
         float best = 1e30f;
         glm::ivec3 fv(0);
@@ -3199,13 +4668,21 @@ nlohmann::json VoxFoundWorld::voxFoundChop(const glm::vec3& blade, const glm::ve
     const bool ok = voxFoundWorldBreak((lo + hi) * 0.5f, (extent + 2.0f) * 0.25f, 0.02f, fwd, &rep);
     r["release"] = {{"ok", ok}, {"bodies", rep.value("bodies", -1)}, {"error", rep.value("error", std::string())},
                     {"window_m", std::clamp(std::ceil(std::max(8.0f, extent + 2.0f)), 2.0f, 32.0f)}};
+    // §3.2 (3.4b): a released crown = the plant FELLED at the band (its record keeps the cut height for the stump)
+    if (ok) {
+        glm::vec2 fc(0.0f);
+        for (const auto& [x, z] : foot) fc += glm::vec2(float(x), float(z));
+        fc = (fc / float(std::max<size_t>(foot.size(), 1)) + 0.5f) * vm;
+        r["flora_record"] = voxFoundFloraChopRecord(glm::vec3(fc.x, 0.0f, fc.y), (float(bandLo) + 0.5f) * vm, -fwd, 1.0, true);
+    }
     if (extent + 2.0f > 32.0f) r["release"]["clipped"] = "crown taller / wider than the 32 m break window";
     return r;
 }
 
 // D4 follow-up (glass on the switched world): a face word's flags half (bits 16-31 = voxel.frag's flags) carries the
-// TRANSPARENT bit (flags bit 1) for a transparent material -- today's chunk criterion (alpha < 0.99, not a billboarded
-// card). voxel.frag discards those fragments in the opaque passes; the OIT pass (transparent_voxel.frag) draws them.
+// EMISSIVE bit (flags bit 0), TRANSPARENT bit (bit 1), alpha byte, and mirror bit. The emissive-light scan is a
+// separate CPU path; omitting bit 0 here made glow voxels cast light while voxel.frag shaded their own exposed faces
+// as ordinary unlit material.
 uint32_t voxFoundMaterialFlags(const std::string& name) {
     const auto* md = name.empty() ? nullptr : Core::MaterialRegistry::instance().getMaterial(name);
     if (!md) return 0u;
@@ -3213,7 +4690,9 @@ uint32_t voxFoundMaterialFlags(const std::string& name) {
     // (transparent_voxel.frag reads it), bit 10 mirror (S3: voxel.frag / the OIT pass discard it; the mirror pass draws it)
     const bool tr = !md->billboarded && md->alpha < 0.99f;
     const uint32_t qa = tr ? uint32_t(std::clamp(md->alpha, 0.0f, 1.0f) * 255.0f) : 0u;
-    return ((tr ? (2u | (qa << 2)) : 0u) | (md->isMirror ? (1u << 10) : 0u)) << 16;
+    return ((md->emissive ? 1u : 0u) |
+            (tr ? (2u | (qa << 2)) : 0u) |
+            (md->isMirror ? (1u << 10) : 0u)) << 16;
 }
 
 VoxFoundWorld::CubeContent VoxFoundWorld::cubeContent(const glm::ivec3& cube) const {
@@ -3409,6 +4888,25 @@ void VoxFoundWorld::handleVoxFoundEdit(const nlohmann::json& ej, nlohmann::json&
             brush = "masked_box";
         }
     }
+    const int chunkVoxels = kChunkM * kVoxelsPerM;
+    auto chunkOf = [chunkVoxels](glm::ivec3 p) {
+        return glm::ivec3(floorDiv(p.x, chunkVoxels), floorDiv(p.y, chunkVoxels),
+                          floorDiv(p.z, chunkVoxels));
+    };
+    for (const auto& [id, tx] : voxFoundPatches) {
+        if (tx.state != "open") continue;
+        const bool touchesPatchChunks =
+            glm::all(glm::lessThanEqual(chunkOf(lo), chunkOf(tx.hi))) &&
+            glm::all(glm::greaterThanEqual(chunkOf(hi), chunkOf(tx.lo)));
+        const bool contained = glm::all(glm::greaterThanEqual(lo, tx.lo)) &&
+                               glm::all(glm::lessThanEqual(hi, tx.hi));
+        if (touchesPatchChunks && !contained) {
+            response = {{"error", "Edit refused: it shares chunks with an open patch but exceeds its exact bounds"},
+                        {"patch_id", id}, {"patch_lo", ivec3Json(tx.lo)}, {"patch_hi", ivec3Json(tx.hi)},
+                        {"edit_lo", ivec3Json(lo)}, {"edit_hi", ivec3Json(hi)}};
+            return;
+        }
+    }
     // the material: air, a palette entry, or a new palette entry (its textures and card / see-through sets added)
     const std::string matName = ej.value("material", std::string("air"));
     std::string matErr;
@@ -3542,10 +5040,33 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     std::string recipeUsed = "biomes.json";
     if (cmd.params.value("recipe", std::string("world")) == "world" && chunkManager) {
         if (WorldStorage* st = chunkManager->getWorldStorage(); st && st->hasMeta("recipe")) {
-            gen.applyRecipe(WorldRecipe::fromJson(st->getMeta("recipe")));
+            const WorldRecipe rec = WorldRecipe::fromJson(st->getMeta("recipe"));
+            gen.applyRecipe(rec);
             recipeUsed = "world.db";
+            voxFoundGrowthLoad(&rec);   // §3.4: the world's G and its mode (resets the flora state on another world)
+            // §4: the flora API edits (stand-age overrides, growth params) and saves it. audit 5 #8: a rebuild / shift of
+            // the SAME world keeps the API's unsaved edits (it used to reload the DB's and revert them) -- and the new
+            // region is generated with them
+            if (!voxFoundFloraRecipeLoaded) voxFoundFloraRecipe = rec;
+            else gen.setFloraStandAgeOverrides(voxFoundFloraRecipe);
+            voxFoundFloraRecipeLoaded = true;
         }
     }
+    // TreeSystemPlan phase 6 (audit #3): with no world recipe (none stored, or "recipe":"none") the generator gets a
+    // fresh one (a new world's) -- forge-v2 plants only through a recipe; a world recipe that turned flora OFF stays off
+    if (recipeUsed == "biomes.json") {
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+        recipeUsed = "biomes.json + a fresh forge-v2 flora recipe";
+    }
+    voxFoundRegenCancel();   // audit 4 #3: the region is rebuilt whole at today's state -- a running re-stamp is moot
+    voxFoundHeld.clear();    // audit 7 #6: the rebuilt region shows every plant at today's state
+    voxFoundRegenHeld = false;
+    gen.setFloraGrowthG(voxFoundGrowth.G());   // §3.4: plants stamped at T = G
+    gen.setFloraRecords(voxFoundFloraRecordsSnapshot);   // §3.3: plants that differ from the plan
+    voxFoundFloraAppliedKey = voxFoundFloraKey();        // phase 4: this region is built at today's G / records
+    voxFoundAppliedG = voxFoundGrowth.G();
+    voxFoundAppliedRecords = voxFoundFloraRecordsSnapshot;
+    voxFoundAppliedStand = voxFoundFloraRecipe.floraStandAgeOverrides;
     const bool flora = cmd.params.value("flora", false);
     const std::string floraDir = "resources/templates_g8/nature";
     // "flora_window":"bounded" (default) plants what today's bounded static region plants (decorateFlora over the
@@ -3661,6 +5182,8 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     voxFoundLodMaxChunkMs = voxFoundLodLastSelectMs = voxFoundLodSumChunkMs = 0.0;
     voxFoundLodRefreshed = 0;
     voxFoundEdit.clear();
+    voxFoundFloraLights.clear();   // §3.12 (audit 2d #2): every region load replaces the chunks -- and their glow lights
+    ++voxFoundFloraLightsRev;
     if (voxFoundBuilder) voxFoundBuilder->dropResident();   // F2.16: resident grids of the old region
     if (editable) voxFoundEdit.begin(lo, hi, clusterBlocks, dirOctant, sprigThreshold24(sprigsPerM2, kVoxelsPerM));
     std::vector<std::vector<Preview::Level>> sets(size_t(nVariants), std::vector<Preview::Level>(size_t(lodLevels) + 1));
@@ -3903,7 +5426,38 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     const bool fromToday = cmd.params.value("source", std::string("generator")) == "today";
     StoredRegionStats stored;
     RegionBuild rb;
-    if (fromToday) {
+    if (!fromToday && !fromWorldDb && gen.isEmpty() && !flora) {
+        // Empty authored canvases are already represented canonically by the
+        // sparse BlockStore. Avoid allocating, scanning, and GPU-meshing a
+        // dense 256^3 air grid for every chunk. Saved PXF3 chunks are overlaid
+        // after this build through the normal loadChunk path.
+        rb.palette = {"air"};
+        rb.chunks = static_cast<size_t>(count);
+        palette = rb.palette;
+        for (int x = lo.x; x <= hi.x; ++x)
+            for (int y = lo.y; y <= hi.y; ++y)
+                for (int z = lo.z; z <= hi.z; ++z) {
+                    const glm::ivec3 chunk{x, y, z};
+                    const uint32_t chunkIndex = static_cast<uint32_t>(chunks.size());
+                    for (int v = 0; v < nVariants; ++v) {
+                        std::vector<PackedFace> solidFaces, leafFaces;
+                        addLevel(sets[size_t(v)], 0, chunkIndex, chunk,
+                                 solidFaces, leafFaces);
+                    }
+                    if (editable) voxFoundEdit.addEmptyChunk(chunk);
+
+                    PreviewChunk pc;
+                    pc.originMetres = glm::dvec3(chunk * kChunkM);
+                    pc.firstFace = levels[0].firstFace.back();
+                    pc.faceCount = 0;
+                    pc.firstSprig = 0;
+                    pc.sprigCount = 0;
+                    pc.chunk = chunk;
+                    if (editable)
+                        pc.connect = voxFoundEdit.chunk(voxFoundEdit.chunkCount() - 1).connect;
+                    chunks.push_back(pc);
+                }
+    } else if (fromToday) {
         if (!chunkManager) {
             response = {{"error", "source today: no chunk manager"}};
             return;
@@ -3934,6 +5488,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
         rb = forEachRegionChunk(gen, lo, hi, flora ? &floraDir : nullptr, onChunk, bounded ? &window : nullptr,
                                 std::clamp(cmd.params.value("gen_threads", 4), 1, 32));   // 4: measured fastest (F7.9a)
         setTerrainLegacy(false);
+        voxFoundFloraLightsSet(rb.flora.lights, true);   // §3.12: a fresh region's glow lights (one owner per plant)
     }
     if (!err.empty()) {
         response = {{"error", err}};
@@ -3993,6 +5548,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
             if (f == 0) leafTex[m] = t;
         }
     voxFoundPalette = palette;   // F2.16: edits look materials up here (and may append)
+    voxFoundFloraTablesRefresh();   // §3.10: a replaced palette publishes its tables
     voxFoundLeafTex = leafTex;
     voxFoundPreview.sprigs.resize(sprigRecs.size());
     for (size_t i = 0; i < sprigRecs.size(); ++i) {   // as the single-area preview: leaf texture face 0, full sky
@@ -4115,7 +5671,9 @@ void VoxFoundWorld::tick(float dt) {
         s_lastResident = resident;
     }
     { ScopedTimer t(profiler, "VF Grass Refresh"); voxFoundGrassRefreshTick(); }   // F7.30
-    { ScopedTimer t(profiler, "VF Emissive"); voxFoundEmissiveTick(); }   // D4 follow-up: glow voxels are lights (U3.2)
+    { ScopedTimer t(profiler, "VF Emissive"); voxFoundEmissiveTick(); }
+    voxFoundGrowthTick();   // §3.4: the growth counter observes the day
+    voxFoundRegenTick();    // phase 4: re-stamp resident chunks when G / the records moved   // D4 follow-up: glow voxels are lights (U3.2)
     // S10 (tests only): PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES delays the boot -- a slow cold start, on demand (the D4
     // packaging smoke failure: the API answered before the boot drew anything)
     static const int kBootDelay = [] { const char* e = std::getenv("PHYXEL_VOXFOUND_BOOT_DELAY_FRAMES"); return e ? std::max(0, std::atoi(e)) : 0; }();
@@ -4211,30 +5769,22 @@ nlohmann::json VoxFoundWorld::saveGrid8Template(const std::string& outPath, glm:
 
 // D3-scenes: the single-scene default rule (F7.27 / D1b), as a function of one world object (null = DB-only)
 nlohmann::json VoxFoundWorld::defaultBootConfig(const nlohmann::json& worldOrNull) const {
-    nlohmann::json w = worldOrNull.is_object() ? worldOrNull : nlohmann::json::object();
-    for (auto it = w.begin(); it != w.end();) it = it->is_null() ? w.erase(it) : std::next(it);   // null fields: absent
-    if (w.contains("type") && w["type"].is_string()) {   // D1b: "flat" -> "Flat" (the generator's names)
-        std::string t = w["type"].get<std::string>();
-        for (size_t k = 0; k < t.size(); ++k) t[k] = char(k == 0 ? std::toupper(uint8_t(t[k])) : std::tolower(uint8_t(t[k])));
-        w["type"] = t;
-        if (t == "Empty") {   // authored interior: no generator -- the DB's saved chunks, else an empty region
-            w.erase("type");
-            w.erase("streaming");
-        }
-    }
-    if (w.value("streaming", false) || w.contains("type"))   // D1b: typed = generated around the camera
-        w["voxfound"] = {{"enabled", true}, {"size", {4, 2, 4}}, {"y_from", 0}, {"load_saved", true},
-                         {"stream", true}, {"default", true}, {"overlay_world_db", true}};
-    else
-        w["voxfound"] = {{"enabled", true}, {"source", "world_db"}, {"load_saved", true}, {"stream", false},
-                         {"default", true}};   // D1: the DB's stored chunks -- no Chunk object read
-    return w;
+    return Core::VoxFound::defaultBootWorldConfig(worldOrNull);
 }
 
 void VoxFoundWorld::sceneSave() {
     Core::GameDefinitionLoader::setSwitchedReady(false);   // D3c-1: the next scene's content waits for its region
     if (!voxFoundWorldReads || voxFoundEdit.empty()) return;
     nlohmann::json saved = nlohmann::json::object(), off = nlohmann::json::object();
+    // A scene transition must never turn a preview into an implicit commit.
+    // Restore the durable before-image first, then save the accepted baseline.
+    for (const auto& [id, tx] : voxFoundPatches)
+        if (tx.state == "open") {
+            nlohmann::json rolled;
+            voxFoundApiPatch("patch_rollback", {{"id", id}}, rolled);
+            voxFoundSceneLog.push_back({{"patch_auto_rollback", rolled}});
+            break;
+        }
     handleVoxFoundSave(saved);
     Core::APICommand c;
     c.params = {{"world_switch", false}};
@@ -4244,6 +5794,7 @@ void VoxFoundWorld::sceneSave() {
     voxFoundStructures.clear();    // its registry (saved with it; the next scene loads its own)
     voxFoundOverlayDb = false;
     voxFoundHistory.clear();
+    voxFoundFloraReset();          // audit 3 #1: the leaving scene's G / records / recipe (saved with it above)
     voxFoundSceneLog.push_back({{"save", saved}, {"off", off}});
 }
 

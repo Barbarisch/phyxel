@@ -1,4 +1,5 @@
 #include "core/SettlementBuildService.h"
+#include "core/voxfound/Collides.h"
 
 #include <algorithm>
 #include <chrono>
@@ -203,9 +204,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
         auto groundTopAt = [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo, oy](int wx, int wz) -> int {
             return settlementTopScan(chunkManager, oy, wx, wz, /*floraBlind=*/false);
         };
-        auto isFloraMat = [](const std::string& m) {
-            return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
-        };
+        auto isFloraMat = [](const std::string& m) { return Core::VoxFound::isTreeMatter(m); };   // §3.10: tree matter
         auto terrainTopAt = [chunkManager, placedObjectManager, objectTemplateManager, locationRegistry, npcManager, pushUndo, oy](int wx, int wz) -> int {
             return settlementTopScan(chunkManager, oy, wx, wz, /*floraBlind=*/true);
         };
@@ -1359,7 +1358,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             constexpr int kStepUpMicro = 4;          // AnimatedVoxelCharacter::m_maxStepHeight = 4/9 m
             constexpr int kMaxSteps = 4;
             auto solidMicro = [chunkManager](int mx, int my, int mz) {
-                return chunkManager->occupiedMicro(glm::ivec3(mx, my, mz));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(mx, my, mz));
             };
             // Highest solid micro at a column centre below `fromMicroY` (exclusive), or INT_MIN.
             auto topBelow = [&](int cx, int cz, int fromMicroY) {
@@ -1457,7 +1456,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                  sharedFrontDoors, pathsJsonP]() {
             if (!chunkManager) return;
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
-                return chunkManager->occupiedMicro(glm::ivec3(x, y, z));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(x, y, z));
             };
             auto topBelow = [&](int cx, int cz, int fromMicroY) {
                 const int mx = cx * 9 + 4, mz = cz * 9 + 4;

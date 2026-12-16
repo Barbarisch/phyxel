@@ -1,0 +1,113 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraRuntime.LightOccupancyOfAForestChunk*:LightOccupancyFromStore*:*LightOccupancy*
+[==========] Running 37 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraRuntime
+[ RUN      ] FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference
+[32m[09:32:16.726] [INFO] [MaterialRegistry] Loaded 133 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[09:32:16.728] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[09:32:16.959] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[09:32:16.960] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:32:16.960] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[09:32:23.801] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[09:32:23.802] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.70158 s[0m
+[32m[09:32:23.802] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[09:32:23.802] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[09:32:23.802] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[occupancy] forest chunk (1959 mixed cubes): reference 7.06 ms, shipped 1.44 ms (4.9x)
+[       OK ] FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference (16177 ms)
+[----------] 1 test from FloraRuntime (16177 ms total)
+
+[----------] 1 test from LightOccupancyFromStore
+[ RUN      ] LightOccupancyFromStore.EqualsTheRuleAndTheReadsSampling
+[LightOccupancyFromStore] cubes: 142 solid, 297 mixed, 0 wrong; micro: 373248 checked (209997 solid), 0 differ from WorldReads::occupiedMicro
+[       OK ] LightOccupancyFromStore.EqualsTheRuleAndTheReadsSampling (27 ms)
+[----------] 1 test from LightOccupancyFromStore (27 ms total)
+
+[----------] 35 tests from VoxelLightOccupancy
+[ RUN      ] VoxelLightOccupancy.EmptyGridIsEmptyEverywhere
+[       OK ] VoxelLightOccupancy.EmptyGridIsEmptyEverywhere (0 ms)
+[ RUN      ] VoxelLightOccupancy.AFullCubeIsSolidAtEveryMicroCellAndCarriesNoDetail
+[       OK ] VoxelLightOccupancy.AFullCubeIsSolidAtEveryMicroCellAndCarriesNoDetail (0 ms)
+[ RUN      ] VoxelLightOccupancy.OneSubcubeFillsExactlyItsTwentySevenMicroCells
+[       OK ] VoxelLightOccupancy.OneSubcubeFillsExactlyItsTwentySevenMicroCells (0 ms)
+[ RUN      ] VoxelLightOccupancy.OneMicrocubeFillsExactlyOneCell
+[       OK ] VoxelLightOccupancy.OneMicrocubeFillsExactlyOneCell (0 ms)
+[ RUN      ] VoxelLightOccupancy.PartiallyFilledCellsAreRepresentedNotRounded
+[       OK ] VoxelLightOccupancy.PartiallyFilledCellsAreRepresentedNotRounded (0 ms)
+[ RUN      ] VoxelLightOccupancy.ATwoMicroWallIsSolidWhereItIsAndOpenWhereItIsNot
+[       OK ] VoxelLightOccupancy.ATwoMicroWallIsSolidWhereItIsAndOpenWhereItIsNot (0 ms)
+[ RUN      ] VoxelLightOccupancy.MixedCubeIndicesAreSortedAndSlotsResolve
+[       OK ] VoxelLightOccupancy.MixedCubeIndicesAreSortedAndSlotsResolve (0 ms)
+[ RUN      ] VoxelLightOccupancy.PackedPoolAgreesWithTheGridAtWorldCoordinates
+[       OK ] VoxelLightOccupancy.PackedPoolAgreesWithTheGridAtWorldCoordinates (0 ms)
+[ RUN      ] VoxelLightOccupancy.PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage
+[       OK ] VoxelLightOccupancy.PackedPoolReportsNotSolidOutsideItsBoxRatherThanReadingGarbage (0 ms)
+[ RUN      ] VoxelLightOccupancy.DirectoryIndexingHandlesNegativeChunkOrigins
+[       OK ] VoxelLightOccupancy.DirectoryIndexingHandlesNegativeChunkOrigins (0 ms)
+[ RUN      ] VoxelLightOccupancy.RecentringTheBoxCoversGeometryFarFromTheWorldOrigin
+[       OK ] VoxelLightOccupancy.RecentringTheBoxCoversGeometryFarFromTheWorldOrigin (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChunkedOccupancyEqualsTheWholeRegionAcrossEverySeam
+[       OK ] VoxelLightOccupancy.ChunkedOccupancyEqualsTheWholeRegionAcrossEverySeam (209 ms)
+[ RUN      ] VoxelLightOccupancy.TheSameShapeReadsTheSameWhereverTheChunkSeamsFall
+[       OK ] VoxelLightOccupancy.TheSameShapeReadsTheSameWhereverTheChunkSeamsFall (6 ms)
+[ RUN      ] VoxelLightOccupancy.PoolOverflowDropsWholeChunksAndNeverTruncatesOne
+[       OK ] VoxelLightOccupancy.PoolOverflowDropsWholeChunksAndNeverTruncatesOne (0 ms)
+[ RUN      ] VoxelLightOccupancy.MovingTheBoxForgetsChunksItNoLongerCovers
+[       OK ] VoxelLightOccupancy.MovingTheBoxForgetsChunksItNoLongerCovers (0 ms)
+[ RUN      ] VoxelLightOccupancy.AWallBlocksLightAndOpenAirDoesNot
+[       OK ] VoxelLightOccupancy.AWallBlocksLightAndOpenAirDoesNot (0 ms)
+[ RUN      ] VoxelLightOccupancy.TheThinnestPossibleVoxelStillOccludes
+[       OK ] VoxelLightOccupancy.TheThinnestPossibleVoxelStillOccludes (0 ms)
+[ RUN      ] VoxelLightOccupancy.ASurfaceDoesNotShadowItself
+[       OK ] VoxelLightOccupancy.ASurfaceDoesNotShadowItself (0 ms)
+[ RUN      ] VoxelLightOccupancy.SubVoxelGeometryOccludesLikeSolidGeometry
+[       OK ] VoxelLightOccupancy.SubVoxelGeometryOccludesLikeSolidGeometry (0 ms)
+[ RUN      ] VoxelLightOccupancy.ADistantLightStillGetsOccludedRatherThanRunningOutOfSteps
+[       OK ] VoxelLightOccupancy.ADistantLightStillGetsOccludedRatherThanRunningOutOfSteps (0 ms)
+[ RUN      ] VoxelLightOccupancy.AFlameInACavityIsBlockedByTheMasonryAroundIt
+[       OK ] VoxelLightOccupancy.AFlameInACavityIsBlockedByTheMasonryAroundIt (0 ms)
+[ RUN      ] VoxelLightOccupancy.AnEmissiveVoxelStillLightsThroughItsOwnBody
+[       OK ] VoxelLightOccupancy.AnEmissiveVoxelStillLightsThroughItsOwnBody (0 ms)
+[ RUN      ] VoxelLightOccupancy.SkyVisibilityIsZeroSealedOneOpenAndBetweenNearAWindow
+
+  sky visibility: open 1  doorway-adjacent 0.077375  far corner 0  sealed 0
+
+[       OK ] VoxelLightOccupancy.SkyVisibilityIsZeroSealedOneOpenAndBetweenNearAWindow (0 ms)
+[ RUN      ] VoxelLightOccupancy.SkyVisibilityIsBlockedBySubVoxelCeilingsNotJustFullCubes
+[       OK ] VoxelLightOccupancy.SkyVisibilityIsBlockedBySubVoxelCeilingsNotJustFullCubes (0 ms)
+[ RUN      ] VoxelLightOccupancy.BoxOnlyMovesInWholeChunkSteps
+[       OK ] VoxelLightOccupancy.BoxOnlyMovesInWholeChunkSteps (0 ms)
+[ RUN      ] VoxelLightOccupancy.ReportStorageCost
+
+  storage per chunk:
+    8192 solid cubes (terrain)      : 8192 B, 0 mixed cubes
+    256 two-micro wall cells        : 32768 B, 256 mixed cubes
+    (a dense micro bitfield would be 2985984 B)
+
+[       OK ] VoxelLightOccupancy.ReportStorageCost (2 ms)
+[ RUN      ] VoxelLightOccupancy.EveryGridMutationBumpsTheRevision
+[       OK ] VoxelLightOccupancy.EveryGridMutationBumpsTheRevision (0 ms)
+[ RUN      ] VoxelLightOccupancy.ReadsDoNotBumpTheRevision
+[       OK ] VoxelLightOccupancy.ReadsDoNotBumpTheRevision (0 ms)
+[ RUN      ] VoxelLightOccupancy.CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool
+[       OK ] VoxelLightOccupancy.CorruptMixedCountIsAnsweredNotSolidNeverReadPastThePool (0 ms)
+[ RUN      ] VoxelLightOccupancy.EveryPackIsOwedToEveryFrameSlot
+[33m[09:32:33.154] [WARN] [VoxelLightOcc] pool full: dropped 1 chunk(s); their lighting degrades to no-occlusion. Raise the pool size.[0m
+[       OK ] VoxelLightOccupancy.EveryPackIsOwedToEveryFrameSlot (0 ms)
+[ RUN      ] VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere
+[       OK ] VoxelLightOccupancy.OccupancyStateIsSolidOrEmptyWhereKnownAndUnknownElsewhere (0 ms)
+[ RUN      ] VoxelLightOccupancy.RepackOrderTakesEditsBeforeFirstTimeResidency
+[       OK ] VoxelLightOccupancy.RepackOrderTakesEditsBeforeFirstTimeResidency (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChunkOccupancyDiffReportsExactlyTheChangedCubes
+[       OK ] VoxelLightOccupancy.ChunkOccupancyDiffReportsExactlyTheChangedCubes (0 ms)
+[ RUN      ] VoxelLightOccupancy.ChangeLogAnswersOnlyWhatItCanVouchFor
+[       OK ] VoxelLightOccupancy.ChangeLogAnswersOnlyWhatItCanVouchFor (0 ms)
+[ RUN      ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged
+[33m[09:32:33.155] [WARN] [VoxelLightOcc] pool full: dropped 1 chunk(s); their lighting degrades to no-occlusion. Raise the pool size.[0m
+[       OK ] VoxelLightOccupancy.APoolThatDropsChunksSaysEverythingChanged (0 ms)
+[----------] 35 tests from VoxelLightOccupancy (223 ms total)
+
+[----------] Global test environment tear-down
+[==========] 37 tests from 3 test suites ran. (16428 ms total)
+[  PASSED  ] 37 tests.

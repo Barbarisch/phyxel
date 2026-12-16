@@ -1,0 +1,28 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraDamage.ANotched*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FloraDamage
+[ RUN      ] FloraDamage.ANotchedDeadTreeLosesItsTopAtDecayStage6
+[notch decay] cells at/above the 1 m notch: stage 5 190530, stage 6 189495, stage 7 38583; below at 6: 26703
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(338): error: Expected equality of these values:
+  aboveAt6
+    Which is: 189495
+  0
+stage 6: everything above the notch is gone
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(339): error: Expected equality of these values:
+  aboveAt7
+    Which is: 38583
+  0
+
+[  FAILED  ] FloraDamage.ANotchedDeadTreeLosesItsTopAtDecayStage6 (138 ms)
+[----------] 1 test from FloraDamage (139 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (139 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FloraDamage.ANotchedDeadTreeLosesItsTopAtDecayStage6
+
+ 1 FAILED TEST

@@ -9,9 +9,11 @@
 extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(void);
 #else
 #include <unordered_map>
+#include <type_traits>
 #include <unistd.h>
 #endif
 #include "Application.h"
+#include "core/voxfound/Collides.h"
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
@@ -26,6 +28,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "graphics/FarTerrainManager.h"
 #include "graphics/FaceCoverage.h"         // chunk_faces debug route (docs/GlassTransparency.md Â§7)
 #include "graphics/GrassRenderPipeline.h"   // s_castShadows A/B toggle
+#include "graphics/FoliageRenderPipeline.h"  // TreeSystemPlan phase 4: the sprig pre-pass A/B knob
 #include "graphics/WaterSurfaceRenderPipeline.h"   // 27.27 arena_no_grow red control
 #include "graphics/WaterRenderPipeline.h"   // the sea state (wind, swell, clock) the shore band reads
 #include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/archive/ChunkUpdateHitchPlan.md)
@@ -184,6 +187,26 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 namespace Phyxel {
 void linkPythonBindings();   // scripting/Bindings.cpp
 
+namespace {
+void setDefinitionAssetRoots(Core::GameSubsystems& subsystems,
+                             const std::string& projectDir,
+                             const std::string& definitionPath) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path defPath = definitionPath.empty() ? fs::path("game.json") : fs::path(definitionPath);
+    if (defPath.is_relative()) {
+        const fs::path base = projectDir.empty() ? fs::current_path(ec) : fs::path(projectDir);
+        defPath = base / defPath;
+    }
+    defPath = fs::absolute(defPath, ec).lexically_normal();
+    const fs::path definitionDir = defPath.parent_path();
+    const fs::path projectRoot = projectDir.empty()
+        ? definitionDir : fs::absolute(fs::path(projectDir), ec).lexically_normal();
+    subsystems.definitionDirectory = definitionDir.string();
+    subsystems.grid8TemplateRoot = (projectRoot / "resources" / "templates_g8").string();
+}
+}  // namespace
+
 /**
  * Application Constructor
  * 
@@ -205,6 +228,11 @@ Application::~Application() {
     cleanup();
 }
 
+void Application::setBootPhase(BootPhase phase, float progress) {
+    m_bootProgress.store(std::clamp(progress, 0.0f, 1.0f), std::memory_order_release);
+    m_bootPhase.store(phase, std::memory_order_release);
+}
+
 /**
  * Initialize all application subsystems
  * 
@@ -212,6 +240,7 @@ Application::~Application() {
  * Application handles game-specific setup afterwards.
  */
 bool Application::initialize(const std::string& gameDefinitionPath) {
+    setBootPhase(BootPhase::Initializing, 0.0f);
     if (!vfw) vfw = std::make_unique<VoxFoundWorld>();   // D3-core: the switched world (phyxel_core)
     Core::CrashHandler::install("crashes");   // symbolized stack + minidump on an unhandled crash
     // STEP 0: LOAD ENGINE CONFIGURATION
@@ -313,8 +342,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     // STEP 4.5: CREATE ObjectTemplateManager
     objectTemplateManager = std::make_unique<ObjectTemplateManager>(chunkManager);
-    objectTemplateManager->loadTemplates(assets.templatesDir());
-    LOG_INFO("Application", "ObjectTemplateManager initialized successfully!");
+    const bool specializedEditor = m_assetEditorMode || m_animEditorMode || m_interactionEditorMode;
+    if (specializedEditor) {
+        ensureTemplateLibraryLoaded();
+    } else {
+        LOG_INFO("Application", "Deferring global template library until project content needs it");
+    }
+    LOG_INFO("Application", "ObjectTemplateManager initialized successfully{}",
+             specializedEditor ? "" : " (library deferred)");
 
     // STEP 5: CREATE RaycastVisualizer (DEBUG VISUALIZATION)
     // This system visualizes raycast operations for debugging
@@ -388,6 +423,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         raycastVisualizer.get(),
         scriptingSystem.get()
     );
+    // The editor exposes /api/screenshot for visual diagnostics. Record the
+    // readback inside each owned frame instead of reopening a presented image.
+    renderCoordinator->setScreenshotCaptureEnabled(true);
     renderCoordinator->setMaxChunkRenderDistance(maxChunkRenderDistance);
     renderCoordinator->setChunkInclusionDistance(chunkInclusionDistance);
     renderCoordinator->setEntities(&entities);
@@ -464,6 +502,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // never half-written.
     // Â§27 W1a: the record's revision - a record tile drawn near the camera is rebuilt when the stored water changes
     waterCore->setSpanRevisionQuery([this]() -> uint64_t { return chunkManager ? chunkManager->waterSpanRevision() : 0; });
+    // KES-F22: a dry authored region used to spend 15-30 ms probing and extracting nearby
+    // record-water tiles after residency/occupancy changes. The switched-world span store is
+    // authoritative, so its non-empty-list census can reject that work without hiding water.
+    waterCore->setRecordAvailableQuery([this]() { return chunkManager && chunkManager->hasWaterSpans(); });
     // 32.4 (A2b): the record cache follows residency - the whole set's hash every frame (cheap), one chunk column's on a change
     // (chunk y -4..31 = the record read's world y -128..1023; each chunk's coordinate AND object, a reload into a new object counts)
     waterCore->setRecordResidency(
@@ -867,6 +909,22 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     apiServer->setEngineStatusHandler([this]() -> nlohmann::json {
         nlohmann::json s;
         s["running"] = true;
+        const BootPhase boot = m_bootPhase.load(std::memory_order_acquire);
+        const char* bootName = "initializing";
+        switch (boot) {
+            case BootPhase::ApiAvailable:   bootName = "api_available"; break;
+            case BootPhase::LauncherReady:  bootName = "launcher_ready"; break;
+            case BootPhase::ProjectLoading: bootName = "project_loading"; break;
+            case BootPhase::WorldLoading:   bootName = "world_loading"; break;
+            case BootPhase::Ready:          bootName = "ready"; break;
+            case BootPhase::Failed:         bootName = "failed"; break;
+            case BootPhase::Initializing:   break;
+        }
+        s["boot_phase"] = bootName;
+        s["boot_progress"] = m_bootProgress.load(std::memory_order_acquire);
+        s["ready"] = boot == BootPhase::LauncherReady || boot == BootPhase::Ready;
+        s["accepting_commands"] = s["ready"];
+        s["queued_commands"] = apiCommandQueue ? apiCommandQueue->approximateSize() : 0;
         const char* modeStr = "no_project";
         const char* loadedAsset = nullptr;
         std::string loadedAssetStr;
@@ -1538,6 +1596,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         chunkManager, objectTemplateManager.get(), snapshotManager.get());
 
     apiServer->setSnapshotListHandler([this]() -> nlohmann::json {
+        nlohmann::json switched;
+        if (vfw && vfw->voxFoundApiRegion("list_snapshots", nlohmann::json::object(), switched))
+            return switched;
         if (!snapshotManager) return nlohmann::json{{"error", "SnapshotManager not available"}};
         auto snapshots = snapshotManager->listSnapshots();
         nlohmann::json arr = nlohmann::json::array();
@@ -1570,6 +1631,19 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     // Initialize Story Engine
     storyEngine = std::make_unique<Story::StoryEngine>();
+    if (renderCoordinator) {
+        renderCoordinator->setEmissiveCircuitStoryResolver([this](const std::string& name) {
+            if (!storyEngine) return false;
+            const auto* var = storyEngine->getWorldState().getVariable(name);
+            if (!var) return false;
+            return std::visit([](const auto& value) {
+                using T = std::decay_t<decltype(value)>;
+                if constexpr (std::is_same_v<T, bool>) return value;
+                else if constexpr (std::is_arithmetic_v<T>) return value != T(0);
+                else return !value.empty() && value != "false" && value != "0";
+            }, var->value);
+        });
+    }
     // Shared rule-based agent that drives Guided/Autonomous NPCs (personality/goal-driven,
     // synchronous, no API key). LLM-backed dialogue stays on the AIConversationService path.
     m_characterAgent = std::make_unique<Story::RuleBasedCharacterAgent>();
@@ -1638,6 +1712,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     {"color", {{"r", pl.color.r}, {"g", pl.color.g}, {"b", pl.color.b}}},
                     {"intensity", pl.intensity},
                     {"radius", pl.radius},
+                    {"extent", pl.extent},
+                    {"area_half_extent", {{"x", pl.areaHalfExtent.x}, {"y", pl.areaHalfExtent.y},
+                                           {"z", pl.areaHalfExtent.z}}},
+                    {"lobe_count", pl.lobeCount},
                     {"enabled", pl.enabled}
                 });
             }
@@ -2011,26 +2089,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     }
     interactionManager->setHandlerRegistry(interactionHandlerRegistry.get());
 
-    // Auto-register interaction point defs from template .voxel file metadata.
-    if (placedObjectManager && objectTemplateManager) {
-        for (const auto& name : objectTemplateManager->getTemplateNames()) {
-            const auto* tmpl = objectTemplateManager->getTemplate(name);
-            if (tmpl && !tmpl->interactionPoints.empty()) {
-                placedObjectManager->registerTemplateDefs(name, tmpl->interactionPoints);
-                LOG_INFO("Application", "Auto-registered {} interaction point(s) for '{}'",
-                         tmpl->interactionPoints.size(), name);
-            }
-        }
-        // Fallback: if test_chair has no metadata yet, register a minimal default
-        if (placedObjectManager->getMutableTemplateDefs().find("test_chair") ==
-            placedObjectManager->getMutableTemplateDefs().end()) {
-            placedObjectManager->registerTemplateDefs("test_chair", {
-                {"seat_0", "seat",
-                 glm::vec3(0.33f, 1.0f, 0.33f),
-                 objectTemplateManager->getTemplateFacingYaw("test_chair")}
-            });
-        }
-    }
+    // Eager project/asset modes loaded above. Launcher startup intentionally
+    // leaves this deferred until selection.
+    ensureTemplateLibraryLoaded(false);
 
     // Initialize Combat System
     combatSystem = std::make_unique<Core::CombatSystem>();
@@ -2307,6 +2368,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     const int boundPort = apiServer->getPort();
     if (apiServer->start()) {
         LOG_INFO("Application", "Engine HTTP API available at http://localhost:{}/api/status", boundPort);
+        setBootPhase(BootPhase::ApiAvailable, 0.25f);
     } else {
         LOG_ERROR("Application", "Failed to start HTTP API server on port {}  --  another engine instance may already be running.", boundPort);
 #ifdef _WIN32
@@ -2334,6 +2396,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         projectLauncher_ = std::make_unique<ProjectLauncher>();
         projectLauncher_->initialize(baseDir);
         launcherActive_ = true;
+        setBootPhase(BootPhase::LauncherReady, 1.0f);
 
         LOG_INFO("Application", "Project launcher will show on first frame (projects dir: {})", baseDir);
     }
@@ -2343,12 +2406,19 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     if (!launcherActive_) {
         if (m_assetEditorMode) {
             initAssetEditorScene();
+            setBootPhase(BootPhase::Ready, 1.0f);
         } else if (m_animEditorMode) {
             initAnimEditorScene();
+            setBootPhase(BootPhase::Ready, 1.0f);
         } else if (m_interactionEditorMode) {
             initInteractionEditorScene();
+            setBootPhase(BootPhase::Ready, 1.0f);
         } else {
+            setBootPhase(BootPhase::ProjectLoading, 0.40f);
             autoLoadGameDefinition();
+            setBootPhase(vfw && vfw->voxFoundBootPending
+                             ? BootPhase::WorldLoading : BootPhase::Ready,
+                         vfw && vfw->voxFoundBootPending ? 0.65f : 1.0f);
         }
     }
 
@@ -2371,6 +2441,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_cameraPanel->setEntityRegistry(entityRegistry.get());
     m_cameraPanel->setInputManager(inputManager);
     m_cameraPanel->setGameplayController(&cameraCtl_, &gameplayRigOverride_);
+
+    // docs/TreeSystemPlan.md phase 5: the flora panel -- every action through the flora API (VoxFoundWorld)
+    m_floraPanel = std::make_unique<Editor::FloraPanel>();
+    m_floraPanel->setApi([this](const std::string& action, const nlohmann::json& params) -> nlohmann::json {
+        if (!vfw) return {{"error", "no switched world"}};
+        return vfw->handleFloraApi(action, params);
+    });
+    m_floraPanel->setCrosshair([this]() -> std::optional<glm::vec3> {
+        if (!voxelInteractionSystem || !voxelInteractionSystem->hasHoveredCube()) return std::nullopt;
+        const auto& loc = voxelInteractionSystem->getCurrentHoveredLocation();
+        return glm::vec3(loc.worldPos) + glm::vec3(0.5f, 1.0f, 0.5f);   // the hovered cube's top centre (m)
+    });
 
     // Create the texture editor panel
     m_textureEditor = std::make_unique<Editor::TextureEditorPanel>();
@@ -2783,12 +2865,49 @@ void Application::refreshResidentColumns() {
     }
 }
 
+void Application::ensureTemplateLibraryLoaded(bool loadIfMissing) {
+    if (!objectTemplateManager) return;
+    if (!m_templateLibraryLoaded) {
+        if (!loadIfMissing) return;
+        const auto t0 = std::chrono::steady_clock::now();
+        objectTemplateManager->loadTemplates(Core::AssetManager::instance().templatesDir());
+        m_templateLibraryLoaded = true;
+        const double ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t0).count();
+        LOG_INFO("Application", "Global template library ready in {:.1f} ms", ms);
+    }
+    if (!placedObjectManager || m_templateInteractionsRegistered) return;
+
+    // Auto-register interaction point defs from template .voxel metadata only
+    // after the library exists. This used to force all 246 templates to parse
+    // before the project launcher could draw its first frame.
+    for (const auto& name : objectTemplateManager->getTemplateNames()) {
+        const auto* tmpl = objectTemplateManager->getTemplate(name);
+        if (tmpl && !tmpl->interactionPoints.empty()) {
+            placedObjectManager->registerTemplateDefs(name, tmpl->interactionPoints);
+            LOG_INFO("Application", "Auto-registered {} interaction point(s) for '{}'",
+                     tmpl->interactionPoints.size(), name);
+        }
+    }
+    // Fallback: if test_chair has no metadata yet, register a minimal default.
+    if (placedObjectManager->getMutableTemplateDefs().find("test_chair") ==
+        placedObjectManager->getMutableTemplateDefs().end()) {
+        placedObjectManager->registerTemplateDefs("test_chair", {
+            {"seat_0", "seat",
+             glm::vec3(0.33f, 1.0f, 0.33f),
+             objectTemplateManager->getTemplateFacingYaw("test_chair")}
+        });
+    }
+    m_templateInteractionsRegistered = true;
+}
+
 void Application::onLauncherResult(const LauncherResult& result) {
     namespace fs = std::filesystem;
     std::string baseDir = Core::ProjectInfo::getDefaultProjectsDir();
 
     switch (result.action) {
         case LauncherResult::Action::Open: {
+            setBootPhase(BootPhase::ProjectLoading, 0.40f);
             applyProjectSelection(result.projectPath);
             Core::ProjectInfo info;
             info.path = result.projectPath;
@@ -2798,6 +2917,9 @@ void Application::onLauncherResult(const LauncherResult& result) {
             projectLauncher_.reset();
             launcherActive_ = false;
             autoLoadGameDefinition();
+            setBootPhase(vfw && vfw->voxFoundBootPending
+                             ? BootPhase::WorldLoading : BootPhase::Ready,
+                         vfw && vfw->voxFoundBootPending ? 0.65f : 1.0f);
             break;
         }
         case LauncherResult::Action::Create: {
@@ -2807,6 +2929,7 @@ void Application::onLauncherResult(const LauncherResult& result) {
                 projectLauncher_->refresh();
                 return; // Stay on launcher
             }
+            setBootPhase(BootPhase::ProjectLoading, 0.40f);
             applyProjectSelection(path);
             Core::ProjectInfo info;
             info.path = path;
@@ -2816,11 +2939,15 @@ void Application::onLauncherResult(const LauncherResult& result) {
             projectLauncher_.reset();
             launcherActive_ = false;
             autoLoadGameDefinition();
+            setBootPhase(vfw && vfw->voxFoundBootPending
+                             ? BootPhase::WorldLoading : BootPhase::Ready,
+                         vfw && vfw->voxFoundBootPending ? 0.65f : 1.0f);
             break;
         }
         case LauncherResult::Action::Cancel:
             projectLauncher_.reset();
             launcherActive_ = false;
+            setBootPhase(BootPhase::Ready, 1.0f);
             break;
         default:
             break;
@@ -2860,6 +2987,18 @@ void Application::applyProjectSelection(const std::string& projectPath) {
             atlas.setProjectResourcesDir(newRes);
         }
     }
+    // Floating developer tools are session state, not project content. Never
+    // carry a panel opened for the previous project into a newly created or
+    // newly opened project. They remain available from the View menu.
+    showPerformanceOverlay = false;
+    showScriptingConsole = false;
+    showCharacterCustomizer = false;
+    showInteractionTuner = false;
+    showTemplateSpawner = false;
+    showClickActions = false;
+    showItemEquipper = false;
+    showSpellCaster = false;
+    m_hideToolPanels = false;
 
     // Load project's engine.json for window title
     auto projConfigPath = projPath / "engine.json";
@@ -2989,6 +3128,7 @@ void Application::run() {
             resetEditorScene();
 
             // Apply project selection (switches DB, loads engine.json, etc.)
+            setBootPhase(BootPhase::ProjectLoading, 0.40f);
             applyProjectSelection(projPath);
 
             // Track in recent projects
@@ -3006,6 +3146,9 @@ void Application::run() {
             }
 
             autoLoadGameDefinition();
+            setBootPhase(vfw && vfw->voxFoundBootPending
+                             ? BootPhase::WorldLoading : BootPhase::Ready,
+                         vfw && vfw->voxFoundBootPending ? 0.65f : 1.0f);
             LOG_INFO("Application", "Opened project from File menu: {}", projPath);
         }
 
@@ -3118,6 +3261,7 @@ void Application::run() {
             if (m_cameraPanel && m_showCameraPanel) {
                 m_cameraPanel->render(&m_showCameraPanel);
             }
+            if (m_floraPanel && m_showFloraPanel) m_floraPanel->render(&m_showFloraPanel);   // TreeSystemPlan phase 5
 
             if (m_bestiaryPanel && m_showBestiaryPanel) {
                 m_bestiaryPanel->tick(deltaTime);
@@ -3127,6 +3271,7 @@ void Application::run() {
 
             // World Map panel (WorldForge minimap, in-engine)
             renderWorldMapPanel();
+            renderRoomPatchPanel();
 
 #ifdef _WIN32
             // Render terminal panel as a dockable window
@@ -3836,6 +3981,17 @@ void Application::cleanup() {
     // while chunkManager is still reachable
     saveWaterMeta();
 
+    // These systems own Vulkan buffers, pipelines, and query pools independently of
+    // EngineRuntime.  Destroy them while the device is still valid; otherwise their
+    // member destructors run with Application after runtime->shutdown() has already
+    // destroyed the device.  RenderCoordinator is gone above, so none of its borrowed
+    // water/debris draw pointers can outlive these owners.
+    fineBand.reset();
+    shoreBand.reset();
+    waterCore.reset();
+    gpuParticlePhysics = nullptr;
+    debrisRuntime.reset();
+
     // Null out convenience pointers (owned by EngineRuntime)
     windowManager = nullptr;
     vulkanDevice = nullptr;
@@ -3880,6 +4036,7 @@ void Application::refreshSceneSubsystems() {
     m_sceneSubsystems.entityRegistry      = entityRegistry.get();
     m_sceneSubsystems.templateManager     = objectTemplateManager.get();
     m_sceneSubsystems.placedObjectManager = placedObjectManager.get();
+    m_sceneSubsystems.doorManager         = doorManager.get();
     m_sceneSubsystems.gameEventLog        = gameEventLog.get();
     m_sceneSubsystems.triggerSystem       = triggerSystem.get();
     m_sceneSubsystems.locationRegistry    = locationRegistry;
@@ -3887,6 +4044,7 @@ void Application::refreshSceneSubsystems() {
     m_sceneSubsystems.dialogueSystem      = dialogueSystem.get();
     m_sceneSubsystems.storyEngine         = storyEngine.get();
     m_sceneSubsystems.characterAgent      = m_characterAgent.get();
+    setDefinitionAssetRoots(m_sceneSubsystems, projectDir_, engineConfig.gameDefinitionFile);
 
     // The [this]-capturing callbacks are stable â€” set them once.
     if (!m_sceneSubsystems.entitySpawner) {
@@ -3922,6 +4080,23 @@ void Application::vfwBind() {
     vfw->profiler = performanceProfiler;
     if (!vfw->applyWaterSpanEdit) vfw->applyWaterSpanEdit = [this](int x, int y, int z, bool solid) { applyWaterSpanEdit(x, y, z, solid); };
     if (!vfw->processAPICommands) vfw->processAPICommands = [this] { processAPICommands(); };
+    // TreeSystemPlan §3.4 solid-only deferral: every animated character's body = the union of its bone AABBs
+    if (!vfw->characterBoxes)
+        vfw->characterBoxes = [this] {
+            std::vector<std::pair<glm::vec3, glm::vec3>> out;
+            if (!entityRegistry) return out;
+            entityRegistry->forEach([&](const std::string&, Scene::Entity* e) {
+                auto* ch = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+                if (!ch) return;
+                glm::vec3 mn(1e30f), mx(-1e30f);
+                for (const auto& b : ch->getBoneAABBs()) {
+                    mn = glm::min(mn, b.center - b.halfExtents);
+                    mx = glm::max(mx, b.center + b.halfExtents);
+                }
+                if (mn.x <= mx.x) out.push_back({mn, mx});
+            });
+            return out;
+        };
 }
 
 void Application::update(float deltaTime) {
@@ -3943,6 +4118,12 @@ void Application::update(float deltaTime) {
 
     vfwBind();   // D3-core: the host pointers (subsystems may be recreated by a project switch)
     { PROFILE_SCOPE(*performanceProfiler, "VoxFound"); vfw->tick(deltaTime); }   // D3-core: boot / stream / LOD / grass / bodies (VoxFoundWorld::tick, shared with GameShell)
+    if (m_bootPhase.load(std::memory_order_acquire) == BootPhase::WorldLoading &&
+        vfw && !vfw->voxFoundBootPending) {
+        const bool booted = vfw->voxFoundBootReport.value("booted", false);
+        setBootPhase(booted ? BootPhase::Ready : BootPhase::Failed,
+                     booted ? 1.0f : m_bootProgress.load(std::memory_order_acquire));
+    }
 
     // Skip simulation when paused (API commands and jobs still process)
     if (gamePaused) return;
@@ -5506,6 +5687,7 @@ void Application::renderInteractionTuner() {
 
 void Application::renderTemplateSpawner() {
     if (!showTemplateSpawner || !objectTemplateManager) return;
+    ensureTemplateLibraryLoaded();
 
     ImGui::SetNextWindowSize(ImVec2(320, 260), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Template Spawner", &showTemplateSpawner)) {
@@ -7170,6 +7352,14 @@ void Application::autoLoadGameDefinition() {
 
         nlohmann::json gameDef = nlohmann::json::parse(f);
 
+        // Global templates are large and unrelated to a blank authored canvas.
+        // Load them only when the definition can place template structures;
+        // explicit template tools also trigger this lazily on first use.
+        const bool needsTemplates = Core::GameDefinitionLoader::isMultiScene(gameDef) ||
+            (gameDef.contains("structures") && gameDef["structures"].is_array() &&
+             !gameDef["structures"].empty());
+        if (needsTemplates) ensureTemplateLibraryLoaded();
+
         // Multi-scene games (a "scenes" array) must route through SceneManager so
         // the manifest registers and the start scene loads â€” otherwise the
         // single-scene GameDefinitionLoader runs, list_scenes stays empty, and
@@ -7246,6 +7436,7 @@ void Application::autoLoadGameDefinition() {
         subsystems.entityRegistry   = entityRegistry.get();
         subsystems.templateManager  = objectTemplateManager.get();
         subsystems.placedObjectManager = placedObjectManager.get();
+        subsystems.doorManager      = doorManager.get();
         subsystems.gameEventLog     = gameEventLog.get();
         subsystems.triggerSystem    = triggerSystem.get();
         subsystems.locationRegistry = locationRegistry;
@@ -7253,6 +7444,7 @@ void Application::autoLoadGameDefinition() {
         subsystems.dialogueSystem   = dialogueSystem.get();
         subsystems.storyEngine      = storyEngine.get();
         subsystems.characterAgent   = m_characterAgent.get();
+        setDefinitionAssetRoots(subsystems, projectDir_, defPath);
 
         subsystems.entitySpawner = [this](const std::string& type, const glm::vec3& pos,
                                           const std::string& animFile) -> Scene::Entity* {
@@ -7304,8 +7496,9 @@ void Application::autoLoadGameDefinition() {
 
             debrisAfterDefinitionLoad(gameDef, result.chunksGenerated);   // 58.6 follow-up
 
-            // Build navigation grid for NPC pathfinding
-            if (npcManager) {
+            // Empty authoring projects do not need a navigation graph. Build it
+            // only once NPCs exist; path-query APIs already build it lazily.
+            if (npcManager && npcManager->getNPCCount() > 0) {
                 npcManager->buildNavGrid();
             }
 
@@ -8244,7 +8437,7 @@ static bool handleNavGridQueryCommand(
             const int sx = cmd.params.value("x", 0), sy = cmd.params.value("y", 0), sz = cmd.params.value("z", 0);
             const int radiusCells = cmd.params.value("radius", 6);
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
-                return chunkManager->occupiedMicro(glm::ivec3(x, y, z));
+                return chunkManager->walkOccupiedMicro(glm::ivec3(x, y, z));   // §3.10
             };
             Core::AgentBox box;
             Core::TraversalProbe probe(occ, box);
@@ -8445,7 +8638,8 @@ static bool handlePlacedObjectCommand(
             auto logCount = [vfw](int x, int y, int z) -> int {
                 if (!vfw) return 0;
                 const auto c = vfw->cubeContent(glm::ivec3(x, y, z));
-                const auto it = c.byMaterial.find("Log");
+                static const std::string kFencePostMaterial = "Log";   // the structure fence's post material (not flora)
+                const auto it = c.byMaterial.find(kFencePostMaterial);
                 return it == c.byMaterial.end() ? 0 : static_cast<int>((it->second * 729 + 256) / 512);
             };
             std::vector<Core::FencePost> fencePosts;
@@ -8679,7 +8873,7 @@ static bool handlePlacedObjectCommand(
                     isGhost = (wallCells > 0 && wallHits == 0);
                 } else {
                     // Legacy record (no plan): NON-FLORA evidence in the box (a tree overlapping it is not a building).
-                    auto isFlora = [](const std::string& mat) { return mat.rfind("Log", 0) == 0 || mat.rfind("Leaf", 0) == 0; };
+                    auto isFlora = [](const std::string& mat) { return Core::VoxFound::isTreeMatter(mat); };   // §3.10
                     int evidence = 0;
                     for (int x = o.boundingMin.x; x <= o.boundingMax.x && evidence < 8; ++x)
                         for (int y = o.boundingMin.y; y <= o.boundingMax.y && evidence < 8; ++y)
@@ -8871,8 +9065,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         //      An empty pool means the physics grids were never built, which would otherwise show
         //      up only as "lighting sees no walls" and be blamed on the tracer.
         //   2. agreement â€” for a given cell, what the GPU pool says at each of the 729 micro
-        //      positions vs what Chunk::getOccupancyGrid() says. Disagreement anywhere is the
-        //      M1 gate failing, and partially-filled cells are the case that matters.
+        //      Native VoxFound pools are audited directly against their 8^3 source BlockStore;
+        //      disagreement anywhere is the M1 gate failing.
         if (!renderCoordinator) { response = {{"error", "no render coordinator"}}; return true; }
         // A/B switch for the M2 light-visibility trace, on the same endpoint as its diagnostics.
         if (cmd.params.contains("trace") && vulkanDevice)
@@ -8892,6 +9086,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             {"pool_capacity_words", st.poolCapacityWords},
             {"dropped_chunks",      st.droppedChunks},
             {"last_pack_ms",        st.lastPackMs},
+            {"micro_per_axis",      renderCoordinator->lightOccupancyMicroPerAxis()},
             // Coverage. loaded - out_of_box - resident = still queued behind the per-frame budget.
             // out_of_box > 0 means those chunks occlude NOTHING: the directory covers only
             // x,z in [-256,256) and y in [-64,192).
@@ -8922,11 +9117,13 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                               cmd.params.value("lz", 0.0f));
             const glm::vec3 n(cmd.params.value("nx", 0.0f), cmd.params.value("ny", 1.0f),
                               cmd.params.value("nz", 0.0f));
-            const auto v = renderCoordinator->lightOccupancyVisibility(s, n, l);
+            const float extent = cmd.params.value("extent", 0.866f);
+            const auto v = renderCoordinator->lightOccupancyVisibility(s, n, l, extent);
             response["visibility"] = {
                 {"surface", {s.x, s.y, s.z}},
                 {"light",   {l.x, l.y, l.z}},
                 {"normal",  {n.x, n.y, n.z}},
+                {"emitter_extent", extent},
                 {"visible", v.visible},
                 {"steps",   v.steps},
                 {"capped",  v.cappedOut},
@@ -8934,10 +9131,11 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             if (!v.visible) {
                 response["visibility"]["first_hit_micro"] =
                     {v.firstHitMicro.x, v.firstHitMicro.y, v.firstHitMicro.z};
+                const float density = static_cast<float>(renderCoordinator->lightOccupancyMicroPerAxis());
                 response["visibility"]["first_hit_cube"] =
-                    {static_cast<int>(std::floor(v.firstHitMicro.x / 9.0)),
-                     static_cast<int>(std::floor(v.firstHitMicro.y / 9.0)),
-                     static_cast<int>(std::floor(v.firstHitMicro.z / 9.0))};
+                    {static_cast<int>(std::floor(v.firstHitMicro.x / density)),
+                     static_cast<int>(std::floor(v.firstHitMicro.y / density)),
+                     static_cast<int>(std::floor(v.firstHitMicro.z / density))};
             }
             return true;
         }
@@ -8959,7 +9157,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
 
         // Optional MIXED-CELL AUDIT. Samples cells that actually carry sub-voxel detail and runs
         // the full 729-cell comparison on each, in ONE game-loop hop. A blind sweep over the world
-        // cost seconds per cell and hit zero partial cells, which proved nothing about the very
+        // The comparison uses the pool's active density. A blind sweep over the world cost seconds
+        // per cell and hit zero partial cells, which proved nothing about the very
         // case this layer exists for; this aims the check instead of hunting for it.
         if (cmd.params.contains("mixed_audit")) {
             const size_t want = static_cast<size_t>(std::max(1, cmd.params.value("mixed_audit", 32)));
@@ -8967,17 +9166,19 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             int audited = 0, partial = 0, disagreeing = 0, fullySolid = 0, empty = 0;
             json failures = json::array();
             json partialCells = json::array();   // so a camera can be AIMED at a partial cell
-            int minFill = 730, maxFill = -1;
+            const int density = renderCoordinator->lightOccupancyMicroPerAxis();
+            const int cellsPerCube = density * density * density;
+            int minFill = cellsPerCube + 1, maxFill = -1;
             for (const auto& wp : cells) {
                 // The CPU side is the switched world's store since D4 (ChunkManager::occupiedMicro: the 1/8 m voxel
-                // under each 1/9 m micro cell's centre -- the sampling the light occupancy is fed with).
+                // Lighting now reads the native 1/8-m BlockStore cells directly.
                 if (!chunkManager || !vfw || !vfw->cubeResident(wp)) continue;
                 int cpu = 0, gpu = 0, bad = 0;
-                for (int my = 0; my < 9; ++my)
-                for (int mx = 0; mx < 9; ++mx)
-                for (int mz = 0; mz < 9; ++mz) {
-                    const glm::ivec3 m(wp.x * 9 + mx, wp.y * 9 + my, wp.z * 9 + mz);
-                    const bool c = chunkManager->occupiedMicro(m);
+                for (int my = 0; my < density; ++my)
+                for (int mx = 0; mx < density; ++mx)
+                for (int mz = 0; mz < density; ++mz) {
+                    const glm::ivec3 m(wp * density + glm::ivec3(mx, my, mz));
+                    const bool c = vfw->voxFoundEdit.voxelAt(m) != 0;
                     const bool g = renderCoordinator->lightOccupancySolidAt(m);
                     if (c) ++cpu;
                     if (g) ++gpu;
@@ -8986,7 +9187,7 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 ++audited;
                 minFill = std::min(minFill, cpu);
                 maxFill = std::max(maxFill, cpu);
-                if (cpu == 729) ++fullySolid;
+                if (cpu == cellsPerCube) ++fullySolid;
                 else if (cpu == 0) ++empty;
                 else {
                     ++partial;
@@ -9005,7 +9206,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 {"fully_solid",    fullySolid},
                 {"empty",          empty},
                 {"disagreeing",    disagreeing},
-                {"min_micro_fill", minFill > 729 ? 0 : minFill},
+                {"micro_per_axis", density},
+                {"min_micro_fill", minFill > cellsPerCube ? 0 : minFill},
                 {"max_micro_fill", maxFill < 0 ? 0 : maxFill},
                 {"failures",       failures},
                 {"partial_cells",  partialCells},
@@ -9019,17 +9221,20 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                                 cmd.params.value("z", 0));
             // The CPU side is the switched world's store since D4 (ChunkManager::occupiedMicro).
             if (!chunkManager || !vfw || !vfw->cubeResident(wp)) { response["cell_error"] = "cell not resident"; return true; }
+            const int density = renderCoordinator->lightOccupancyMicroPerAxis();
             int cpu = 0, gpu = 0, bad = 0;
             json mismatches = json::array();
-            for (int my = 0; my < 9; ++my)
-            for (int mx = 0; mx < 9; ++mx)
-            for (int mz = 0; mz < 9; ++mz) {
-                const glm::ivec3 m(wp.x * 9 + mx, wp.y * 9 + my, wp.z * 9 + mz);
-                const bool c = chunkManager->occupiedMicro(m), g = renderCoordinator->lightOccupancySolidAt(m);
+            for (int my = 0; my < density; ++my)
+            for (int mx = 0; mx < density; ++mx)
+            for (int mz = 0; mz < density; ++mz) {
+                const glm::ivec3 m(wp * density + glm::ivec3(mx, my, mz));
+                const bool c = vfw->voxFoundEdit.voxelAt(m) != 0;
+                const bool g = renderCoordinator->lightOccupancySolidAt(m);
                 cpu += c; gpu += g;
                 if (c != g) { ++bad; if (mismatches.size() < 16) mismatches.push_back({mx, my, mz, c, g}); }
             }
-            response["cell"] = {{"world", {wp.x, wp.y, wp.z}}, {"cpu", cpu}, {"gpu", gpu}, {"bad", bad},
+            response["cell"] = {{"world", {wp.x, wp.y, wp.z}}, {"micro_per_axis", density},
+                                {"cpu", cpu}, {"gpu", gpu}, {"bad", bad},
                                 {"mismatches", mismatches}};
             return true;
         }
@@ -9310,6 +9515,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
             if (cmd.params.contains("enabled")) {
                 renderCoordinator->setFoliageEnabled(cmd.params.value("enabled", true));
             }
+            // TreeSystemPlan phase 4: {"prepass":bool} -- the switched world's sprig depth pre-pass (A/B)
+            if (cmd.params.contains("prepass") && renderCoordinator->getFoliagePipeline())
+                renderCoordinator->getFoliagePipeline()->params().voxFoundPrepass = cmd.params.value("prepass", false);
             renderCoordinator->setFoliageParams(
                 cmd.params.value("cardSize",       -1.0f),
                 cmd.params.value("windStrength",   -1.0f),
@@ -9545,6 +9753,39 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 {"mirror_normal", {{"x", s.mirrorNormalX}, {"y", s.mirrorNormalY}, {"z", s.mirrorNormalZ}}},
                 {"reflected_cam", {{"x", s.reflCamX}, {"y", s.reflCamY}, {"z", s.reflCamZ}}}
             };
+            const auto vf = renderCoordinator->voxFoundCullStats();
+            const uint32_t vfFaces = vf[2] ? vf[2] : renderCoordinator->voxFoundPreviewFacesDrawn();
+            const auto light = renderCoordinator->getLightManager().census();
+            const uint32_t vfChunks = renderCoordinator->voxFoundRangesDrawn();
+            response["legacy_visible_chunk_count"] = s.visibleChunkCount;
+            response["legacy_visible_faces"] = s.totalVisibleFaces;
+            response["visible_chunk_count"] = uint64_t(s.visibleChunkCount) + vfChunks;
+            response["total_visible_faces"] = uint64_t(s.totalVisibleFaces) + vfFaces;
+            response["voxfound_preview"] = {
+                {"shown", renderCoordinator->voxFoundPreviewShown()},
+                {"chunks_total", renderCoordinator->voxFoundPreviewRangesTotal()},
+                {"chunks_drawn", vfChunks},
+                {"chunks_culled", renderCoordinator->voxFoundRangesCulled()},
+                {"chunks_occluded", renderCoordinator->voxFoundRangesOccluded()},
+                {"portal_rooms_visible", renderCoordinator->voxFoundPortalRoomsVisible()},
+                {"portal_clusters_culled", renderCoordinator->voxFoundPortalClustersCulled()},
+                {"faces_resident", renderCoordinator->voxFoundPreviewFacesResident()},
+                {"faces_drawn", vfFaces},
+                {"clusters", vf[0]},
+                {"draw_commands", vf[1]}
+            };
+            response["lights"] = {
+                {"registered", light.registeredPoint + light.registeredSpot},
+                {"uploaded", light.uploadedPoint + light.uploadedSpot},
+                {"registered_point", light.registeredPoint},
+                {"uploaded_point", light.uploadedPoint},
+                {"registered_spot", light.registeredSpot},
+                {"uploaded_spot", light.uploadedSpot},
+                {"grouped_area_point", light.groupedAreaPoint},
+                {"grouped_area_point_uploaded", light.groupedAreaPointUploaded},
+                {"dropped_point", light.droppedPoint},
+                {"dropped_spot", light.droppedSpot}
+            };
         }
         return true;
 
@@ -9763,15 +10004,24 @@ static nlohmann::json collectFittingSeats(Core::PlacedObjectManager& pom,
 // Phase 6b: G gathers settled rubble around the player (finite physical items - credited by
 // volume, see DebrisRuntime::gather) into the inventory.
 void Application::gatherRubble() {
-    if (!debrisRuntime || !debrisRuntime->enabled()) return;
     const glm::vec3 at = animatedCharacter ? animatedCharacter->getPosition()
                                            : (camera ? camera->getPosition() : glm::vec3(0.0f));
-    const auto g = debrisRuntime->gather(at, 2.5f, 64);
+    DebrisRuntime::GatherResult g;
+    if (debrisRuntime && debrisRuntime->enabled()) g = debrisRuntime->gather(at, 2.5f, 64);
+    const auto coherent = coherentFragmentManager.gather(at, 2.5f, 16);
+    const auto switched = vfw ? vfw->voxFoundGatherBodies(at, 2.5f, 16)
+                              : VoxFoundWorld::VoxFoundGatherResult{};
     for (const auto& [mat, n] : g.items) if (inventory) inventory->addItem(mat, n);
+    for (const auto& [mat, n] : coherent.items) if (inventory) inventory->addItem(mat, n);
+    for (const auto& [mat, n] : switched.items) if (inventory) inventory->addItem(mat, n);
     std::string got;
     for (const auto& [mat, n] : g.items) got += (got.empty() ? "" : ", ") + std::to_string(n) + " " + mat;
-    LOG_INFO("Application", "Gathered {} rubble piece(s){}", g.pieces, got.empty() ? "" : " -> " + got);
-    if (g.pieces > 0)
+    for (const auto& [mat, n] : coherent.items) got += (got.empty() ? "" : ", ") + std::to_string(n) + " " + mat;
+    for (const auto& [mat, n] : switched.items) got += (got.empty() ? "" : ", ") + std::to_string(n) + " " + mat;
+    LOG_INFO("Application", "Gathered {} rubble piece(s), {} legacy fragment(s), and {} switched-world body/bodies{}",
+             g.pieces, coherent.fragments, switched.bodies, got.empty() ? "" : " -> " + got);
+    if (!switched.error.empty()) LOG_WARN("Application", "Switched-world gather: {}", switched.error);
+    if (g.pieces > 0 || coherent.fragments > 0 || switched.bodies > 0)
         if (auto* reg = runtime ? runtime->getSoundRegistry() : nullptr) reg->playEvent("debris.settle", at, 0.8f);
 }
 
@@ -9888,18 +10138,14 @@ void Application::updateHeldItem() {
 
 // ============================================================================
 // Axe tree-chopping â€” fired from the player's melee hit frame when an axe is
-// equipped. Finds the tree voxel the swing lands on, accumulates chop progress
-// (ChopManager, keyed by trunk base), and gives wood-chip + sound feedback.
-// Changes NO voxels: the destruction session owns topple/fall + log drops and
-// consumes the tree_felled event. See ChopManager.h.
+// equipped. The held axe head must actually enter wood; each accepted contact
+// carves a visible kerf, and severing releases the crown as one coherent body.
 // ============================================================================
 bool Application::tryAxeChopOnHitFrame(const Core::ItemDefinition* heldDef, float yaw) {
     if (!heldDef || !chunkManager || !animatedCharacter) return false;
 
-    auto isTrunk = [](const std::string& m) { return m.rfind("Log", 0) == 0; };
-    auto isFlora = [](const std::string& m) {
-        return m.rfind("Log", 0) == 0 || m.rfind("Leaf", 0) == 0;
-    };
+    auto isTrunk = [](const std::string& m) { return Core::VoxFound::isFloraWood(m); };   // §3.10: by category
+    auto isFlora = [](const std::string& m) { return Core::VoxFound::isTreeMatter(m); };   // §3.10: tree matter
 
     // The bite point is the AXE HEAD's actual world position at the hit frame â€”
     // the held axe is a live kinematic object riding the hand bone, so the blade
@@ -15709,6 +15955,7 @@ void Application::registerWorldForgeCommands() {
         const bool visible = cmd.params.value("visible", true);
         if (panel == "world_map") m_showWorldMapPanel = visible;
         else if (panel == "camera") m_showCameraPanel = visible;
+        else if (panel == "flora") m_showFloraPanel = visible;   // TreeSystemPlan phase 5
         else if (panel == "properties") m_showProperties = visible;
         else {
             r = {{"error", "unknown panel '" + panel + "' (world_map, camera, properties)"}};
@@ -16082,6 +16329,81 @@ void Application::renderWorldMapPanel() {
     ImGui::End();
 }
 
+void Application::renderRoomPatchPanel() {
+    if (!m_showRoomPatchPanel) return;
+    ImGui::SetNextWindowSize(ImVec2(470, 480), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Room Patch Transactions", &m_showRoomPatchPanel)) {
+        ImGui::End();
+        return;
+    }
+    if (!vfw || !vfw->voxFoundWorldReads) {
+        ImGui::TextWrapped("Open an editable VoxFound world to create a bounds-scoped room patch.");
+        ImGui::End();
+        return;
+    }
+
+    static char room[128] = "";
+    static char requestedId[128] = "";
+    static int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
+    static std::string selected;
+    static nlohmann::json last = nlohmann::json::object();
+    ImGui::TextUnformatted("New unsaved preview (coordinates are 1/8 m voxels)");
+    ImGui::InputText("Room / region", room, sizeof(room));
+    ImGui::InputText("Transaction ID (optional)", requestedId, sizeof(requestedId));
+    ImGui::InputInt3("Minimum", lo);
+    ImGui::InputInt3("Maximum", hi);
+    if (ImGui::Button("Begin durable patch")) {
+        nlohmann::json p = {{"room", room}, {"units", "voxel"},
+                            {"x1", lo[0]}, {"y1", lo[1]}, {"z1", lo[2]},
+                            {"x2", hi[0]}, {"y2", hi[1]}, {"z2", hi[2]}};
+        if (requestedId[0]) p["id"] = requestedId;
+        vfw->voxFoundApiPatch("patch_begin", p, last);
+        if (last.value("success", false)) selected = last.value("id", std::string());
+    }
+
+    ImGui::SeparatorText("Transactions");
+    for (const auto& [id, tx] : vfw->voxFoundPatches) {
+        const std::string label = id + "  [" + tx.state + "]";
+        if (ImGui::Selectable(label.c_str(), selected == id)) {
+            selected = id;
+            vfw->voxFoundApiPatch("patch_status", {{"id", id}}, last);
+        }
+    }
+    if (!selected.empty()) {
+        auto it = vfw->voxFoundPatches.find(selected);
+        if (it != vfw->voxFoundPatches.end()) {
+            const auto& tx = it->second;
+            ImGui::Text("Room: %s", tx.room.empty() ? "(unnamed)" : tx.room.c_str());
+            ImGui::Text("Bounds: [%d,%d,%d] - [%d,%d,%d]", tx.lo.x, tx.lo.y, tx.lo.z,
+                        tx.hi.x, tx.hi.y, tx.hi.z);
+            ImGui::Text("State: %s", tx.state.c_str());
+            ImGui::Text("Rollback point: %s", tx.snapshot.c_str());
+            if (last.value("id", std::string()) == selected) {
+                ImGui::Text("Changed cells: %llu", static_cast<unsigned long long>(
+                    last.value("changed_cell_count", size_t(0))));
+                ImGui::Text("Dirty: %s   Persistent: %s", last.value("dirty", false) ? "yes" : "no",
+                            last.value("persistent", false) ? "yes" : "no");
+            }
+            if (ImGui::Button("Refresh status"))
+                vfw->voxFoundApiPatch("patch_status", {{"id", selected}}, last);
+            if (tx.state == "open") {
+                ImGui::SameLine();
+                if (ImGui::Button("Commit patch"))
+                    vfw->voxFoundApiPatch("patch_commit", {{"id", selected}}, last);
+            }
+            if (tx.state == "open" || tx.state == "committed") {
+                ImGui::SameLine();
+                if (ImGui::Button("Restore rollback point"))
+                    vfw->voxFoundApiPatch("patch_rollback", {{"id", selected}}, last);
+            }
+        }
+    }
+    if (last.contains("error"))
+        ImGui::TextWrapped("Error: %s", last.value("error", std::string()).c_str());
+    ImGui::TextDisabled("Mouse edits inside the bounds remain unsaved until Commit patch.");
+    ImGui::End();
+}
+
 // WaterCore Phase D2 (docs/WaterCore.md 16.3): edits never create water. The column's stored runs
 // are one world-space object (assembled from every resident vertical chunk), the rule is applied
 // there, and the result is clipped back - so the two clips of a run never disagree. A live
@@ -16327,6 +16649,14 @@ void Application::registerSnapshotCommands() {
     auto noSnap = [](nlohmann::json& r) { r = {{"error", "SnapshotManager not available"}}; };
     auto noCMSnap = [](nlohmann::json& r) { r = {{"error", "ChunkManager or SnapshotManager not available"}}; };
 
+    for (const std::string action : {"patch_begin", "patch_apply", "patch_status", "patch_list",
+                                     "patch_commit", "patch_rollback"}) {
+        reg.on(action, [this, action](const Core::APICommand& cmd, nlohmann::json& r) {
+            if (!vfw || !vfw->voxFoundApiPatch(action, cmd.params, r))
+                r = {{"error", "Room patch transactions require an active editable VoxFound world"}};
+        });
+    }
+
     // Clear a world-space region's cubes + subdivisions in chunk-batched form (shared by
     // restore_snapshot/undo/redo). Returns cubes+subdivisions cleared.
     auto clearRegion = [this](const glm::ivec3& mn, const glm::ivec3& mx) -> int {
@@ -16389,6 +16719,7 @@ void Application::registerSnapshotCommands() {
     });
 
     reg.on("delete_snapshot", [this, needName, noSnap](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (vfw->voxFoundApiRegion("delete_snapshot", cmd.params, r)) return;
         if (!snapshotManager) return noSnap(r);
         std::string name = cmd.params.value("name", "");
         if (name.empty()) return needName(r);
@@ -16602,6 +16933,9 @@ void Application::registerEffectsCommands() {
             renderCoordinator->setBloomClampMul(cmd.params["bloomClamp"].get<float>());
         r = {{"success", true},
              {"exposure", renderCoordinator->getExposure()},
+             {"authoredExposure", renderCoordinator->getAuthoredExposure()},
+             {"authoredCurve", renderCoordinator->getAuthoredTonemapCurve()},
+             {"debugOverride", renderCoordinator->hasExposureDebugOverride()},
              {"curve", renderCoordinator->getTonemapCurve()},
              {"bloom", renderCoordinator->getBloomIntensity()},
              {"bloomThreshold", renderCoordinator->getBloomThreshold()},
@@ -16633,8 +16967,15 @@ void Application::registerEffectsCommands() {
         if (cmd.params.value("reset", false)) {
             renderCoordinator->setSkyBodies(Graphics::SkyBodies::defaultSky());
         }
-        if (cmd.params.contains("bodies")) {
-            renderCoordinator->setSkyBodies(Graphics::SkyBodies::fromJson(cmd.params));
+        const std::array<const char*, 8> authoredKeys = {
+            "bodies", "latitudeDeg", "lunarCycleDays", "nightFill", "mode", "lightsWorld",
+            "exposure", "tonemapCurve"};
+        bool authoredChange = false;
+        nlohmann::json authored = renderCoordinator->getSkyBodies().toJson();
+        for (const char* key : authoredKeys)
+            if (cmd.params.contains(key)) { authored[key] = cmd.params[key]; authoredChange = true; }
+        if (authoredChange) {
+            renderCoordinator->setSkyBodies(Graphics::SkyBodies::fromJson(authored));
         }
         if (cmd.params.contains("sizeScale")) {
             renderCoordinator->getSkyBodiesMutable()
@@ -16854,6 +17195,14 @@ void Application::registerEffectsCommands() {
     // Tree-LOD harness support: the deterministic flora plan near a coordinate â€” the SAME
     // planFlora both near stamping and the far tiers consume, so a harness can aim its
     // camera ladder at a real tree instead of guessing from screenshots.
+    // docs/TreeSystemPlan.md §4 (phase 3.5): the flora API -- one handler per action, all through
+    // VoxFoundWorld::handleFloraApi (the Python flora module calls the same function)
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
+        const std::string action = a;
+        reg.on("flora_" + action, [this, action](const Core::APICommand& cmd, nlohmann::json& r) {
+            r = vfw ? vfw->handleFloraApi(action, cmd.params) : nlohmann::json{{"error", "no VoxFound world"}};
+        });
+    }
     reg.on("flora_plan", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         auto* gen = chunkManager ? chunkManager->getStreamingGenerator() : nullptr;
         if (!gen) { r = {{"error", "no streaming generator (world.streaming required)"}}; return; }
@@ -16865,7 +17214,8 @@ void Application::registerEffectsCommands() {
         for (const auto& p : plan) {
             trees.push_back({{"template", p.templateName}, {"x", p.worldX},
                              {"y", p.surfaceY}, {"z", p.worldZ},
-                             {"procedural", p.procedural}});
+                             // forge-v2 (docs/TreeSystemPlan.md 2c): the species + the planned water depth it grows in
+                             {"species", p.species}, {"water_depth", p.waterDepth}});
         }
         r = {{"success", true}, {"count", plan.size()}, {"trees", trees}};
     });
@@ -17657,6 +18007,9 @@ void Application::processAPICommands() {
     apiCommandQueue->drainCommands(commands);
 
     for (auto& cmd : commands) {
+        // The synchronous HTTP waiter and this consumer race atomically. If the
+        // caller's deadline won, do not apply a stale camera/edit command.
+        if (!cmd.tryBeginExecution()) continue;
         nlohmann::json response;
         try {
             // Registry-based handlers first (incrementally replacing the if-chain below).
@@ -18251,6 +18604,7 @@ void Application::processAPICommands() {
                             subsystems.entityRegistry = entityRegistry.get();
                             subsystems.templateManager = objectTemplateManager.get();
                             subsystems.placedObjectManager = placedObjectManager.get();
+                            subsystems.doorManager = doorManager.get();
                             subsystems.gameEventLog = gameEventLog.get();
                             subsystems.triggerSystem = triggerSystem.get();
                             subsystems.locationRegistry = locationRegistry;
@@ -18258,6 +18612,7 @@ void Application::processAPICommands() {
                             subsystems.dialogueSystem = dialogueSystem.get();
                             subsystems.storyEngine = storyEngine.get();
                             subsystems.characterAgent = m_characterAgent.get();
+                            setDefinitionAssetRoots(subsystems, projectDir_, engineConfig.gameDefinitionFile);
                             subsystems.entitySpawner = [this](const std::string& type, const glm::vec3& pos,
                                                                const std::string& animFile) -> Scene::Entity* {
                                 return createAnimatedCharacter(pos, animFile.empty() ? "resources/animated_characters/humanoid.anim" : animFile);
@@ -19839,6 +20194,7 @@ void Application::processAPICommands() {
                 subsystems.entityRegistry = entityRegistry.get();
                 subsystems.templateManager = objectTemplateManager.get();
                 subsystems.placedObjectManager = placedObjectManager.get();
+                subsystems.doorManager = doorManager.get();
                 subsystems.gameEventLog = gameEventLog.get();
                 subsystems.triggerSystem = triggerSystem.get();
                 subsystems.locationRegistry = locationRegistry;
@@ -19846,6 +20202,7 @@ void Application::processAPICommands() {
                 subsystems.dialogueSystem = dialogueSystem.get();
                 subsystems.storyEngine = storyEngine.get();
                 subsystems.characterAgent = m_characterAgent.get();
+                setDefinitionAssetRoots(subsystems, projectDir_, engineConfig.gameDefinitionFile);
 
                 // Entity spawner callback  --  delegates to Application factory methods
                 subsystems.entitySpawner = [this](const std::string& type, const glm::vec3& pos,
@@ -20203,54 +20560,24 @@ void Application::processAPICommands() {
                             if (cmd.onComplete) cmd.onComplete(response);
                             continue;
                         }
-                        
-                        int x1 = jobParams.value("x1", 0), y1 = jobParams.value("y1", 0), z1 = jobParams.value("z1", 0);
-                        int x2 = jobParams.value("x2", 0), y2 = jobParams.value("y2", 0), z2 = jobParams.value("z2", 0);
-                        int minX = std::min(x1, x2), maxX = std::max(x1, x2);
-                        int minY = std::min(y1, y2), maxY = std::max(y1, y2);
-                        int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
-                        int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-                        
-                        if (volume > 100000) {
-                            response = {{"error", "Region too large"}, {"volume", volume}, {"max_volume", 100000}};
+                        // Foundation edits own GPU meshing, physics/nav updates,
+                        // undo history and the resident store, so they must run
+                        // on the main thread just like fill_region above. The
+                        // removed legacy implementation merely counted cells
+                        // and always returned removed:0.
+                        if (vfw->voxFoundApiEdit("clear_region", jobParams, response)) {
+                            response["job"] = "clear_region";
+                            if (gameEventLog && response.value("removed", size_t(0)) > 0) {
+                                gameEventLog->emit("region_cleared",
+                                    {{"removed", response["removed"]}, {"async", true}});
+                            }
                             if (cmd.onComplete) cmd.onComplete(response);
                             continue;
                         }
-                        
-                        ChunkManager* cmClear = chunkManager;
-                        Core::GameEventLog* evClear = gameEventLog.get();
-                        desc.backgroundWork = [cmClear, minX, maxX, minY, maxY, minZ, maxZ, volume](Core::JobContext& ctx) -> nlohmann::json {
-                            int removed = 0;
-                            int64_t count = 0;
-                            
-                            auto lock = cmClear->acquireWriteLock();
-                            for (int ix = minX; ix <= maxX; ++ix) {
-                                for (int iy = minY; iy <= maxY; ++iy) {
-                                    for (int iz = minZ; iz <= maxZ; ++iz) {
-                                        if (ctx.cancelled.load()) {
-                                            return {{"success", false}, {"cancelled", true}, {"removed", removed}};
-                                        }
-                                        glm::ivec3 worldPos(ix, iy, iz);
-                                        (void)worldPos;   // today's Chunk cube removal went with D4
-                                        ++count;
-                                        if (count % 1000 == 0) {
-                                            ctx.setProgress(static_cast<float>(count) / volume, "Removing voxels...");
-                                        }
-                                    }
-                                }
-                            }
-                            return {{"success", true}, {"removed", removed}, {"volume", volume},
-                                    {"min", {{"x", minX}, {"y", minY}, {"z", minZ}}},
-                                    {"max", {{"x", maxX}, {"y", maxY}, {"z", maxZ}}}};
-                        };
-                        desc.mainThreadFinalize = [cmClear, evClear](nlohmann::json& result) {
-                            // Per-frame budgeted updateDirtyChunks() flush handles the mesh
-                            // commit over frames (chunks already marked dirty in background work).
-                            int removed = result.value("removed", 0);
-                            if (removed > 0 && evClear) {
-                                evClear->emit("region_cleared", {{"removed", removed}, {"async", true}});
-                            }
-                        };
+                        response = {{"success", false}, {"world", "voxfound"},
+                                    {"error", "clear_region: the switched world is not up (no region)"}};
+                        if (cmd.onComplete) cmd.onComplete(response);
+                        continue;
                         
                     } else if (jobType == "generate_world") {
                         if (!chunkManager) {
@@ -20459,6 +20786,7 @@ void Application::processAPICommands() {
                     response = {{"error", "Not a valid project (missing engine.json)"},
                                 {"path", path}};
                 } else {
+                    setBootPhase(BootPhase::ProjectLoading, 0.40f);
                     applyProjectSelection(path);
 
                     // Record in launcher state
@@ -20473,6 +20801,9 @@ void Application::processAPICommands() {
 
                     // Reload world from the new project
                     autoLoadGameDefinition();
+                    setBootPhase(vfw && vfw->voxFoundBootPending
+                                     ? BootPhase::WorldLoading : BootPhase::Ready,
+                                 vfw && vfw->voxFoundBootPending ? 0.65f : 1.0f);
 
                     // Dismiss launcher if it was active
                     if (launcherActive_) {
@@ -20560,7 +20891,9 @@ void Application::renderMainMenuBar() {
             ImGui::MenuItem("Properties", nullptr, &m_showProperties);
             ImGui::MenuItem("World Outliner", nullptr, &m_showWorldOutliner);
             ImGui::MenuItem("Camera", nullptr, &m_showCameraPanel);
+            ImGui::MenuItem("Flora", nullptr, &m_showFloraPanel);   // TreeSystemPlan phase 5
             ImGui::MenuItem("World Map", nullptr, &m_showWorldMapPanel);
+            ImGui::MenuItem("Room Patch Transactions", nullptr, &m_showRoomPatchPanel);
 #ifdef _WIN32
             ImGui::MenuItem("Terminal", nullptr, &m_showTerminal);
 #endif
@@ -21183,7 +21516,7 @@ void Application::renderAssetEditorUI() {
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "H: toggle ref char");
     ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "Ctrl+S: save template");
-    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "C/Ctrl+C/Alt+C: place");
+    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "C: place one 1/8m voxel");
     ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "LMB: break voxel");
 
     ImGui::End();
@@ -23791,7 +24124,7 @@ void Application::renderInteractionEditorUI() {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "Ctrl+S: save profile");
-    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "C/Ctrl+C/Alt+C: place voxel");
+    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "C: place one 1/8m voxel");
     ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "LMB: break voxel");
     ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "V: toggle camera mode");
 

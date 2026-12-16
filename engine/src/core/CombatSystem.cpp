@@ -31,8 +31,7 @@ std::vector<DamageEvent> CombatSystem::performAttack(
 
         // Skip if in invulnerability frames (post-hit timer, or an external
         // predicate such as dodge i-frames).
-        if (isInvulnerable(entityId)) continue;
-        if (m_invulnQuery && m_invulnQuery(entity)) continue;
+        if (!canDamage(entity, entityId)) continue;
 
         // Check if target is within the attack cone
         glm::vec3 toTarget = entity->getPosition() - params.attackerPos;
@@ -179,6 +178,15 @@ DamageEvent CombatSystem::applyDamage(
 bool CombatSystem::isInvulnerable(const std::string& entityId) const {
     auto it = m_invulnTimers.find(entityId);
     return it != m_invulnTimers.end() && it->second > 0.0f;
+}
+
+bool CombatSystem::canDamage(const Scene::Entity* target,
+                             const std::string& entityId) const {
+    if (!target) return false;
+    if (isInvulnerable(entityId)) return false;
+    if (m_invulnQuery && m_invulnQuery(target)) return false;
+    const auto* health = target->getHealthComponent();
+    return health && health->isAlive();
 }
 
 void CombatSystem::update(float dt) {

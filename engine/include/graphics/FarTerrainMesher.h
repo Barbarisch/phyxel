@@ -1,14 +1,27 @@
 #pragma once
 
+#include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "graphics/FarTerrainTypes.h"
 #include <memory>
 #include <mutex>
 #include <vector>
 
-namespace Phyxel { class WorldGenerator; }
+namespace Phyxel::Core::VoxFound { class FloraSpeciesTable; class FloraRecordIndex; }
 
 namespace Phyxel {
 namespace Graphics {
+
+/// docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 placement's far instance -- its far row, its own height and crown at
+/// its life state, the bare shape class once its leaves are gone. False = no far instance (not a tree / palm /
+/// succulent, gone, unborn, or under kFarFloraMinHeightM).
+struct FarFloraSize { int row = -1; double heightM = 0, crownM = 0; uint32_t shapeClass = 0; int bucket = 0; };
+bool farFloraSize(const Core::VoxFound::FloraSpeciesTable& table, bool regrowth, const WorldGenerator::FloraPlacement& p,
+                  FarFloraSize& out, double growthG = 0.0,   // growthG: the world's G (§3.4), as the stamp uses
+                  const WorldGenerator* gen = nullptr);      // given: the life comes from gen->floraLifeOf (records)
+
+/// docs/TreeSystemPlan.md phase 4: see FarTileMesh::floraPlan.
+struct FarFloraPlan { std::vector<WorldGenerator::FloraPlacement> cells; };
 
 /// Pure-CPU far-terrain tile mesher: samples WorldGenerator::sampleSurface over a
 /// 64x64 column grid and emits blocky quantized columns — greedy-merged top faces,
@@ -53,7 +66,18 @@ public:
     /// edited those chunks). Thread-safe: called from the main thread, read on the worker.
     void setTreeExclusions(std::vector<glm::vec4> rects);
 
+    /// docs/TreeSystemPlan.md phase 4: the world's flora state (G, the records) for the trees planned from now on.
+    /// Thread-safe: called from the main thread; the worker applies it at the start of its next tile. epoch = the
+    /// caller's state counter, stamped on every mesh built after it lands (FarTileMesh::floraEpoch).
+    void setFloraState(double growthG, std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records, uint64_t epoch,
+                       std::vector<WorldRecipe::FloraStandAgeOverride> standAge = {});
+    /// A resident tile's trees re-planned from its kept plan at the current flora state (no terrain, no water). plan
+    /// null = the plan itself is stale (a stand-age override changed the planned ages): planned afresh (flora only).
+    FarTileMesh rebuildTrees(const FarTileKey& key, int step, float yBias, std::shared_ptr<const FarFloraPlan> plan);
+
 private:
+    void syncFloraState();   // worker: apply a pending setFloraState
+    void treesFromPlan(FarTileMesh& mesh, const FarFloraPlan& plan, float yBias);
     /// Fill mesh.trees from the deterministic flora plan (world-look A1 rethink): filter to
     /// tree-class templates, subsample by ring coarseness, anchor to the tile's quantized
     /// surface (never floating — the exact defect the chunk-squash representation had).
@@ -63,6 +87,12 @@ private:
     FarMaterialResolver m_resolveTex;
     std::vector<glm::vec4> m_treeExclusions;   // guarded by m_exclusionMutex
     mutable std::mutex m_exclusionMutex;
+    // phase 4: the pending flora state (guarded by m_exclusionMutex) and the one the worker's generator holds
+    bool m_floraPending = false;
+    double m_pendingG = 0;
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> m_pendingRecords;
+    std::vector<WorldRecipe::FloraStandAgeOverride> m_pendingStand;
+    uint64_t m_pendingEpoch = 0, m_floraEpoch = 0;
 };
 
 } // namespace Graphics

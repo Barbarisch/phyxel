@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <functional>
@@ -57,8 +59,14 @@ struct FarTreeInstance {
     /// bits 2-7: species id (index into TreeSpeciesTable — the instanced-mesh tier keys on it)
     /// bits 8-15 / 16-23 / 24-31: canopy tint R/G/B
     uint32_t packed = 0;
-    uint32_t _pad = 0;      ///< keep 4-float + 2-uint = 32B stride, GPU-friendly
+    uint32_t bucket = 0;    ///< far mesh bucket (FarFloraBuckets.h): 0 = template mesh (pool-v1), 1..5 = forge-v2
+                            ///< young / mid / mature / old / dead-bare. Keeps the 32B stride; not a vertex attribute.
 };
+
+/// docs/TreeSystemPlan.md §3.6 (phase 2d): a forge-v2 plant gets a far instance when it is a tree, palm or succulent at
+/// least this tall at its life state (ART-DIRECTION: shorter plants are a few pixels beyond the resident band, as the
+/// bushes / ferns the far tier has always skipped).
+constexpr double kFarFloraMinHeightM = 2.0;
 
 inline uint32_t packFarTree(uint32_t shapeClass, uint32_t speciesId,
                             uint8_t r, uint8_t g, uint8_t b) {
@@ -72,11 +80,16 @@ inline uint32_t farTreeSpecies(uint32_t packed) { return (packed >> 2) & 0x3Fu; 
 /// firstInstance offset — no per-frame re-bucketing.
 struct TreeSpeciesRange {
     uint16_t speciesId = 0;
+    uint16_t bucket = 0;     ///< far mesh bucket of every instance in the run (the run key is (species, bucket))
     uint32_t first = 0;
     uint32_t count = 0;
 };
 
 /// CPU-side mesh for one far-terrain tile, ready for GPU upload.
+/// docs/TreeSystemPlan.md phase 4: a far tile's GENERATED flora plan (the kept, unexcluded placements; G- and
+/// record-independent), kept with the resident tile so a growth / record change re-plans its trees alone.
+struct FarFloraPlan;
+
 struct FarTileMesh {
     std::vector<FarVertex> vertices;
     std::vector<uint32_t>  indices;
@@ -88,6 +101,12 @@ struct FarTileMesh {
     int   tileSize = 0;             ///< world units per side (= columns * step)
     float minY = 0.0f;              ///< world-space Y bounds (frustum-cull AABB)
     float maxY = 0.0f;
+    // phase 4: the far flora refresh
+    std::shared_ptr<const FarFloraPlan> floraPlan;   ///< null beyond tree range / pool-v1
+    float treeYBias = 0.0f;
+    bool treesOnly = false;          ///< a trees-only re-plan of a resident tile (no terrain)
+    uint64_t floraEpoch = 0;         ///< the flora state (G, records) its trees were planned at
+    bool planFresh = false;          ///< audit 7 #2: floraPlan was planned afresh by this mesh (not re-sized)
 };
 
 /// Resolves a material name + faceID to a packed atlas texture index. Injectable so the

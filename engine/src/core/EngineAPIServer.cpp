@@ -1791,7 +1791,7 @@ void EngineAPIServer::setupRoutes() {
         if (req.has_param("z")) params["z"] = std::stoi(req.get_param_value("z"));
         if (req.has_param("mixed_audit"))
             params["mixed_audit"] = std::stoi(req.get_param_value("mixed_audit"));
-        for (const char* k : {"lx", "ly", "lz", "nx", "ny", "nz"})
+        for (const char* k : {"lx", "ly", "lz", "nx", "ny", "nz", "extent"})
             if (req.has_param(k)) params[k] = std::stof(req.get_param_value(k));
         // x/y/z as FLOATS when a visibility probe is requested (a surface point is not a cell).
         if (req.has_param("lx")) {
@@ -2707,6 +2707,29 @@ void EngineAPIServer::setupRoutes() {
             res.status = 503;
             res.set_content(err.dump(), "application/json");
         }
+    });
+
+    // Durable, bounds-scoped VoxFound room patch transactions. Preview edits
+    // remain in memory until commit; rollback points survive editor restarts.
+    auto patchPost = [this, &srv](const char* route, const char* action, int timeoutMs) {
+        srv.Post(route, [this, action, timeoutMs](const httplib::Request& req, httplib::Response& res) {
+            try {
+                json params = req.body.empty() ? json::object() : json::parse(req.body);
+                res.set_content(queueAndWait(action, params, timeoutMs).dump(), "application/json");
+            } catch (const json::exception& e) {
+                res.status = 400;
+                res.set_content(json({{"error", "Invalid JSON"}, {"detail", e.what()}}).dump(),
+                                "application/json");
+            }
+        });
+    };
+    patchPost("/api/world/patch/begin", "patch_begin", 60000);
+    patchPost("/api/world/patch/apply", "patch_apply", 60000);
+    patchPost("/api/world/patch/status", "patch_status", 30000);
+    patchPost("/api/world/patch/commit", "patch_commit", 60000);
+    patchPost("/api/world/patch/rollback", "patch_rollback", 60000);
+    srv.Get("/api/world/patches", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("patch_list", json::object(), 30000).dump(), "application/json");
     });
 
     // ====================================================================
@@ -4178,7 +4201,11 @@ void EngineAPIServer::setupRoutes() {
             try { params = json::parse(req.body); }
             catch (...) {}
         }
-        json result = queueAndWait("projects_open", params);
+        // A launcher-cold open may populate the global template library before
+        // loading the definition. Keep the HTTP/MCP path attached to that real
+        // operation instead of returning the default five-second timeout while
+        // the main thread continues switching projects behind the caller.
+        json result = queueAndWait("projects_open", params, 120000);
         res.set_content(result.dump(), "application/json");
     });
 
@@ -5061,6 +5088,17 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_shadow", params, 30000).dump(), "application/json");
     });
 
+    // POST /api/flora/{preview,state,damage,plant,growth,place_plant,stand_age,species} -- docs/TreeSystemPlan.md §4 (phase 3.5):
+    // the flora API (fields and returns: the §4 table). Each queues "flora_<action>" to the main thread.
+    for (const char* a : {"preview", "state", "damage", "plant", "growth", "place_plant", "stand_age", "species"}) {
+        const std::string action = a;
+        srv.Post(("/api/flora/" + action).c_str(), [this, action](const httplib::Request& req, httplib::Response& res) {
+            json params = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+            if (params.is_discarded()) params = json::object();
+            res.set_content(queueAndWait("flora_" + action, params, 60000).dump(), "application/json");
+        });
+    }
+
     // POST /api/debug/flora_plan — the deterministic flora plan near {x,z,radius}: the SAME
     // planFlora both near stamping and the far tree tiers consume. Tree-LOD harness support
     // (tools/tree_lod_harness.py) — lets a probe aim at a REAL generator tree.
@@ -5574,12 +5612,15 @@ void EngineAPIServer::setupRoutes() {
 json EngineAPIServer::queueAndWait(const std::string& action, const json& params, int timeoutMs) {
     auto promise = std::make_shared<std::promise<json>>();
     auto future = promise->get_future();
+    auto requestState = std::make_shared<APIRequestState>();
 
     APICommand cmd;
     cmd.action = action;
     cmd.params = params;
     cmd.requestId = m_nextRequestId.fetch_add(1);
-    cmd.onComplete = [promise](json response) {
+    cmd.requestState = requestState;
+    cmd.onComplete = [promise, requestState](json response) {
+        requestState->markCompleted();
         promise->set_value(std::move(response));
     };
 
@@ -5588,9 +5629,16 @@ json EngineAPIServer::queueAndWait(const std::string& action, const json& params
     // Wait for the game loop to process the command
     auto status = future.wait_for(std::chrono::milliseconds(timeoutMs));
     if (status == std::future_status::timeout) {
-        return json{{"error", "Request timed out waiting for game loop"},
-                    {"action", action},
-                    {"timeout_ms", timeoutMs}};
+        // Expiry and game-loop dispatch race through one atomic transition.
+        // If expiry wins, the command is guaranteed not to execute later. If
+        // dispatch already won, wait for its real result instead of reporting a
+        // timeout for an operation that is already mutating engine state.
+        if (requestState->expireIfPending()) {
+            return json{{"error", "Request expired waiting for game loop"},
+                        {"expired", true},
+                        {"action", action},
+                        {"timeout_ms", timeoutMs}};
+        }
     }
 
     return future.get();

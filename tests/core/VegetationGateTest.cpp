@@ -1,3 +1,4 @@
+#include <array>
 #include <set>
 #include <tuple>
 #include <gtest/gtest.h>
@@ -84,4 +85,52 @@ TEST(VegetationGateTest, KeepVegetationRefusesBuildOverATree) {
     // refusal) rejected the overlap case above.)
     EXPECT_EQ(res.value("error", std::string()).find("ungrounded"), std::string::npos)
         << "grounding, not the vegetation gate, refused the build: " << res.dump();
+}
+
+// TreeSystemPlan §3.2 / phase 4 live S3 (2026-12-07): in the SWITCHED world (canvasSink set) the build hands the shell
+// over after validate_realized and never runs stagePlace -- so the lot's plants were never felled through their records
+// (floraLotClear), and a hazel rooted inside the house regrew through it 100 y later. The sink path must clear the lot
+// over the footprint (unless keep_vegetation), and report it.
+TEST(VegetationGateTest, TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords) {
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    Phyxel::Testing::CubeWorldReads terrain;
+    for (int x = 100; x < 112; ++x)
+        for (int z = 200; z < 210; ++z) terrain.addCube(glm::ivec3(x, 15, z));
+    terrain.install(cm);
+    std::vector<std::array<int, 4>> calls;
+    cm.setFloraLotClear([&calls](int x0, int z0, int x1, int z1) -> int {
+        calls.push_back({x0, z0, x1, z1});
+        return 3;
+    });
+    StructureBuildService::Deps deps;
+    deps.chunkManager = &cm;
+    int sinkCalls = 0;
+    deps.canvasSink = [&](const Core::MicroCanvas&, int, int, int) -> nlohmann::json {
+        ++sinkCalls;
+        return {{"success", true}};
+    };
+    auto res = StructureBuildService::buildV2(croftParams(102, 202), deps);
+    ASSERT_EQ(sinkCalls, 1) << res.dump().substr(0, 400);
+    ASSERT_EQ(calls.size(), 1u) << "the switched-world build never cleared the lot's plant records";
+    EXPECT_EQ(calls[0], (std::array<int, 4>{102, 202, 109, 207})) << "the lot is the footprint (8 x 6)";
+    EXPECT_EQ(res.value("flora_plants_felled", -1), 3) << res.dump().substr(0, 400);
+
+    // keep_vegetation: the records are left alone
+    calls.clear();
+    auto keep = croftParams(102, 202);
+    keep["keep_vegetation"] = true;
+    StructureBuildService::buildV2(keep, deps);
+    EXPECT_TRUE(calls.empty());
+
+    // audit 2026-12-07 (important): the sink can still REFUSE (no ground under the footprint, an empty canvas, an
+    // unknown material) -- a refused build must leave the lot's plant records alone (felled + noRegrow is permanent)
+    calls.clear();
+    deps.canvasSink = [&](const Core::MicroCanvas&, int, int, int) -> nlohmann::json {
+        return {{"success", false}, {"error", "no ground under the footprint"}};
+    };
+    auto refused = StructureBuildService::buildV2(croftParams(102, 202), deps);
+    EXPECT_FALSE(refused.value("success", true)) << refused.dump().substr(0, 300);
+    EXPECT_TRUE(calls.empty()) << "a refused build felled the lot's plants";
+    EXPECT_FALSE(refused.contains("flora_plants_felled"));
 }

@@ -10,6 +10,7 @@
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -27,7 +28,27 @@ namespace Core {
 // through the scheme, so look stays single-source.
 class GameplayCameraController {
 public:
-    void setRig(std::unique_ptr<Graphics::CameraRig> rig)        { rig_ = std::move(rig); rigName_.clear(); }
+    struct CompositionSample {
+        bool active = false;
+        std::string id;
+        float weight = 0.0f;
+        float distance = 0.0f;
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+    };
+    using CompositionResolver = std::function<CompositionSample(
+        const glm::vec3&, float, float, float)>;
+
+    void setCompositionResolver(CompositionResolver resolver) {
+        compositionResolver_ = std::move(resolver);
+        activeComposition_ = {};
+    }
+    const CompositionSample& activeComposition() const { return activeComposition_; }
+    void setRig(std::unique_ptr<Graphics::CameraRig> rig)        {
+        rig_ = std::move(rig);
+        rigName_.clear();
+        fovRig_ = nullptr;
+    }
     void setScheme(std::unique_ptr<Input::ControlScheme> scheme) { scheme_ = std::move(scheme); schemeName_.clear(); }
     Graphics::CameraRig*  rig()    const { return rig_.get(); }
     Input::ControlScheme* scheme() const { return scheme_.get(); }
@@ -41,6 +62,7 @@ public:
         if (!r) return false;
         rig_ = std::move(r);
         rigName_ = name;
+        fovRig_ = nullptr;
         return true;
     }
     bool setSchemeByName(const std::string& name) {
@@ -51,6 +73,9 @@ public:
         return true;
     }
     const std::string& rigName() const { return rigName_; }
+    /// Reapply the active rig's projection on the next update. Hosts call this
+    /// after a detached/cinematic camera temporarily overrides Camera::zoom.
+    void invalidateAppliedFov() { fovRig_ = nullptr; }
     /// G-123: let a mouse-button DRAG turn the view while the character is not driven
     /// (turn-based combat: the tactical camera should still orbit). Drag-gated look is
     /// safe there - nothing integrates unless a button is held - unlike the always-on
@@ -65,6 +90,14 @@ public:
     /// each frame from UISystem::dragActive().
     void setLookSuppressed(bool v) { lookSuppressed_ = v; }
     bool lookSuppressed() const { return lookSuppressed_; }
+    /// A target/action queue owns attack input while ordinary locomotion and
+    /// camera steering remain under this controller.
+    void setAttackSuppressed(bool v) { attackSuppressed_ = v; }
+    /// A path walker / scripted locomotion owns the body while the gameplay
+    /// controller only frames it. MMO follow must still ease behind the body's
+    /// live facing, otherwise click-to-move leaves a stale side-on camera.
+    void setFollowExternalMotion(bool v) { followExternalMotion_ = v; }
+    bool followExternalMotion() const { return followExternalMotion_; }
     const std::string& schemeName() const { return schemeName_; }
 
     // Sample input -> drive character -> frame the camera. `character` may be null
@@ -156,7 +189,7 @@ public:
             // true) — "heavy always does a light after it." Latch on the press
             // and pick light/heavy once; a held button is a single attack, and
             // the FSM buffers a fresh press mid-swing for chain links.
-            const bool attackPressed = in.attack || in.heavy;
+            const bool attackPressed = !attackSuppressed_ && (in.attack || in.heavy);
             if (attackPressed) {
                 if (!attackHeld_) {
                     // Aim the swing where the player is LOOKING — facing follows
@@ -205,9 +238,15 @@ public:
         // camera yaw back behind the body. Turning with A/D is effectively rigid
         // (the camera turns with the character); walking after a left-drag orbit
         // swings it back at a gentler rate.
-        if (character && driveCharacter && in.followWhenMoving) {
-            const bool turning = std::abs(in.turn) > 0.05f;
-            const bool moving  = std::abs(in.forward) > 0.05f || std::abs(in.strafe) > 0.05f;
+        if (character && in.followWhenMoving) {
+            const bool turning = driveCharacter && std::abs(in.turn) > 0.05f;
+            const bool inputMoving = driveCharacter &&
+                (std::abs(in.forward) > 0.05f || std::abs(in.strafe) > 0.05f);
+            const glm::vec3 velocity = character->getControllerVelocity();
+            const bool externalMoving = followExternalMotion_ &&
+                glm::dot(glm::vec2(velocity.x, velocity.z),
+                         glm::vec2(velocity.x, velocity.z)) > 0.0025f;
+            const bool moving = inputMoving || externalMoving;
             if (turning || moving) {
                 const float behind = 90.0f - glm::degrees(character->getYaw());
                 const float rate = turning ? kFollowTurnRate : kFollowMoveRate;
@@ -218,8 +257,34 @@ public:
 
         const glm::vec3 target = character ? character->getCameraTrackPosition()
                                            : camera.getPosition();
+        float authoredDistance = 0.0f;
+        Graphics::MmoRig* mmo = dynamic_cast<Graphics::MmoRig*>(rig_.get());
+        activeComposition_ = {};
+        if (mmo && compositionResolver_) {
+            authoredDistance = mmo->distance;
+            activeComposition_ = compositionResolver_(
+                target, authoredDistance, in.yaw, in.pitch);
+            if (activeComposition_.active) {
+                mmo->distance = glm::clamp(activeComposition_.distance,
+                                           mmo->distanceMin, mmo->distanceMax);
+                in.yaw = activeComposition_.yaw;
+                in.pitch = activeComposition_.pitch;
+            }
+        }
         const float pitch = std::clamp(in.pitch, rig_->pitchClampMin, rig_->pitchClampMax);
+        // CameraRig::fov is an authored runtime knob, not metadata. Apply it on
+        // first use and whenever a host edits the rig. Do not overwrite the
+        // camera every frame: the settings menu may deliberately override the
+        // live FOV without replacing the rig.
+        if (fovRig_ != rig_.get() || appliedRigFov_ != rig_->fov) {
+            camera.setZoom(rig_->fov);
+            fovRig_ = rig_.get();
+            appliedRigFov_ = rig_->fov;
+        }
         rig_->update(camera, target, in.yaw, pitch, dt);
+        // A volume biases this frame's composition; wheel/manual distance
+        // remains the authored base and is restored as soon as the actor exits.
+        if (mmo && activeComposition_.active) mmo->distance = authoredDistance;
     }
 
     static constexpr float kFollowTurnRate = 720.0f;   // deg/s while A/D turn the body
@@ -243,6 +308,12 @@ private:
     bool wasDriving_ = true;   // driveCharacter edge detection (see update)
     bool lookWhileNotDriving_ = false;
     bool lookSuppressed_ = false;   // G-150: the UI is dragging with the button held
+    bool attackSuppressed_ = false;
+    bool followExternalMotion_ = false;
+    const Graphics::CameraRig* fovRig_ = nullptr;
+    float appliedRigFov_ = 0.0f;
+    CompositionResolver compositionResolver_;
+    CompositionSample activeComposition_;
 };
 
 } // namespace Core

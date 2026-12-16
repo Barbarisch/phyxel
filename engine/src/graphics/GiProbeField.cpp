@@ -22,7 +22,9 @@ struct GiPush {
     glm::vec4  sunDirection;   // xyz: bounce lighting; w: refresh phase count
     glm::vec4  sunColor;
     glm::ivec4 dispatch;       // x: invocation offset; y: logical slice size
+    glm::vec4  cameraWorld;    // light SSBO positions are camera-relative
 };
+static_assert(sizeof(GiPush) <= 128, "GI push constants must fit the engine's portable budget");
 }  // namespace
 
 glm::vec4 GiProbeField::gridFor(const glm::vec3& viewerWorld) {
@@ -112,7 +114,8 @@ bool GiProbeField::initialize(Vulkan::VulkanDevice* device) {
 void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
                                 const glm::vec3& gridOrigin, const glm::vec3& ambientColor,
                                 const glm::ivec4& occBox,
-                                const glm::vec3& sunDirection, const glm::vec3& sunColor) {
+                                const glm::vec3& sunDirection, const glm::vec3& sunColor,
+                                const glm::vec3& cameraWorld) {
     if (m_pipeline == VK_NULL_HANDLE || set == VK_NULL_HANDLE) return;
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
@@ -133,6 +136,7 @@ void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
     push.sunDirection = glm::vec4(sunDirection, static_cast<float>(phases));
     // .w = the probe-pass option bits (optionBits(): GI-1 skip buried, GI-2 two-level trace).
     push.sunColor = glm::vec4(sunColor, static_cast<float>(optionBits()));
+    push.cameraWorld = glm::vec4(cameraWorld, 0.0f);
     // Only 1/phases of the grid this frame; the shader receives the same count in sunDirection.w.
     const uint32_t slice = dispatchProbeCount(phases);
     const uint32_t groups = dispatchGroupCount(phases);

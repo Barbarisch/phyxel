@@ -299,7 +299,7 @@ void NavGrid::computeNearWallFlags() {
 
 bool NavGrid::hasVoxel(const glm::ivec3& pos) const {
     if (m_queryFunc) return m_queryFunc(pos);
-    if (m_chunkManager) return m_chunkManager->hasVoxelAt(pos);
+    if (m_chunkManager) return m_chunkManager->collidesAt(pos);   // docs/TreeSystemPlan.md §3.10: what collides
     return false;
 }
 

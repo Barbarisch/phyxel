@@ -1,0 +1,124 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraDamage.*
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from FloraDamage
+[ RUN      ] FloraDamage.RulesFollowTheDamageTable
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(71): error: Expected equality of these values:
+  r.record.state
+    Which is: "alive"
+  "stunted"
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(72): error: Expected equality of these values:
+  r.record.stuntedAge
+    Which is: -1
+  70.0
+    Which is: 70
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(76): error: Expected equality of these values:
+  r.record.state
+    Which is: "alive"
+  "dead"
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(77): error: Expected equality of these values:
+  r.record.tDeath
+    Which is: 0
+  10.0
+    Which is: 10
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(78): error: Expected equality of these values:
+  r.record.deathCause
+    Which is: ""
+  "spell"
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(84): error: Expected equality of these values:
+  r.record.state
+    Which is: "alive"
+  "stunted"
+any notch stunts
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(85): error: Value of: r.record.notch.has
+  Actual: false
+Expected: true
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(87): error: Expected equality of these values:
+  apply(*oak, base, d).record.state
+    Which is: "alive"
+  "dead"
+a notch at the kill fraction kills
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(88): error: Expected equality of these values:
+  apply(*oak, base, d).record.deathCause
+    Which is: ""
+  "chop"
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(90): error: Expected equality of these values:
+  apply(*oak, base, d).record.state
+    Which is: "alive"
+  "dead"
+a full ring girdles
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(96): error: Value of: r.record.felled
+  Actual: false
+Expected: true
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(97): error: Expected equality of these values:
+  r.record.cutHeight
+    Which is: 0
+  0.6
+    Which is: 0.59999999999999998
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(98): error: Expected equality of these values:
+  r.record.state
+    Which is: "alive"
+  "dead"
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(104): error: Expected equality of these values:
+  r.record.severed.size()
+    Which is: 0
+  1u
+    Which is: 1
+
+[  FAILED  ] FloraDamage.RulesFollowTheDamageTable (4 ms)
+[ RUN      ] FloraDamage.TheModelDrawsTheRecordedDamage
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(141): error: Expected equality of these values:
+  above
+    Which is: 1536146
+  0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(162): error: Expected: (c.size() + 50) < (all.size()), actual: 1564359 vs 1564309
+severing node 299 (364 nodes) removes voxels
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(167): error: Expected: (lc.size()) < (leaves.size()), actual: 1301824 vs 1301824
+removed leaf clusters
+
+[damage] oak age 300: 1564309 cells; notch removed 0 (outside band 0, wrong side 0)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(186): error: Expected: (removed) > (4), actual: 0 vs 4
+
+[  FAILED  ] FloraDamage.TheModelDrawsTheRecordedDamage (2379 ms)
+[ RUN      ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole
+[32m[14:42:59.237] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:42:59.530] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:42:59.530] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:42:59.531] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[14:43:09.690] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:43:09.691] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 9.98887 s[0m
+[32m[14:43:09.691] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:43:09.691] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:43:09.691] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[damage (c)] voxels changed by the severed + notched records: 0; chunk vs whole: 0 differ
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraDamageTest.cpp(250): error: Expected: (changed) > (20u), actual: 0 vs 20
+the damage must show (else equality says nothing)
+
+[  FAILED  ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole (46945 ms)
+[----------] 3 tests from FloraDamage (49329 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (49330 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 3 tests, listed below:
+[  FAILED  ] FloraDamage.RulesFollowTheDamageTable
+[  FAILED  ] FloraDamage.TheModelDrawsTheRecordedDamage
+[  FAILED  ] FloraDamage.SeveredAndNotchedTreesChunksEqualTheWhole
+
+ 3 FAILED TESTS

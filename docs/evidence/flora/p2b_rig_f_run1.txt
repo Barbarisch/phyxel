@@ -1,0 +1,24 @@
+PREDICTION: fern, bush, reeds lanes end at x >= 13.5; trunk and pillar lanes stop at x <= 9.7
+stamped rf_fern0 (male_fern, age 6, seed 11) stem at (9.0, 3.6) from resources\templates_g8\flora_preview\rf_fern0.voxel
+stamped rf_fern1 (male_fern, age 6, seed 12) stem at (9.8, 4.4) from resources\templates_g8\flora_preview\rf_fern1.voxel
+stamped rf_fern2 (male_fern, age 6, seed 13) stem at (10.6, 3.7) from resources\templates_g8\flora_preview\rf_fern2.voxel
+stamped rf_fern3 (male_fern, age 6, seed 14) stem at (11.2, 4.5) from resources\templates_g8\flora_preview\rf_fern3.voxel
+stamped rf_fern4 (male_fern, age 6, seed 15) stem at (10.0, 4.0) from resources\templates_g8\flora_preview\rf_fern4.voxel
+stamped rf_hazel (hazel, age 15, seed 5) stem at (10.0, 10.2) from resources\templates_g8\flora_preview\rf_hazel.voxel
+stamped rf_reed0 (common_reed, age 3, seed 21) stem at (9.2, 13.7) from resources\templates_g8\flora_preview\rf_reed0.voxel
+stamped rf_reed1 (common_reed, age 3, seed 22) stem at (9.9, 14.3) from resources\templates_g8\flora_preview\rf_reed1.voxel
+stamped rf_reed2 (common_reed, age 3, seed 23) stem at (10.5, 13.8) from resources\templates_g8\flora_preview\rf_reed2.voxel
+stamped rf_reed3 (common_reed, age 3, seed 24) stem at (11.1, 14.2) from resources\templates_g8\flora_preview\rf_reed3.voxel
+stamped rf_reed4 (common_reed, age 3, seed 25) stem at (10.2, 14.0) from resources\templates_g8\flora_preview\rf_reed4.voxel
+stamped rf_oak (oak, age 60, seed 3) stem at (10.0, 19.0) from resources\templates_g8\flora_preview\rf_oak.voxel
+read back lane fern: cube (10, 16, 4) {'material': 'Grass', 'solid_voxels': 315}; cube (10, 17, 4) {'material': None, 'solid_voxels': 0}
+read back lane bush: cube (10, 16, 9) {'material': 'Grass', 'solid_voxels': 508}; cube (10, 17, 9) {'material': 'Leaf', 'solid_voxels': 512}
+read back lane reeds: cube (10, 16, 14) {'material': 'Grass', 'solid_voxels': 316}; cube (10, 17, 14) {'material': 'Reed', 'solid_voxels': 108}
+read back lane trunk: cube (10, 16, 19) {'material': 'Grass', 'solid_voxels': 512}; cube (10, 17, 19) {'material': 'Log', 'solid_voxels': 512}
+read back lane pillar: cube (10, 16, 24) {'material': 'Stone', 'solid_voxels': 512}; cube (10, 17, 24) {'material': 'Stone', 'solid_voxels': 512}
+lane fern (z 4.0): max x 26.72419548034668; track [(0.07, 4.208039283752441, 4.0), (1.19, 8.490799903869629, 4.0), (2.28, 12.584877967834473, 4.0), (3.33, 16.60671615600586, 4.0), (4.43, 20.730281829833984, 4.0), (5.48, 24.706729888916016, 4.0), (6.56, 26.72419548034668, 4.0)]
+lane bush (z 9.0): max x 9.70712947845459; track [(0.03, 4.0, 9.0), (1.12, 8.232417106628418, 9.0), (2.2, 9.70712947845459, 8.850000381469727), (3.29, 9.70712947845459, 8.850000381469727), (4.41, 9.70712947845459, 8.850000381469727), (5.52, 9.707128524780273, 8.850000381469727), (6.63, 9.707128524780273, 8.850000381469727)]
+lane reeds (z 14.0): max x 26.716480255126953; track [(0.03, 4.0, 14.0), (1.12, 8.25310230255127, 14.0), (2.22, 12.405691146850586, 14.0), (3.3, 16.470712661743164, 14.0), (4.41, 20.64333724975586, 14.0), (5.52, 24.82313346862793, 14.0), (6.59, 26.716480255126953, 14.0)]
+lane trunk (z 19.0): max x 7.80074405670166; track [(0.02, 4.0, 19.0), (1.13, 7.800743579864502, 19.0), (2.25, 7.80074405670166, 19.0), (3.37, 7.80074405670166, 19.0), (4.47, 7.80074405670166, 19.0), (5.54, 7.80074405670166, 19.0), (6.63, 7.80074405670166, 19.0)]
+lane pillar (z 24.0): max x 9.749985694885254; track [(0.02, 4.0, 24.0), (1.07, 8.031959533691406, 24.0), (2.13, 9.749985694885254, 24.0), (3.23, 9.749985694885254, 24.0), (4.31, 9.749985694885254, 24.0), (5.39, 9.749985694885254, 24.0), (6.5, 9.749985694885254, 24.0)]
+RESULT: FAIL {'fern': 26.72419548034668, 'bush': 9.70712947845459, 'reeds': 26.716480255126953, 'trunk': 7.80074405670166, 'pillar': 9.749985694885254}

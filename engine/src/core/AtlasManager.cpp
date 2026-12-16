@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <iterator>
 #include <fstream>
+#include <limits>
 
 namespace Phyxel {
 namespace Core {
@@ -168,6 +169,7 @@ void AtlasManager::decodeClassPixels(int resClass) {
 
     for (const auto& mat : registry.getAllMaterials()) {
         if (mat.resClass() != resClass) continue;
+        if (!mat.textureOf.empty()) continue;   // an alias draws its target's layers (loaded with the target)
         int matID = registry.getMaterialID(mat.name);
         if (matID < 0) continue;
 
@@ -442,11 +444,33 @@ bool AtlasManager::loadBC7File(const std::string& path, uint64_t hash, int baseS
     if (hdr.baseSize != baseSize || hdr.layerCount != layerCount) return false;
     if (hdr.mipLevels <= 0 || hdr.dataSize == 0) return false;
 
+    // A cache is untrusted package input. Validate the complete device-independent BC7
+    // layout before allocating from header values or passing offsets to Vulkan.
+    int expectedMips = 0;
+    for (int dim = baseSize; dim > 0; dim /= 2) ++expectedMips;
+    if (hdr.mipLevels != expectedMips || hdr.mipLevels > 32) return false;
+    std::vector<size_t> expectedOffsets(static_cast<size_t>(expectedMips), 0);
+    uint64_t expectedSize = 0;
+    int dim = baseSize;
+    for (int mip = 0; mip < expectedMips; ++mip) {
+        expectedOffsets[static_cast<size_t>(mip)] = static_cast<size_t>(expectedSize);
+        const uint64_t blocks = static_cast<uint64_t>((dim + 3) / 4);
+        expectedSize += static_cast<uint64_t>(layerCount) * blocks * blocks * 16u;
+        dim = std::max(1, dim / 2);
+    }
+    if (hdr.dataSize != expectedSize || expectedSize > std::numeric_limits<size_t>::max())
+        return false;
+    std::error_code ec;
+    const uint64_t expectedFileSize = sizeof(hdr) +
+        static_cast<uint64_t>(sizeof(uint64_t)) * static_cast<uint64_t>(expectedMips) +
+        expectedSize;
+    if (std::filesystem::file_size(path, ec) != expectedFileSize || ec) return false;
+
     outOffsets.assign(hdr.mipLevels, 0);
     f.read(reinterpret_cast<char*>(outOffsets.data()),
            static_cast<std::streamsize>(sizeof(uint64_t)) * hdr.mipLevels);
-    if (!f) return false;
-    outData.assign(hdr.dataSize, 0);
+    if (!f || outOffsets != expectedOffsets) return false;
+    outData.assign(static_cast<size_t>(hdr.dataSize), 0);
     f.read(reinterpret_cast<char*>(outData.data()), static_cast<std::streamsize>(hdr.dataSize));
     if (!f) { outData.clear(); return false; }
     outMips = hdr.mipLevels;
@@ -551,6 +575,7 @@ void AtlasManager::updateUVSSBO(Vulkan::VulkanDevice* device) {
         props[i + 1] = glm::vec4(Core::crackStyleFor(2.5f), 0.0f, 0.0f, 0.0f);  // fallback style
     }
     for (const auto& mat : registry.getAllMaterials()) {
+        if (!mat.textureOf.empty()) continue;   // an alias: its target's layers keep its target's properties
         int matID = registry.getMaterialID(mat.name);
         if (matID < 0) continue;
         const MaterialDef* md = registry.getMaterial(matID);

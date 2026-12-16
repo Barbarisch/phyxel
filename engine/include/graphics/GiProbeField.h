@@ -46,7 +46,8 @@ public:
     static constexpr float kSpacing = 2.0f;
     /// M5.3: probes refresh in slices, one slice per frame. The phase count is pushed to gi_probe.comp.
     /// Safe because a probe stores sky access and bounce off STATIC geometry -- quantities that
-    /// change only when the world does. Direct light is not in this field; it stays per fragment.
+    /// change only when the world or its selected local lights do. Direct light stays per fragment;
+    /// the field contains traced surface bounce plus bounded diffuse local-light room fill.
     static constexpr uint32_t kPhases = 8;
     /// Measurement control: number of frame slices used by the probe refresh. Default keeps the
     /// shipped 1/8 cadence; /api/debug/gi_probe may select another cadence for an A/B.
@@ -81,7 +82,8 @@ public:
     void recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
                       const glm::vec3& gridOrigin, const glm::vec3& ambientColor,
                       const glm::ivec4& occBox,
-                      const glm::vec3& sunDirection, const glm::vec3& sunColor);
+                      const glm::vec3& sunDirection, const glm::vec3& sunColor,
+                      const glm::vec3& cameraWorld);
     /// Make the compute writes visible to this frame's vertex and fragment readers. Kept separate
     /// from recordUpdate so GPU telemetry can distinguish arithmetic from synchronization.
     void recordReadBarrier(VkCommandBuffer cmd);

@@ -232,6 +232,17 @@ public:
     }
     /// The number of resident span holders (the store's entries).
     size_t waterSpanHolderCount() const { return m_vfSpansOn ? m_vfSpans.size() : 0; }
+    /// True when the resident switched-world span store contains any authored/runtime water.
+    /// Empty holder entries are common (one per resident chunk), so holder count alone cannot
+    /// decide whether the record-water surface builder has useful work to do.
+    bool hasWaterSpans() const {
+        if (!m_vfSpansOn) return false;
+        for (const auto& [cc, spans] : m_vfSpans) {
+            (void)cc;
+            if (!spans.empty()) return true;
+        }
+        return false;
+    }
     // WaterCore Phase D (docs/WaterCore.md 16.4): every RUNTIME span writer bumps this so the span render grid
     // re-reads the holders without a residency change.
     uint64_t waterSpanRevision() const { return m_waterSpanRevision; }
@@ -275,6 +286,13 @@ public:
     /// Sub-voxel floor height at a world voxel as a fraction of the voxel, NEGATIVE if fully solid. Empty reads 0.
     float subVoxelFloor(const glm::ivec3& worldPos) const;
     VoxelLocation::Type getVoxelTypeAt(const glm::ivec3& worldPos) const;
+    /// docs/TreeSystemPlan.md §3.10: what COLLIDES (navigation): passable plant matter reads as air.
+    VoxelLocation::Type collidesTypeAt(const glm::ivec3& worldPos) const;
+    bool collidesAt(const glm::ivec3& worldPos) const { return collidesTypeAt(worldPos) != VoxelLocation::EMPTY; }
+    bool collidesMicro(const glm::ivec3& micro) const;
+    /// The walkability probes' occupancy (TraversalProbe: settlement gate, doorsteps, /api/walk/probe): what a
+    /// character collides with -- passable plant matter is not an obstacle and not ground (§3.10).
+    bool walkOccupiedMicro(const glm::ivec3& micro) const { return collidesMicro(micro); }
     /// Static occupancy at world MICRO coords (cube*9 + 0..8) -- the NavGraph's Partial-cube sampler.
     bool occupiedMicro(const glm::ivec3& micro) const;
     /// docs/VoxelFoundationPlan.md F7.1: the switched world's reads. Not owned; must outlive its use.
@@ -285,6 +303,11 @@ public:
     using VoxFoundWriteFn =
         std::function<size_t(const std::vector<std::pair<glm::ivec3, std::string>>& voxels, const std::string& label)>;
     void setVoxFoundWrite(VoxFoundWriteFn fn) { m_voxFoundWrite = std::move(fn); }
+    /// docs/TreeSystemPlan.md §3.2 (phase 3.4b): a structure lot's plants removed through their RECORDS (felled +
+    /// noRegrow) -- set by VoxFoundWorld (the flora API's clear_lot); returns the plants recorded. Empty = no flora world.
+    using FloraLotClearFn = std::function<int(int x0, int z0, int x1, int z1)>;
+    void setFloraLotClear(FloraLotClearFn fn) { m_floraLotClear = std::move(fn); }
+    const FloraLotClearFn& floraLotClear() const { return m_floraLotClear; }
     /// F7.13: whole-cube clears as boxes (world 1/8 m voxels, inclusive).
     using VoxFoundClearBoxesFn =
         std::function<size_t(const std::vector<std::pair<glm::ivec3, glm::ivec3>>& boxes, const std::string& label)>;
@@ -314,6 +337,7 @@ public:
 private:
     const Core::VoxFound::WorldReads* m_voxFoundReads = nullptr;
     VoxFoundWriteFn m_voxFoundWrite;   // F7.13
+    FloraLotClearFn m_floraLotClear;   // §3.2 (3.4b)
     std::vector<glm::vec3> m_flamingPoints;   // D4 follow-up: state=flaming voxels' world centres (see addFlamingPoints)
     VoxFoundClearBoxesFn m_voxFoundClearBoxes;
     VoxFoundTreeCellFn m_voxFoundTreeCell;   // F7.14

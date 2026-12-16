@@ -25,6 +25,7 @@ class GameEventLog;
 class LocationRegistry;
 class PlacedObjectManager;
 class TriggerSystem;
+class DoorManager;
 }
 
 namespace Graphics {
@@ -62,7 +63,7 @@ using json = nlohmann::json;
 //   "description": "...",
 //   "version": "1.0",
 //   "world": {
-//     "type": "Perlin|Flat|Mountains|Caves|City|Random",
+//     "type": "Perlin|Flat|Empty|Mountains|Caves|City|Random",
 //     "seed": 42,
 //     "chunks": [{"x":0,"y":0,"z":0}],
 //     "from": {"x":-1,"y":0,"z":-1},
@@ -113,6 +114,10 @@ using json = nlohmann::json;
 struct GameDefinitionResult {
     bool success = false;
     std::string error;
+    /// Non-fatal omissions are explicit: callers must not mistake a partial load
+    /// for a complete one merely because later definition sections continued.
+    std::vector<std::string> warnings;
+    std::vector<std::string> skippedSections;
 
     // Counts of what was created
     int chunksGenerated = 0;
@@ -122,6 +127,7 @@ struct GameDefinitionResult {
     /// Structures the definition asked for that were NOT placed (unknown template, bad path,
     /// placer refusal). Counted, never silent.
     int structuresFailed = 0;
+    int doorsPlaced = 0;
     int npcsSpawned = 0;
     /// G-171: authored NPCs NOT spawned because the host's slain ledger says the player killed
     /// them in this scene. Counted, never silent - a missing NPC with no number is a bug hunt.
@@ -159,6 +165,7 @@ struct GameSubsystems {
     Core::EntityRegistry* entityRegistry = nullptr;
     ObjectTemplateManager* templateManager = nullptr;
     Core::PlacedObjectManager* placedObjectManager = nullptr;
+    Core::DoorManager* doorManager = nullptr;
     Core::GameEventLog* gameEventLog = nullptr;
     Core::TriggerSystem* triggerSystem = nullptr;
     Core::LocationRegistry* locationRegistry = nullptr;
@@ -168,6 +175,13 @@ struct GameSubsystems {
     /// Shared agent that drives Guided/Autonomous NPCs (StoryDrivenBehavior). Non-owning;
     /// must outlive the spawned NPCs. Typically one RuleBasedCharacterAgent for all NPCs.
     Story::CharacterAgent* characterAgent = nullptr;
+
+    /// Directory containing the definition being loaded. Relative structure
+    /// `path` values are resolved here, independent of the process CWD.
+    std::string definitionDirectory;
+    /// Project/package-local structural template library. A template with no
+    /// explicit `path` is resolved below this root before engine fallbacks.
+    std::string grid8TemplateRoot;
 
     /// Squads / orders for tactical NPCs (game.json "squad" + "rank" on an NPC,
     /// "squads" at the top level). Non-owning; when null, combatants fight as
@@ -250,6 +264,7 @@ private:
     static void loadWorld(const json& worldDef, float bakeSeaLevelY, GameSubsystems& sub,
                           GameDefinitionResult& result);
     static void loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result);
+    static void loadDoors(const json& doors, GameSubsystems& sub, GameDefinitionResult& result);
     /// Every transition trigger's visible marker (factored out of load(); deferred with the structures, D3c-1).
     static void placeTransitionMarkers(const json& triggers, GameSubsystems& sub);
     static void loadPlayer(const json& playerDef, GameSubsystems& sub, GameDefinitionResult& result);

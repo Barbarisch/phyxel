@@ -143,6 +143,14 @@ namespace Scene {
         static uint32_t getUpdateTickBudget() { return s_configuredBudget; }
 
         void playAnimation(const std::string& animName);
+        /// Play a Preview clip with explicit one-shot/loop semantics. Unlike
+        /// editor Preview, a one-shot clamps at its final frame and publishes a
+        /// completion edge that cinematic timelines can wait on.
+        bool playPreviewAnimation(const std::string& animName, bool loop = false);
+        bool isPreviewAnimationComplete() const {
+            return m_previewPlaybackManaged && m_previewPlaybackComplete;
+        }
+        bool previewAnimationLoops() const { return m_previewPlaybackManaged && m_previewPlaybackLoop; }
         std::vector<std::string> getAnimationNames() const;
         void cycleAnimation(bool next);
         void setPosition(const glm::vec3& pos);
@@ -538,7 +546,13 @@ namespace Scene {
         /// Returns an attachment ID for later removal.
         int attachToBone(const std::string& boneName, const glm::vec3& size,
                          const glm::vec3& offset, const glm::vec4& color,
-                         const std::string& label = "");
+                         const std::string& label = "",
+                         const glm::vec3& rotationDegrees = glm::vec3(0.0f),
+                         const std::string& shape = "box",
+                         const glm::vec3& tipScale = glm::vec3(1.0f),
+                         const std::vector<AppearanceAttachmentPart>& clusterParts = {},
+                         float roughness = 0.5f,
+                         float metallic = 0.0f);
 
         /// Remove a bone attachment by ID.
         void detachFromBone(int attachmentId);
@@ -546,6 +560,13 @@ namespace Scene {
         /// World transform of an attachment (updated every frame after animation).
         /// Returns false if the attachment id is unknown.
         bool getAttachmentTransform(int attachmentId, glm::vec3& outPos, glm::quat& outRot) const;
+
+        /// World transform of a named bone in the exact final render frame
+        /// (visual spring, teeter, draw yaw, animation rotation, IK and pose
+        /// layers included). Held items and validators use this instead of
+        /// reconstructing a second, subtly different model transform.
+        bool getBoneWorldTransform(const std::string& boneName,
+                                   glm::vec3& outPos, glm::quat& outRot) const;
 
         /// Resolve a bone name to its skeleton id with aliasing: exact match first,
         /// then case/separator-insensitive with the "mixamorig:" prefix stripped
@@ -557,6 +578,7 @@ namespace Scene {
 
         /// Check if any attachments exist.
         bool hasAttachments() const { return !m_attachments.empty(); }
+        size_t getAttachmentCount() const { return m_attachments.size(); }
 
         // State string conversion (public)
         static AnimatedCharacterState stringToState(const std::string& str);
@@ -1100,6 +1122,9 @@ namespace Scene {
         // (auto-mantle / ladder), so the FSM knows to auto-return to Idle
         // when the override clears. False for asset-editor Preview.
         bool      m_previewOwnedByOverride = false;
+        bool      m_previewPlaybackManaged = false;
+        bool      m_previewPlaybackLoop = true;
+        bool      m_previewPlaybackComplete = false;
     public:
         // Returns true if a mantle was successfully started.
         bool beginMantle(const glm::vec3& start, const glm::vec3& end,
@@ -1369,11 +1394,16 @@ namespace Scene {
             glm::vec3 offset;
             glm::vec4 color;
             std::string label;
+            glm::vec3 rotationDegrees{0.0f};
+            std::string shape{"box"};
+            glm::vec3 tipScale{1.0f};
             glm::vec3 worldPos{0.0f};
             glm::quat worldRot{1, 0, 0, 0};
+            std::vector<AppearanceAttachmentPart> clusterParts;
         };
         std::vector<BoneAttachment> m_attachments;
         int m_nextAttachmentId = 1;
+        glm::mat4 m_modelWorldTransform{1.0f};
 
         float m_originalHalfHeight = 0.95f;  // controller half-height (kinematic)
         float m_originalHalfWidth  = 0.25f;  // controller half-width  (kinematic)

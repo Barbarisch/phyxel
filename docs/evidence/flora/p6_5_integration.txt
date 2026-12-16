@@ -1,0 +1,122 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+[32m[14:23:35.340] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:35.690] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:35.872] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:35.873] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:36.120] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[14:23:36.120] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[facebuilder] perlin s7 (0,0) 256x160x256 voxels: 1713 faces, GPU 10.219 ms
+[32m[14:23:37.458] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:37.705] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 1050 bodies[0m
+[32m[14:23:37.705] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=6372 maxOrder=5 drainageComplete=1[0m
+[facebuilder] perlin s12345 (-1024,768) 256x136x256 voxels: 695 faces, GPU 17.464 ms
+[32m[14:23:38.866] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:39.096] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:39.190] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:39.395] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:23:39.395] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:23:39.395] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees\resources\biomes.json[0m
+[32m[14:23:47.508] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[14:23:47.509] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 7.9696 s[0m
+[32m[14:23:47.509] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[14:23:47.509] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[14:23:47.509] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[facebuilder] forest (8160,96) 119 trees: solid faces 79446 (vs 111981 with leaves as voxels), sprigs 12956, GPU 66.073 ms
+[32m[14:24:05.985] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:06.156] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:06.157] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:06.157] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees\resources\biomes.json[0m
+[32m[14:24:06.164] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[facebuilder] skip timing perlin s7 (0,0) 256x160x256: off 32.386 ms, on 9.105 ms, 7475656 spans skipped, 1713 records
+[facebuilder] skip timing forest (8160,96) 256x256x256: off 64.218 ms, on 31.893 ms, 11194352 spans skipped, 92402 records
+[32m[14:24:10.685] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:10.685] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:10.686] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees\resources\biomes.json[0m
+[32m[14:24:10.694] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[facebuilder] chunks invisible, forest 96^3 chunks: 27 chunks, 222788 unit faces, 12956 sprigs
+[facebuilder] chunks invisible, synthetic 24x16x20, beyond air: 18 chunks, 76906 unit faces, 4319 sprigs
+[facebuilder] chunks invisible, synthetic 24x16x20, beyond skip: 18 chunks, 69572 unit faces, 4315 sprigs
+[32m[14:24:16.473] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:16.564] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:16.717] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[cluster cull] slot 0: 1730 of 5000 clusters visible, 0 wrong, 0 differ within 1 mm of a plane
+[cluster cull] slot 1: 1386 of 5000 clusters visible, 0 wrong, 0 differ within 1 mm of a plane
+[32m[14:24:16.826] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:16.826] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[cluster cull] direction test: 2577 of 6000 clusters dropped, 0 wrong
+[cluster cull] light test: 2837 of 6000 clusters dropped, 0 wrong
+[32m[14:24:16.919] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:16.919] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[cluster lod] 1991 of 4000 drawn (per level 200 747 856 188), 0 wrong, 0 within 1e-4 of a switch
+[32m[14:24:17.016] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:17.017] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[compact] 5000 clusters, 813 visible -> 330 + 131 commands (reference 461), 16781 faces
+[32m[14:24:17.124] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[rowsDelta] 240 edits over 12 grids: 96146 rows, 37351 faces added, 148 resident hits
+[32m[14:24:17.815] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:18.388] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:18.388] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.392] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.402] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.412] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.420] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.429] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.438] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.446] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.454] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.462] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.470] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.478] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.485] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.493] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.501] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.509] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.517] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.525] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.533] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.541] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.549] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.557] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.566] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.575] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.583] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.591] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.599] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.608] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.616] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.624] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.632] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.641] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.648] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.657] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.665] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.674] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.682] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.691] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.699] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.707] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.715] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.723] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.731] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.739] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.747] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.755] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.762] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.771] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.779] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.787] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.795] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[partial] 50 rounds, 7704 slots rewritten in place, 14089 compacted commands compared
+[32m[14:24:18.901] [INFO] [ComputePipeline] Created: shaders/voxfound_faces.comp.spv (6 bindings)[0m
+[32m[14:24:18.901] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:18.901] [INFO] [ComputePipeline] Created: shaders/voxfound_cull.comp.spv (9 bindings)[0m
+[32m[14:24:19.319] [INFO] [ComputePipeline] Created: shaders/voxfound_lod.comp.spv (5 bindings)[0m
+[32m[14:24:19.436] [INFO] [ComputePipeline] Created: shaders/voxfound_lod.comp.spv (5 bindings)[0m
+[32m[14:24:19.531] [INFO] [ComputePipeline] Created: shaders/voxfound_lod.comp.spv (5 bindings)[0m
+[32m[14:24:19.532] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[14:24:19.532] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees\resources\biomes.json[0m
+[32m[14:24:19.539] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[lodbuilder] forest chunk (255,0,3) area 272^3, 99 plants stamped: 2869192 cells compared, GPU 29.319 ms
+[32m[14:24:23.932] [INFO] [ComputePipeline] Created: shaders/voxfound_lod.comp.spv (5 bindings)[0m
+[==========] 23 tests from 2 test suites ran. (49397 ms total)
+[  PASSED  ] 23 tests.

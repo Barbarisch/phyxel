@@ -237,6 +237,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     if(PHYXEL_BUILD_EXAMPLES)
         add_subdirectory(examples/minimal_game)
     endif()
+    # docs/TreeSystemPlan.md §4: the flora generator's CLI (.voxel + JSON stats from the engine's generator)
+    add_executable(phyxel_floraforge tools/floraforge/floraforge_main.cpp)
+    target_link_libraries(phyxel_floraforge PRIVATE phyxel_core)
 endif()
 
 # ==========================================================================
@@ -260,6 +263,29 @@ install(DIRECTORY engine/include/
 # Testing
 # ==========================================================================
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    # phyxel_core embeds Python, so every Windows executable that links it has
+    # a load-time dependency on pythonXY.dll. The interpreter discovered by
+    # pybind11 may be uv-managed and therefore not on PATH. Copy its runtime
+    # beside test executables before GoogleTest performs POST_BUILD discovery;
+    # otherwise discovery reports a misleading timeout/MSB3073 while Windows
+    # actually exited with STATUS_DLL_NOT_FOUND (0xC0000135).
+    function(phyxel_copy_python_runtime target)
+        if(WIN32 AND PYTHON_INCLUDE_DIRS AND PYTHON_VERSION_MAJOR AND PYTHON_VERSION_MINOR)
+            list(GET PYTHON_INCLUDE_DIRS 0 _phyxel_python_include)
+            get_filename_component(_phyxel_python_root "${_phyxel_python_include}" DIRECTORY)
+            set(_phyxel_python_dll
+                "${_phyxel_python_root}/python${PYTHON_VERSION_MAJOR}${PYTHON_VERSION_MINOR}.dll")
+            if(EXISTS "${_phyxel_python_dll}")
+                add_custom_command(TARGET ${target} POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${_phyxel_python_dll}" "$<TARGET_FILE_DIR:${target}>"
+                    COMMENT "Copying embedded Python runtime for ${target}")
+            else()
+                message(WARNING "Python runtime not found beside headers: ${_phyxel_python_dll}")
+            endif()
+        endif()
+    endfunction()
+
     enable_testing()
     include(GoogleTest)
 

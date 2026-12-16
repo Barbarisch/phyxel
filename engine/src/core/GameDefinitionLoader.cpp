@@ -22,14 +22,18 @@
 #include "core/MonsterDefinition.h"
 #include "core/LocationRegistry.h"
 #include "core/MaterialRegistry.h"
+#include "core/ItemRegistry.h"
 #include "core/PlacedObjectManager.h"
+#include "core/DoorManager.h"
 #include "scene/NPCEntity.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "scene/behaviors/PatrolBehavior.h"
 #include "scene/behaviors/ScheduledBehavior.h"
 #include "scene/behaviors/BehaviorTreeBehavior.h"
 #include "scene/behaviors/StoryDrivenBehavior.h"
 #include "scene/behaviors/CombatBehavior.h"
 #include "scene/behaviors/RangedCasterBehavior.h"
+#include "scene/behaviors/RangedWeaponBehavior.h"
 #include "ai/CommandStructure.h"
 #include "ai/Schedule.h"
 #include "ai/BTLoader.h"
@@ -45,6 +49,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 namespace Phyxel {
 namespace Core {
@@ -57,9 +62,13 @@ json GameDefinitionResult::toJson() const {
     json j;
     j["success"] = success;
     if (!error.empty()) j["error"] = error;
+    j["partial"] = !skippedSections.empty();
+    if (!warnings.empty()) j["warnings"] = warnings;
+    if (!skippedSections.empty()) j["skipped_sections"] = skippedSections;
     j["chunks_generated"] = chunksGenerated;
     j["structures_placed"] = structuresPlaced;
     j["structures_failed"] = structuresFailed;
+    j["doors_placed"] = doorsPlaced;
     j["npcs_spawned"] = npcsSpawned;
     j["npcs_skipped_slain"] = npcsSkippedSlain;
     j["locations_registered"] = locationsRegistered;
@@ -77,11 +86,127 @@ namespace {
 struct Deferred {
     bool has = false;
     json structures;
+    json doors;
     json triggers;
     GameSubsystems sub;
 };
 Deferred s_deferred;
 bool s_switchedReady = false;
+
+void appendUnique(std::vector<std::string>& values, const std::string& value) {
+    if (std::find(values.begin(), values.end(), value) == values.end())
+        values.push_back(value);
+}
+
+std::string resolveGrid8TemplatePath(const json& structure, const GameSubsystems& sub) {
+    namespace fs = std::filesystem;
+    const std::string name = structure.value("template", std::string());
+    const fs::path definitionRoot = sub.definitionDirectory.empty()
+        ? fs::current_path() : fs::path(sub.definitionDirectory);
+    const fs::path libraryRoot = sub.grid8TemplateRoot;
+
+    auto existingFile = [](const fs::path& path) -> std::string {
+        std::error_code ec;
+        if (!path.empty() && fs::is_regular_file(path, ec))
+            return fs::absolute(path, ec).lexically_normal().string();
+        return {};
+    };
+
+    if (structure.contains("path") && structure["path"].is_string()) {
+        const fs::path authored = structure["path"].get<std::string>();
+        if (authored.is_absolute()) {
+            if (auto found = existingFile(authored); !found.empty()) return found;
+            return authored.lexically_normal().string();
+        }
+
+        if (auto found = existingFile(definitionRoot / authored); !found.empty()) return found;
+        if (!libraryRoot.empty()) {
+            if (auto found = existingFile(libraryRoot / authored); !found.empty()) return found;
+            fs::path relative = authored;
+            auto first = relative.begin();
+            if (first != relative.end() && *first == "resources") ++first;
+            if (first != relative.end() && *first == "templates_g8") ++first;
+            fs::path belowLibrary;
+            for (; first != relative.end(); ++first) belowLibrary /= *first;
+            if (auto found = existingFile(libraryRoot / belowLibrary); !found.empty()) return found;
+        }
+
+        // Keep the authored location authoritative. The switched-world loader
+        // will return a concrete file error instead of silently selecting an
+        // unrelated engine template with the same stem.
+        return fs::absolute(definitionRoot / authored).lexically_normal().string();
+    }
+
+    if (libraryRoot.empty() || name.empty()) return {};
+    fs::path named(name);
+    if (named.extension().empty()) named += ".voxel";
+    if (auto found = existingFile(libraryRoot / named); !found.empty()) return found;
+
+    std::vector<fs::path> matches;
+    std::error_code ec;
+    if (fs::is_directory(libraryRoot, ec)) {
+        fs::recursive_directory_iterator it(libraryRoot, fs::directory_options::skip_permission_denied, ec);
+        const fs::recursive_directory_iterator end;
+        for (; it != end; it.increment(ec)) {
+            if (ec) { ec.clear(); continue; }
+            if (it->is_regular_file(ec) && it->path().extension() == ".voxel" &&
+                it->path().stem() == fs::path(name).stem())
+                matches.push_back(it->path());
+        }
+    }
+    std::sort(matches.begin(), matches.end());
+    return matches.empty() ? std::string() : existingFile(matches.front());
+}
+
+NavSurfacePolicy navPolicy(const json& value) {
+    const std::string name = value.is_string() ? value.get<std::string>()
+        : value.is_object() ? value.value("surface", std::string("inherit"))
+                            : std::string("inherit");
+    if (name == "include") return NavSurfacePolicy::Include;
+    if (name == "exclude") return NavSurfacePolicy::Exclude;
+    return NavSurfacePolicy::Inherit;
+}
+
+bool navPoint(const json& j, glm::vec3& out) {
+    if (!j.is_object()) return false;
+    out = {j.value("x", 0.0f), j.value("y", 0.0f), j.value("z", 0.0f)};
+    return true;
+}
+
+bool explicitNavBounds(const json& structure, glm::vec3& lo, glm::vec3& hi) {
+    if (!structure.contains("navigation") || !structure["navigation"].is_object()) return false;
+    const json& nav = structure["navigation"];
+    if (!nav.contains("bounds") || !nav["bounds"].is_object()) return false;
+    const json& bounds = nav["bounds"];
+    if (bounds.contains("min") && bounds.contains("max"))
+        return navPoint(bounds["min"], lo) && navPoint(bounds["max"], hi);
+    if (bounds.contains("from") && bounds.contains("to")) {
+        glm::vec3 a, b;
+        if (!navPoint(bounds["from"], a) || !navPoint(bounds["to"], b)) return false;
+        lo = glm::min(a, b);
+        hi = glm::max(a, b) + glm::vec3(1.0f); // cube coordinates are inclusive
+        return true;
+    }
+    return false;
+}
+
+void registerStructureNavigation(const json& structure, GameSubsystems& sub,
+                                 const glm::ivec3* inferredLo = nullptr,
+                                 const glm::ivec3* inferredHiInclusive = nullptr) {
+    if (!sub.npcManager || !structure.contains("navigation")) return;
+    const NavSurfacePolicy policy = navPolicy(structure["navigation"]);
+    if (policy == NavSurfacePolicy::Inherit) return;
+    glm::vec3 lo, hi;
+    if (!explicitNavBounds(structure, lo, hi)) {
+        if (!inferredLo || !inferredHiInclusive) {
+            LOG_WARN("GameDefinitionLoader", "Navigation metadata has no inferable/explicit bounds; ignored");
+            return;
+        }
+        lo = glm::vec3(*inferredLo);
+        hi = glm::vec3(*inferredHiInclusive + glm::ivec3(1));
+    }
+    sub.npcManager->navigationMetadata().addVolume({lo, hi, policy});
+}
 }  // namespace
 
 // game.json world types are case-insensitive ("flat" == "Flat"), matching the switched-world boot
@@ -133,6 +258,36 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!npc.contains("name") || !npc["name"].is_string()) {
                 return {false, "NPC at index " + std::to_string(i) + " missing 'name'"};
             }
+            if (npc.contains("follow")) {
+                const std::string prefix = "NPC at index " + std::to_string(i) + " follow";
+                if (npc.value("behavior", std::string("idle")) != "follow")
+                    return {false, prefix + " requires behavior 'follow'"};
+                if (!npc["follow"].is_object())
+                    return {false, prefix + " must be an object"};
+                const auto& follow = npc["follow"];
+                if (follow.contains("target") && !follow["target"].is_string())
+                    return {false, prefix + ".target must be a string"};
+                for (const char* key : {"distance", "repathDistance", "teleportDistance",
+                                        "lateralOffset", "trailingOffset"}) {
+                    if (follow.contains(key) && !follow[key].is_number())
+                        return {false, prefix + "." + key + " must be numeric"};
+                }
+                const float distance = follow.value("distance", 3.0f);
+                const float repath = follow.value("repathDistance", 1.0f);
+                const float teleport = follow.value("teleportDistance", 40.0f);
+                const float lateral = follow.value("lateralOffset", 0.0f);
+                const float trailing = follow.value("trailingOffset", 0.0f);
+                if (distance < 0.25f || distance > 10.0f)
+                    return {false, prefix + ".distance must be in [0.25, 10]"};
+                if (repath < 0.25f || repath > 10.0f)
+                    return {false, prefix + ".repathDistance must be in [0.25, 10]"};
+                if (teleport < 5.0f || teleport > 200.0f)
+                    return {false, prefix + ".teleportDistance must be in [5, 200]"};
+                if (lateral < -10.0f || lateral > 10.0f)
+                    return {false, prefix + ".lateralOffset must be in [-10, 10]"};
+                if (trailing < 0.0f || trailing > 15.0f)
+                    return {false, prefix + ".trailingOffset must be in [0, 15]"};
+            }
         }
     }
 
@@ -154,6 +309,37 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
     // Validate player
     if (definition.contains("player")) {
         if (!definition["player"].is_object()) return {false, "'player' must be an object"};
+    }
+
+    if (definition.contains("camera")) {
+        if (!definition["camera"].is_object()) return {false, "'camera' must be an object"};
+        const auto& camera = definition["camera"];
+        if (camera.contains("compositionVolumes")) {
+            if (!camera["compositionVolumes"].is_array())
+                return {false, "'camera.compositionVolumes' must be an array"};
+            for (size_t i = 0; i < camera["compositionVolumes"].size(); ++i) {
+                const auto& volume = camera["compositionVolumes"][i];
+                const std::string prefix = "Camera composition volume at index " + std::to_string(i);
+                if (!volume.is_object() || !volume.contains("id") || !volume["id"].is_string() ||
+                    !volume.contains("min") || !volume["min"].is_object() ||
+                    !volume.contains("max") || !volume["max"].is_object())
+                    return {false, prefix + " requires string id and object min/max"};
+                for (const char* bound : {"min", "max"})
+                    for (const char* axis : {"x", "y", "z"})
+                        if (!volume[bound].contains(axis) || !volume[bound][axis].is_number())
+                            return {false, prefix + "." + bound + " requires numeric x/y/z"};
+                for (const char* axis : {"x", "y", "z"})
+                    if (volume["max"][axis].get<float>() <= volume["min"][axis].get<float>())
+                        return {false, prefix + " max must exceed min on every axis"};
+                for (const char* key : {"distance", "pitch", "safeHeading", "headingInfluence",
+                                        "blendDistance", "priority"})
+                    if (volume.contains(key) && !volume[key].is_number())
+                        return {false, prefix + "." + key + " must be numeric"};
+                const float influence = volume.value("headingInfluence", 0.0f);
+                if (influence < 0.0f || influence > 1.0f)
+                    return {false, prefix + ".headingInfluence must be in [0, 1]"};
+            }
+        }
     }
 
     // Validate triggers (per-entry validation happens in TriggerSystem::addTrigger)
@@ -190,6 +376,52 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
                             std::to_string(i) + " (names are case-sensitive; see list_materials)"};
                 }
             }
+            if (s.contains("path") && !s["path"].is_string())
+                return {false, "Structure path at index " + std::to_string(i) + " must be a string"};
+            if (s.contains("navigation")) {
+                const auto policy = navPolicy(s["navigation"]);
+                const bool shaped = s["navigation"].is_string() || s["navigation"].is_object();
+                if (!shaped || policy == NavSurfacePolicy::Inherit) {
+                    return {false, "Structure navigation at index " + std::to_string(i) +
+                                   " must specify surface 'include' or 'exclude'"};
+                }
+                glm::vec3 navLo, navHi;
+                const bool inferable = stype == "fill" || stype == "place_voxel" ||
+                    stype == "wall" || stype == "room" || stype == "box" ||
+                    stype == "staircase" || stype == "table" || stype == "chair" ||
+                    stype == "counter" || stype == "bed";
+                if (!inferable && !explicitNavBounds(s, navLo, navHi))
+                    return {false, "Structure navigation at index " + std::to_string(i) +
+                                   " requires navigation.bounds because its extent cannot be inferred"};
+            }
+        }
+    }
+
+    if (definition.contains("navigation")) {
+        const auto& nav = definition["navigation"];
+        if (!nav.is_object()) return {false, "'navigation' must be an object"};
+        if (nav.contains("materials")) {
+            if (!nav["materials"].is_object())
+                return {false, "'navigation.materials' must be an object"};
+            for (const auto& [material, policyValue] : nav["materials"].items()) {
+                if (navPolicy(policyValue) == NavSurfacePolicy::Inherit)
+                    return {false, "Navigation material '" + material +
+                                   "' must be 'include' or 'exclude'"};
+            }
+        }
+    }
+
+
+    if (definition.contains("doors")) {
+        if (!definition["doors"].is_array()) return {false, "'doors' must be an array"};
+        for (size_t i = 0; i < definition["doors"].size(); ++i) {
+            const auto& door = definition["doors"][i];
+            if (!door.is_object())
+                return {false, "Door at index " + std::to_string(i) + " must be an object"};
+            if (!door.contains("template") || !door["template"].is_string())
+                return {false, "Door at index " + std::to_string(i) + " missing 'template'"};
+            if (!door.contains("position") || !door["position"].is_object())
+                return {false, "Door at index " + std::to_string(i) + " missing 'position'"};
         }
     }
 
@@ -268,7 +500,7 @@ void GameDefinitionLoader::placeTransitionMarkers(const json& triggers, GameSubs
             if (subsystems.chunkManager) {
                 const int mx = m.position.x * 9 + 4, mz = m.position.z * 9 + 4;
                 for (int my = (m.position.y + 2) * 9; my >= (m.position.y - 2) * 9; --my)
-                    if (subsystems.chunkManager->occupiedMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }
+                    if (subsystems.chunkManager->collidesMicro(glm::ivec3(mx, my, mz))) { topMicro = my; break; }   // §3.10
             }
             if (topMicro != INT_MIN)
                 id = subsystems.placedObjectManager->placeTemplateMicro(
@@ -307,11 +539,22 @@ json GameDefinitionLoader::applyDeferred() {
     s_deferred = Deferred{};
     GameDefinitionResult r;
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
+    if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
-    LOG_INFO("GameDefinitionLoader", "Deferred world content applied on the switched world: " +
-             std::to_string(r.structuresPlaced) + " structures, " + std::to_string(r.structuresFailed) + " failed");
+    const std::string deferredSummary = "Deferred world content applied on the switched world: " +
+        std::to_string(r.structuresPlaced) + " structures, " +
+        std::to_string(r.structuresFailed) + " failed, " +
+        std::to_string(r.doorsPlaced) + " doors";
+    if (r.skippedSections.empty() && r.structuresFailed == 0)
+        LOG_INFO("GameDefinitionLoader", deferredSummary);
+    else
+        LOG_WARN("GameDefinitionLoader", deferredSummary + " (PARTIAL; skipped=" +
+                 json(r.skippedSections).dump() + ")");
     return {{"deferred", true}, {"structures_placed", r.structuresPlaced},
-            {"structures_failed", r.structuresFailed}, {"error", r.error}};
+            {"structures_failed", r.structuresFailed},
+            {"doors_placed", r.doorsPlaced}, {"error", r.error},
+            {"partial", !r.skippedSections.empty() || r.structuresFailed > 0}, {"warnings", r.warnings},
+            {"skipped_sections", r.skippedSections}};
 }
 
 GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubsystems& subsystems) {
@@ -326,6 +569,18 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
 
     std::string gameName = definition.value("name", "Untitled Game");
     LOG_INFO("GameDefinitionLoader", "Loading game definition: " + gameName);
+
+    // Navigation metadata is per definition/scene; never leak it across loads.
+    if (subsystems.npcManager) {
+        auto& metadata = subsystems.npcManager->navigationMetadata();
+        metadata.clear();
+        if (definition.contains("navigation") && definition["navigation"].is_object()) {
+            const auto& materials = definition["navigation"].value("materials", json::object());
+            if (materials.is_object())
+                for (const auto& [material, policyValue] : materials.items())
+                    metadata.setMaterialPolicy(material, navPolicy(policyValue));
+        }
+    }
 
     // Play bounds are per-scene state (G-169 / G-177), reset BEFORE the world loads: loadWorld
     // sets the REGION bounds from `world.from/to`, and the `playBounds` block further down sets
@@ -355,6 +610,18 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
             LOG_INFO("GameDefinitionLoader", "Structures deferred until the switched world is up");
         } else {
             loadStructures(definition["structures"], subsystems, result);
+            if (!result.error.empty()) return result;
+        }
+    }
+
+    if (definition.contains("doors")) {
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {
+            s_deferred.has = true;
+            s_deferred.doors = definition["doors"];
+            s_deferred.sub = subsystems;
+            LOG_INFO("GameDefinitionLoader", "Doors deferred until the switched world is up");
+        } else {
+            loadDoors(definition["doors"], subsystems, result);
             if (!result.error.empty()) return result;
         }
     }
@@ -441,11 +708,17 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     }
 
     result.success = true;
-    LOG_INFO("GameDefinitionLoader", "Game definition loaded: " + gameName +
-             " (chunks=" + std::to_string(result.chunksGenerated) +
-             ", structures=" + std::to_string(result.structuresPlaced) +
-             ", locations=" + std::to_string(result.locationsRegistered) +
-             ", npcs=" + std::to_string(result.npcsSpawned) + ")");
+    const std::string summary = "Game definition loaded: " + gameName +
+        " (chunks=" + std::to_string(result.chunksGenerated) +
+        ", structures=" + std::to_string(result.structuresPlaced) +
+        ", doors=" + std::to_string(result.doorsPlaced) +
+        ", locations=" + std::to_string(result.locationsRegistered) +
+        ", npcs=" + std::to_string(result.npcsSpawned) + ")";
+    if (result.skippedSections.empty())
+        LOG_INFO("GameDefinitionLoader", summary);
+    else
+        LOG_WARN("GameDefinitionLoader", summary + " (PARTIAL; skipped=" +
+                 json(result.skippedSections).dump() + ")");
 
     return result;
 }
@@ -462,24 +735,15 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     }
 
     const std::string typeStr = normalizeWorldType(worldDef.value("type", std::string("Perlin")));
-    const bool emptyWorld = typeStr == "Empty";   // authored interior: config only, no terrain
     uint32_t seed = worldDef.value("seed", 0u);
 
     WorldGenerator::GenerationType genType = WorldGenerator::GenerationType::Perlin;
     if (typeStr == "Random") genType = WorldGenerator::GenerationType::Random;
     else if (typeStr == "Flat") genType = WorldGenerator::GenerationType::Flat;
+    else if (typeStr == "Empty") genType = WorldGenerator::GenerationType::Empty;
     else if (typeStr == "Mountains") genType = WorldGenerator::GenerationType::Mountains;
     else if (typeStr == "Caves") genType = WorldGenerator::GenerationType::Caves;
     else if (typeStr == "City") genType = WorldGenerator::GenerationType::City;
-
-    if (emptyWorld) {
-        // Before any generator work: no recipe, no hydrology bake, no streaming. The switched world
-        // boots the DB's saved chunks or an empty editable region (VoxFoundWorld::defaultBootConfig).
-        sub.chunkManager->configureStreamingGeneration(false);
-        result.streaming = false;
-        LOG_INFO("GameDefinitionLoader", "World: Empty -- no terrain generated (authored interior)");
-        return;
-    }
 
     WorldGenerator generator(genType, seed);
 
@@ -517,6 +781,14 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     // and persist it so future loads of this world are stable. Must run before generation +
     // streaming config so climateFrequency / biome tuning take effect.
     WorldRecipe recipe = generator.makeRecipe();
+    {
+        // docs/TreeSystemPlan.md §3.8 / phase 6: forge-v2 is the only flora generator (makeRecipe pins it); a game
+        // definition's "floraGenerator" no longer chooses anything
+        const std::string want = worldDef.value("floraGenerator", std::string());
+        if (!want.empty() && want != "forge-v2")
+            LOG_WARN("GameDefinitionLoader", "World: floraGenerator '" + want + "' ignored -- forge-v2 is the only flora "
+                                             "generator (TreeSystemPlan phase 6)");
+    }
     // Test-world flora override (game.json world.floraOverride): rewrite EVERY biome's flora
     // tuning before the recipe is persisted, so lab worlds (e.g. TreeLodLab's lone-oak plain)
     // are reproducible from their game definition alone — no hand-edited world.db. Keys:
@@ -532,7 +804,6 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
             if (fo.contains("template")) {
                 b.flora.clear();
                 b.flora.push_back({fo["template"].get<std::string>(), 1});
-                b.floraMode = "pool";
             }
             if (!fo.value("keepLayers", false)) b.extraLayers.clear();
         }
@@ -568,6 +839,20 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
                          "Regenerate the world to change its sea level.");
             generator.applyRecipe(recipe);
             LOG_INFO("GameDefinitionLoader", "World: applied generation recipe from world.db");
+            // TreeSystemPlan phase 6 (audit #2): a LEGACY recipe (no forge-v2 snapshot) was upgraded at apply -- persist
+            // the upgrade's flora fields (the species table + map snapshot) so later loads never re-read today's
+            // resource files; nothing else in the stored recipe changes
+            if (recipe.floraLegacyUpgrade && generator.floraForgeV2()) {
+                const WorldRecipe up = generator.makeRecipe();
+                recipe.floraGenerator = up.floraGenerator;
+                recipe.floraRegrowth = up.floraRegrowth;
+                recipe.floraSpeciesJson = up.floraSpeciesJson;
+                recipe.floraSpeciesMapJson = up.floraSpeciesMapJson;
+                recipe.floraGeneratorVersion = up.floraGeneratorVersion;
+                recipe.floraLegacyUpgrade = false;
+                if (storage->setMeta("recipe", recipe.toJson()))
+                    LOG_INFO("GameDefinitionLoader", "World: a pre-forge recipe upgraded to forge-v2 and persisted");
+            }
         } else {
             recipe.type = typeStr;
             if (storage->setMeta("recipe", recipe.toJson()))
@@ -724,6 +1009,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             int minX = std::min(x1, x2), maxX = std::max(x1, x2);
             int minY = std::min(y1, y2), maxY = std::max(y1, y2);
             int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
+            const glm::ivec3 navLo(minX, minY, minZ), navHi(maxX, maxY, maxZ);
 
             int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
             if (volume > 100000) {
@@ -738,7 +1024,10 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                                 {"material", material.empty() ? std::string("Stone") : material},
                                 {"hollow", hollow}, {"replace", replace}};
                 const bool ok = s_switchedEditFn && s_switchedEditFn("fill_region", p, r) && r.value("success", false);
-                if (ok) result.structuresPlaced++;
+                if (ok) {
+                    result.structuresPlaced++;
+                    registerStructureNavigation(s, sub, &navLo, &navHi);
+                }
                 LOG_INFO("GameDefinitionLoader", std::string("Fill structure on the switched world: ") +
                          (ok ? "placed " + std::to_string(r.value("placed", size_t(0))) + " voxels" : "FAILED " + r.dump()));
                 continue;
@@ -746,47 +1035,60 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // (Today's Chunk fill went with D4: only the switched world above places voxels.)
             LOG_WARN("GameDefinitionLoader", "Fill structure skipped: the switched world is not active (today's chunk store was deleted in D4)");
             continue;
-        } else if (stype == "template" && ChunkStreamingManager::todayWorldDisabled()) {
-            // The switched world's placer (VoxFoundWorld::voxFoundSpawnTemplate): 1/8 m templates from the
-            // project's resources/templates_g8 then the engine's, or an explicit (project-relative) "path".
-            // Feedback 2026-12-16: these went through PlacedObjectManager, which only knows the engine's
-            // legacy library, and were dropped with success:true.
-            std::string name = s.value("template", std::string());
-            if (name.empty() && s.contains("path") && s["path"].is_string())
-                name = std::filesystem::path(s["path"].get<std::string>()).stem().string();
-            if (name.empty()) {
+        } else if (stype == "template") {
+            std::string templateName = s.value("template", "");
+            if (templateName.empty() && s.contains("path") && s["path"].is_string())
+                templateName = std::filesystem::path(s["path"].get<std::string>()).stem().string();
+            if (templateName.empty()) {
                 LOG_WARN("GameDefinitionLoader", "Skipping template structure: no template name or path");
                 result.structuresFailed++;
-                continue;
-            }
-            json p = {{"name", name}};
-            if (s.contains("path")) p["path"] = s["path"];
-            if (s.contains("position")) p["position"] = s["position"];
-            if (s.contains("rotation")) p["rotation"] = s["rotation"];
-            if (s.contains("snap")) p["snap"] = s["snap"];
-            json r;
-            const bool ok = s_switchedEditFn && s_switchedEditFn("spawn_template", p, r) && r.value("success", false);
-            if (ok) {
-                result.structuresPlaced++;
-            } else {
-                result.structuresFailed++;
-                LOG_WARN("GameDefinitionLoader", "Template structure " + name + " FAILED on the switched world: " + r.dump());
-            }
-            continue;
-        } else if (stype == "template") {
-            if (!sub.templateManager) {
-                LOG_WARN("GameDefinitionLoader", "Skipping template structure: ObjectTemplateManager not available");
-                continue;
-            }
-            std::string templateName = s.value("template", "");
-            if (templateName.empty()) {
-                LOG_WARN("GameDefinitionLoader", "Skipping template structure: no template name");
                 continue;
             }
             float x = s["position"].value("x", 0.0f);
             float y = s["position"].value("y", 0.0f);
             float z = s["position"].value("z", 0.0f);
             bool isStatic = !s.value("dynamic", false);
+
+            // The live 1/8 m world owns static structural templates. Route them
+            // through the same grid-8-aware command as spawn_template instead
+            // of ObjectTemplateManager, whose #grid parser is intentionally for
+            // 27/81 kinematic item lattices. This also makes game.json capable
+            // of placing an imported room with snap:false at an exact authored
+            // elevation. `rotation` remains the loader's public degrees value;
+            // the switched command consumes quarter turns.
+            if (ChunkStreamingManager::todayWorldDisabled() && isStatic) {
+                const int degrees = s.value("rotation", 0);
+                const int quarterTurns = (((degrees % 360) + 360) % 360) / 90;
+                json r;
+                json p = {
+                    {"name", templateName},
+                    {"position", {{"x", x}, {"y", y}, {"z", z}}},
+                    {"rotation", quarterTurns},
+                    {"snap", s.value("snap", true)},
+                };
+                const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
+                if (!resolvedPath.empty()) p["path"] = resolvedPath;
+                const bool ok = s_switchedEditFn &&
+                                s_switchedEditFn("spawn_template", p, r) &&
+                                r.value("success", false);
+                if (ok) {
+                    result.structuresPlaced++;
+                    registerStructureNavigation(s, sub);
+                } else {
+                    result.structuresFailed++;
+                    const std::string detail = r.value("error", std::string("switched-world placement failed"));
+                    result.warnings.push_back("Template structure '" + templateName + "' was not placed: " + detail);
+                    appendUnique(result.skippedSections, "structures");
+                }
+                LOG_INFO("GameDefinitionLoader", std::string("Grid-8 template on the switched world: ") +
+                         (ok ? "placed " + templateName : "FAILED " + r.dump()));
+                continue;
+            }
+
+            if (!sub.templateManager) {
+                LOG_WARN("GameDefinitionLoader", "Skipping template structure: ObjectTemplateManager not available");
+                continue;
+            }
 
             // Use PlacedObjectManager if available for registry tracking
             bool spawned = false;
@@ -803,6 +1105,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
 
             if (spawned) {
                 result.structuresPlaced++;
+                registerStructureNavigation(s, sub);
                 LOG_DEBUG("GameDefinitionLoader", "Template: spawned " + templateName);
             } else {
                 result.structuresFailed++;
@@ -825,6 +1128,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             nlohmann::json resp = StructureBuildService::buildV2(v2p, deps);
             if (resp.value("success", false)) {
                 result.structuresPlaced++;
+                registerStructureNavigation(s, sub);
                 LOG_INFO("GameDefinitionLoader", stype + " (v2): placed " +
                          std::to_string(resp.value("placed", 0)) + " voxels, " +
                          std::to_string(resp.value("fixtures_spawned", 0)) + " fixtures");
@@ -863,6 +1167,14 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     std::string parentId = s.value("parent_id", "");
                     sub.placedObjectManager->registerStructure(stype, pos, 0, bboxMin, bboxMax, parentId);
                 }
+                if (!structure.voxels.empty()) {
+                    glm::ivec3 navLo(INT_MAX), navHi(INT_MIN);
+                    for (const auto& v : structure.voxels) {
+                        navLo = glm::min(navLo, v.position);
+                        navHi = glm::max(navHi, v.position);
+                    }
+                    registerStructureNavigation(s, sub, &navLo, &navHi);
+                }
             } else {
                 LOG_WARN("GameDefinitionLoader", "Failed to place " + stype + " structure");
             }
@@ -892,6 +1204,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             int z = s.value("z", 0);
             std::string material = s.value("material", "Default");
             std::string subcubeType = s.value("subcube", ""); // "sub", "micro", or empty for full cube
+            const glm::ivec3 navCell(x, y, z);
 
             bool ok = false;
             if (ChunkStreamingManager::todayWorldDisabled()) {   // D3c-1: the switched world (cube / subcube; micro refused)
@@ -905,7 +1218,10 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 ok = subcubeType != "micro" && s_switchedEditFn && s_switchedEditFn(act, p, r) && r.value("success", false);
                 if (!ok) LOG_WARN("GameDefinitionLoader", "place_voxel structure not placed on the switched world" +
                                   std::string(subcubeType == "micro" ? " (microcube: no 1/8 m equivalent)" : ""));
-                if (ok) result.structuresPlaced++;
+                if (ok) {
+                    result.structuresPlaced++;
+                    registerStructureNavigation(s, sub, &navCell, &navCell);
+                }
                 continue;
             }
             // (Today's Chunk placement went with D4: only the switched world above places voxels.)
@@ -913,6 +1229,59 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         } else {
             LOG_WARN("GameDefinitionLoader", "Unknown structure type: " + stype);
         }
+    }
+}
+
+// ============================================================================
+// Authored kinematic doors
+// ============================================================================
+
+void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
+                                     GameDefinitionResult& result) {
+    if (!sub.doorManager || !sub.placedObjectManager || !sub.templateManager) {
+        const std::string warning =
+            "Doors skipped: DoorManager, PlacedObjectManager, and ObjectTemplateManager are required";
+        result.warnings.push_back(warning);
+        appendUnique(result.skippedSections, "doors");
+        LOG_WARN("GameDefinitionLoader", warning);
+        return;
+    }
+
+    for (size_t i = 0; i < doors.size(); ++i) {
+        const auto& d = doors[i];
+        const std::string templateName = d.value("template", "");
+        const auto* tmpl = sub.templateManager->getTemplate(templateName);
+        if (!tmpl) {
+            LOG_WARN("GameDefinitionLoader", "Door {}: template '{}' not found", i, templateName);
+            continue;
+        }
+
+        // Definitions normally reach PlacedObjectManager through editor startup.
+        // Standalone-authored doors must install them here so their handle is a
+        // real InteractionManager target in the packaged game too.
+        sub.placedObjectManager->registerTemplateDefs(templateName, tmpl->interactionPoints);
+        const auto& p = d["position"];
+        const glm::vec3 hinge(p.value("x", 0.0f), p.value("y", 0.0f), p.value("z", 0.0f));
+        const int rotation = d.value("rotation", 0);
+        const std::string objectId =
+            sub.placedObjectManager->registerKinematicTemplate(templateName, hinge, rotation);
+        if (objectId.empty()) {
+            LOG_WARN("GameDefinitionLoader", "Door {}: could not register fixture", i);
+            continue;
+        }
+        if (!sub.doorManager->registerDoor(objectId, templateName, hinge, rotation,
+                                            d.value("openAngle", 90.0f),
+                                            d.value("swingSpeed", 120.0f),
+                                            d.value("thickness", 2))) {
+            sub.placedObjectManager->remove(objectId);
+            continue;
+        }
+        sub.placedObjectManager->setMetadata(objectId, "source_id", d.value("id", objectId));
+        sub.doorManager->setLocked(objectId, d.value("locked", false), d.value("keyItemId", ""));
+        sub.doorManager->setNpcAutoOpen(objectId, d.value("npcAutoOpen", false));
+        if (d.value("open", false)) sub.doorManager->open(objectId);
+        ++result.doorsPlaced;
+        LOG_INFO("GameDefinitionLoader", "Door '{}': registered as '{}'", d.value("id", objectId), objectId);
     }
 }
 
@@ -1151,6 +1520,8 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             behaviorType = NPCBehaviorType::Combat;        // real-time melee
         } else if (behaviorStr == "caster") {
             behaviorType = NPCBehaviorType::RangedCaster;  // real-time spellcaster
+        } else if (behaviorStr == "ranged") {
+            behaviorType = NPCBehaviorType::RangedWeapon;  // real-time projectile weapon
         }
 
         std::string npcRole = npcDef.value("role", "");
@@ -1167,6 +1538,30 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             continue;
         }
         result.npcsSpawned++;
+
+        // Optional party formation slot for follow-mode NPCs:
+        // "follow": {"target":"player", "distance":0.75,
+        //            "lateralOffset":1.25, "trailingOffset":2.5}.
+        // The behavior itself falls back to the target centre when the rotated
+        // slot lands outside the walkable graph, so narrow corridors remain
+        // robust instead of turning cosmetic spacing into a navigation failure.
+        if (behaviorType == NPCBehaviorType::Follow && npcDef.contains("follow") &&
+            npcDef["follow"].is_object()) {
+            const auto& followDef = npcDef["follow"];
+            const std::string target = followDef.value("target", std::string("player"));
+            const float distance = std::clamp(followDef.value("distance", 3.0f), 0.25f, 10.0f);
+            const float repath = std::clamp(followDef.value("repathDistance", 1.0f), 0.25f, 10.0f);
+            const float teleport = std::clamp(followDef.value("teleportDistance", 40.0f), 5.0f, 200.0f);
+            const float lateral = std::clamp(followDef.value("lateralOffset", 0.0f), -10.0f, 10.0f);
+            const float trailing = std::clamp(followDef.value("trailingOffset", 0.0f), 0.0f, 15.0f);
+            if (auto* follow = dynamic_cast<Scene::PatrolBehavior*>(npc->getBehavior())) {
+                follow->setFollowMode(target, distance, repath, teleport,
+                                      glm::vec2(lateral, trailing));
+                LOG_INFO("GameDefinitionLoader",
+                         "NPC '{}': follow slot target='{}' lateral={} trailing={} hold={}",
+                         name, target, lateral, trailing, distance);
+            }
+        }
 
         // FACTION + real-time combat loadout. "faction" picks the side (empty =
         // unaligned, hostile to everyone); it is published on the ENTITY so
@@ -1244,6 +1639,29 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
                 if (npcDef.contains("preferred_range")) rb->setPreferredRange(npcDef["preferred_range"].get<float>());
                 if (npcDef.contains("cast_cooldown"))   rb->setCastCooldown(npcDef["cast_cooldown"].get<float>());
                 if (npcDef.contains("spell_damage"))    rb->setDamage(npcDef["spell_damage"].get<float>());
+            }
+        } else if (behaviorType == NPCBehaviorType::RangedWeapon) {
+            if (auto* rb = dynamic_cast<Scene::RangedWeaponBehavior*>(npc->getBehavior())) {
+                if (!faction.empty()) rb->setFaction(faction);
+                rb->setChunkManager(sub.chunkManager);
+                const std::string weapon = canonicalWeaponId(npcDef.value("weapon", ""));
+                rb->setWeapon(weapon);
+                if (const auto* def = ItemRegistry::instance().getItem(weapon);
+                    def && def->ranged.enabled) {
+                    rb->setAggroRange(def->ranged.range);
+                    rb->setPreferredRange(def->ranged.range * 0.45f);
+                    rb->setFireCooldown(def->ranged.cooldown);
+                } else {
+                    LOG_WARN("GameDefinitionLoader",
+                             "NPC '{}': ranged behavior requires an item with a ranged block ('{}')",
+                             name, weapon);
+                }
+                if (npcDef.contains("aggro_range"))
+                    rb->setAggroRange(npcDef["aggro_range"].get<float>());
+                if (npcDef.contains("preferred_range"))
+                    rb->setPreferredRange(npcDef["preferred_range"].get<float>());
+                if (npcDef.contains("fire_cooldown"))
+                    rb->setFireCooldown(npcDef["fire_cooldown"].get<float>());
             }
         }
 
@@ -1514,7 +1932,11 @@ void GameDefinitionLoader::loadStory(const json& storyDef, GameSubsystems& sub, 
     // Use StoryWorldLoader for the world section (factions, locations, variables)
     if (storyDef.contains("world")) {
         std::string err;
-        if (!Story::StoryWorldLoader::loadFromJson(storyDef["world"], *sub.storyEngine, &err)) {
+        // StoryWorldLoader consumes a complete story definition and looks for
+        // its own `world` member. Passing only the member's value silently
+        // loaded an empty world while still reporting "Story loaded".
+        const json worldDefinition = {{"world", storyDef["world"]}};
+        if (!Story::StoryWorldLoader::loadFromJson(worldDefinition, *sub.storyEngine, &err)) {
             result.error = "Failed to load story world: " + err;
             return;
         }

@@ -134,6 +134,51 @@
       0.0185
     ]
   },
+  "energy_blade_blue": {
+    "cells": 682,
+    "dims_units": [
+      0.0864,
+      1.3951,
+      0.0864
+    ],
+    "file": "weapons/energy_blade_blue.voxel",
+    "grid": 81,
+    "grip_point_units": [
+      0.0432,
+      0.1296,
+      0.0432
+    ]
+  },
+  "energy_blade_red": {
+    "cells": 682,
+    "dims_units": [
+      0.0864,
+      1.3951,
+      0.0864
+    ],
+    "file": "weapons/energy_blade_red.voxel",
+    "grid": 81,
+    "grip_point_units": [
+      0.0432,
+      0.1296,
+      0.0432
+    ]
+  },
+  "energy_pistol": {
+    "cells": 975,
+    "dims_units": [
+      0.1358,
+      0.4444,
+      0.0741
+    ],
+    "file": "weapons/energy_pistol.voxel",
+    "grid": 81,
+    "grip_point_units": [
+      0.0679,
+      0.0926,
+      0.0432
+    ]
+  },
   "firewood": {
     "cells": 812,
     "dims_units": [

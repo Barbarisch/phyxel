@@ -1,0 +1,1 @@
+11514005031098679513  pool-v1 flora digest (FloraPlan.PoolV1StampingIsByteIdentical), captured from the code at 4cb87dc0 before phase 2a, Perlin seed 7, areas x=0/160/480 z=96, frozen biomes tests/core/data/flora_pool_v1_biomes.json

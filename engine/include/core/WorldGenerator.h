@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/voxfound/PlannedWater.h"
 #include <glm/glm.hpp>
 #include <climits>
 #include <functional>
@@ -24,6 +25,8 @@ class FlowField;
 struct MapCoarseData;
 class WorldForgePlan;
 namespace Core::Water { struct ColumnRuns; }
+namespace Core::VoxFound { class FloraSpeciesTable; class FloraRecordIndex; struct PlantLife; struct FloraRecord; }
+struct FloraSpeciesMapData;   // voxfound/FloraPlan.h
 
 /**
  * @brief World generation interface for procedural world creation
@@ -44,6 +47,7 @@ public:
         Mountains,      // Mountain terrain
         Caves,          // Cave systems
         City,           // Urban structures
+        Empty,          // No generated terrain (authored interiors / arenas)
         Custom          // Custom function provided
     };
     
@@ -90,9 +94,10 @@ public:
     struct FloraLayer {
         float density = 0.0f;
         int spacing = 6;
-        std::string mode = "pool";       // "pool" | "procedural"
-        float fullness = 0.85f;
         std::vector<std::pair<std::string, int>> items;  // (template/type, weight)
+        // forge-v2 stand age (docs/TreeSystemPlan.md §3.5): [min, max] as fractions of the picked species' maxLifespan;
+        // -1 = the default for the layer (resources/flora_species_map.json)
+        float ageMin = -1.0f, ageMax = -1.0f;
     };
 
     // A biome's material rules, selected by climate (temperature + moisture). Data-driven
@@ -116,17 +121,17 @@ public:
         // in patches, so a floor reads as mixed (e.g. a forest floor of dirt + grass).
         std::string surfaceAlt = "";               // material for the scattered patches
         float surfaceAltChance = 0.0f;             // 0..1 fraction of columns that use surfaceAlt
-        // Flora decoration: vegetation templates (gen_tree.py .voxel output) scattered on the
+        // Flora decoration: forge-v2 plants (the item names map to species) scattered on the
         // surface by the decoration pass. floraDensity = probability per candidate grid site;
         // flora = weighted (template name, weight) pool selected per placement.
         float floraDensity = 0.0f;
         int floraSpacing = 6;            // min world-column distance between this biome's plants
-        std::string floraMode = "pool";  // "pool" = stamp templates; "procedural" = generate fresh
-        float floraFullness = 0.85f;     // canopy density for procedural generation
-        // In "pool" mode the flora pair is (template name, weight); in "procedural" mode the
-        // first is a tree TYPE (oak/birch/bush/spruce/acacia/dead). These flat fields ARE flora
-        // "layer 0" — the biome's primary vegetation band.
+        // The flora pair is (template name, weight) -- the name maps to a forge-v2 species
+        // (resources/flora_species_map.json). These flat fields ARE flora "layer 0" — the biome's
+        // primary vegetation band. (TreeSystemPlan phase 6: the "procedural" mode and its fullness
+        // went with ProceduralTree.)
         std::vector<std::pair<std::string, int>> flora;
+        float floraAgeMin = -1.0f, floraAgeMax = -1.0f;   // layer 0 stand age (forge-v2; see FloraLayer)
         // Additional flora bands with their OWN spacing/density, each placed by an independent
         // local-maxima pass. Lets one biome carry e.g. sparse giants (spacing 24-32) over a dense
         // understory (spacing 4-6) — the enchanted-forest requirement. Empty = single-layer (legacy).
@@ -186,6 +191,7 @@ public:
     bool loadBiomes(const std::string& path);
     const std::vector<Biome>& getBiomes() const { return m_biomes; }
     uint32_t getSeed() const { return seed; }
+    bool isEmpty() const { return generationType == GenerationType::Empty; }
 
     // Per-world recipe (docs/WorldModel.md): snapshot the current generation tuning
     // into a recipe, or apply a stored one. applyRecipe overrides climateFrequency + per-biome
@@ -273,7 +279,8 @@ public:
     // overlap in the padding region see the same terrain and the same seeds, so they agree on their
     // shared shoreline. Shrink the margin and shorelines tear at chunk borders.
     void waterSpansForBlock(int minX, int minZ, int w, int d,
-                            std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan);
+                            std::vector<WaterSpan>& spans, std::vector<uint8_t>& hasSpan,
+                            std::vector<uint8_t>* flowing = nullptr);   // docs/TreeSystemPlan.md §3.9: river columns
 
     // Layer-0 from an imported drawn map (docs/TerrainGenerationV2.md P4): drive base
     // elevation from a heightmap instead of noise. Rebuilds the coarse model to sample the
@@ -392,19 +399,78 @@ public:
     // centers the template footprint on the column and stamps it. Kept template-agnostic so
     // WorldGenerator stays decoupled from the template/stamping subsystem.
     struct FloraPlacement {
-        std::string templateName;   // pool: template name; procedural: tree type
+        std::string templateName;   // the biome item's template name (mapped to a forge-v2 species)
         int worldX = 0;
         int surfaceY = 16;
         int worldZ = 0;
-        bool procedural = false;    // generate fresh (vs stamp a pooled template)
-        float fullness = 0.85f;     // canopy density for procedural generation
+        // forge-v2 (docs/TreeSystemPlan.md §3): the plant model's inputs. species = a tree_growth.json id; cellSeed =
+        // hash(planting cell, layer, world seed) (generation k's seed is floraHash(cellSeed, k)); age0 = its age at
+        // G = 0 from the stand-age field; leafMat = a look override (glow bush variants) or empty.
+        bool forge = false;
+        std::string species;
+        std::string leafMat;
+        uint64_t cellSeed = 0;
+        float age0 = 0.0f;
+        int cellX = 0, cellZ = 0, layer = 0;
+        float waterDepth = 0.0f;    // §3.9: aquatic plants -- the planned water's depth over the bed
+        bool placed = false;        // §3.3: a PLACED plant's record (keyed by position), not a plan cell
     };
+
+    /// docs/TreeSystemPlan.md §3.8: true when this world's recipe pins the forge-v2 flora generator (the age-aware
+    /// model); false = no flora recipe applied, or flora OFF (phase 6: pool-v1 is deleted).
+    bool floraForgeV2() const { return m_floraForgeV2; }
+    bool floraRegrowth() const { return m_floraRegrowth; }
+    /// docs/TreeSystemPlan.md §3.4 (phase 3): the world's growth counter G (years) -- plants are stamped at their life
+    /// state at T = G + tOffset (records: phase 3b). Set by the host from its FloraGrowthClock; copies carry it.
+    double floraGrowthG() const { return m_floraG; }
+    void setFloraGrowthG(double g) { m_floraG = g > 0 ? g : 0.0; }
+    /// §3.3 (phase 3.2): the plant records -- an immutable snapshot shared by every copy (the host swaps the pointer
+    /// when records change). Null = no records (every plant implicit).
+    void setFloraRecords(std::shared_ptr<const Core::VoxFound::FloraRecordIndex> r) { m_floraRecords = std::move(r); }
+    /// §3.3: the PLACED plants (records) whose stem lies in [x0..x1] x [z0..z1] on the layers of layerMask, appended
+    /// to `out` exactly as planFlora joins them (phase 4: the far tier re-plans them without the generated cells).
+    void appendPlacedFlora(int x0, int z0, int x1, int z1, uint64_t layerMask, std::vector<FloraPlacement>& out);
+    const Core::VoxFound::FloraRecordIndex* floraRecords() const { return m_floraRecords.get(); }
+    /// §3.3 / §3.4: a forge placement's life state at its effective time T = G + tOffset, its record applied (age0, g0,
+    /// rate / pinned, explicit death, stunting, noRegrow) -- the ONE source the stamp and the far tier use. False when
+    /// the species is unknown.
+    bool floraLifeOf(const FloraPlacement& p, Core::VoxFound::PlantLife& out) const;
+    /// §3.3: the placement's record (null = an implicit plant).
+    const Core::VoxFound::FloraRecord* floraRecordOf(const FloraPlacement& p) const;
+    /// §4 paint stand age (phase 3.5): takes `withOverrides.floraStandAgeOverrides` as the applied recipe's override
+    /// list (the host persists the recipe). Planning is memoized per call only, so nothing else needs clearing.
+    void setFloraStandAgeOverrides(const WorldRecipe& withOverrides);
+    /// forge-v2 recipe whose species table / map does not load, or whose margin is over the cap: NO flora (never a
+    /// silent fall-back to other plants)
+    bool floraOff() const { return m_floraOff; }
+    /// the recipe's flora generator version differs from this build's kFloraGeneratorVersion (logged at apply)
+    bool floraVersionMismatch() const { return m_floraVersionMismatch; }
+    /// docs/TreeSystemPlan.md §3.9 test hook (Rig E): answer the planned water from `fn` instead of the adapter (empty =
+    /// the adapter). The planner's water then comes only from here.
+    void setPlannedWaterForTest(std::function<PlannedWaterColumn(int x, int z)> fn) { m_plannedWaterTest = std::move(fn); }
+    /// The aquatic flora layer's index in planFlora (forge-v2 worlds whose species map declares one).
+    static constexpr int kAquaticLayer = 64;
+    /// The species table the world generates with (its recipe's snapshot; forge-v2 only, else null).
+    const Core::VoxFound::FloraSpeciesTable* floraSpecies() const { return m_floraTable.get(); }
+    /// §3.7: the planning margin around an area (m): the largest stem-to-crown reach at maxLifespan over the world's
+    /// species (tree_growth.json margin_m, hard cap 32 m); 24 with no flora table.
+    int floraMarginMeters() const;
 
     // Deterministically scatter biome-appropriate flora across a world-column rectangle
     // [colMinX,colMaxX] x [colMinZ,colMaxZ] (inclusive, world coords). `edgeInset` columns are
     // skipped at the rectangle border so footprints don't spill past a fixed region's edge.
     std::vector<FloraPlacement> planFlora(int colMinX, int colMinZ, int colMaxX, int colMaxZ,
-                                          int edgeInset = 8);
+                                          int edgeInset = 8, uint64_t layerMask = ~0ull);
+    /// docs/TreeSystemPlan.md 2d.4: planFlora's `layerMask` -- bit L = layer L, bit 63 = the aquatic layer. Layers plan
+    /// independently (a cell never reads another cell's result), so a mask only drops whole layers' plants.
+    static constexpr int kLayerMaskAquaticBit = 63;
+    /// The layers that can hold a far-visible plant (a tree / palm / succulent species, alive or dead, in any biome --
+    /// items, forge-only additions and dead templates resolved): the far tier plans only these.
+    uint64_t floraFarLayerMask() const;
+    /// 2d.4: the far tier's water mode -- plannedWaterForBlock reads direct waterSpansForBlock sub-blocks instead of the
+    /// memoized chunk tiles (nothing else computes water out there). Set only on FarTerrainMesher's private copy.
+    void setFloraWaterDirect(bool on) { m_floraWaterDirect = on; }
+    bool floraWaterDirect() const { return m_floraWaterDirect; }
 
     // A planned herd anchor: which animal rig, and the surface column it stands on. The
     // runtime FaunaSpawner turns these into wandering NPCs. Kept NPC-subsystem-agnostic so
@@ -533,6 +599,7 @@ private:
     struct ChunkColumnSpans {
         std::vector<WaterSpan> spans;   // world-space Y
         std::vector<uint8_t>   has;
+        std::vector<uint8_t>   flowing; // docs/TreeSystemPlan.md §3.9: a carved river column (x*32 + z, as the rest)
     };
     std::shared_ptr<const ChunkColumnSpans> waterSpansForChunkColumn(const glm::ivec2& colChunk);
 public:
@@ -576,6 +643,30 @@ private:
     // Plan one plant for a candidate cell in a given flora layer (0 = the biome's flat flora
     // fields; 1+ index into Biome::extraFloraLayers). Each layer places independently.
     bool floraCellLayer(int cellX, int cellZ, int layerIdx, FloraPlacement& out);
+    // forge-v2 planning (docs/TreeSystemPlan.md §3.5, defined in voxfound/FloraPlan.cpp): species pick, stand age and
+    // the SYMMETRIC age-dependent spacing; the same physical gates as pool (floraSiteGated).
+    bool floraCellLayerForge(int cellX, int cellZ, int layerIdx, FloraPlacement& out);
+    // The physical surface gates shared by both planners: true = no plant on this column (sea / lake bed, Stone cliff,
+    // alpine Snow, carved river bed, WorldForge road + shoulder).
+    bool floraSiteGated(int jx, int jz, const ColumnSample& col);
+    void makeFloraRecipe(WorldRecipe& r) const;          // voxfound/FloraPlan.cpp
+    void applyFloraRecipe(const WorldRecipe& r);
+    bool m_floraForgeV2 = false;
+    bool m_floraRegrowth = true;
+    double m_floraG = 0.0;   // §3.4 growth counter (setFloraGrowthG)
+    std::shared_ptr<const Core::VoxFound::FloraRecordIndex> m_floraRecords;   // §3.3 (setFloraRecords)
+    bool m_floraWaterDirect = false;   // 2d.4 (setFloraWaterDirect)
+    bool m_floraOff = false;
+    bool m_floraVersionMismatch = false;
+    bool m_floraApplied = false;      // applyFloraRecipe ran: makeRecipe mirrors THIS world's flora pin, never the files
+    std::shared_ptr<const WorldRecipe> m_floraAppliedRecipe; // its flora fields (generator, regrowth, growth, snapshots, version)
+    // forge-v2 ground footprint gate: river / road / water / seabed (the stem column's full gate is floraSiteGated)
+    bool floraFootprintGated(int x, int z);
+    std::function<PlannedWaterColumn(int, int)> m_plannedWaterTest;
+    PlannedWaterColumn plannedWaterAt(int x, int z);   // the planning window's block (memo), else a one-column block
+    std::shared_ptr<const Core::VoxFound::FloraSpeciesTable> m_floraTable;   // forge-v2 (the recipe's snapshot)
+    std::shared_ptr<const FloraSpeciesMapData> m_floraMap;              // forge-v2 template -> species map
+    std::string m_floraResourceDir = "resources";   // where loadBiomes found biomes.json (tree_growth.json beside it)
 
     // Plan one fauna herd anchor for a candidate cell (fauna-salted local-maxima test on the
     // shared kFloraGrid, using the biome's faunaSpacing/faunaDensity/fauna pool).

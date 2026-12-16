@@ -483,28 +483,274 @@ Stable UUID / persistent-ID system for items, structures, placed objects, and en
 > gap then closed by the prescribed L4). Minor follow-up left: an explicit by-instance-uuid GET on get_item
 > (get_inventory already surfaces per-slot uuids). Memory: [[uuid-identifier-workstream]].
 
-## 2026-07-12 — Emberwake — feature-request — ✅ RESOLVED 2026-07-13
-MCP input-injection tool for controllability verification (surfaced by the game-production dogfood). The tracker's L4 'player is controllable' milestone cannot be auto-verified because no MCP tool can simulate WASD/keypress input to the running engine - only entity placement is checkable. Add a tool to inject synthetic input (move/jump/attack key events) so agent verification can confirm player control + movement without a human at the keyboard.
-> RESOLVED: shipped `POST /api/input/inject` + the `inject_input` MCP tool. `InputManager` gained a virtual key/mouse overlay (`injectKey`/`injectMouseButton`/`releaseAllInjected`) that every physical-input reader funnels through, so injected input drives both control schemes + camera + registered actions, auto-releases after a `hold` budget, and BYPASSES the ImGui/console UI gate (a headless agent has no viewport to click). Payoff: `production_runtime.rv_player` (L4) injects forward movement and confirms the player moved — live-verified on Emberwake (`player` in_progress/L3 → done/L4); jump arc + `release_all` + bad-name handling also verified. Files: engine/{include,src}/input/InputManager.*, editor/src/Application.cpp (inject_input cmd), engine/src/core/EngineAPIServer.cpp (route), scripts/mcp/phyxel_mcp_server.py (tool), scripts/mcp/production_runtime.py (rv_player).
+## Inbox cleanup — 2026-12-03
 
-## 2026-07-12 — Emberwake — RETRACTED (was filed as a terrain-gen bug — it is NOT a bug)
-RETRACTED: operator error, terrain-gen v2 works correctly. I had claimed Perlin made a "flat stone plane at y31"; the truth is I generated only LOW chunk layers (chunk y=0..1, world y 0-63) via generate_world / a game.json `world` from/to range, but the v2 surface sits HIGH (kSeaLevelY=16, peaks ~384 above), so my range was entirely DEEP UNDERGROUND → solid Stone (materialForColumn: depth>=4 = deepMaterial). Verified correct once I generated a tall enough range: varied surface_y (74 / 75 / 96 across a small area) with proper Grass/Dirt-over-Stone layering. OPTIONAL usability nit for engine-dev (low priority, NOT a bug): static generation (generate_world / a shallow game.json from/to y-range) silently yields underground stone with no hint the surface is far above — an auto-surface-follow or a warning would prevent this trap. Documenting the gotcha in CLAUDE.md.
+The following July entries were removed from the active inbox because they were resolved, retracted,
+or superseded by later end-to-end proof. This summary preserves the useful history without retaining
+stale implementation narratives in the active queue.
 
-## 2026-07-12 — Emberwake — feature-request — ✅ RESOLVED 2026-07-13 (already existed)
-Expose average FPS / frame time via the HTTP API (e.g. an 'fps'/'frameTimeMs' field on /api/render/stats or /api/status). Today /api/render/stats has mesh + chunk-update timings but no actual frame FPS, so the game-production tracker cannot runtime-validate the perf_target milestone. Needed for production(op=validate) runtime perf checks.
-> RESOLVED: FPS was ALREADY exposed — `GET /api/debug/engine_timing` returns a computed `fps` field (1000/cpuFrameTime) plus per-pass timings (EngineAPIServer.cpp setEngineTimingHandler, Application.cpp:1038). The original note ("no fps endpoint") was inaccurate; it's just at /api/debug/engine_timing rather than /api/render/stats. Added `production_runtime.rv_perf` (perf_target L4) reading it vs the milestone's `target` min-FPS (default 30). No engine change needed.
+### 2026-07-12 — Emberwake — input injection
 
-## 2026-07-12 — Emberwake — feature-request — ✅ RESOLVED 2026-07-13
-API to fire a declarative trigger's 'when' event on demand AND query the current shell screen state (playing / victory / game_over / menu / pause). Lets the game-production tracker runtime-validate win_condition/lose_condition (the trigger actually fires -> the victory/game-over screen shows) without a human. Ties into the triggers[] {when,then} system (TriggerSystem) + the ScreenState shell. Pairs with the logged input-injection request.
-> RESOLVED: shipped `POST /api/triggers/fire` + `fire_trigger` MCP tool (mode `id` = run that trigger's then-actions immediately via the host executor, synchronous+observable; mode `event` = replay the real when->then path) and `GET /api/screen/state` + `get_screen_state` MCP tool. Built with the EXISTING public `TriggerSystem::listTriggers()` + `executeHostAction()` — no TriggerSystem change. IMPORTANT ARCHITECTURAL NOTE: the editor process (which serves the API) has NO standalone-shell GameScreen/ScreenState, and show_victory/show_credits NO-OP in the editor host (they only render in a packaged game's shell) — so get_screen_state is SYNTHESIZED from scene-type + pause + visible non-HUD menus (HUD overlays like hud_health are excluded, else play reads as menu). Win via transition_scene IS editor-observable; win via show_victory is confirmable only by the executed-action list, not a rendered screen. Validators production_runtime.rv_win_condition/rv_lose_condition (L3) fire the trigger + observe; live-verified on Emberwake (executed [complete_objective, show_victory] / [fail_objective]). Files: editor/src/Application.cpp (fire_trigger + get_screen_state handlers), engine/src/core/EngineAPIServer.cpp (routes), scripts/mcp/phyxel_mcp_server.py (tools), scripts/mcp/production_runtime.py (validators). REMAINING: a true win_condition L4 (playtest reaches victory in the PACKAGED shell) still needs the shell to host the API OR an input-injected shell playthrough.
+Resolved 2026-07-13. `POST /api/input/inject` and the `inject_input` MCP tool shipped with virtual
+key/mouse state, bounded holds, release-all support, and game-production movement verification.
 
-## 2026-07-12 — Emberwake — feature-request — ✅ RESOLVED 2026-07-13 (reused existing NavGrid)
-Expose the structure-gen TraversalProbe (character-box reachability) at whole-GAME/level scale via the API: given the loaded game, is the win/goal state reachable from the start AND from representative mid-game states (softlock / completability check). Underpins the game-production Phase 7 completability validator (an all-green milestone checklist can still be an unwinnable game). Also useful: resource-loop-closure for survival (no needed consumable without a reachable source).
-> RESOLVED: game-scale reachability was ALREADY served by `GET /api/navgrid/path?x1=&z1=&x2=&z2=` (NavGrid + AStarPathfinder, world-scale, wired to the live world, returns {found, waypoints}). TraversalProbe (engine/{include,src}/core/TraversalProbe.*) is micro-resolution + structure-scoped (4M-visited cap) — NOT the right tool for whole-level reachability; NavGrid is. Added `production_runtime.rv_level_playability` (L3): confirms the player spawns on a walkable NavGrid cell AND (when the win is location-based — an entity_reached_region trigger) paths spawn->goal via /api/navgrid/path. Live-verified on Emberwake: spawn (16,16) walkable; goal (22,22) reachable (2 waypoints); unreachable goal (9002,9002) → honest "possible softlock" (ok=False), NOT a false pass. CAVEATS to remember: NavGrid clamps to 512×512 columns around loaded chunks (NPCManager::buildNavGrid, kMaxNavHalfExtent=256) so far-apart spawn/goal fall outside; and NavGrid MAX_STEP_UP=0 (+ jump-links) is more conservative than the player's real 0.44m step-up, so "not reachable" is a signal to inspect, not proof. A true TraversalProbe-at-scale (micro-accurate, backed by live VoxelDynamicsWorld occupancy) is only worth building if NavGrid's fidelity proves insufficient. Also NOT done: resource-loop-closure (survival source/sink graph).
+### 2026-07-12 — Emberwake — terrain generation report
 
-## 2026-07-13 — game-production — feature-request (testing fidelity gap) — ✅ FOUNDATION BUILT 2026-07-13
-Let the PACKAGED STANDALONE game shell optionally host the EngineAPIServer (behind a `--test`/`--api` launch flag), so automated game-production validators can drive + observe the ACTUAL shipped game, not the editor proxy.
-> BUILT (core + fidelity win verified): `engine/{include,src}/core/GameApiService.*` — a self-contained reusable API host wiring the ~10 harness endpoints against NON-OWNING pointers to a game's own subsystems (renderCoordinator/npcManager/triggers/screen/entityRegistry/player + EngineRuntime for InputManager/perf/scene). Hosted by GameShell (`startTestApi`/`pumpTestApi`/`stopTestApi` + `api*` virtual hooks the game overrides); `EngineConfig.testApiEnabled` default false; generated `main.cpp` enables it only for `--test [port]`, binds localhost. NO editor changes. VERIFIED end-to-end: generated ApiTestGame from testing_baseline.json, built the standalone (add_subdirectory phyxel_core), ran `--test 8091` — API hosts on the REAL packaged game, `get_screen_state` returns the REAL GameScreen state ("intro" with visible_menus [intro:main], source "shell") which the editor CANNOT (editor synthesizes + show_victory no-ops); real entities+UUIDs, inject_input, player_state all work. FOLLOW-UPS — ALL 3 BUILT 2026-07-13: (1) `ui_click` endpoint (GameApiService injectClick) — VERIFIED drove the REAL screen-state machine intro→menu→Playing on the standalone (probed button coords: Continue y=450, Start y=350 @ x=640), then injected movement moved the player; (2) fps — EngineRuntime::endFrame now calls PerformanceMonitor::updateFrameTiming(lastDeltaTime_) so /api/debug/engine_timing works on standalones (VERIFIED 1214 fps; the editor did this in its own loop, EngineRuntime didn't); (3) NavGrid — the generated game was missing npcManager_->setChunkManager() (had PhysicsWorld+EntityRegistry only), added it + lazy-build in the navgrid handlers; VERIFIED the fix reaches the right path (logs "no chunks loaded" = wiring works, on the EMPTY test world — testing_baseline.json has structures on no terrain; buildNavGrid-with-chunks is proven on the editor path). VALIDATOR-TARGETING DONE 2026-07-13: production_runtime.engine_project returns {standalone,game} for a --test host; run() matches the game name vs the tracker project-dir basename + applies results to that tracker; rv_win_condition reaches genuine L4 when get_screen_state shows a real victory/credits screen (editor stays L3). VERIFIED: run(ApiTestGame, :8094) -> ran, target:standalone, perf_target L4 (1267 fps) against the real packaged game. ONLY REMAINING is test-data: a populated standalone world to demo navgrid/level-playability/win-to-victory (throwaway ApiTestGame has empty terrain). Files: engine/src/core/GameApiService.cpp (ui_click + lazy navgrid), engine/src/core/EngineRuntime.cpp (fps), tools/create_project.py (setChunkManager), scripts/mcp/production_runtime.py (standalone targeting + win L4). Full write-up: docs/game-production/README.md §6.6. Today only the editor process (`editor/src/Application.cpp`) instantiates `EngineAPIServer`; the standalone shell (`package_game.py` output, `EngineRuntime`/generated game class) runs no API server, so ALL runtime validation happens in `phyxel.exe --project` (editor host). That harness is high-fidelity for engine systems (world/render, player control via input-injection, FPS, NavGrid reachability, physics, trigger *wiring*) but diverges from real play where it matters most: in the editor `show_victory`/`show_credits` NO-OP (shell-only), there is no `GameScreen`/`ScreenState` (get_screen_state is synthesized), and injected input must bypass the ImGui keyboard-focus gate. Consequence: the shell screen-state FLOW (intro → menu → play → victory/game_over → credits) is un-observable in the editor, so `intro`/`victory_screen`/`game_over_screen`/menu-navigation and a TRUE `win_condition` L4 currently require a human packaged-shell playtest and their validators honestly cap at L3. Adding the shell API-host flag would (1) raise those L3 caps to genuine L4 against real play conditions and (2) let the Phase 7 adversarial fresh-agent playtest run against the actual shipped build. Design care: gate the flag so shipped players can't accidentally expose it (dev/test builds only, or require an explicit env var + localhost bind). Full write-up: docs/game-production/README.md §6.6.
+Retracted. The apparent flat-stone terrain was an underground-only generation range below the much
+higher v2 surface, not a generator defect. The range-selection trap was documented; a warning or
+surface-following workflow remains an optional usability improvement rather than an active bug.
+
+### 2026-07-12 — Emberwake — FPS endpoint
+
+Resolved 2026-07-13. FPS already existed at `GET /api/debug/engine_timing`; production validation was
+updated to consume that endpoint, so no engine endpoint change was required.
+
+### 2026-07-12 — Emberwake — trigger and screen-state automation
+
+Resolved 2026-07-13. Trigger firing and screen-state query routes/tools shipped. Later standalone
+test-host work removed the original editor-only limitation for true packaged-shell screen-state
+validation.
+
+### 2026-12-03 — EndarSpireStructural — app-first durable authoring (KES-F19)
+
+Resolved 2026-12-03. Project Launcher creation now writes both `engine.json` and a complete
+fixed-region Empty `game.json`; the normal boot policy overlays and reloads the project's world DB.
+The background `clear_region` job now calls the same VoxFound edit implementation as direct async
+editing, and project selection closes inherited debug panels (including Item Equipper). Global
+template loading is deferred until a project is selected, reducing a cache-warm no-project launch
+from about 31 seconds to 3.8 seconds before the launcher/API became available.
+
+The real app created and opened an isolated project, filled 78,336 Steel voxels, cleared 512 through
+the background job, undid all 512, and saved one PXF3 chunk. After orderly shutdown and restart the
+same 78,336 voxels reloaded; the PXF3 blob retained the identical hash
+`78104782211730945`, and Item Equipper remained closed. A teardown defect found by this gate was also
+fixed by destroying application-owned WaterCore/debris Vulkan resources before the runtime device;
+the repeated API-driven shutdown completed without the former invalid-device query-pool error.
+Seventeen focused ProjectInfo/boot-policy native tests pass, and the required MCP engine build passes.
+
+A second independent real-app acceptance run reconfirmed the resolved behavior with no manual project
+files: `EndarSpireStructuralApp` placed 823,296 fine voxels, background-cleared and undo-restored
+7,680, saved two PXF3 chunks, and cold-reloaded both chunks/all 823,296 voxels with no decode errors
+and the same matched editor view. The separate blocking startup/NavGraph latency exposed by that run
+was resolved separately as KES-F20; it does not reopen this durability/correctness item.
+
+### 2026-12-03 — EndarSpireStructuralApp — interactive project open (KES-F20)
+
+Resolved 2026-12-03. Direct project startup no longer parses the global template catalog unless the
+definition actually references template structures. Authored Empty worlds now instantiate their
+fixed chunk box directly in the sparse uniform-air store, then overlay saved PXF3 chunks through the
+unchanged durable `loadChunk` path. Navigation is not built for projects with zero NPCs; path-query
+APIs retain their existing lazy build, while NPC-bearing definitions still build navigation.
+
+`GET /api/engine/status` now reports `boot_phase`, `boot_progress`, authoritative `ready` and
+`accepting_commands` flags, plus queued-command depth. Synchronous API requests share an atomic
+pending/executing/completed/expired lifecycle: timeout can expire only an unclaimed request, and the
+game loop cannot dispatch an expired camera/edit command. If dispatch already claimed the request,
+the caller receives its real result instead of a false timeout followed by a mutation.
+
+The real 32-chunk `EndarSpireStructuralApp` boot report completed world build/switch in 3.36 seconds
+and restored all three saved PXF3 chunks (47,105 changed fine voxels, no decode errors). The sparse
+32-chunk constructor completes in about 0.45 seconds in the focused native test. Five lifecycle,
+queue, sparse-region, and scaffold regressions pass; the required MCP engine build passes.
+
+### 2026-07-12 — Emberwake — whole-level reachability
+
+Resolved 2026-07-13 by reusing the live NavGrid/A* path endpoint. Production validation checks that
+the player starts on walkable space and, for location-based wins, can path from spawn to the goal.
+Known NavGrid extent and step-height limitations remain diagnostic caveats, not this feature request.
+
+### 2026-07-13 — game-production — packaged standalone test API
+
+Resolved. `GameApiService`, opt-in `--test [port]` hosting, UI clicks, input injection, timing,
+NavGrid wiring, and standalone-aware validators shipped. The former test-data gap is superseded by
+the later exact-package smoke and complete packaged playthrough evidence recorded in the current
+Endar Spire handoff and study.
+
+### 2026-07-12 — Emberwake — axe item and chopping swing
+
+Resolved and removed from the active inbox on 2026-12-03. `resources/items.json` ships the
+equippable `iron_axe` with its fine-voxel hand-axe template. `MeleeAnimMapper` maps `ToolType::Axe`
+to the data-driven `chop_axe` family, whose authored `chop_1h` clip carries wind-up, impact, and
+recovery timing. During the strike, the live held axe-head transform must enter Log/Leaf geometry;
+an accepted contact carves a visible VoxFound kerf and emits chips plus material-specific audio,
+rather than performing an instant generic voxel delete. The explicit
+`GripClass.EquippedIronAxeUsesTheChopFamilyAndAuthoredSwing` contract and the required MCP Debug
+build pass.
+
+### 2026-07-12 — Emberwake — coherent tree topple and gatherable aftermath
+
+Resolved and removed from the active inbox on 2026-12-03. The shipped destruction path identifies
+tree wood independently of incidental terrain/leaf contact, carries the canopy as kinematic foliage,
+and extracts a geometrically severed crown as one coherent rigid body. A mass/chop-direction hinge
+seed makes it topple instead of vanishing or dropping vertically; bounded collision proxies,
+anti-tunnelling, impact fracture, and settling cover the aftermath. The gather verb now harvests
+sleeping coherent bodies as well as fine rubble: material volume is conserved into whole inventory
+units with fractional carry, the body/render entry is removed, and an awake/toppling body is
+ineligible. Both the legacy coherent-fragment owner and the current switched VoxFound body system
+use this contract. The current VoxFound chop path releases through the latter when its notch severs
+the trunk. Eight chop-bookkeeping tests, 19 coherent-fragment service tests, six legacy live-fragment
+manager tests, two switched-world harvest tests, the explicit axe-animation contract, and the
+required MCP Debug build pass. Historical live felling evidence and the detailed implementation
+ledger remain in `docs/DestructionSystemV2.md`.
+
+### 2026-12-03 — EndarSpireStructuralApp — shell sealing and fixture ownership (KES-F21)
+
+Resolved 2026-12-04. The importer classifies room boundaries, preserves door-anchor portals, and
+adds post-clearance Metal interior proxies to every other uncovered edge. The assembled 15-room
+record `end_m01aa` validation showed the intended door portal, a sealed 05a/10 east wedge, and no
+reopened non-damage seams. A cross-chunk edit failure discovered by that clean import was fixed by
+initializing empty authored chunks' border masks before the first edit.
+
+Connected same-colour/intensity emitters now group by shared faces across parent-cube and chunk
+boundaries into one bounded area source. GPU shading evaluates the closest point on that fixture.
+Importer v78/cache73 gives each room an explicit fixture budget (one dominant connected ceiling
+rail by default, with a deliberate multi-band override) and removes decorative coloured emitters
+from the light budget. A clean private import placed all 14 generated room templates and reported
+14 registered, 14 uploaded, zero dropped lights; 13 were grouped area fixtures and the tiny final
+source remained a single point. The importer suite passes 36 tests, the 41 focused native
+water/light/storage tests pass, and the required MCP Debug reconfigure/build passes.
+
+### 2026-12-03 — EndarSpireStructuralApp — preview performance and diagnostics (KES-F22)
+
+Resolved 2026-12-04. Editor and standalone render stats now include switched-preview chunk/range/
+face counts, MDI updates the same counters, and the light census reports registered, uploaded,
+dropped, and grouped-area sources. Dry authored worlds skip both record-tile probing and the far
+WaterSkin walk until authoritative water or a generator source exists; the measured dry Release
+update is about 0.025 ms rather than the former 15–30 ms.
+
+Point and spot shading now evaluates the exact BRDF before its occupancy visibility march and skips
+only contributions below an aggregate-safe `1 / (255 * lightCount)` bound. At the identical isolated
+worst pose `(27, 31.8, 68.5)`, yaw 90, pitch -2, the new Release binary improved from 58.6 FPS average
+to 69.2 FPS average (65.0 minimum): 14.46 ms CPU, 14.28 ms GPU history, 6.88 ms VoxFound preview,
+and 4.35 ms GI. The matched-image delta was 0.477/255 mean, p95 2, p99 3, with only 0.15% of pixels
+changing by more than 8/255. This clears the comfortably-above-60 gate without hiding geometry or
+disabling lighting. The 117-shader manifest is current, and the focused native/Python suites and
+required MCP Debug build pass.
+
+### 2026-12-04 — EndarSpireLightingStudy — project definition loading (KES-F23)
+
+Resolved 2026-12-04. `GameSubsystems` now carries the definition directory and
+the project/package-local `resources/templates_g8` root. Static switched-world
+templates resolve an optional definition-relative `path`, then the project
+library by relative name or stable recursive stem lookup, before retaining the
+existing engine fallback. Importer v79 writes each private room's relative path
+into `game.json`; derivative files remain outside the repository. Editor startup,
+API reload, single-scene load, and persistent scene-manager paths all receive the
+same asset roots. Generated standalone hosts explicitly root these paths at the
+package working directory.
+
+The editor now supplies its live `DoorManager` on every complete-definition load
+path. A host that genuinely lacks door dependencies reports `partial: true`, a
+warning, and `skipped_sections: ["doors"]`, then continues independent player,
+camera, NPC, story, and trigger sections. Failed switched template placements are
+likewise reported as partial instead of looking complete.
+
+The required MCP Debug reconfigure/build passes, as do 42 focused native loader
+tests, 36 importer tests, and 13 project-generator tests. A fresh project launched
+with the engine repository as its process CWD placed all 57 structures (including
+14 private project-local rooms), registered both authored doors, spawned the
+player and four NPCs, loaded four triggers, exposed 143,117 resident switched
+faces, reached API readiness, and shut down orderly.
+
+### 2026-12-04 — Endar Spire lighting study — space sky (KES-F24)
+
+Resolved 2026-12-05. `sky.mode: "space"` is a full-sphere procedural backdrop with no
+atmospheric horizon split. Celestial bodies and stars render in every direction; space mode is
+visual-only by default, while `lightsWorld` remains an explicit authoring choice. The isolated
+Release fixture preserved authored exposure/curve across restart, and opposite-pitch captures
+showed the continuous upper/lower sky policy. Sky parsing, defaults, and JSON round-trip are
+covered by the focused celestial-body contracts.
+
+### 2026-12-04 — Endar Spire lighting study — room patch transactions (KES-F25)
+
+Resolved 2026-12-05. The editor/API now supports one bounded durable VoxFound patch transaction at
+a time: begin, preview/apply, status/list, commit, and rollback. It stores an exact persistent
+before-image, blocks general save while preview is open, protects the rollback snapshot, refuses
+pre-existing dirty chunks, saves only intersecting chunks on commit, auto-rolls back on scene
+transition, and durably writes a rollback performed after commit. The editor exposes the same
+transaction metadata in a dockable panel. Runtime acceptance changed one exact 1/8-m cell, observed
+`changed_cell_count: 1`, rejected save and rollback-point deletion, restored it to air, then proved
+commit and committed rollback each wrote one chunk and the restored air survived restart.
+
+### 2026-12-04 — Endar Spire lighting study — unified switched snapshots (KES-F26)
+
+Resolved 2026-12-05. Create/list/restore/delete now use one authoritative switched-world snapshot
+registry. Snapshot metadata includes exact voxel bounds, volume/solid count, creation time, world,
+and persistence. Persistent snapshots and palette-remapped RLE payloads live in `world.db`; patch
+rollback points use the same registry. Runtime acceptance created a one-cell snapshot, immediately
+listed it as authoritative, restarted the Release editor, and listed the same exact snapshot again.
+
+### 2026-12-04 — Endar Spire lighting study — authored sparse light circuits (KES-F27)
+
+Resolved 2026-12-05. `lightCircuits` can be authored at the top level or under `world`, with a stable
+circuit identity, persistent base intensity, and up to four separated world-space lobes. Each
+circuit owns one stable LightManager source even when geometry or intensity changes; GPU shading
+uses the nearest point on the sparse union of lobes rather than their enclosing box. Circuit-first
+telemetry keeps authored sources visible in light-heavy scenes. The four-lobe sparse-union contract
+and identity/update paths pass in Release; the fixture exposed `entry_damage` as one circuit source.
+
+### 2026-12-04 — Endar Spire lighting study — deterministic circuit flicker (KES-F28)
+
+Resolved 2026-12-05. Circuits support seeded smooth flicker with amplitude, frequency range,
+duty/burst/rest, attack/recovery, and an optional `storyEnable` variable. Modulation updates the
+existing light identity and reports base/current/circuit/lobe telemetry. The shared editor and
+generated-standalone story resolvers read the live story state. A loader adapter bug that previously
+logged success while dropping `story.world.variables` was fixed with a regression test. On fresh
+Release boot, the authored `battle_damage` gate loaded as true and modulated 1.25 to 0.94323–1.25;
+when false, every sampled value was exactly 1.25.
+
+### 2026-12-04 — Endar Spire lighting study — persistent grading/intensity (KES-F29)
+
+Resolved 2026-12-05. Sky/project definitions now persist exposure and tone-map curve, and authored
+circuits persist their own base intensity. The debug tonemap endpoint reports authored baseline,
+live effective values, and whether a debug override is active rather than replacing provenance.
+The isolated Release fixture restarted at authored exposure 10, curve 1, no override, with circuit
+base intensity 1.25.
+
+### 2026-12-04 — Endar Spire lighting study — interior portal visibility (KES-F30)
+
+Resolved 2026-12-05. `interiorVisibility` declares room and portal bounds in world metres. The
+renderer locates the camera room, walks open portals through conservative clipped screen apertures,
+keeps exterior/unclassified geometry conservative, and rejects hidden geometry per render cluster
+rather than only at 32-m chunk granularity. Both editor and standalone telemetry report visible
+rooms and portal-culled clusters. Release contracts cover closed/off-axis portals, exterior cameras,
+sub-chunk rejection, and a 100-room corridor. In the isolated 19-room acceptance fixture, the live
+camera saw 3 rooms and rejected 975 of 3,816 clusters; a 20-sample window averaged 151.45 FPS
+(118.58 minimum) without false bulkheads, darkening, or disabling authored lights.
+
+### 2026-12-05 - Endar Spire topology study - emissive fixture surface
+
+Resolved 2026-12-05. VoxFound face material flags now carry the material's emissive bit, and
+`voxel.frag` applies the surface emission term before the forward-light loops. Every exposed face
+orientation of `glow` therefore stays visibly luminous even when its source does not win an uploaded
+light slot. At the review corridor pose, debug mode 15 (before point/area lights) retains bright white
+fixture undersides. `EmissiveRig.EmissiveMaterialMarksEveryVoxFoundFaceAsSelfLit` pins the CPU face
+packing, and all 120 shaders compile.
+
+### 2026-12-05 - Endar Spire topology study - thin-corner local-light visibility
+
+Resolved 2026-12-05. The switched world no longer centre-resamples native 8^3 BlockStore geometry
+onto the legacy 9^3 light-occupancy lattice. Pools carry their active density, every CPU/GPU reader
+uses it, and one rendered 1/8-m voxel is exactly one occluder cell. Receiver bias is half one active
+cell rather than the old two-cell jump. The strongest finite-area emitter per fragment uses bounded
+nearest/far endpoint visibility, producing a 0.5 penumbra at a one-cell shadow transition while
+capping the filter at one additional march. First-hit diagnostics proved the remaining large corridor
+triangle is a real corner voxel at world micro `(245,255,539)`, not a false occupancy cell; sealed
+exterior faces remain fully blocked. Runtime audit found 0 disagreements in 64 mixed cells at density
+8 and 0 dropped chunks. The exact Debug review pose held 58 FPS in mode 16; 50 focused emissive,
+occupancy, traversal, sealed-corner, and penumbra tests pass.
+
+### 2026-12-05 - Endar Spire topology study - black ceilings under local lights
+
+Resolved 2026-12-05. The ambient probe update previously bounced only sky, prior indirect, and
+sunlight; local point/area sources existed only in the forward direct-light pass, so a ceiling that
+correctly faced away from those sources could remain display-black. Each refreshed air probe now
+selects its strongest in-range point/area source, tests one occupancy segment to it, and injects a
+bounded diffuse later-bounce share into all six ambient-cube lobes. Binding 3 is compute-visible as
+well as fragment-visible so the GI pass actually receives the uploaded light table. At the fixed
+review pose the ceiling-region mean rose 12.616 -> 29.877 and pitch-black coverage fell 76.20% ->
+7.92%, while the directly lit floor remains brighter and an across-wall visibility control stays
+blocked. The focused lighting/occupancy/traversal suite passes 50/50 and all shaders compile.
 
 ## 2026-12-16 — EndarSpire2 — bug
 Authored interior-only projects cannot activate the switched-world grid-8 editor without generating terrain. `game.json` world.type="Empty" is read by VoxFoundWorld::preInit, but POST /api/game/load_definition rejects it. Raw result: {"success":false,"error":"Invalid world type: Empty","structures_placed":0}. Please support an authored-interior/Empty world consistently across validation, definition loading, and switched-world boot.
@@ -525,3 +771,21 @@ Runtime add_material cannot add a genuinely new project material. A switched-wor
 Project-local `materials.json` and textures were not active in the editor launched with `--project`. The project file contained 29 custom materials, but GET /api/materials returned only the 108 engine materials and none of the project entries; spawning a project template failed with {"success":false,"error":"unknown material PROJECT_CUSTOM_WALL"}. WorldInitializer and AtlasManager use cwd-relative `resources/materials.json` and `resources/textures/source` while `--project` only overrides world/game paths. Please make project resources override or extend engine resources in project mode.
 
 > **RESOLVED 2026-12-16:** project resources now extend the engine's. `MaterialRegistry::mergeFromJson` merges `<project>/resources/materials.json` over the engine's (new names appended, engine IDs stable, same name replaced in place); `AtlasManager` reads `<project>/resources/textures/source` before the engine's, keys the BC7 cache on both, and a project with its own textures keeps its own cache file. Applied at `--project` boot and on a runtime project switch. Red: 108 materials, no project entries; green: 109, the project texture on screen. Tests: `MaterialRegistryTest.MergeFromJson_*`.
+
+## 2026-12-05 - Release editor - bug: editor target omits linked Python runtime DLL
+
+`build_project {config: Release}` succeeds, but the resulting
+`build/editor/Release/phyxel.exe` exits before `main()` with Windows status
+`0xC0000135`. `dumpbin /DEPENDENTS` confirms the editor links `python312.dll`,
+while the editor output directory and repository-root runtime copy contain no
+DLL. The same build correctly copies `python312.dll` beside every Release test
+executable. Adding `build/tests/Release` to the editor process's inherited PATH
+allows the freshly built Release editor to boot the project and reach API ready,
+proving that this is runtime packaging rather than an engine/project crash.
+The editor target should receive the same linked-Python runtime copy contract as
+tests and packaged games. Regression gate: after a clean Release build, launch
+`build/editor/Release/phyxel.exe --project <project>` from an environment whose
+PATH contains no Python installation; it must reach engine readiness without
+borrowing a test directory.
+
+> **RESOLVED 2026-12-14 (2fe6337b):** the build copies `python312.dll` beside the editor exe (and its repo-root copy) and every test exe, with a generated `python312._pth` naming the install's library folders, so the exe starts with no Python on PATH. Verified by `launch_engine` in Debug and Release with no PATH change.

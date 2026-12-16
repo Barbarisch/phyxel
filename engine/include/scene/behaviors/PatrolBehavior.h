@@ -46,7 +46,12 @@ public:
     /// followDist 3.0 ≈ two body-widths behind the player; teleportDist 40
     /// is beyond the overhead tactical camera's framing, i.e. "genuinely lost".
     void setFollowMode(const std::string& targetId, float followDist = 3.0f,
-                       float repathDist = 2.0f, float teleportDist = 40.0f);
+                       float repathDist = 2.0f, float teleportDist = 40.0f,
+                       const glm::vec2& formationOffset = glm::vec2(0.0f));
+    /// Local-space party slot relative to the followed entity: X is lateral
+    /// (positive target-right), Y is trailing distance (positive behind).
+    /// Zero preserves the legacy radial follow behavior.
+    const glm::vec2& getFollowFormationOffset() const { return m_followFormationOffset; }
 
     // Runtime modification
     void setWaypoints(const std::vector<glm::vec3>& waypoints);
@@ -110,6 +115,7 @@ private:
     float m_followDist = 3.0f;
     float m_followRepathDist = 2.0f;
     float m_followTeleportDist = 40.0f;
+    glm::vec2 m_followFormationOffset{0.0f}; ///< target-local (right, behind) slot
     glm::vec3 m_lastFollowGoal{0.0f};   ///< target pos we last pathed toward
     bool m_followHolding = false;       ///< inside followDist, standing by
 

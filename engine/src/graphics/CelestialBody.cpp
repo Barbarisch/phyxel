@@ -195,6 +195,20 @@ SkyBodies SkyBodies::fromJson(const nlohmann::json& j) {
             const float f = j.at("nightFill").get<float>();
             if (f >= 0.0f && f <= 100.0f) s.nightFill = f;
         }
+        if (j.contains("mode") && j.at("mode").is_string()) {
+            s.fullSphereSpace = j.at("mode").get<std::string>() == "space";
+            s.lightsWorld = s.fullSphereSpace ? false : true;
+        }
+        if (j.contains("lightsWorld") && j.at("lightsWorld").is_boolean())
+            s.lightsWorld = j.at("lightsWorld").get<bool>();
+        if (j.contains("exposure") && j.at("exposure").is_number()) {
+            const float e = j.at("exposure").get<float>();
+            if (e >= 0.05f && e <= 64.0f) s.exposure = e;
+        }
+        if (j.contains("tonemapCurve") && j.at("tonemapCurve").is_number_integer()) {
+            const int c = j.at("tonemapCurve").get<int>();
+            if (c == 0 || c == 1) s.tonemapCurve = c;
+        }
         const float period = s.lunarCycleDays / (s.lunarCycleDays - 1.0f);
         for (size_t i = 0; i < s.bodies.size(); ++i)
             if (!s.bodies[i].emissive && !(i < explicitPeriod.size() && explicitPeriod[i]))
@@ -276,7 +290,10 @@ nlohmann::json SkyBodies::toJson() const {
         });
     }
     return nlohmann::json{{"bodies", arr}, {"latitudeDeg", latitudeDeg},
-                          {"lunarCycleDays", lunarCycleDays}, {"nightFill", nightFill}};
+                          {"lunarCycleDays", lunarCycleDays}, {"nightFill", nightFill},
+                          {"mode", fullSphereSpace ? "space" : "atmosphere"},
+                          {"lightsWorld", lightsWorld}, {"exposure", exposure},
+                          {"tonemapCurve", tonemapCurve}};
 }
 
 void SkyBodies::scaleAllSizes(float scale) {

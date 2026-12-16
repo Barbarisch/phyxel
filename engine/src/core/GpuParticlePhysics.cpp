@@ -1360,8 +1360,10 @@ void GpuParticlePhysics::setStaticOccupancyBuffers(const VkBuffer dir[OCC_FRAME_
     LOG_INFO("GpuParticlePhysics", "debris collides against the shared micro occupancy pool");
 }
 
-void GpuParticlePhysics::setStaticOccupancyBox(const glm::ivec3& boxMinChunk, bool ready) {
-    m_occBox = { boxMinChunk.x, boxMinChunk.y, boxMinChunk.z, (ready && m_staticOccWired) ? 1 : 0 };
+void GpuParticlePhysics::setStaticOccupancyBox(const glm::ivec3& boxMinChunk, bool ready,
+                                               int microPerAxis) {
+    const int flags = (ready && m_staticOccWired) ? (1 | ((microPerAxis & 0xF) << 8)) : 0;
+    m_occBox = { boxMinChunk.x, boxMinChunk.y, boxMinChunk.z, flags };
 }
 
 void GpuParticlePhysics::recordComputeCommands(VkCommandBuffer cmd, uint32_t frameIndex, GpuProfiler* profiler) {

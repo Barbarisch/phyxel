@@ -63,11 +63,12 @@ void main() {
     const uint cornerRemap[6] = uint[6](0u, 2u, 1u, 1u, 2u, 3u);
     uint cornerID = cornerRemap[uint(gl_VertexIndex)];
 
-    // inFaceId packs faceId in bits 0-2 and an RGB888 tint in bits 3-26
-    // (see KinematicVoxelManager::buildFaces). Decode both. Default tint
+    // inFaceId packs faceId in bits 0-2, an RGB888 tint in bits 3-26, and the
+    // whole-face emissive material flag in bit 27 (see KinematicVoxelManager::buildFaces).
+    // Decode them. Default tint
     // 0xFFFFFF -> (1,1,1) -> no color change, so untinted objects are unaffected.
     uint faceID = inFaceId & 0x7u;
-    uint tpk    = inFaceId >> 3;
+    uint tpk    = (inFaceId >> 3) & 0xFFFFFFu;
     vTint = vec3(float((tpk >> 16) & 0xFFu),
                  float((tpk >>  8) & 0xFFu),
                  float( tpk        & 0xFFu)) / 255.0;
@@ -123,8 +124,8 @@ void main() {
     const float kShadowNormalOffset = 0.15;
     shadowCoord = ubo.biasedLightSpace * vec4(worldPos + outNormal * kShadowNormalOffset, 1.0);
 
-    flags        = 0u;
-    vChunkBaseAbs = vec3(0.0);  // varied disabled on this path (flags=0)
+    flags        = ((inFaceId & (1u << 27)) != 0u) ? 1u : 0u;
+    vChunkBaseAbs = vec3(0.0);  // varied remains disabled on this path
     vChunkBaseRel = vec3(0.0);
     textureIndex = inTextureIndex;
     texCoord     = uv;

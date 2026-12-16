@@ -1,0 +1,4 @@
+# Optional dependencies for tools/kotor/kotor_import.py.
+# Kept separate from the engine's normal authoring requirements because this
+# pipeline is useful only to owners of a local KOTOR installation.
+pykotor==2.3.12

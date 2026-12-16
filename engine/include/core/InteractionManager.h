@@ -2,6 +2,7 @@
 
 #include <string>
 #include <functional>
+#include <vector>
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 #include "core/InteractionHandler.h"
@@ -53,6 +54,9 @@ public:
     void setPlayerArchetype(const std::string& archetype) { m_playerArchetype = archetype; }
     const std::string& getPlayerArchetype() const { return m_playerArchetype; }
 
+    using OcclusionTest = std::function<bool(const glm::vec3&, const glm::vec3&)>;
+    void setOcclusionTest(OcclusionTest test) { m_occlusionTest = std::move(test); }
+
     /// Run the NPC interact callback for THIS npc regardless of distance or facing - the
     /// test API's `start_dialogue` (a harness cannot reliably stand in front of an NPC and
     /// press Interact; G-182's lint never got a dialogue open). Returns false with no callback.
@@ -91,13 +95,23 @@ public:
     /// (scene unload): update() only runs while a player exists, so between the teardown
     /// and the next update the cached NPCEntity* dangled and the interact prompt called
     /// into freed memory - the "died, New Game, crash" of 2026-09-16 (G-130).
-    void clearCache() { m_nearestNPC = nullptr; m_nearest.clear(); m_activePromptText.clear(); }
+    void clearCache();
 
     /// Get the prompt text for the currently active interaction.
     const std::string& getActivePromptText() const { return m_activePromptText; }
 
     /// Get the world position of the active interaction target (for screen-space prompt rendering).
     glm::vec3 getActivePromptWorldPos() const { return m_activePromptWorldPos; }
+
+    const std::string& getSelectedTargetId() const { return m_selectedTargetId; }
+    const std::string& getSelectedTargetPointId() const { return m_selectedTargetPointId; }
+    const std::string& getSelectedTargetType() const { return m_selectedTargetType; }
+    const std::string& getSelectedTargetName() const { return m_selectedTargetName; }
+    float getSelectedTargetScore() const { return m_selectedTargetScore; }
+    bool cycleTarget(int direction = 1);
+    bool lockSelectedTarget();
+    void clearTargetLock();
+    bool isTargetLocked() const { return m_targetLocked; }
 
     /// Release the seat currently occupied by an entity (call when standing up).
     void releaseSeat(const std::string& occupantId);
@@ -122,8 +136,24 @@ private:
         void clear() { *this = NearestCandidate{}; }
     };
 
+    struct TargetCandidate {
+        std::string key;
+        std::string type;
+        std::string id;
+        std::string pointId;
+        std::string name;
+        std::string promptText;
+        glm::vec3 worldPos{0.0f};
+        float score = 0.0f;
+        float distance = 0.0f;
+        float viewAlignment = 0.0f;
+        Scene::NPCEntity* npc = nullptr;
+        NearestCandidate placed;
+    };
+
     /// Build typeData JSON from an InteractionPoint's seat-specific fields.
     static nlohmann::json buildSeatTypeData(const InteractionPoint& pt);
+    void applyCandidate(const TargetCandidate* candidate);
 
     EntityRegistry* m_registry = nullptr;
     PlacedObjectManager* m_placedObjects = nullptr;
@@ -136,6 +166,16 @@ private:
 
     std::string m_activePromptText;
     glm::vec3 m_activePromptWorldPos{0.0f};
+    std::vector<TargetCandidate> m_candidates;
+    OcclusionTest m_occlusionTest;
+    std::string m_selectedKey;
+    std::string m_lockedTargetKey;
+    std::string m_selectedTargetId;
+    std::string m_selectedTargetPointId;
+    std::string m_selectedTargetType;
+    std::string m_selectedTargetName;
+    float m_selectedTargetScore = 0.0f;
+    bool m_targetLocked = false;
 
     // Fallback callbacks used when legacy set*Callback is called before registry is set.
     // Once the registry is configured, these are forwarded to the appropriate handlers.

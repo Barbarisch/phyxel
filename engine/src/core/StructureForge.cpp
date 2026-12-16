@@ -201,6 +201,17 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
             nlohmann::json furnished;
             if (ctx.deps.canvasFurnish) furnished = furnishCanvasGrid8(ctx);   // F7.21b: before the hand-over
             nlohmann::json out = ctx.deps.canvasSink(ctx.shell.canvas, ctx.shell.floorTopMicro, ctx.ox, ctx.oz);
+            // TreeSystemPlan §3.2 (phase 4 live S3, 2026-12-07): stagePlace never runs on this path, so the lot's plants
+            // are felled through their records HERE (felled + noRegrow over the footprint) -- before, a plant rooted in
+            // the lot kept living under the shell and regrew through the house. Audit 2026-12-07: only once the sink
+            // PLACED the building (a refused sink -- no ground, empty canvas -- leaves the records alone; the felling is
+            // permanent). The re-stamp the record change starts redraws the lot (the shell's voxels are player voxels).
+            if (out.is_object() && out.value("success", false) && !ctx.params.value("keep_vegetation", false) &&
+                ctx.deps.chunkManager && ctx.deps.chunkManager->floraLotClear()) {
+                const int W = std::max(ctx.program.footprintW, 1), D = std::max(ctx.program.footprintD, 1);
+                out["flora_plants_felled"] =
+                    ctx.deps.chunkManager->floraLotClear()(ctx.ox, ctx.oz, ctx.ox + W - 1, ctx.oz + D - 1);
+            }
             if (!furnished.is_null()) {
                 // F7.21c: the lights, at today's positions (stageFurnish's place_lights rule) converted at 1/8 m from the
                 // canvas origin the sink chose: a fixture = base cell + (0.5 m, its flame height, 0.5 m); a hearth =
@@ -954,6 +965,10 @@ StructureForge::StageReport StructureForge::stagePlace(Context& ctx) {
                          << " seeds in footprint)");
             ctx.response["vegetation_cleared_cells"] = static_cast<int>(toClear.size());
         }
+        // §3.2 (TreeSystemPlan 3.4b): the lot's plants also go through their RECORDS (felled + noRegrow), so a
+        // regenerated chunk never grows them back -- the voxel clear above stays for resident chunks until phase 4
+        if (!params.value("keep_vegetation", false) && chunkManager->floraLotClear())
+            ctx.response["flora_plants_felled"] = chunkManager->floraLotClear()(ox, oz, ox + W - 1, oz + D - 1);
         if (!tops.empty()) {
             const int padLevel = StructureGenerator::planPadLevel(tops);
             std::vector<glm::ivec3> cut;          // terrain above the pad -> remove

@@ -82,3 +82,27 @@ TEST(CapsuleOcclusionTest, APointAboveOrBelowTheBodyIsOutsideIt) {
     EXPECT_FALSE(pointInsideCapsule(glm::vec3(0.0f, 1.0f, 0.0f), own))  << "above the head";
     EXPECT_FALSE(pointInsideCapsule(glm::vec3(0.0f, -2.0f, 0.0f), own)) << "below the feet";
 }
+
+TEST(CapsuleOcclusionTest, SurfaceDistanceIsZeroInsideAndMeasuresClearanceOutside) {
+    const BodyCapsule own{glm::vec3(0.0f, -1.4f, 0.0f), 1.8f, 0.45f};
+    EXPECT_FLOAT_EQ(pointCapsuleSurfaceDistance(glm::vec3(0.0f), own), 0.0f);
+    EXPECT_NEAR(pointCapsuleSurfaceDistance(glm::vec3(0.0f, 0.0f, 1.45f), own),
+                1.0f, 0.02f);
+}
+
+TEST(CapsuleOcclusionTest, CameraOwnerOpacitySmoothlyFadesThenBecomesOpaque) {
+    const BodyCapsule own{glm::vec3(0.0f, -1.4f, 0.0f), 1.8f, 0.45f};
+    EXPECT_FLOAT_EQ(cameraOwnerOpacity(glm::vec3(0.0f), own), 0.0f);
+
+    const float close = cameraOwnerOpacity(glm::vec3(0.0f, 0.0f, 0.75f), own);
+    EXPECT_GT(close, 0.0f);
+    EXPECT_LT(close, 1.0f);
+
+    EXPECT_FLOAT_EQ(cameraOwnerOpacity(glm::vec3(0.0f, 0.0f, 1.45f), own), 1.0f);
+}
+
+TEST(CapsuleOcclusionTest, DegenerateFadeBandHasDeterministicStepBehavior) {
+    const BodyCapsule own{glm::vec3(0.0f, -1.4f, 0.0f), 1.8f, 0.45f};
+    EXPECT_FLOAT_EQ(cameraOwnerOpacity(glm::vec3(0.0f), own, 0.2f, 0.2f), 0.0f);
+    EXPECT_FLOAT_EQ(cameraOwnerOpacity(glm::vec3(0.0f, 0.0f, 1.45f), own, 0.2f, 0.2f), 1.0f);
+}

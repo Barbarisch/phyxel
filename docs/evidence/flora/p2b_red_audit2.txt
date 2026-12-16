@@ -1,0 +1,92 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FloraPassable.*
+[==========] Running 15 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 15 tests from FloraPassable
+[ RUN      ] FloraPassable.MaterialsDeclareTheirFloraCategory
+[32m[13:15:55.815] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.MaterialsDeclareTheirFloraCategory (2 ms)
+[ RUN      ] FloraPassable.CollidesTableFollowsTheCategory
+[32m[13:15:55.818] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.CollidesTableFollowsTheCategory (1 ms)
+[ RUN      ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter
+[32m[13:15:55.819] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.PhysicsOccupancyEmitsNoBoxForPassableMatter (1 ms)
+[ RUN      ] FloraPassable.WorldReadsCollideOnlyWhereSolid
+[32m[13:15:55.821] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.WorldReadsCollideOnlyWhereSolid (1 ms)
+[ RUN      ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk
+[32m[13:15:55.823] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.NavigationPathsThroughLeavesAndAroundTheTrunk (53 ms)
+[ RUN      ] FloraPassable.BodiesFallThroughWorldLeaves
+[       OK ] FloraPassable.BodiesFallThroughWorldLeaves (11 ms)
+[ RUN      ] FloraPassable.NoMaterialNamePrefixTests
+[       OK ] FloraPassable.NoMaterialNamePrefixTests (1200 ms)
+[ RUN      ] FloraPassable.LiveNpcNavReadsPathThroughLeaves
+[32m[13:15:57.089] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.LiveNpcNavReadsPathThroughLeaves (31 ms)
+[ RUN      ] FloraPassable.WalkProbesReadWhatCollides
+[32m[13:15:57.121] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.WalkProbesReadWhatCollides (1 ms)
+[ RUN      ] FloraPassable.TreeMatterIsTreesAndShrubsOnly
+[32m[13:15:57.122] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.TreeMatterIsTreesAndShrubsOnly (1 ms)
+[ RUN      ] FloraPassable.RuntimeAliasTakesItsTargetsLayers
+[32m[13:15:57.124] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[32m[13:15:57.124] [INFO] [MaterialRegistry] Added material 'TestTwigRuntimeAlias' (ID 131)[0m
+[32m[13:15:57.124] [INFO] [MaterialRegistry] Removed material 'TestTwigRuntimeAlias'[0m
+[       OK ] FloraPassable.RuntimeAliasTakesItsTargetsLayers (1 ms)
+[ RUN      ] FloraPassable.EnchantedTwigKeepsItsGlow
+[32m[13:15:57.126] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[       OK ] FloraPassable.EnchantedTwigKeepsItsGlow (1 ms)
+[ RUN      ] FloraPassable.TacticalGroundIsUnderTheLeaves
+[32m[13:15:57.127] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(346): error: Expected equality of these values:
+  Phyxel::AI::TacticalSpace::groundHeight(w.cm, 10.5f, 3.5f, 20.5f)
+    Which is: 19
+  16.0f
+    Which is: 16
+the hedge's leaves were taken as ground
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(348): error: Value of: Phyxel::AI::TacticalSpace::isStandable(w.cm, glm::vec3(10.5f, 16.0f, 3.5f), 1.8f)
+  Actual: false
+Expected: true
+standing inside the hedge (passable leaves) was refused
+
+[  FAILED  ] FloraPassable.TacticalGroundIsUnderTheLeaves (1 ms)
+[ RUN      ] FloraPassable.PrefixGrepCatchesTheForms
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(360): error: Value of: std::regex_search(std::string(s), bad)
+  Actual: false
+Expected: true
+missed: has(m.name, "Leaf")
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(360): error: Value of: std::regex_search(std::string(s), bad)
+  Actual: false
+Expected: true
+missed: has(palette[m], "LeafBirch")
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(360): error: Value of: std::regex_search(std::string(s), bad)
+  Actual: false
+Expected: true
+missed: s.compare(0, 3, "Log") == 0
+
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\FloraPassableTest.cpp(360): error: Value of: std::regex_search(std::string(s), bad)
+  Actual: false
+Expected: true
+missed: n.rfind("Leaf", 0u)
+
+[  FAILED  ] FloraPassable.PrefixGrepCatchesTheForms (0 ms)
+[ RUN      ] FloraPassable.CollidingNavBuildCostIsBounded
+[32m[13:15:57.129] [INFO] [MaterialRegistry] Loaded 131 materials (738 texture slots) from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/materials.json[0m
+[nav build] exists reads 68.20 ms, colliding reads 72.92 ms (1.07x)
+[       OK ] FloraPassable.CollidingNavBuildCostIsBounded (445 ms)
+[----------] 15 tests from FloraPassable (1759 ms total)
+
+[----------] Global test environment tear-down
+[==========] 15 tests from 1 test suite ran. (1759 ms total)
+[  PASSED  ] 13 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] FloraPassable.TacticalGroundIsUnderTheLeaves
+[  FAILED  ] FloraPassable.PrefixGrepCatchesTheForms
+
+ 2 FAILED TESTS

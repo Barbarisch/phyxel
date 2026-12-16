@@ -73,6 +73,7 @@ public:
     const glm::vec3& goal() const { return m_goal; }
     const std::vector<glm::vec3>& waypoints() const { return m_waypoints; }
     size_t nextWaypoint() const { return m_next; }
+    int replanCount() const { return m_replanCount; }
     /// Distance walked on the current request (metres, XZ, as the body reports it).
     float walked() const { return m_walked; }
 
@@ -85,6 +86,10 @@ public:
     /// resolve, short enough that a wedge is reported within the same breath.
     static constexpr float kStallSeconds  = 2.0f;
     static constexpr float kStallProgress = 0.05f;
+    /// A changed obstacle may invalidate an otherwise good route. Retry from the
+    /// body's measured position, but stop after a bounded number of attempts so
+    /// a nav-invisible blocker cannot leave the command active forever.
+    static constexpr int kMaxReplans = 2;
     /// Arrival tolerance at the final goal when no standoff is given (metres).
     static constexpr float kGoalRadius = 0.25f;
 
@@ -122,6 +127,12 @@ private:
     size_t m_next = 0;
     float  m_walked = 0.0f;
     float  m_stallClock = 0.0f;
+    float  m_attemptWalked = 0.0f;
+    float  m_attemptRouteLength = 0.0f;
+    int    m_replanCount = 0;
+
+    bool installRoute(const glm::vec3& from, bool recovery);
+    bool recoverOrFinish();
 };
 
 } // namespace Core

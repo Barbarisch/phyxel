@@ -39,23 +39,51 @@ bool ClickToMove::requestWalkTo(const glm::vec3& goalIn, float standoff,
         if (pb.valid) goal = pb.clamp(goalIn, 0.5f);
     }
 
-    const glm::vec3 from = b->position();
-    std::vector<glm::vec3> wps = planPath(from, goal);
-    if (wps.empty()) { m_result = Result::NoPath; return false; }
-    std::vector<float> radii;
-    if (const NavGraph* graph = m_graph ? m_graph() : nullptr) radii = graph->arrivalRadii(wps);
-    if (radii.size() != wps.size()) radii.assign(wps.size(), NavGraph::kArriveLoose);
-    radii.back() = standoff > 0.0f ? standoff : kGoalRadius;
-
     m_goal = goal;
     m_standoff = standoff;
     m_onArrive = std::move(onArrive);
+    m_walked = 0.0f;
+    m_stallClock = 0.0f;
+    m_attemptWalked = 0.0f;
+    m_attemptRouteLength = 0.0f;
+    m_replanCount = 0;
+    if (!installRoute(b->position(), false)) { m_result = Result::NoPath; return false; }
+    m_result = Result::Walking;
+    return true;
+}
+
+bool ClickToMove::installRoute(const glm::vec3& from, bool recovery) {
+    std::vector<glm::vec3> wps = planPath(from, m_goal);
+    if (wps.empty()) return false;
+    std::vector<float> radii;
+    if (const NavGraph* graph = m_graph ? m_graph() : nullptr) radii = graph->arrivalRadii(wps);
+    if (radii.size() != wps.size()) radii.assign(wps.size(), NavGraph::kArriveLoose);
+    radii.back() = m_standoff > 0.0f ? m_standoff : kGoalRadius;
+
+    m_attemptRouteLength = 0.0f;
+    glm::vec3 previous = from;
+    for (const glm::vec3& waypoint : wps) {
+        m_attemptRouteLength += horiz(previous, waypoint);
+        previous = waypoint;
+    }
     m_waypoints = std::move(wps);
     m_arrive = std::move(radii);
     m_next = 0;
-    m_walked = 0.0f;
     m_stallClock = 0.0f;
-    m_result = Result::Walking;
+    m_attemptWalked = 0.0f;
+    if (recovery) ++m_replanCount;
+    return true;
+}
+
+bool ClickToMove::recoverOrFinish() {
+    ITurnActorBody* b = body();
+    if (!b || m_replanCount >= kMaxReplans || !installRoute(b->position(), true)) {
+        finish(Result::Stalled);
+        return false;
+    }
+    // Drop CharacterTurnBody's prior-position baseline before the new route.
+    // The next drive call then cannot mistake recovery steering for progress.
+    b->stop();
     return true;
 }
 
@@ -112,13 +140,23 @@ void ClickToMove::tick(float dt) {
 
     const float moved = b->stepToward(m_waypoints[m_next], dt);
     m_walked += moved;
+    m_attemptWalked += moved;
 
     // Stall watchdog: kStallSeconds without progress (slower than
     // kStallProgress / kStallSeconds) ends the walk honestly, reported within
     // the window itself - a tick that moves resets the clock.
     if (moved >= (kStallProgress / kStallSeconds) * dt) m_stallClock = 0.0f;
     else                                                m_stallClock += dt;
-    if (m_stallClock >= kStallSeconds) { finish(Result::Stalled); return; }
+    if (m_stallClock >= kStallSeconds) {
+        recoverOrFinish();
+        return;
+    }
+
+    // A body can keep reporting motion while oscillating around a blocker. A
+    // finite route has a finite length; allow generous corner/steering slack,
+    // then replan rather than accepting unbounded travelled distance.
+    const float attemptBudget = std::max(2.0f, m_attemptRouteLength * 1.5f + 1.0f);
+    if (m_attemptWalked > attemptBudget) recoverOrFinish();
 }
 
 // --- helpers ------------------------------------------------------------------

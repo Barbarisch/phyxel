@@ -1,0 +1,39 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = VegetationGateTest.*
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from VegetationGateTest
+[ RUN      ] VegetationGateTest.KeepVegetationRefusesBuildOverATree
+[32m[16:48:45.073] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[16:48:45.074] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[16:48:45.075] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[16:48:45.076] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[16:48:45.076] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[16:48:45.085] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 64 -> cap 70 (micro)[0m
+[33m[16:48:45.086] [WARN] [StructureBuild] REFUSING build at (104,202): 13 tree cells in the footprint (keep_vegetation)[0m
+[       OK ] VegetationGateTest.KeepVegetationRefusesBuildOverATree (15 ms)
+[ RUN      ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords
+[32m[16:48:45.088] [INFO] [StructureBuild] canvas sink set: the shell goes to the new store (F7.11)[0m
+[32m[16:48:45.088] [INFO] [RoomProgram] Loaded 13 room programs from resources/room_program.json[0m
+[32m[16:48:45.088] [INFO] [StyleProfile] Loaded 3 styles from resources/structure_styles.json[0m
+[32m[16:48:45.088] [INFO] [StructureBuild] generate_room_layout: auto-filled 1 story(ies) -> 1 rooms total [typology croft][0m
+[32m[16:48:45.089] [INFO] [StructureBuild] place_hearths: sited 1 vented built-in(s) as program fixtures (the shell builds them)[0m
+[32m[16:48:45.089] [INFO] [StructureBuild] program validation: OK [typology croft][0m
+[32m[16:48:45.094] [INFO] [StructureRealizer] place_chimney: 1 stack(s) painted into the shell, apex 56 -> cap 61 (micro)[0m
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\core\VegetationGateTest.cpp(115): error: Expected equality of these values:
+  calls.size()
+    Which is: 0
+  1u
+    Which is: 1
+the switched-world build never cleared the lot's plant records
+
+[  FAILED  ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords (8 ms)
+[----------] 2 tests from VegetationGateTest (23 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (24 ms total)
+[  PASSED  ] 1 test.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] VegetationGateTest.TheSwitchedWorldBuildFellsTheLotsPlantsThroughTheRecords
+
+ 1 FAILED TEST

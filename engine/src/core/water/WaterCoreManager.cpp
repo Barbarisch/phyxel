@@ -4490,7 +4490,7 @@ const std::vector<const WaterSurfaceField*>& WaterCoreManager::surfaceFields() {
 
 void WaterCoreManager::refreshRecordTiles() {
     m_recordStats.builtLastCall = 0; m_recordStats.buildMsLastCall = 0.0; m_recordStats.pending = 0;
-    if (!s_recordDraw.on || !m_spanReader) {
+    if (!s_recordDraw.on || !m_spanReader || (m_recordAvailable && !m_recordAvailable())) {
         if (!m_recordTiles.empty()) { m_recordTiles.clear(); m_recordBoxes.clear(); ++m_recordRevision; }
         m_recordStats.tiles = m_recordStats.wetTiles = 0;
         return;
@@ -5891,6 +5891,18 @@ bool WaterCoreManager::surfaceAtWorld(float x, float z, float& level, float& top
 }
 
 const std::vector<const WaterSurfaceField*>& WaterCoreManager::skinFields() {
+    // A switched authored world can have a span reader installed even though its
+    // authoritative span store is completely dry.  Record tiles already honor
+    // m_recordAvailable; the far skin must do the same or it walks the full
+    // clipmap (and aggregates tens of thousands of dry cells) every frame.  A
+    // generated world is different: its worker can supply water outside the
+    // resident span store, so keep the skin alive whenever that source exists.
+    if (m_recordAvailable && !m_recordAvailable() && !m_skin.hasGeneratorSource()) {
+        WaterSkin::Settings off = s_skin;
+        off.on = false;
+        m_skin.update(off, {});
+        return m_skin.fields();
+    }
     // 51.4 S3: the record tiles' own mask (the same radius, tile and on-switch), the live volumes' boxes, the record's revisions
     WaterSkin::Inputs in;
     in.view = m_view; in.drawM = s_locality.drawM; in.recordTilesOn = s_recordDraw.on && static_cast<bool>(m_spanReader);

@@ -1,0 +1,67 @@
+# grid: 8
+# ==========================================================
+# ASSET METADATA
+# name:         ship_escape_console
+# display_name: Ship Escape Console
+# description:  Original armored launch console with recessed flight display and guarded controls.
+# category:     architecture
+# subcategory:  control
+# tags:         ship, spacecraft, console, control, escape, industrial
+# materials:    Steel, Metal, Slate, glow, glow_blue, glow_green
+# facing:       +Z
+# bounds:       2.500W x 1.750H x 0.750D m
+# author:       phyxel
+# method:       hand-authored on the grid-8 lattice; no extracted source art
+# version:      3
+# ==========================================================
+
+# Armored floor plinth and recessed equipment cabinet. Narrow side rails and a
+# dark centre field replace the earlier broad toy-like color panels.
+B 0 0 0 20 2 6 Steel
+B 1 2 0 18 4 5 Metal
+B 1 2 5 18 4 1 Slate
+B 1 2 4 2 4 2 Steel
+B 17 2 4 2 4 2 Steel
+B 4 3 5 4 1 1 Slate
+B 9 3 5 2 1 1 Metal
+B 12 3 5 4 1 1 Slate
+V 5 4 6 glow_blue
+V 10 4 6 glow_green
+V 14 4 6 glow
+
+# Deep stepped control desk with three guarded input banks.
+B 1 6 0 18 1 6 Steel
+B 2 7 1 16 1 5 Metal
+B 3 8 2 14 1 4 Slate
+B 4 9 4 3 1 1 Metal
+B 8 9 4 4 1 1 Slate
+B 13 9 4 3 1 1 Metal
+V 5 9 5 glow_blue
+V 10 9 5 glow_green
+V 14 9 5 glow
+B 2 8 1 2 2 2 Steel
+B 16 8 1 2 2 2 Steel
+
+# Recessed flight display. The screen is mostly dark metal with sparse blue
+# scan lines and amber/green launch status, framed by asymmetric armor cheeks.
+B 4 8 0 12 1 3 Steel
+B 4 9 0 2 5 3 Steel
+B 14 9 0 2 5 3 Steel
+B 6 9 0 8 5 1 Metal
+B 6 10 1 8 3 1 Slate
+B 7 10 2 6 1 1 Metal
+B 7 12 2 3 1 1 Metal
+B 11 12 2 2 1 1 Slate
+B 7 11 2 1 1 1 glow_blue
+B 9 11 2 2 1 1 glow_blue
+V 12 12 2 glow_green
+V 13 10 2 glow
+B 4 14 0 12 1 3 Steel
+B 2 9 0 2 3 3 Metal
+B 16 9 0 2 4 3 Metal
+B 3 10 2 1 1 1 glow_blue
+B 16 11 2 1 2 1 glow
+
+# A raised rear service spine ties the monitor to the cabinet silhouette.
+B 8 6 0 4 3 2 Steel
+B 9 6 2 2 2 1 Metal

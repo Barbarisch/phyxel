@@ -147,7 +147,7 @@ editor/baked split in water placement rather than patching it again.
 
 - One-command "bake authored world" workflow (generate → decorate → `save_world`).
 - Expand the pool-template variety; author-facing recipe tuning docs/example.
-- **Palm** procedural archetype (currently aliases to acacia in `ProceduralTree`).
+- ~~**Palm** procedural archetype~~ (`ProceduralTree` deleted in TreeSystemPlan phase 6; forge-v2 has palm species).
 - Procedural flora in fixed-region worlds (retires with migration step 3/5).
 - `CharacterTestbed` DB bloat: wipe `worlds/default.db` for clean tests.
 

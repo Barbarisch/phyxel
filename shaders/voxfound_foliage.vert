@@ -1,4 +1,7 @@
 #version 450
+// TreeSystemPlan phase 4: the sprig depth pre-pass and the lit pass (depth test >=, no write) must rasterize the SAME
+// depth from different pipelines -- invariant makes the position computation identical across them
+invariant gl_Position;
 #extension GL_GOOGLE_include_directive : require
 #include "wind.glsl"
 
@@ -65,6 +68,12 @@ layout(location = 5) out flat uint vMaskV;  // per-card mask variant (bit0 flipX
 layout(location = 6) out vec4  vShadowCoord; // biased light-space coord (shadow RECEIVING)
 layout(location = 7) out vec3  vWorldPos;    // for view-dependent backlit transmission
 layout(location = 8) out float vFade;        // radius-edge dither fade (1 = solid)
+// audit 2026-12-07: the cut-out discards read these too (card UV + mask variant + texture + fade) -- invariant, so the
+// pre-pass and the lit pass keep and drop the same fragments (else a pinhole where one kept what the other dropped)
+invariant vTex;
+invariant vCard;
+invariant vMaskV;
+invariant vFade;
 
 float hash21(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));

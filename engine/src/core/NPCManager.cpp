@@ -13,6 +13,7 @@
 #include "scene/behaviors/StoryDrivenBehavior.h"
 #include "scene/behaviors/CombatBehavior.h"
 #include "scene/behaviors/RangedCasterBehavior.h"
+#include "scene/behaviors/RangedWeaponBehavior.h"
 #include "ai/Schedule.h"
 #include "core/EntityRegistry.h"
 #include "physics/PhysicsWorld.h"
@@ -22,11 +23,21 @@
 #include "utils/Logger.h"
 #include <limits>
 #include <cmath>
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <set>
 
 namespace Phyxel {
 namespace Core {
 
 NPCManager::~NPCManager() = default;
+
+void NPCManager::setDoorTraversalRequest(DoorTraversalRequest request) {
+    m_doorTraversalRequest = std::move(request);
+    for (auto& [name, npc] : m_npcs)
+        npc->setDoorTraversalRequest(m_doorTraversalRequest);
+}
 
 namespace {
 /// Shared by both spawn paths. Returns false when the caller must NOT spawn.
@@ -136,6 +147,13 @@ Scene::NPCEntity* NPCManager::spawnNPC(const std::string& name, const std::strin
             behavior = std::move(rc);
             break;
         }
+        case NPCBehaviorType::RangedWeapon: {
+            auto ranged = std::make_unique<Scene::RangedWeaponBehavior>();
+            if (m_rangedWeaponFireHook) ranged->setFireHook(m_rangedWeaponFireHook);
+            if (m_rangedWeaponPoseHook) ranged->setPoseHook(m_rangedWeaponPoseHook);
+            behavior = std::move(ranged);
+            break;
+        }
         case NPCBehaviorType::Idle:
         default:
             behavior = std::make_unique<Scene::IdleBehavior>();
@@ -199,6 +217,7 @@ Scene::NPCEntity* NPCManager::spawnNPCWithBehavior(const std::string& name, cons
 
     // Wire context
     npc->setContext(m_entityRegistry, m_lightManager, m_speechBubbleManager, entityId, m_dayNightCycle, m_locationRegistry, m_chunkManager, m_raycastVisualizer);
+    npc->setDoorTraversalRequest(m_doorTraversalRequest);
     npc->setCombatSystem(m_combatSystem);
     if (m_navGraph) npc->setNavGraph(m_navGraph.get());
     if (m_pathService) npc->setPathService(m_pathService.get());
@@ -501,47 +520,7 @@ void NPCManager::buildNavGrid() {
     // into a MICRO-precise overlay the graph samples like sub-cube geometry. Rebuilt here —
     // AFTER the old path service stopped, BEFORE the new graph builds — so no worker
     // reads the set while it changes. Oversized boxes are skipped, not truncated.
-    m_navObstacles.clear();
-    m_navObstacleBoxes.clear();
-    m_navObstacleIndex.clear();
-    if (m_obstacleProvider) {
-        constexpr int64_t kMaxBoxCells = 32768;   // a 32^3 box; bigger = likely a structure, skip
-        auto packCell = [](const glm::ivec3& p) -> int64_t {
-            return (static_cast<int64_t>(static_cast<uint16_t>(p.y)) << 48) |
-                   (static_cast<int64_t>(static_cast<uint32_t>(p.x) & 0xFFFFFF) << 24) |
-                   static_cast<int64_t>(static_cast<uint32_t>(p.z) & 0xFFFFFF);
-        };
-        auto divFloor = [](int a) { return a >= 0 ? a / 9 : -((-a + 8) / 9); };
-        int skipped = 0;
-        for (const auto& [lo, hi] : m_obstacleProvider()) {
-            NavObstacleBox b;
-            b.lo = glm::ivec3(static_cast<int>(std::floor(lo.x * 9.0f)),
-                              static_cast<int>(std::floor(lo.y * 9.0f)),
-                              static_cast<int>(std::floor(lo.z * 9.0f)));
-            b.hi = glm::ivec3(static_cast<int>(std::ceil(hi.x * 9.0f)),
-                              static_cast<int>(std::ceil(hi.y * 9.0f)),
-                              static_cast<int>(std::ceil(hi.z * 9.0f)));
-            if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y || b.hi.z <= b.lo.z) { ++skipped; continue; }
-            const glm::ivec3 cl(divFloor(b.lo.x), divFloor(b.lo.y), divFloor(b.lo.z));
-            const glm::ivec3 ch(divFloor(b.hi.x - 1), divFloor(b.hi.y - 1), divFloor(b.hi.z - 1));
-            const int64_t vol = static_cast<int64_t>(ch.x - cl.x + 1) *
-                                (ch.y - cl.y + 1) * (ch.z - cl.z + 1);
-            if (vol <= 0 || vol > kMaxBoxCells) { ++skipped; continue; }
-            const uint32_t id = static_cast<uint32_t>(m_navObstacleBoxes.size());
-            m_navObstacleBoxes.push_back(b);
-            for (int x = cl.x; x <= ch.x; ++x)
-                for (int y = cl.y; y <= ch.y; ++y)
-                    for (int z = cl.z; z <= ch.z; ++z) {
-                        const int64_t k = packCell(glm::ivec3(x, y, z));
-                        m_navObstacles.insert(k);
-                        m_navObstacleIndex[k].push_back(id);
-                    }
-        }
-        if (!m_navObstacles.empty() || skipped > 0)
-            LOG_INFO_FMT("NPCManager", "nav obstacles: " << m_navObstacleBoxes.size() << " boxes over "
-                         << m_navObstacles.size() << " cubes, micro-precise (" << skipped
-                         << " degenerate/oversized boxes skipped)");
-    }
+    rasterizeNavObstacles();
 
     // Composite nav solidity = what characters actually collide with:
     //   1. chunk voxels at SUB-CUBE resolution — the graph classifies each cube as
@@ -561,27 +540,34 @@ void NPCManager::buildNavGrid() {
     //      never converged); as a cube-rounded overlay it sealed doorways instead.
     {
         ChunkManager* cm = m_chunkManager;
+        // docs/TreeSystemPlan.md §3.10: the shared live reads (what COLLIDES) + this graph's non-voxel overlay
         m_navGraph = std::make_unique<NavGraph>(
-            CellFillFunc([this, cm](const glm::ivec3& p) -> CellFill {
-                const int ob = navObstacleFill(p);
-                if (ob == 2) return CellFill::Solid;
-                switch (cm->getVoxelTypeAt(p)) {
-                    case VoxelLocation::CUBE:  return CellFill::Solid;
-                    case VoxelLocation::EMPTY: return ob == 1 ? CellFill::Partial : CellFill::Empty;
-                    default:                   return CellFill::Partial;
-                }
-            }),
+            liveNavCellFill(cm, [this](const glm::ivec3& p) { return navObstacleFill(p); }),
+            liveNavMicro(cm, [this] { return m_navGraph ? m_navGraph->cellsPerM() : NavGraph::MICRO; },
+                         [this](const glm::ivec3& m) { return navObstacleMicro(m); }),
             MicroQueryFunc([this, cm](const glm::ivec3& micro) {
-                // F7.22: on the switched world the graph runs at 8 cells per metre and reads the 1/8 m voxels
-                // directly (fetched per call: the reads are replaced at every stream shift); the non-voxel overlay
-                // stays a 1/9 m raster, sampled at the 1/9 cell holding this voxel's centre (stated)
-                if (m_navGraph && m_navGraph->cellsPerM() == 8)
+                // Dynamic obstacle boxes block motion but never create floors.
+                // Static support is filtered by the package-authored policy.
+                const int perM = m_navGraph ? m_navGraph->cellsPerM() : NavGraph::MICRO;
+                bool solid = false;
+                std::string material;
+                if (perM == 8) {
                     if (const auto* reads = cm->voxFoundReads()) {
-                        auto to9 = [](int v) { return static_cast<int>(std::floor((v + 0.5) * 9.0 / 8.0)); };
-                        return reads->voxel(micro) != 0 ||
-                               navObstacleMicro(glm::ivec3(to9(micro.x), to9(micro.y), to9(micro.z)));
+                        solid = reads->collidesVoxel(micro);   // §3.10: leaves are no floor
+                        material = reads->materialAt(micro);
                     }
-                return cm->occupiedMicro(micro) || navObstacleMicro(micro);
+                } else {
+                    solid = cm->collidesMicro(micro);      // §3.10
+                    if (const auto* reads = cm->voxFoundReads()) {
+                        auto to8 = [](int v) {
+                            return static_cast<int>(std::floor((v + 0.5) * 8.0 / 9.0));
+                        };
+                        material = reads->materialAt({to8(micro.x), to8(micro.y), to8(micro.z)});
+                    }
+                }
+                if (!solid) return false;
+                const glm::vec3 point = (glm::vec3(micro) + glm::vec3(0.5f)) / float(perM);
+                return m_navigationMetadata.permitsSupport(point, material);
             }));
         m_navGraph->setCellsPerM(cm->voxFoundReads() ? 8 : NavGraph::MICRO);   // F7.22
     }
@@ -667,6 +653,77 @@ void NPCManager::buildNavGrid() {
     LOG_INFO("NPCManager", "Built NavGrid: XZ [{},{}] to [{},{}], {} cells ({} walkable)",
              minXZ.x, minXZ.y, maxXZ.x, maxXZ.y,
              m_navGrid->cellCount(), m_navGrid->walkableCellCount());
+}
+
+void NPCManager::rasterizeNavObstacles() {
+    m_navObstacles.clear();
+    m_navObstacleBoxes.clear();
+    m_navObstacleIndex.clear();
+    if (!m_obstacleProvider) return;
+
+    constexpr int64_t kMaxBoxCells = 32768;   // a 32^3 box; bigger = likely a structure, skip
+    auto packCell = [](const glm::ivec3& p) -> int64_t {
+        return (static_cast<int64_t>(static_cast<uint16_t>(p.y)) << 48) |
+               (static_cast<int64_t>(static_cast<uint32_t>(p.x) & 0xFFFFFF) << 24) |
+               static_cast<int64_t>(static_cast<uint32_t>(p.z) & 0xFFFFFF);
+    };
+    auto divFloor = [](int a) { return a >= 0 ? a / 9 : -((-a + 8) / 9); };
+    int skipped = 0;
+    for (const auto& [lo, hi] : m_obstacleProvider()) {
+        NavObstacleBox b;
+        b.lo = glm::ivec3(static_cast<int>(std::floor(lo.x * 9.0f)),
+                          static_cast<int>(std::floor(lo.y * 9.0f)),
+                          static_cast<int>(std::floor(lo.z * 9.0f)));
+        b.hi = glm::ivec3(static_cast<int>(std::ceil(hi.x * 9.0f)),
+                          static_cast<int>(std::ceil(hi.y * 9.0f)),
+                          static_cast<int>(std::ceil(hi.z * 9.0f)));
+        if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y || b.hi.z <= b.lo.z) { ++skipped; continue; }
+        const glm::ivec3 cl(divFloor(b.lo.x), divFloor(b.lo.y), divFloor(b.lo.z));
+        const glm::ivec3 ch(divFloor(b.hi.x - 1), divFloor(b.hi.y - 1), divFloor(b.hi.z - 1));
+        const int64_t vol = static_cast<int64_t>(ch.x - cl.x + 1) *
+                            (ch.y - cl.y + 1) * (ch.z - cl.z + 1);
+        if (vol <= 0 || vol > kMaxBoxCells) { ++skipped; continue; }
+        const uint32_t id = static_cast<uint32_t>(m_navObstacleBoxes.size());
+        m_navObstacleBoxes.push_back(b);
+        for (int x = cl.x; x <= ch.x; ++x)
+            for (int y = cl.y; y <= ch.y; ++y)
+                for (int z = cl.z; z <= ch.z; ++z) {
+                    const int64_t k = packCell(glm::ivec3(x, y, z));
+                    m_navObstacles.insert(k);
+                    m_navObstacleIndex[k].push_back(id);
+                }
+    }
+    if (!m_navObstacles.empty() || skipped > 0)
+        LOG_INFO_FMT("NPCManager", "nav obstacles: " << m_navObstacleBoxes.size() << " boxes over "
+                     << m_navObstacles.size() << " cubes, micro-precise (" << skipped
+                     << " degenerate/oversized boxes skipped)");
+}
+
+size_t NPCManager::refreshNavObstacles() {
+    using BoxKey = std::array<int, 6>;
+    auto keyOf = [](const NavObstacleBox& b) {
+        return BoxKey{b.lo.x, b.lo.y, b.lo.z, b.hi.x, b.hi.y, b.hi.z};
+    };
+    std::set<BoxKey> before;
+    for (const auto& b : m_navObstacleBoxes) before.insert(keyOf(b));
+
+    rasterizeNavObstacles();
+
+    std::set<BoxKey> after;
+    for (const auto& b : m_navObstacleBoxes) after.insert(keyOf(b));
+    std::vector<BoxKey> changed;
+    std::set_symmetric_difference(before.begin(), before.end(), after.begin(), after.end(),
+                                  std::back_inserter(changed));
+    if (changed.empty() || !m_navGraph || !m_navGrid) return changed.size();
+
+    auto divFloor = [](int a) { return a >= 0 ? a / 9 : -((-a + 8) / 9); };
+    for (const BoxKey& b : changed) {
+        const glm::ivec3 lo(divFloor(b[0]), divFloor(b[1]), divFloor(b[2]));
+        const glm::ivec3 hi(divFloor(b[3] - 1), divFloor(b[4] - 1), divFloor(b[5] - 1));
+        onRegionChanged(lo, hi);
+    }
+    LOG_INFO("NPCManager", "Refreshed dynamic nav obstacles: {} changed box(es)", changed.size());
+    return changed.size();
 }
 
 int NPCManager::navObstacleFill(const glm::ivec3& cube) const {
@@ -931,6 +988,13 @@ Scene::NPCEntity* NPCManager::spawnProceduralNPC(const std::string& name, const 
             behavior = std::move(rc);
             break;
         }
+        case NPCBehaviorType::RangedWeapon: {
+            auto ranged = std::make_unique<Scene::RangedWeaponBehavior>();
+            if (m_rangedWeaponFireHook) ranged->setFireHook(m_rangedWeaponFireHook);
+            if (m_rangedWeaponPoseHook) ranged->setPoseHook(m_rangedWeaponPoseHook);
+            behavior = std::move(ranged);
+            break;
+        }
         case NPCBehaviorType::Idle:
         default:
             behavior = std::make_unique<Scene::IdleBehavior>();
@@ -961,6 +1025,7 @@ Scene::NPCEntity* NPCManager::spawnProceduralNPC(const std::string& name, const 
         ch->setPhaseJitterSeed(
             Scene::AnimatedVoxelCharacter::phaseSeedForId(entityId));
     npc->setContext(m_entityRegistry, m_lightManager, m_speechBubbleManager, entityId, m_dayNightCycle, m_locationRegistry, m_chunkManager, m_raycastVisualizer);
+    npc->setDoorTraversalRequest(m_doorTraversalRequest);
     npc->setCombatSystem(m_combatSystem);
     if (m_navGraph) npc->setNavGraph(m_navGraph.get());
     if (m_pathService) npc->setPathService(m_pathService.get());
@@ -1051,6 +1116,13 @@ Scene::NPCEntity* NPCManager::spawnPhysicsNPC(const std::string& name, const std
             behavior = std::move(rc);
             break;
         }
+        case NPCBehaviorType::RangedWeapon: {
+            auto ranged = std::make_unique<Scene::RangedWeaponBehavior>();
+            if (m_rangedWeaponFireHook) ranged->setFireHook(m_rangedWeaponFireHook);
+            if (m_rangedWeaponPoseHook) ranged->setPoseHook(m_rangedWeaponPoseHook);
+            behavior = std::move(ranged);
+            break;
+        }
         case NPCBehaviorType::Idle:
         default:
             behavior = std::make_unique<Scene::IdleBehavior>();
@@ -1070,6 +1142,7 @@ Scene::NPCEntity* NPCManager::spawnPhysicsNPC(const std::string& name, const std
         m_entityRegistry->registerEntity(npc.get(), entityId, "npc");
     }
     npc->setContext(m_entityRegistry, m_lightManager, m_speechBubbleManager, entityId, m_dayNightCycle, m_locationRegistry, m_chunkManager, m_raycastVisualizer);
+    npc->setDoorTraversalRequest(m_doorTraversalRequest);
     npc->setCombatSystem(m_combatSystem);
     if (m_navGraph) npc->setNavGraph(m_navGraph.get());
     if (m_pathService) npc->setPathService(m_pathService.get());
@@ -1172,6 +1245,13 @@ Scene::NPCEntity* NPCManager::spawnPhysicsProceduralNPC(const std::string& name,
             behavior = std::move(rc);
             break;
         }
+        case NPCBehaviorType::RangedWeapon: {
+            auto ranged = std::make_unique<Scene::RangedWeaponBehavior>();
+            if (m_rangedWeaponFireHook) ranged->setFireHook(m_rangedWeaponFireHook);
+            if (m_rangedWeaponPoseHook) ranged->setPoseHook(m_rangedWeaponPoseHook);
+            behavior = std::move(ranged);
+            break;
+        }
         case NPCBehaviorType::Idle:
         default:
             behavior = std::make_unique<Scene::IdleBehavior>();
@@ -1191,6 +1271,7 @@ Scene::NPCEntity* NPCManager::spawnPhysicsProceduralNPC(const std::string& name,
         m_entityRegistry->registerEntity(npc.get(), entityId, "npc");
     }
     npc->setContext(m_entityRegistry, m_lightManager, m_speechBubbleManager, entityId, m_dayNightCycle, m_locationRegistry, m_chunkManager, m_raycastVisualizer);
+    npc->setDoorTraversalRequest(m_doorTraversalRequest);
     npc->setCombatSystem(m_combatSystem);
     if (m_navGraph) npc->setNavGraph(m_navGraph.get());
     if (m_pathService) npc->setPathService(m_pathService.get());

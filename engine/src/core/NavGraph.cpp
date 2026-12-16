@@ -35,25 +35,45 @@ inline int dirIndex(int dx, int dz) {
 } // namespace
 
 NavGraph::NavGraph(ChunkManager* chunkManager) : m_chunkManager(chunkManager) {
-    // The live world is sub-cube: classify by cube type, sample Partial cubes at 1/9 m.
+    // The live world is sub-cube: classify by cube type, sample Partial cubes at 1/9 m (or 1/8 m on the switched world).
     if (m_chunkManager) {
-        m_fillFunc = [cm = m_chunkManager](const glm::ivec3& cube) -> CellFill {
-            switch (cm->getVoxelTypeAt(cube)) {
-                case VoxelLocation::EMPTY: return CellFill::Empty;
-                case VoxelLocation::CUBE:  return CellFill::Solid;
-                default:                   return CellFill::Partial;
-            }
-        };
-        m_microFunc = [this, cm = m_chunkManager](const glm::ivec3& micro) -> bool {
-            if (m_perM != MICRO)   // F7.22: the switched world's own 1/8 m voxels
-                if (const auto* r = cm->voxFoundReads()) return r->voxel(micro) != 0;
-            return cm->occupiedMicro(micro);
-        };
+        m_fillFunc = liveNavCellFill(m_chunkManager);
+        m_microFunc = liveNavMicro(m_chunkManager, [this] { return m_perM; });
     }
 }
+
+CellFillFunc liveNavCellFill(ChunkManager* cm, std::function<int(const glm::ivec3&)> obstacleFill) {
+    return [cm, obstacleFill](const glm::ivec3& cube) -> CellFill {
+        const int ob = obstacleFill ? obstacleFill(cube) : 0;
+        if (ob == 2) return CellFill::Solid;
+        switch (cm->collidesTypeAt(cube)) {   // §3.10: a block full of leaves is Empty, a trunk Solid
+            case VoxelLocation::CUBE:  return CellFill::Solid;
+            case VoxelLocation::EMPTY: return ob == 1 ? CellFill::Partial : CellFill::Empty;
+            default:                   return CellFill::Partial;
+        }
+    };
+}
+
+MicroQueryFunc liveNavMicro(ChunkManager* cm, std::function<int()> perM,
+                            std::function<bool(const glm::ivec3&)> obstacleMicro) {
+    return [cm, perM, obstacleMicro](const glm::ivec3& micro) -> bool {
+        // F7.22: on the switched world the graph runs at 8 cells per metre and reads the 1/8 m voxels directly
+        // (fetched per call: the reads are replaced at every stream shift); the non-voxel overlay stays a 1/9 m
+        // raster, sampled at the 1/9 cell holding this voxel's centre (stated)
+        if (perM && perM() == 8)
+            if (const auto* r = cm->voxFoundReads()) {
+                auto to9 = [](int v) { return static_cast<int>(std::floor((v + 0.5) * 9.0 / 8.0)); };
+                return r->collidesVoxel(micro) ||   // §3.10
+                       (obstacleMicro && obstacleMicro(glm::ivec3(to9(micro.x), to9(micro.y), to9(micro.z))));
+            }
+        return cm->collidesMicro(micro) || (obstacleMicro && obstacleMicro(micro));   // §3.10
+    };
+}
+
 NavGraph::NavGraph(VoxelQueryFunc queryFunc) : m_queryFunc(std::move(queryFunc)) {}
-NavGraph::NavGraph(CellFillFunc fill, MicroQueryFunc micro)
-    : m_fillFunc(std::move(fill)), m_microFunc(std::move(micro)) {}
+NavGraph::NavGraph(CellFillFunc fill, MicroQueryFunc micro, MicroQueryFunc support)
+    : m_fillFunc(std::move(fill)), m_microFunc(std::move(micro)),
+      m_supportFunc(std::move(support)) {}
 
 int64_t NavGraph::packKey(int x, int z) {
     return (static_cast<int64_t>(static_cast<uint32_t>(x)) << 32) |
@@ -68,7 +88,7 @@ int64_t NavGraph::packCell(const glm::ivec3& c) {
 
 bool NavGraph::hasVoxel(const glm::ivec3& p) const {
     if (m_queryFunc) return m_queryFunc(p);
-    if (m_chunkManager) return m_chunkManager->hasVoxelAt(p);
+    if (m_chunkManager) return m_chunkManager->collidesAt(p);   // §3.10: what collides
     return false;
 }
 
@@ -117,6 +137,10 @@ bool NavGraph::microSolid(const glm::ivec3& micro, FillCache& cache) const {
     }
 }
 
+bool NavGraph::microSupports(const glm::ivec3& micro, FillCache& cache) const {
+    return m_supportFunc ? m_supportFunc(micro) : microSolid(micro, cache);
+}
+
 bool NavGraph::boxFits(int fx, int fy, int fz, int hw, int heightMicro, FillCache& cache) const {
     int xs[5], zs[5];
     footprint(fx, fz, hw, xs, zs);
@@ -140,7 +164,7 @@ bool NavGraph::boxSupported(int fx, int fy, int fz, int hw, FillCache& cache) co
     int xs[5], zs[5];
     footprint(fx, fz, hw, xs, zs);
     for (int i = 0; i < 5; ++i)
-        if (microSolid({xs[i], fy - 1, zs[i]}, cache)) return true;
+        if (microSupports({xs[i], fy - 1, zs[i]}, cache)) return true;
     return false;
 }
 
@@ -620,6 +644,53 @@ bool NavGraph::hasClearWalk(const glm::vec3& a, const glm::vec3& b,
     return hasClearWalkCore(a, b, agent);
 }
 
+int NavGraph::minimumSlackOnSegmentCore(const glm::vec3& a, const glm::vec3& b) const {
+    if (!microMode()) return 4;
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    const float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist < 1e-6f) return 4;
+    const int steps = std::max(1, static_cast<int>(std::ceil(dist / 0.25f)));
+    const NavNodeId start = surfaceAt(a);
+    const NavNodeId end = surfaceAt(b);
+    if (!start.valid() || !end.valid()) return -1;
+
+    NavNodeId cur = start;
+    int minimum = 4;
+    auto cross = [&](NavNodeId from, int nx, int nz, NavNodeId& out) -> bool {
+        const NavSurface* s = surface(from);
+        if (!s) return false;
+        const int d = dirIndex(nx - from.x, nz - from.z);
+        if (d < 0 || s->edge[d] < 0) return false;
+        minimum = std::min(minimum, static_cast<int>(s->slack[d]));
+        out = NavNodeId{nx, nz, s->edge[d]};
+        return true;
+    };
+
+    for (int i = 1; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        const int cx = static_cast<int>(std::floor(a.x + dx * t));
+        const int cz = static_cast<int>(std::floor(a.z + dz * t));
+        if (cx == cur.x && cz == cur.z) continue;
+        const int ddx = cx - cur.x, ddz = cz - cur.z;
+        if (std::abs(ddx) > 1 || std::abs(ddz) > 1) return -1;
+        NavNodeId next;
+        if (ddx != 0 && ddz != 0) {
+            // Match hasClearWalkCore's conservative corner rule: both
+            // orthogonal routes must exist. Account for every edge because a
+            // tight edge on either route constrains the physical line.
+            NavNodeId midA, midB, viaA, viaB;
+            if (!cross(cur, cx, cur.z, midA) || !cross(midA, cx, cz, viaA) ||
+                !cross(cur, cur.x, cz, midB) || !cross(midB, cx, cz, viaB))
+                return -1;
+            next = viaA;
+        } else {
+            if (!cross(cur, cx, cz, next)) return -1;
+        }
+        cur = next;
+    }
+    return cur == end ? minimum : -1;
+}
+
 std::vector<glm::vec3> NavGraph::smoothWaypoints(const std::vector<glm::vec3>& raw,
                                                  const NavAgentProfile& agent) const {
     if (raw.size() <= 2) return raw;
@@ -649,9 +720,26 @@ float NavGraph::arrivalRadiusAt(const glm::vec3& worldPos) const {
 }
 
 std::vector<float> NavGraph::arrivalRadii(const std::vector<glm::vec3>& waypoints) const {
+    std::shared_lock lock(m_mutex);
     std::vector<float> out;
     out.reserve(waypoints.size());
-    for (const auto& w : waypoints) out.push_back(arrivalRadiusAt(w));
+    for (size_t i = 0; i < waypoints.size(); ++i) {
+        bool tight = false;
+        if (microMode()) {
+            if (const NavSurface* s = surface(surfaceAt(waypoints[i])))
+                tight = s->tightCell();
+            // G-79 follow-up, measured on the Endar Spire transition: a
+            // smoothed line can start in an open cell and encounter a zero-
+            // slack corridor later. Advancing this waypoint loosely starts the
+            // real body off the exact line that hasClearWalk proved, while a
+            // replan succeeds only because its start-cell centre realigns it.
+            if (!tight && i + 1 < waypoints.size()) {
+                const int slack = minimumSlackOnSegmentCore(waypoints[i], waypoints[i + 1]);
+                tight = slack >= 0 && slack < 4;
+            }
+        }
+        out.push_back(tight ? kArriveTight : kArriveLoose);
+    }
     return out;
 }
 

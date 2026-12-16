@@ -37,6 +37,7 @@
 #include "core/StructureRealizer.h"
 #include "core/StyleProfile.h"
 #include "core/WorldGenerator.h"
+#include "core/WorldRecipe.h"
 #include "core/voxfound/FacePool.h"
 #include "core/voxfound/Mesher.h"
 #include "core/voxfound/RegionEdit.h"
@@ -461,6 +462,7 @@ TEST(VoxFoundMesher, MeasuredFaceCountsOnGeneratedTerrain) {
     for (const Spot& s : spots) {
         WorldGenerator gen(s.type, s.seed);
         ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
         VoxelArea a = surfaceArea(gen, s.x, s.z, s.flora ? 40 : 0);
         if (s.flora) stampFlora(a, gen, root + "/resources/templates_g8/nature");
         const size_t culled = meshCulled(a.grid, Outside::Skip).size();
@@ -943,11 +945,16 @@ TEST(VoxFoundMesher, LodLevelsAreChunkIndependentAndScaleExactly) {
     ASSERT_FALSE(root.empty());
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     VoxelArea a = surfaceArea(gen, 8160, 96, 40);
     stampFlora(a, gen, root + "/resources/templates_g8/nature");
     // the whole area vs a sub-box aligned to 1 m, built as the engine builds a chunk (with a 1 m margin in x and z,
     // RegionChunk::area): the interior of every level of the sub-box equals the cut of the whole
-    const glm::ivec3 lo(64, 0, 96), size(128, a.grid.dim.y, 128), margin(8, 0, 8);
+    // phase 6: the sub-box is CHUNK-tall (256 voxels, what the engine meshes -- PackedFace coordinates are 8-bit,
+    // chunk-local). The forge-v2 trees here reach past 32 m above the area floor; meshed over the full ~56 m area, their
+    // scaled faces overflowed the packing (24,282 / 6,728 / 1,438 "bad" faces at levels 1-3) -- a test-geometry limit
+    // the old templates (tops under 32 m here) never reached, not an engine defect (chunk independence held)
+    const glm::ivec3 lo(64, 0, 96), size(128, std::min(a.grid.dim.y, 256), 128), margin(8, 0, 8);
     LodGrid whole = lodBase(a.grid), part = lodBase(subGrid(a.grid, lo - margin, size + 2 * margin));
     for (int k = 1; k <= 3; ++k) {
         whole = lodDown(whole);
@@ -986,6 +993,7 @@ TEST(VoxFoundMesher, LodLevelsAboveTheMarginComeFromTheRegionExactly) {
     ASSERT_FALSE(root.empty());
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     VoxelArea a = surfaceArea(gen, 8160, 96, 40);
     stampFlora(a, gen, root + "/resources/templates_g8/nature");
     // the region: the area padded with air on top to whole 16 m "chunks" (128 voxels), so level 7 (16 m) nests
@@ -1463,6 +1471,7 @@ TEST(VoxFoundMesher, MeasuredLodLevelsOnAGeneratedForest) {
     ASSERT_FALSE(root.empty());
     WorldGenerator gen(WorldGenerator::GenerationType::Perlin, 7u);
     ASSERT_TRUE(gen.loadBiomes(root + "/resources/biomes.json"));
+    gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));   // TreeSystemPlan phase 6: forge-v2 only -- plants need the recipe applied
     VoxelArea a = surfaceArea(gen, 8160, 96, 40);
     stampFlora(a, gen, root + "/resources/templates_g8/nature");
     CardSet cards;

@@ -3,6 +3,7 @@
 #include "core/voxfound/BootConfig.h"
 
 using Phyxel::Core::VoxFound::bootFloraOn;
+using Phyxel::Core::VoxFound::defaultBootWorldConfig;
 
 TEST(VoxFoundBootConfig, FloraAbsentOrBoolMatchesMain) {
     EXPECT_TRUE(bootFloraOn(nlohmann::json::object()));
@@ -18,6 +19,26 @@ TEST(VoxFoundBootConfig, FloraObjectMeansOnAndNeverThrows) {
     bool on = false;
     EXPECT_NO_THROW(on = bootFloraOn(w));
     EXPECT_TRUE(on);
+}
+
+TEST(VoxFoundBootConfig, FixedAuthoredWorldUsesItsExactChunkRegion) {
+    const nlohmann::json w = {{"type", "flat"}, {"streaming", false},
+                              {"from", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                              {"to", {{"x", 2}, {"y", 1}, {"z", 5}}}};
+    const auto boot = defaultBootWorldConfig(w);
+    EXPECT_EQ(boot["type"], "Flat");
+    EXPECT_FALSE(boot["voxfound"]["stream"].get<bool>());
+    EXPECT_EQ(boot["voxfound"]["region"]["from"], w["from"]);
+    EXPECT_EQ(boot["voxfound"]["region"]["to"], w["to"]);
+}
+
+TEST(VoxFoundBootConfig, StreamingWorldKeepsCameraCentredResidencyWindow) {
+    const nlohmann::json w = {{"type", "perlin"}, {"streaming", true},
+                              {"from", {0, 0, 0}}, {"to", {2, 1, 5}}};
+    const auto boot = defaultBootWorldConfig(w);
+    EXPECT_TRUE(boot["voxfound"]["stream"].get<bool>());
+    EXPECT_FALSE(boot["voxfound"].contains("region"));
+    EXPECT_EQ(boot["voxfound"]["size"], nlohmann::json({4, 2, 4}));
 }
 
 // docs/archive/VoxFoundMerge.md step 4, miss 2: a project folder with engine.json + worlds/ and NO game.json (AxeChopTest,

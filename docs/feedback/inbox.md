@@ -1,22 +1,15 @@
 # Feedback inbox
 
-Lessons-learned and feature-requests captured during Phyxel **game-dev** sessions, appended by
-`phyxel feedback` (usually via the `/feedback` command). **Engine-dev** sessions consume this
-via `/triage-feedback`: summarize, fold actionable items into `docs/AgentContext.md`'s roadmap,
-then move handled entries to `archive.md`.
+Lessons learned and feature requests captured during Phyxel **game-dev** sessions, usually via
+`phyxel feedback`. **Engine-dev** sessions consume this via `/triage-feedback`: summarize, fold
+actionable items into the engine roadmap, then move handled entries to `archive.md`.
 
 Entry format:
 
-    ## <date> — <project> — <bug|gotcha|feature-request>
+    ## <date> - <project> - <bug|gotcha|feature-request>
     <description>
 
 ---
-## 2026-07-12 — Emberwake — feature-request
-Axe tool item + chopping/gathering swing animation. Survival/RPG gathering needs a real axe item (equippable via RpgItem/EquipmentSystem) plus a chop/swing animation family (like melee_anim_families) so chopping a tree for wood is an actual swing with wind-up + impact, not an instant voxel break. Drives the survival gather verb (Emberwake) and general woodcutting.
-
-## 2026-07-12 — Emberwake — feature-request
-Satisfying tree/object destruction - a chopped tree should topple and fall, not vanish. When a tree is chopped through, it should physically fall over (coherent-fragment destruction via the GPU AVBD / VoxelDynamicsWorld bonds-to-weld path) and settle as gatherable logs/debris. Applies to destructible objects broadly; survival wood-gathering is the driving case, so felling reads as a real event.
-
 ## 2026-12-16 — EndarSpire2 — feature-request
 Projects need runtime playback of pre-rendered video sequences with audio, skip handling, completion events, and declarative transitions into gameplay. Please add a packaged-game video surface and `game.json` sequence action supporting at least a common distributable format such as MP4/WebM, with conversion into that format handled by project tooling.
 

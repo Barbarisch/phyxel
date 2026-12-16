@@ -321,7 +321,7 @@ vec3 phxMoonDisc(vec3 dir, vec3 toMoon, vec3 toSun, float altitudeM) {
 /// against litDir. Nothing passes a phase in, so the drawn phase can never disagree with where the
 /// bodies actually are.
 vec3 phxBodyDisc(vec3 dir, vec3 bodyDir, float radius, vec3 discColor,
-                 vec3 litDir, float reflective, float altitudeM) {
+                 vec3 litDir, float reflective, float altitudeM, float atmosphere) {
     float cov = phxDiscCoverage(dir, bodyDir, radius);
     if (cov <= 0.0) return vec3(0.0);
 
@@ -352,24 +352,27 @@ vec3 phxBodyDisc(vec3 dir, vec3 bodyDir, float radius, vec3 discColor,
 
     // Every body is reddened by the same transmittance that colours the light it casts, so a setting
     // sun and the light it throws can never disagree.
-    return discColor * shade * cov * phxTransmittanceToSun(bodyDir, altitudeM);
+    vec3 transmission = atmosphere > 0.5 ? phxTransmittanceToSun(bodyDir, altitudeM) : vec3(1.0);
+    return discColor * shade * cov * transmission;
 }
 
 /// Everything behind the geometry: the scattered sky plus every body.
 /// `toSun` drives the SKY's scattering (the primary star); the bodies draw themselves.
 vec3 phxAtmosphereBodies(vec3 dir, vec3 toSun, float altitudeM,
-                         vec4 dirRadius[4], vec4 disc[4], vec4 litDir[4], int count) {
-    vec3 c = phxSkyRadiance(dir, toSun, altitudeM) + kAirglow;
+                         vec4 dirRadius[4], vec4 disc[4], vec4 litDir[4], int count,
+                         float fullSphereSpace) {
+    bool space = fullSphereSpace > 0.5;
+    vec3 c = space ? kAirglow : phxSkyRadiance(dir, toSun, altitudeM) + kAirglow;
 
     // Stars sit BEHIND everything else in the sky and fade against the sky's own brightness, so no
     // time-of-day test is needed. Faded out below the horizon too: there is no sky down there, and
     // in a world without terrain to cover it the starfield would otherwise wrap under the viewer.
     float skyLuma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float aboveHorizon = smoothstep(-0.04, 0.06, dir.y);
+    float aboveHorizon = space ? 1.0 : smoothstep(-0.04, 0.06, dir.y);
     if (aboveHorizon > 0.0) c += phxStars(dir, skyLuma) * aboveHorizon;
     for (int i = 0; i < count && i < 4; ++i) {
         c += phxBodyDisc(dir, dirRadius[i].xyz, dirRadius[i].w, disc[i].rgb,
-                         litDir[i].xyz, disc[i].w, altitudeM);
+                         litDir[i].xyz, disc[i].w, altitudeM, space ? 0.0 : 1.0);
     }
     return c;
 }

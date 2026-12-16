@@ -486,13 +486,15 @@ public:
     ///   bit 1 (2) = M2 point/spot light visibility tracing on
     ///   bit 2 (4) = M3 sky visibility tracing on
     ///   bit 3 (8) = M5 GI probe field readable (0 = binding 13 holds the inert fallback)
-    void setLightOccupancyBox(const glm::ivec3& boxMinChunk, bool ready) {
+    void setLightOccupancyBox(const glm::ivec3& boxMinChunk, bool ready, int microPerAxis = 9) {
         int w = 0;
         if (ready) {
             w |= 1;
             if (m_lightTracing) w |= 2;
             if (m_skyTracing)   w |= 4;
             if (m_giEnabled)    w |= 8;
+            // bits 8..11 carry the occupancy cells/metre. Zero remains backward-compatible 9/m.
+            w |= (microPerAxis & 0xF) << 8;
         }
         m_occupancyBox = glm::ivec4(boxMinChunk, w);
     }

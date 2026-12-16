@@ -141,13 +141,31 @@ effectively rigid) unless a button holds the view. `GameShell::applyMmoBindings`
 moves Interact to F and the inventory to B for this scheme. Pinned by
 `tests/core/MmoControlsTest.cpp`.
 
+Movement owned outside the control scheme can opt into the same follow behavior with
+`GameplayCameraController::setFollowExternalMotion(true)`. Generated games use this while
+click-to-move owns the character: controller velocity turns the view back behind the body,
+while either held mouse button still preserves the player's deliberate orbit.
+
 **`MmoRig` (`third_person`; the old plain orbit is `"chase"`).** Boom 8 m behind the
 track point, wheel zoom 0–24 m in 1 m steps (`distanceMin/Max/zoomStep` are rig
 knobs now; the tactical rig keeps 8–34 by 2), a full zoom-in becomes first person
 (WoW does the same), pitch clamped to [-85, 45], and **wall collision**: the boom is
 shortened to the first solid cube between the track point and the camera
 (`solidAt`, wired by `GameShell` from the chunk world on every rig swap) minus a
-0.35 m padding, so the camera never sits inside a wall.
+0.35 m padding, so the camera never sits inside a wall. An authored signed
+`shoulderOffset` moves the full collision ray laterally for true over-the-shoulder
+composition. With `adaptiveShoulder` enabled (the default), the rig uses the
+mirrored shoulder when it has materially more rear clearance and recentres in a
+severely compressed slot; `shoulderTransitionSpeed` smooths those lateral changes.
+`collisionRecoverySpeed` optionally limits only the outward boom restore after a
+wall clears (metres per second). Collision compression remains immediate so the
+camera cannot ease through solid geometry; zero keeps the legacy immediate restore.
+If tight geometry still compresses the clear boom toward the body,
+`RenderCoordinator` fades the camera owner according to capsule-surface clearance
+(opaque beyond 0.85 m, smoothly transparent inside that band, hidden at contact).
+The owner continues to cast a shadow. `get_render_stats` exposes both
+`camera_owner_alpha` and the terminal `camera_owner_hidden` state so packaged-game
+probes can assert the policy.
 
 > **Not yet implemented:** `TopDownScheme` (WASD along world/screen axes, mouse aims, pairs with
 > overhead/iso rigs) is described below as part of the design but does not exist in code —
@@ -250,13 +268,23 @@ single-source-of-truth" preference, the deep path is opt-in):
     "mode": "first_person | third_person | overhead | isometric",  // existing key, extended
     "controlScheme": "fps | tank | topdown",                       // NEW
     "distance": 6.0, "fov": 60.0, "eyeHeight": 0.6,                // optional rig knobs (eyeHeight overrides the per-character default)
+    "distanceMin": 1.0, "distanceMax": 12.0, "zoomStep": 0.5,
+    "shoulderOffset": 0.45, "adaptiveShoulder": true,              // MMO third-person only
+    "shoulderTransitionSpeed": 4.0, "collisionRecoverySpeed": 8.0,
+    "orthoScale": 20.0, "pitchClampMin": -60.0, "pitchClampMax": 30.0,
     "mouseSensitivity": 0.12                                        // optional scheme knob
 }
 ```
 
 `mode` already exists and is honored (feedback-3, `loadCamera` / `cameraModeSet`); this extends
-its value set and adds `controlScheme` + optional knobs. `GameDefinitionLoader` resolves the
-strings via the registries and configures `GameShell`'s controller.
+its value set and adds `controlScheme` + optional knobs. `GameShell` resolves the strings via
+the registries, applies the optional knobs, and reapplies them when a temporary tactical rig
+returns to the authored exploration rig.
+
+`fov` is the live vertical field of view used by `Camera::getProjectionMatrix`, shadow-frustum
+fitting, screen-space LOD scaling, and picking. The controller applies a newly resolved or
+edited rig FOV to the camera; it is not a metadata-only authoring value and is observable as
+`camera.fov` through the standalone state API.
 
 ### 4.2 Dev-session ergonomics
 

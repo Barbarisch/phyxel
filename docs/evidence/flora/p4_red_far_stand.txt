@@ -1,0 +1,36 @@
+Running main() from C:\Users\bpete\Documents\GitHub\phyxel-trees\build\_deps\googletest-src\googletest\src\gtest_main.cc
+Note: Google Test filter = FarFloraRefresh.AStandAge*
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FarFloraRefresh
+[ RUN      ] FarFloraRefresh.AStandAgeOverrideReplansTheTilesUnderIt
+[32m[10:44:33.676] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:44:33.910] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 874 bodies[0m
+[32m[10:44:33.910] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:44:33.912] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:44:40.931] [INFO] [WorldGenerator] [WORLD_GENERATOR] Carved channels drained 8 basins (0 unresolved: no carved column in the exit cell)[0m
+[32m[10:44:40.932] [INFO] [WorldGenerator] [WORLD_GENERATOR] Lakes flood the cell minima (every 8 m): bake 6.88196 s[0m
+[32m[10:44:40.932] [INFO] [WorldGenerator] [WORLD_GENERATOR] Water bodies labeled: 829 bodies[0m
+[32m[10:44:40.932] [INFO] [WorldGenerator] [WORLD_GENERATOR] Hydrology baked: 256x256 cells, seaLevel=16, maxAccum=2263 maxOrder=5 drainageComplete=1[0m
+[32m[10:44:40.932] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[32m[10:44:49.203] [INFO] [WorldGenerator] Loaded 8 biomes from resources/biomes.json[0m
+[32m[10:44:49.203] [INFO] [WorldGenerator] Loaded 8 biomes from C:\Users\bpete\Documents\GitHub\phyxel-trees/resources/biomes.json[0m
+[32m[10:44:49.210] [INFO] [WorldGenerator] Applied world recipe (climateFreq=0.002, 8 biome tunings)[0m
+[far stand age] before 17 trees; with a 300-year override: fresh plan 17 (== from scratch 12: NO); kept (stale) plan 17 (== from scratch: no)
+C:\Users\bpete\Documents\GitHub\phyxel-trees\tests\graphics\FarFloraRefreshTest.cpp(185): error: Expected equality of these values:
+  b
+    Which is: { (2.5, 37.5, 21.5, 14.7497339, 8.6985817, 1048866856, 3), (6.5, 22.5, 21.5, 14.6435423, 8.63595581, 1048866856, 3), (7.5, 58.5, 21.5, 35.3758659, 15.4702196, 914773000, 2), (29.5, 101.5, 21.5, 35.5654716, 15.5531368, 914773000, 3), (44.5, 18.5, 19.5, 3.31492376, 1.49171579, 1049911880, 2), (46.5, 109.5, 21.5, 4.35734463, 1.96080518, 1049911880, 3), (59.5, 77.5, 21.5, 3.52036834, 1.58416569, 1049911880, 2), (76.5, 63.5, 21.5, 3.74470448, 1.68511701, 1049911880, 3), (78.5, 89.5, 21.5, 35.6333, 15.582799, 914773000, 3), (79.5, 113.5, 21.5, 35.6153336, 15.5749416, 914773000, 3), (93.5, 97.5, 21.5, 35.5548439, 15.5484886, 914773000, 3), (94.5, 3.5, 19.5, 3.01677275, 1.35754776, 1049911880, 2), (105.5, 127.5, 21.5, 4.37571812, 1.96907318, 1049911880, 3), (108.5, 97.5, 21.5, 35.521946, 15.5341024, 914773000, 3), (117.5, 78.5, 21.5, 35.4311867, 15.4944115, 914773000, 3), (123.5, 118.5, 21.5, 3.7186029, 1.67337132, 1049911880, 3), (124.5, 103.5, 21.5, 35.3598061, 15.4631968, 914773000, 2) }
+  w
+    Which is: { (2.5, 37.5, 21.5, 14.6862583, 8.66114712, 1048866856, 3), (6.5, 22.5, 21.5, 14.6862583, 8.66114712, 1048866856, 3), (7.5, 58.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (29.5, 101.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (76.5, 63.5, 21.5, 2.51137114, 1.13011694, 1049911880, 2), (78.5, 89.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (79.5, 113.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (93.5, 97.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (105.5, 127.5, 21.5, 6.15343618, 2.76904631, 1049911883, 5), (108.5, 97.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (117.5, 78.5, 21.5, 34.9479103, 15.2830706, 914773000, 2), (124.5, 103.5, 21.5, 34.9479103, 15.2830706, 914773000, 2) }
+a fresh re-plan equals a tile built with the override
+
+[  FAILED  ] FarFloraRefresh.AStandAgeOverrideReplansTheTilesUnderIt (18676 ms)
+[----------] 1 test from FarFloraRefresh (18676 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (18676 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FarFloraRefresh.AStandAgeOverrideReplansTheTilesUnderIt
+
+ 1 FAILED TEST

@@ -1,7 +1,10 @@
 #include "core/voxfound/EmissiveLights.h"
 
+#include <cstdlib>
+
 #include <algorithm>
 #include <cmath>
+#include <deque>
 
 #include "core/MaterialRegistry.h"
 
@@ -13,6 +16,11 @@ std::vector<EmitterMaterial> emitterMaterials(const std::vector<std::string>& pa
     for (size_t i = 1; i < palette.size(); ++i) {
         const auto* md = palette[i].empty() ? nullptr : reg.getMaterial(palette[i]);
         if (!md || (!md->emissive && md->emissiveStrength <= 0.0f)) continue;
+        // docs/TreeSystemPlan.md §3.12: a plant's glow is registered per PLANT (<= glow.maxLights), not per block --
+        // the scan skips floraGlow materials (chopped enchanted_bark debris therefore emits nothing, by decision)
+        // negative control (as PHYXEL_FLORA_PASSABLE_STUB): PHYXEL_FLORA_GLOW_STUB=1 restores the per-block rule (the red)
+        static const bool kGlowStub = std::getenv("PHYXEL_FLORA_GLOW_STUB") != nullptr;
+        if (md->floraGlow && !kGlowStub) continue;
         const float scale15 = md->emissive ? 15.0f : glm::clamp(md->emissiveStrength * 4.0f, 2.0f, 10.0f);
         em[i].t = scale15 / 15.0f;
         em[i].hue = glm::max(md->physics.colorTint, glm::vec3(0.0f));
@@ -24,6 +32,36 @@ bool anyEmitter(const std::vector<EmitterMaterial>& em) {
     for (const auto& e : em)
         if (e.t > 0.0f) return true;
     return false;
+}
+
+float circuitFlickerFactor(const EmissiveLight::Flicker& f, double timeSeconds, bool storyEnabled) {
+    if (!f.enabled || !storyEnabled || f.amplitude <= 0.0f) return 1.0f;
+    auto hash01 = [](uint32_t x) {
+        x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        return float(x & 0x00ffffffu) / float(0x01000000u);
+    };
+    const float lo = std::max(0.01f, std::min(f.frequencyMin, f.frequencyMax));
+    const float hi = std::max(lo, std::max(f.frequencyMin, f.frequencyMax));
+    const float frequency = glm::mix(lo, hi, hash01(f.seed ^ 0x51f2a4d3u));
+    double activeTime = std::max(0.0, timeSeconds);
+    if (f.burstSeconds > 0.0f && f.restSeconds > 0.0f) {
+        const double cycle = f.burstSeconds + f.restSeconds;
+        const double inCycle = std::fmod(activeTime + hash01(f.seed) * cycle, cycle);
+        if (inCycle >= f.burstSeconds) return 1.0f;
+        activeTime = inCycle;
+    }
+    const float phase = float(std::fmod(activeTime * frequency + hash01(f.seed ^ 0xa341316cu), 1.0));
+    const float duty = glm::clamp(f.duty, 0.0f, 1.0f);
+    if (duty >= 1.0f) return 1.0f;
+    const float attack = std::max(1.0e-4f, f.attackSeconds * frequency);
+    const float recovery = std::max(1.0e-4f, f.recoverySeconds * frequency);
+    float outage = 0.0f;
+    if (phase >= duty) {
+        const float rampDown = glm::smoothstep(duty, std::min(1.0f, duty + attack), phase);
+        const float rampUp = 1.0f - glm::smoothstep(std::max(duty, 1.0f - recovery), 1.0f, phase);
+        outage = std::min(rampDown, rampUp);
+    }
+    return 1.0f - glm::clamp(f.amplitude, 0.0f, 1.0f) * glm::clamp(outage, 0.0f, 1.0f);
 }
 
 namespace {
@@ -50,6 +88,10 @@ struct Accum {
         l.radius = std::max(2.0f, 15.0f * maxT * sizeScale);
         const glm::vec3 far = glm::max(l.worldPos - bmin, bmax - l.worldPos);
         l.extent = glm::length(glm::max(far, glm::vec3(0.0f)));
+        l.boundsMin = bmin;
+        l.boundsMax = bmax;
+        l.power = power;
+        l.volume = volume;
         return true;
     }
 };
@@ -87,6 +129,143 @@ void emissiveLightsOfChunk(const BlockStore& store, glm::ivec3 chunk, const std:
                 EmissiveLight l;
                 if (a.light(l)) out.push_back(l);
             }
+}
+
+std::vector<EmissiveLight> groupConnectedEmissiveLights(const std::vector<EmissiveLight>& lights) {
+    constexpr float kTouchEpsilon = 1.0e-4f;
+    constexpr float kColorEpsilon = 1.0e-4f;
+    auto compatible = [=](const EmissiveLight& a, const EmissiveLight& b) {
+        return std::abs(a.intensity - b.intensity) <= kColorEpsilon &&
+               glm::all(glm::lessThanEqual(glm::abs(a.color - b.color), glm::vec3(kColorEpsilon)));
+    };
+    auto touches = [=](const EmissiveLight& a, const EmissiveLight& b) {
+        // Fixture ownership is face-connected, not merely AABB-connected. Two
+        // strips meeting only at an edge/corner are distinct fixtures and must
+        // retain independent light identities.
+        for (int faceAxis = 0; faceAxis < 3; ++faceAxis) {
+            const bool faceTouch =
+                std::abs(a.boundsMax[faceAxis] - b.boundsMin[faceAxis]) <= kTouchEpsilon ||
+                std::abs(b.boundsMax[faceAxis] - a.boundsMin[faceAxis]) <= kTouchEpsilon;
+            if (!faceTouch) continue;
+            bool overlapsFace = true;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (axis == faceAxis) continue;
+                const float overlap = std::min(a.boundsMax[axis], b.boundsMax[axis]) -
+                                      std::max(a.boundsMin[axis], b.boundsMin[axis]);
+                if (overlap <= kTouchEpsilon) { overlapsFace = false; break; }
+            }
+            if (overlapsFace) return true;
+        }
+        return false;
+    };
+
+    std::vector<EmissiveLight> out;
+    std::vector<uint8_t> used(lights.size(), 0);
+    for (size_t seed = 0; seed < lights.size(); ++seed) {
+        if (used[seed]) continue;
+        used[seed] = 1;
+        std::deque<size_t> pending{seed};
+        std::vector<size_t> component;
+        while (!pending.empty()) {
+            const size_t i = pending.front();
+            pending.pop_front();
+            component.push_back(i);
+            for (size_t j = 0; j < lights.size(); ++j) {
+                if (used[j] || !compatible(lights[i], lights[j]) || !touches(lights[i], lights[j])) continue;
+                used[j] = 1;
+                pending.push_back(j);
+            }
+        }
+
+        if (component.size() == 1) {
+            out.push_back(lights[seed]);
+            continue;
+        }
+        EmissiveLight merged;
+        merged.boundsMin = glm::vec3(1.0e30f);
+        merged.boundsMax = glm::vec3(-1.0e30f);
+        glm::vec3 weightedPos(0.0f), weightedColor(0.0f);
+        for (const size_t i : component) {
+            const auto& l = lights[i];
+            const float w = std::max(l.power, 1.0e-6f);
+            weightedPos += l.worldPos * w;
+            weightedColor += l.color * w;
+            merged.power += w;
+            merged.volume += l.volume;
+            merged.intensity = std::max(merged.intensity, l.intensity);
+            merged.extent = std::max(merged.extent, l.extent);
+            merged.boundsMin = glm::min(merged.boundsMin, l.boundsMin);
+            merged.boundsMax = glm::max(merged.boundsMax, l.boundsMax);
+        }
+        merged.worldPos = weightedPos / merged.power;
+        merged.color = weightedColor / merged.power;
+        const float sizeScale = glm::clamp(
+            1.0f + 0.25f * std::log(std::max(merged.volume, 1e-6f)) / std::log(27.0f), 0.5f, 1.0f);
+        merged.radius = std::max(2.0f, 15.0f * merged.intensity * sizeScale);
+        merged.areaHalfExtent = glm::max(merged.worldPos - merged.boundsMin,
+                                         merged.boundsMax - merged.worldPos);
+        out.push_back(merged);
+    }
+    return out;
+}
+
+std::vector<EmissiveLight> applyEmissiveCircuits(const std::vector<EmissiveLight>& lights,
+                                                  const std::vector<EmissiveCircuit>& circuits) {
+    std::vector<EmissiveLight> out;
+    std::vector<uint8_t> claimed(lights.size(), 0);
+    auto intersects = [](const EmissiveLight& light, const EmissiveCircuit::Lobe& lobe) {
+        return glm::all(glm::greaterThanEqual(light.boundsMax, lobe.boundsMin)) &&
+               glm::all(glm::lessThanEqual(light.boundsMin, lobe.boundsMax));
+    };
+    for (const auto& circuit : circuits) {
+        if (circuit.id.empty() || circuit.lobes.empty()) continue;
+        std::vector<size_t> members;
+        for (size_t i = 0; i < lights.size(); ++i) {
+            if (claimed[i]) continue;
+            for (const auto& lobe : circuit.lobes)
+                if (intersects(lights[i], lobe)) { members.push_back(i); claimed[i] = 1; break; }
+        }
+        if (members.empty()) continue;
+        EmissiveLight merged;
+        merged.circuitId = circuit.id;
+        merged.stableIdentity = 1469598103934665603ull;
+        for (unsigned char c : circuit.id)
+            merged.stableIdentity = (merged.stableIdentity ^ c) * 1099511628211ull;
+        glm::vec3 weightedPos(0.0f), weightedColor(0.0f);
+        merged.boundsMin = glm::vec3(1.0e30f);
+        merged.boundsMax = glm::vec3(-1.0e30f);
+        for (size_t i : members) {
+            const auto& l = lights[i];
+            const float w = std::max(l.power, 1.0e-6f);
+            weightedPos += l.worldPos * w;
+            weightedColor += l.color * w;
+            merged.power += w;
+            merged.volume += l.volume;
+            merged.intensity = std::max(merged.intensity, l.intensity);
+        }
+        merged.worldPos = weightedPos / merged.power;
+        merged.color = weightedColor / merged.power;
+        merged.intensity *= std::max(0.0f, circuit.intensity);
+        merged.baseIntensity = merged.intensity;
+        merged.flicker = circuit.flicker;
+        merged.radius = 0.0f;
+        merged.lobeCount = std::min<uint32_t>(uint32_t(circuit.lobes.size()), 4u);
+        for (uint32_t i = 0; i < merged.lobeCount; ++i) {
+            const glm::vec3 center = (circuit.lobes[i].boundsMin + circuit.lobes[i].boundsMax) * 0.5f;
+            const glm::vec3 half = glm::max((circuit.lobes[i].boundsMax - circuit.lobes[i].boundsMin) * 0.5f,
+                                            glm::vec3(0.0f));
+            merged.lobeCenterOffset[i] = center - merged.worldPos;
+            merged.lobeHalfExtent[i] = half;
+            merged.boundsMin = glm::min(merged.boundsMin, circuit.lobes[i].boundsMin);
+            merged.boundsMax = glm::max(merged.boundsMax, circuit.lobes[i].boundsMax);
+            merged.extent = std::max(merged.extent, glm::length(half));
+            float farthest = glm::length(center - merged.worldPos) + glm::length(half);
+            merged.radius = std::max(merged.radius, farthest + 15.0f * merged.intensity);
+        }
+        out.push_back(std::move(merged));
+    }
+    for (size_t i = 0; i < lights.size(); ++i) if (!claimed[i]) out.push_back(lights[i]);
+    return out;
 }
 
 std::vector<uint8_t> mirrorMaterials(const std::vector<std::string>& palette) {

@@ -264,7 +264,7 @@ Use the `/visual-test` skill — it handles the full lifecycle (build check → 
 
 ## Materials
 
-Data-driven from `resources/materials.json` (102 materials — the table below is the core subset;
+Data-driven from `resources/materials.json` (133 materials — the table below is the core subset;
 roofing/finish/state materials live in the JSON). Names are **case-sensitive**; an unknown name
 renders as a magenta missing-texture checkerboard. Confirm live with the `list_materials` MCP
 tool. (Cork and Rubber no longer exist.) CC0 photo sources + asset IDs:
@@ -314,6 +314,21 @@ where it breaks pattern continuity at voxel edges.
 | glow_blue    | 1.0  | 0.5      | 0.5         | Emissive blue |
 | glow_green   | 1.0  | 0.5      | 0.5         | Emissive green |
 | Mirror       | 2.5  | 0.4      | 0.1         | Reflective (mirror pass) |
+| Fern, FlowerPurple, FlowerWhite, MushroomStem, MushroomCap, Cactus, CactusPad, Reed, CattailHead, LilyPad, Pondweed, Kelp, Fruit, LogWeathered | default | default | default | **Flora materials** (TreeSystemPlan 2a, 2026-12-01): herbs/fungi/succulents/aquatics/fruit + weathered dead wood. Textures by `tools/gen_flora_textures.py` (repo-CC0 recolours + procedural; provenance `resources/textures/source/FLORA_TEXTURES.json`) |
+| enchanted_bark | default | default | default | Glowing bark of `enchanted_oak` (`floraGlow: true`; copy of `enchanted_log`, 1024px) |
+| LeafGlowGreen, LeafGlowBlue | as Leaf | as Leaf | as Leaf | **Glowing foliage** of the glow-bush looks (TreeSystemPlan 2d.3): `flora: leaf` (passable), `floraGlow: true`, `"textureOf": "glow_green"/"glow_blue"` (no atlas layers of their own). Replaces the general `glow_*` emissives on plants (those stay for structures). |
+| Twig, TwigBirch, TwigSpruce, TwigPine, TwigJungle, TwigRedwood, TwigWeathered, TwigEnchanted | as its log | as its log | as its log | **Passable thin limbs** (TreeSystemPlan 2b): `"textureOf": "<log>"` reuses the log's texture layers (no atlas layers of their own) |
+
+**Flora glow (`"floraGlow": true`, TreeSystemPlan §3.12, phase 2d.3):** a plant's glowing material (`enchanted_bark`,
+`TwigEnchanted`, `LeafGlowGreen`, `LeafGlowBlue`). Its light is registered PER PLANT (at most the species'
+`glow.maxLights`, stable ids, `LightSource::Flora`), so the per-block emitter scan skips it -- chopped glowing debris
+emits nothing. `enchanted_log` (building material) keeps one light per block.
+
+**Plant category (`"flora"`, TreeSystemPlan §3.10, phase 2b):** `wood | twig | leaf | herb | fungus | aquatic | succulent`.
+`MaterialDef::passable()` (leaf, twig, herb, fungus, aquatic) = does not collide for physics occupancy, bodies and
+navigation (one table, `Core::VoxFound::collidesTable`); it still exists for raycasts, picking, rendering and light.
+Never test plant materials by name prefix (`rfind("Log")`): use `floraOf` / `isFlora` / `isFloraWood` / `isPassable`
+(`core/voxfound/Collides.h`) -- `FloraPassable.NoMaterialNamePrefixTests` greps engine/ and editor/.
 
 Textures are authored per-face per-material (source PNGs in `resources/textures/source/`) and packed
 into a **mixed-resolution `sampler2DArray`** (512px terrain / 1024px detail objects, BC7-compressed) —
@@ -423,16 +438,19 @@ Height-based terrain (Perlin/Flat/Mountains/Caves) is **biome-aware** and gets *
 - **Biome categories** are data-driven in `resources/biomes.json` (climate ranges, materials,
   per-biome flora). Selected per column by temperature+moisture+continentalness climate fields;
   `params.climateFrequency` sets biome size (lower = bigger). Design: `docs/TerrainGenerationBiomes.md`.
-- **Flora decoration** scatters biome-appropriate vegetation (trees/bushes) on the surface.
-  Placement is order-independent (deterministic local-maxima Poisson), so it's seam-free and
-  works per-chunk. `flora.spacing` = min distance (slot grid), `flora.density` = fraction of slots
-  filled. Two modes: **`pool`** stamps the sub-voxel `gen_tree.py` `.voxel` templates (default);
-  **`procedural`** generates unique trees in-engine via `ProceduralTree` (a C++ port of
-  `gen_tree.py`) — currently streaming-only.
-- **Trees** are branch-driven (organic, not spheres). Author/regenerate the template library with
-  `python tools/gen_tree.py --batch tools/tree_library.json` (use `--preview` for fast ASCII shape
-  iteration); restart the engine to reload templates. Height/fullness "extremeness" = weighting
-  template variants (e.g. `tree_oak_lush` vs `tree_oak_sparse`).
+- **Flora** (forge-v2, the ONLY flora generator since TreeSystemPlan phase 6): every plant is
+  `plant = f(species, seed, age)` from the engine's one generator (`core/voxfound/FloraModel` + `FloraForge`, 29
+  species in `resources/tree_growth.json`; forms tree / palm / shrub / herb / fungus / succulent / aquatic). Biomes
+  plan the plants (order-independent local-maxima placement — seam-free per chunk; biome items map to species via
+  `resources/flora_species_map.json`), at the world's **stand age** (young → old-growth). Records (placed, felled,
+  notched, severed, pinned...) + the edit layer keep what happened to each plant. Growth is `frozen` by default; advance
+  it only at controlled moments (`scripted` mode). **Agents: use [`docs/FloraAPI.md`](docs/FloraAPI.md)** (the
+  `/api/flora/*` routes, `flora_*` MCP tools, `phyxel.flora.*` Python). Plant matter is passable (wood is solid).
+  Old pool-v1 / no-flora-block recipes are upgraded to forge-v2 on load. Design: `docs/TreeSystemPlan.md`.
+- **Plant tools:** `python tools/tree_forge.py` is a thin wrapper around the engine's `phyxel_floraforge` CLI
+  (`--preset/--height/--seed`, `--species/--age`, `--batch tools/forge_library.json --outdir ...`). The
+  `resources/templates_g8/nature/*.voxel` bakes are an optional asset cache — the world never stamps them.
+  (`gen_tree.py`, `tree_library.json`, `ProceduralTree` and the pool-v1 templates planner were deleted in phase 6.)
 - **World recipe**: each world's generation tuning (seed, biome size, extremeness, flora) is
   persisted in `world.db` (`world_meta` table) on first load — the DB becomes the source of truth,
   so editing global `biomes.json` no longer changes existing worlds. Full design + remaining work:

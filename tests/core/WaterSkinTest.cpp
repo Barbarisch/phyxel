@@ -95,6 +95,31 @@ TEST(WaterSkinTest, TheSkinShipsOn) {
     EXPECT_EQ(WaterSkin::Settings{}.baseCellM, 4);
 }
 
+TEST(WaterSkinTest, DryAuthoritativeRecordSkipsFarSkinWhenNoGeneratorSourceExists) {
+    SkinSettingsGuard guard;
+    WaterCoreManager::s_skin.on = true;
+    WaterCoreManager::s_skin.farM = 64.0f;
+    WaterCoreManager::s_skin.ringCells = 8;
+    WaterCoreManager::s_skin.summariesPerCall = 1;
+
+    WaterCoreManager mgr(ground);
+    bool available = false;
+    int reads = 0;
+    mgr.setSpanIo(nullptr, [&reads](const glm::ivec3&, const glm::ivec3&, std::vector<ColumnRuns>& out) {
+        ++reads;
+        out.clear();
+    });
+    mgr.setRecordAvailableQuery([&available] { return available; });
+
+    EXPECT_TRUE(mgr.skinFields().empty());
+    EXPECT_EQ(reads, 0);
+    EXPECT_EQ(mgr.skinStats().fields, 0);
+
+    available = true;
+    mgr.skinFields();
+    EXPECT_GT(reads, 0);
+}
+
 TEST(WaterSkinTest, TheFarHalfOfALakeIsDrawn) {
     SkinSettingsGuard guard;
     WaterCoreManager::s_locality.drawM = 48.0f;
