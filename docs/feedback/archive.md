@@ -789,3 +789,58 @@ PATH contains no Python installation; it must reach engine readiness without
 borrowing a test directory.
 
 > **RESOLVED 2026-12-14 (2fe6337b):** the build copies `python312.dll` beside the editor exe (and its repo-root copy) and every test exe, with a generated `python312._pth` naming the install's library folders, so the exe starts with no Python on PATH. Verified by `launch_engine` in Debug and Release with no PATH change.
+
+## 2026-12-16 — EndarSpire2 — gotcha
+Large authored-level migrations need a documented preflight and cold-load contract: update the importer, project builder, generated game definition, and project templates together; require every project-relative structure path to exist from the project root; back up before global placement; then cold-start and verify the deferred-placement result reports the exact expected structure count with zero failures. Definition parse success alone is insufficient because switched-world structures are applied later. Please promote this workflow into the project/world authoring guide or scaffold validation.
+
+> **RESOLVED 2026-12-16: "Cold-load check" section added to docs/GameCreationGuide.md (verify the deferred-placement log line - exact structure count, 0 failed - after a cold start).**
+
+## 2026-12-16 — EndarSpire2 — bug
+An Empty authored world reports booted but allocates no editable switched-region storage, and deferred template placement falsely reports success. Reproduction: boot world.type=Empty with region from [0,0,0] to [2,1,6] and 19 valid grid-8 template structures. Boot report shows build_error empty, chunks_missing=0, loaded_chunks=0 and voxels_written=0; logs then say 19 structures placed, 0 failed. Immediately afterward voxfound_preview census returns {census:{},chunks:0}, count_box returns 'needs lo / hi and a switched region', and writer_log is empty. Please allocate empty region chunks/stores for editable Empty worlds and make template placement fail unless the expected cells are actually written (including clipped/zero-change detection).
+
+> **RESOLVED 2026-12-16 (not reproducible): a cold boot of this exact world block is editable and placement is real (voxels read back). The project's region was wiped at 10:29:41 by an in-session world rebuild (hydrology bake + recipe, lights 578 -> 0); an engine restart restored it. A guard against rebuilding a live project region is a possible follow-up.**
+
+## 2026-12-16 — EndarSpire2 — gotcha
+For generated game definitions and imported content, validate every flattened dependency index against the union of references retained in its detailed records. Normalization can rename source hook fields, so reusing a source-schema traversal on normalized output may silently omit dependencies even while the detailed records look correct. Make regeneration fail on reference-set mismatches and report expected, indexed, missing, and extra counts.
+
+> **ARCHIVED 2026-12-16: advice for the project's own import tooling, not an engine change.**
+
+## 2026-12-16 — EndarSpire2 — gotcha
+Import pipelines should distinguish metadata family prefixes, concrete loadable resources, and alternative candidates. Resolve concrete dependencies from the consuming asset before reporting files missing, and measure alternative sets at the consumer level (for example, a dialogue node is covered when at least one candidate resolves). Preserve unresolved alternatives for audit, but do not turn valid prefix or fallback semantics into fatal extraction errors.
+
+> **ARCHIVED 2026-12-16: advice for the project's own import tooling, not an engine change.**
+
+## 2026-12-16 — EndarSpire2 — bug
+On a cold project boot with deferred authored templates, the player begins simulating before the placed cells are collidable and falls indefinitely even though the final template census is valid. Raw evidence after boot: player_state={grounded:false,position:{x:15.4248,y:-3225935.5,z:20.1215},state:'Fall',velocity:{y:-7955.6753}} while the live world census is 42 chunks and 1,633,564 cells with exact template-union/material parity. POST /api/game/respawn with spawn_point {15.4248,30.85,20.1215} then force_respawn yields after 2 s {grounded:true,position:{15.4248,30.75,20.1215},state:'Land',velocity:{0,0,0}}. Please gate player simulation/spawn until deferred structure placement and collision publication complete, or automatically restage the player afterward.
+
+> **RESOLVED 2026-12-16 (89acac85): characters spawned before the switched world is up are restaged at their authored positions once the deferred content is placed (GameDefinitionTest.DeferredWorldRestages...).**
+
+## 2026-12-16 — EndarSpire2 — feature-request
+A game project needs a persistent data-driven door mode for paired or multi-leaf linear sliding doors. The running game toolset only exposes register_door with base_rotation, open_angle, swing_speed, hinge, and thickness, so it can rotate one whole voxel object but cannot translate two leaves in opposite local directions. Please add a generic linear/multi-leaf motion schema with per-leaf template/offset/open translation, speed, collision following the moving leaves, lock/open/close/toggle parity, authored game-definition loading, save/load persistence, and list_doors reporting live offset and settled state. Raw result from the available tool schema: register_door required placed_object_id/template_name and offered open_angle/swing_speed/hinge; no translation or leaf fields.
+
+> **RESOLVED 2026-12-16 (a624b475): sliding / multi-leaf doors - game.json "motion": "slide" + "leaves", register_door motion=slide, list_doors progress + per-leaf offsets. docs/GameCreationGuide.md "Doors".**
+
+## 2026-12-16 — EndarSpire2 — gotcha
+Reusable authored-asset import guidance needs two explicit validation rules. First, base-model render nodes and animation controller nodes can reuse names; a flat parser that continues through animation blocks can overwrite bind-pose meshes, so structural parsing should stop at the first animation block or namespace controllers and assert retained mesh/triangle counts. Second, texture pixels alone do not define the material: embedded blend/transparency metadata may be the only indication that a surface is see-through, so extraction inventories and generated material definitions must preserve and audit it. In the current project, applying those rules changed a parser from animation-overwritten geometry to stable bind-pose geometry and identified two additive surfaces that an RGB-only pass had emitted as opaque. Please incorporate these as generic import-guide checks or converter validation fixtures.
+
+> **ARCHIVED 2026-12-16: advice for the project's own import tooling, not an engine change.**
+
+## 2026-12-16 — EndarSpire2 — feature-request
+A scripted opening sequence needs a timer or region trigger to start a named NPC's already-attached dialogue tree without duplicating the tree in the action. Probe: add_trigger accepted {id:"temp_dialogue_start_probe", when:{event:"probe_never"}, then:[{type:"start_dialogue",npc:"Guide"}]}; fire_trigger returned {success:true, executed:["start_dialogue"]}, but get_dialogue_state returned {active:false} and the engine log raw result was `Unknown trigger action type 'start_dialogue'`. Please add a host action that resolves the named NPC and starts its attached provider, with trigger/dialogue action parity and an observable failure result.
+
+> **RESOLVED 2026-12-16 (89acac85): start_dialogue trigger/dialogue action {"npc": name} starts the NPC's attached tree (Core::HostActions, editor + standalone); a failure emits trigger_action_failed with the reason.**
+
+## 2026-12-16 — EndarSpire2 — bug
+Hot-loading a valid game definition into an already loaded project duplicates the player instead of replacing or reusing it. Command: POST /api/game/load_definition with the current definition returned {action:"load_game_definition",async_id:"1",status:"accepted"}; get_world_state then returned entity_count:3 with `player` and `animated_2` both type `animated` at exactly {x:15.4247999,y:30.75,z:20.1215}, plus the one authored NPC. A definition reload should leave exactly one player, or explicitly reject hot reload when replacement is unsafe.
+
+> **RESOLVED 2026-12-16 (89acac85): a reload reuses the existing player and moves it to the definition's position (GameDefinitionTest.ReloadingADefinitionReusesTheExistingPlayer).**
+
+## 2026-12-16 — EndarSpire2 — feature-request
+A data-authored level needs persistent interactable loot containers in the editor and game-definition loader. The engine already contains a LootContainerManager with loadDefinitions, interaction prompts, contents, transfers, open/empty events, and UI, but no game-definition load path or editor host wiring is available. Raw editor probe: `POST /api/rpg/loot_containers {}` returned `{"error":"Unknown RPG action: loot_containers"}`. Please expose a top-level generic container array (stable id, name, position, contents, lock/key, events, optional visual template/animations), register its interaction fixture, render the same container UI in editor and standalone, and make open/empty events available to triggers.
+
+> **RESOLVED 2026-12-16 (89acac85): game.json "containers" load in the editor and standalone; UISystem container screen (no ImGui); lock/key; container_opened / container_emptied into triggers; profile persistence; /api/rpg/loot_containers{,/open,/take_all,/close} + loot_containers MCP tool. Visual template per container not included (place the chest as a structure at the same spot).**
+
+## 2026-12-16 — EndarSpire2 — bug
+On a cold project start with deferred grid-8 structures, an authored NPC begins simulating before the final floor collision is usable even when the player stages correctly. Command: get_world_state after the engine became API-responsive. Raw result: player position={x:15.4247999,y:30.75,z:20.1215}, authored NPC position={x:22.8836937,y:29.375,z:20.6108017}, while the NPC definition position was {x:22.883694,y:30.724999,z:20.610802}; entity_count=2. Please stage authored NPC physics only after deferred structure collision publication, or restage them once collision is ready.
+
+> **RESOLVED 2026-12-16 (89acac85): same restage as the player (authored NPC positions restored once the deferred content is placed).**

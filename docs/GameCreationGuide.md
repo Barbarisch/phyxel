@@ -620,6 +620,14 @@ MyGame/
 - `--config Release` — use Release build for final distribution
 - `--output /path` — custom output directory
 
+## Cold-load check (after any large level change)
+
+A definition that parses is not a level that loaded. After regenerating or migrating content: make sure every
+project-relative structure path exists from the project root, back up the world, cold-start the engine, and read
+the deferred-placement result in the log ("Deferred world content applied ...: N structures, 0 failed, M doors")
+against the counts you expect. Anything short of exact N with 0 failed is a broken level, even when the API
+answered success.
+
 ## Doors (`"doors"`)
 
 A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and
