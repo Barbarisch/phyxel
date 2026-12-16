@@ -36,12 +36,13 @@ Authored fine-grid structures need a way to preserve continuous source UV mappin
 
 > **Triage 2026-12-16 (kept open, owner decision pending): one image stretched over many 1 m cubes goes against the per-cube tile look; recommended archive unless the owner wants it.**
 
-## 2026-12-16 — EndarSpire2 — feature-request
-Data-driven conversations need authored per-node recorded audio, ideally a node audio/sound field routed to the Voice channel with stop/replace behavior on advance; supporting play_sound in the shared host-action vocabulary would also unblock a temporary data mapping. Probe: add_trigger accepted {then:[{type:"play_sound",file:"voices/line_001.wav",channel:"Voice"}]}; fire_trigger returned {success:true, executed:["play_sound"]}, while the engine log raw result was `Unknown trigger action type 'play_sound'`. The standalone play_sound API already exists, but dialogue/trigger actions cannot invoke it.
-
-> **Triage 2026-12-16 (kept open): the play_sound trigger/dialogue action is DONE (89acac85, {"file", "channel": "Voice"} or {"event"}). Still open: a per-node "audio" field with stop/replace on advance.**
-
 ## 2026-12-16 — EndarSpire2 — bug
 The game-session MCP advertises a persistent loot_containers tool, but the promoted editor binary on the configured project port does not implement the corresponding RPG action even after a verified cold restart. Command: loot_containers {op:"list"}. Raw result: POST /api/rpg/loot_containers HTTP 200 with {"error":"Unknown RPG action: loot_containers"}. Please keep the promoted editor executable and its MCP capability surface version-locked so a listed game tool is callable after restart.
 
 > **Triage 2026-12-16 (kept open): cause found - the engine was relaunched from the repo-root phyxel.exe copy (built 11:24), which the build cannot refresh while an engine runs from it; the feature is in build/editor/Release/phyxel.exe (13:49). Fix wanted: launches use a current binary, or refuse a stale one.**
+
+## 2026-12-16 — EndarSpire2 — gotcha
+Persistent sliding-door definitions require a `position` field even though the live `register_door` surface describes the door frame as `origin`. A definition containing `motion: slide`, `origin`, `leaves`, and `speed` was rejected at startup with raw result `[ERROR] [Application] Failed to load game definition: Door at index 0 missing 'position'`. Please document the persistent schema alongside the live API or accept `origin` consistently.
+
+## 2026-12-16 — EndarSpire2 — bug
+`restart_engine {}` launched a second editor process but did not terminate the existing port owner. Raw result reported `success: true, pid: 8396`; process inspection showed both old PID 45944 and new PID 8396 running, with PID 45944 still listening on port 8120, and the new editor logged `[ERROR] [EngineAPIServer] Port 8120 is already in use`. `stop_engine {}` then stopped only PID 8396 and reported the engine was not running while PID 45944 remained alive. Restart should verify the old project/port process exits before launching and should fail rather than report success if the new process cannot bind.

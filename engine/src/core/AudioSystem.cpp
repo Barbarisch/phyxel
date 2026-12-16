@@ -36,6 +36,7 @@ struct AudioSystem::Impl {
         std::string eventId;
         std::string kind;
         bool endRecorded = false;
+        bool oneShot = false;   // playLoop(loop=false): reaped from activeLoops when it ends
     };
 
     // Sounds currently playing
@@ -226,6 +227,17 @@ void AudioSystem::update(const glm::vec3& listenerPos, const glm::vec3& listener
         }
     }
 
+    // Reap one-shot handles (playLoop(loop=false)) that played to their end.
+    for (auto it = impl->activeLoops.begin(); it != impl->activeLoops.end(); ) {
+        if (it->second->oneShot && !ma_sound_is_playing(&it->second->sound)) {
+            impl->recordEnd(it->second);
+            ma_sound_uninit(&it->second->sound);
+            it = impl->activeLoops.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
     // Reap crossfaded-out music tracks once their fade completes.
     for (auto it = impl->fadingOutMusic.begin(); it != impl->fadingOutMusic.end(); ) {
         if (!ma_sound_is_playing(&(*it)->sound)) {
@@ -385,7 +397,7 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
 
 int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, float volume,
                           unsigned fadeInMs, const glm::vec3* position,
-                          const std::string& eventId) {
+                          const std::string& eventId, bool loop) {
     if (!impl->isInitialized) return -1;
 
     auto soundPtr = std::make_shared<Impl::PooledSound>();
@@ -400,7 +412,8 @@ int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, flo
         return -1;
     }
 
-    ma_sound_set_looping(&soundPtr->sound, MA_TRUE);
+    ma_sound_set_looping(&soundPtr->sound, loop ? MA_TRUE : MA_FALSE);
+    soundPtr->oneShot = !loop;
     ma_sound_set_volume(&soundPtr->sound, volume);
     if (position) {
         ma_sound_set_position(&soundPtr->sound, position->x, position->y, position->z);
@@ -412,7 +425,7 @@ int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, flo
         ma_sound_set_fade_in_milliseconds(&soundPtr->sound, 0.0f, 1.0f, fadeInMs);
     }
     ma_sound_start(&soundPtr->sound);
-    impl->startMetadata(soundPtr, eventId, "loop");
+    impl->startMetadata(soundPtr, eventId, loop ? "loop" : "line");
 
     int id = impl->nextLoopId++;
     impl->activeLoops.emplace(id, std::move(soundPtr));

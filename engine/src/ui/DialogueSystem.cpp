@@ -108,8 +108,38 @@ void DialogueSystem::selectChoice(int index) {
     loadNode(target);
 }
 
+void DialogueSystem::stopLine() {
+    if (m_lineHandle >= 0 && m_lineStop) m_lineStop(m_lineHandle);
+    m_lineHandle = -1;
+}
+
+bool DialogueSystem::playLine(const DialogueNode& node) {
+    if (node.audio.empty()) return false;
+    std::string error;
+    int handle = -1;
+    if (m_linePlay) {
+        glm::vec3 pos(0.0f);
+        const glm::vec3* where = nullptr;
+        if (m_npc) { pos = m_npc->getPosition(); where = &pos; }
+        handle = m_linePlay(node.audio, where, &error);
+    } else {
+        error = "no line player is wired on this host";
+    }
+    if (handle >= 0) {
+        m_lineHandle = handle;
+        return true;
+    }
+    LOG_WARN("DialogueSystem", "Node '{}' audio '{}' did not play: {}", node.id, node.audio, error);
+    nlohmann::json ev = {{"tree", m_tree ? m_tree->id : std::string()}, {"node", node.id},
+                         {"audio", node.audio}, {"error", error}};
+    if (m_gameEventLog) m_gameEventLog->emit("dialogue_audio_failed", ev);
+    if (m_eventSink) m_eventSink("dialogue_audio_failed", ev);
+    return false;
+}
+
 void DialogueSystem::endConversation() {
     if (m_state == DialogueState::Inactive) return;
+    stopLine();
 
     LOG_INFO("DialogueSystem", "Ended conversation with '{}'", m_npcName);
 
@@ -199,6 +229,7 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
         return;
     }
 
+    stopLine();   // the previous line never talks over the next one
     m_currentNodeId = node->id;
     m_currentSpeaker = node->speaker;
     m_currentFullText = node->text;
@@ -248,7 +279,10 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     // Request AI enhancement if available (async — static text shows immediately).
     // Defer speech to the enhanced text so audio matches the rephrased line;
     // otherwise speak the authored line now.
-    if (m_aiEnhanceCallback) {
+    // A recorded line IS the line: no rephrasing, no TTS on top of it.
+    if (playLine(*node)) {
+        // nothing else
+    } else if (m_aiEnhanceCallback) {
         m_aiEnhanceCallback(node->id, node->text, node->speaker, node->emotion);
     } else {
         speakLine(m_currentSpeaker, m_currentFullText);

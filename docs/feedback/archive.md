@@ -844,3 +844,10 @@ A data-authored level needs persistent interactable loot containers in the edito
 On a cold project start with deferred grid-8 structures, an authored NPC begins simulating before the final floor collision is usable even when the player stages correctly. Command: get_world_state after the engine became API-responsive. Raw result: player position={x:15.4247999,y:30.75,z:20.1215}, authored NPC position={x:22.8836937,y:29.375,z:20.6108017}, while the NPC definition position was {x:22.883694,y:30.724999,z:20.610802}; entity_count=2. Please stage authored NPC physics only after deferred structure collision publication, or restage them once collision is ready.
 
 > **RESOLVED 2026-12-16 (89acac85): same restage as the player (authored NPC positions restored once the deferred content is placed).**
+
+## 2026-12-16 — EndarSpire2 — feature-request
+Data-driven conversations need authored per-node recorded audio, ideally a node audio/sound field routed to the Voice channel with stop/replace behavior on advance; supporting play_sound in the shared host-action vocabulary would also unblock a temporary data mapping. Probe: add_trigger accepted {then:[{type:"play_sound",file:"voices/line_001.wav",channel:"Voice"}]}; fire_trigger returned {success:true, executed:["play_sound"]}, while the engine log raw result was `Unknown trigger action type 'play_sound'`. The standalone play_sound API already exists, but dialogue/trigger actions cannot invoke it.
+
+> **Triage 2026-12-16 (kept open): the play_sound trigger/dialogue action is DONE (89acac85, {"file", "channel": "Voice"} or {"event"}). Still open: a per-node "audio" field with stop/replace on advance.**
+
+> **RESOLVED 2026-12-16: dialogue node "audio" field - plays once on the Voice channel (3D at the NPC) when the node is shown, cut on advance and on conversation end, no TTS/AI rephrase over it; an unplayable file emits dialogue_audio_failed {tree,node,audio,error} and falls back to TTS. Editor + standalone via HostActions::wireDialogueAudio; AudioSystem::playLoop(loop=false) one-shot handles. Verified live (45 s line cut mid-play on advance and on end). docs/GameCreationGuide.md dialogue section.**

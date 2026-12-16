@@ -1336,6 +1336,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // Declarative dialogue hooks: node-reach events feed triggers, node
             // actions share the trigger "then" vocabulary, choice conditions
             // read story variables. (See docs/GameCreationGuide.md.)
+            Phyxel::Core::HostActions::wireDialogueAudio(*dialogueSystem_, engine_->getAudioSystem());
             dialogueSystem_->setEventSink([this](const std::string& type, const nlohmann::json& data) {{
                 triggers_.onEvent(type, data);
             }});

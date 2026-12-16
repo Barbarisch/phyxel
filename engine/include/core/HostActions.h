@@ -30,6 +30,11 @@ bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::Dialog
 /// Optional "volume" (default 1) and "position" {x,y,z} (3D). Channel names: Master SFX Music Voice Ambience.
 bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* registry, std::string* error);
 
+/// Give the DialogueSystem its recorded-line player (DialogueNode::audio): the file resolves like play_sound, plays
+/// once on the Voice channel (3D at the speaker when there is one) and is cut when the conversation moves on.
+/// A null audio system leaves the dialogue with no player (lines report dialogue_audio_failed, then fall back to TTS).
+void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio);
+
 }  // namespace HostActions
 }  // namespace Core
 }  // namespace Phyxel

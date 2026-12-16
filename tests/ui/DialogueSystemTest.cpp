@@ -533,3 +533,57 @@ TEST_F(DialogueFileTest, LoadWithChoices) {
     EXPECT_EQ(q->choices.size(), 2u);
     EXPECT_EQ(q->emotion, "stern");
 }
+
+
+// Feedback 2026-12-16: per-node recorded audio. The line starts when its node is entered, is CUT when the player
+// advances (never talks over the next line) and when the conversation ends, round-trips through JSON, and a line that
+// cannot play is reported (dialogue_audio_failed) rather than silently skipped.
+TEST_F(DialogueSystemTest, NodeAudioPlaysOnEntryAndIsCutOnAdvanceAndEnd) {
+    auto tree = makeLinearTree();
+    for (auto& [id, n] : tree.nodes) n.audio = "voices/" + id + ".wav";
+    EXPECT_EQ(UI::DialogueTree::fromJson(tree.toJson()).nodes.at(tree.startNodeId).audio,
+              "voices/" + tree.startNodeId + ".wav");
+
+    std::vector<std::string> played;
+    std::vector<int> stopped;
+    int next = 7;
+    system.setLinePlayer(
+        [&](const std::string& file, const glm::vec3*, std::string*) { played.push_back(file); return next++; },
+        [&](int h) { stopped.push_back(h); });
+
+    system.startConversation("NPC", &tree);
+    ASSERT_EQ(played.size(), 1u);
+    EXPECT_EQ(played[0], "voices/" + tree.startNodeId + ".wav");
+    EXPECT_EQ(system.currentLineHandle(), 7);
+
+    system.advanceDialogue();   // skip the typewriter: the line keeps playing
+    EXPECT_TRUE(stopped.empty());
+    system.advanceDialogue();   // next node: line 7 is cut, line 8 starts
+    ASSERT_EQ(stopped.size(), 1u);
+    EXPECT_EQ(stopped[0], 7);
+    ASSERT_EQ(played.size(), 2u);
+    EXPECT_EQ(system.currentLineHandle(), 8);
+
+    system.endConversation();
+    ASSERT_EQ(stopped.size(), 2u);
+    EXPECT_EQ(stopped[1], 8);
+    EXPECT_EQ(system.currentLineHandle(), -1);
+}
+
+TEST_F(DialogueSystemTest, NodeAudioThatCannotPlayIsReported) {
+    auto tree = makeLinearTree();
+    tree.nodes.at(tree.startNodeId).audio = "voices/missing.wav";
+    std::vector<nlohmann::json> events;
+    system.setEventSink([&](const std::string& type, const nlohmann::json& data) {
+        if (type == "dialogue_audio_failed") events.push_back(data);
+    });
+    system.setLinePlayer(
+        [](const std::string& file, const glm::vec3*, std::string* err) { *err = "no sound file '" + file + "'"; return -1; },
+        [](int) {});
+    system.startConversation("NPC", &tree);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].value("audio", ""), "voices/missing.wav");
+    EXPECT_NE(events[0].value("error", "").find("missing.wav"), std::string::npos);
+    EXPECT_EQ(system.currentLineHandle(), -1);
+    EXPECT_TRUE(system.isActive());   // the conversation still runs (text, TTS fallback)
+}

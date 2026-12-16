@@ -106,10 +106,13 @@ public:
 
     /// Start a looping source. 2D when `position` is null, 3D at *position
     /// otherwise. Streams from disk (beds are minutes long). Returns a handle
-    /// id, or -1 on load failure.
+    /// id, or -1 on load failure. loop=false plays it ONCE but keeps the
+    /// handle (a recorded dialogue line the host must be able to cut short);
+    /// it is reaped in update() when it ends, and stopLoop() on it is safe.
     int  playLoop(const std::string& filePath, AudioChannel channel = AudioChannel::Ambience,
                   float volume = 1.0f, unsigned fadeInMs = 0,
-                  const glm::vec3* position = nullptr, const std::string& eventId = {});
+                  const glm::vec3* position = nullptr, const std::string& eventId = {},
+                  bool loop = true);
 
     /// Fade out (fadeOutMs = 0 → hard stop) and release a loop. Unknown ids no-op.
     void stopLoop(int id, unsigned fadeOutMs = 0);

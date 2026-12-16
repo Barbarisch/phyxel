@@ -40,6 +40,10 @@ struct DialogueNode {
     std::string speaker;       ///< Name shown above the text (e.g. "Guard")
     std::string text;          ///< The dialogue text content
     std::string emotion;       ///< Optional emotion tag (e.g. "happy", "angry")
+    /// Optional recorded line ("voices/guide_001.wav", resolved like play_sound: the project's sounds first).
+    /// Plays when the node is entered and is cut when the conversation advances or ends; a node with audio is
+    /// never TTS-spoken or AI-rephrased (the recording is the line). Needs a line player on the DialogueSystem.
+    std::string audio;
     std::vector<DialogueChoice> choices;  ///< Player choices (empty = linear advance)
     std::string nextNodeId;    ///< Next node if no choices (empty = end of conversation)
     /// Optional declarative actions executed when this node is ENTERED, e.g.
@@ -81,6 +85,7 @@ struct DialogueTree {
                 node.speaker = nodeJson.value("speaker", "");
                 node.text = nodeJson.value("text", "");
                 node.emotion = nodeJson.value("emotion", "");
+                node.audio = nodeJson.value("audio", "");
                 node.nextNodeId = nodeJson.value("nextNodeId", "");
                 if (nodeJson.contains("actions") && nodeJson["actions"].is_array()) {
                     node.actions = nodeJson["actions"];
@@ -127,6 +132,7 @@ struct DialogueTree {
             nodeJson["speaker"] = node.speaker;
             nodeJson["text"] = node.text;
             nodeJson["emotion"] = node.emotion;
+            if (!node.audio.empty()) nodeJson["audio"] = node.audio;
             nodeJson["nextNodeId"] = node.nextNodeId;
             if (node.actions.is_array() && !node.actions.empty()) {
                 nodeJson["actions"] = node.actions;

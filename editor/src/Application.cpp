@@ -2221,6 +2221,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     dialogueSystem = std::make_unique<UI::DialogueSystem>();
     dialogueSystem->setGameEventLog(gameEventLog.get());
     if (runtime) dialogueSystem->setTTSService(runtime->getTTSService());
+    Core::HostActions::wireDialogueAudio(*dialogueSystem, audioSystem);   // DialogueNode "audio"
     // Declarative dialogue hooks: node-reach events feed the trigger system,
     // node actions run through the same executor as trigger "then" entries,
     // and choice conditions read story variables. (members outlive systems)

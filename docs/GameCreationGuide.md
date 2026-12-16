@@ -256,6 +256,11 @@ does not persistently overwrite wheel distance or mouse yaw/pitch.
 - **Node `actions`** run when the node is shown — same vocabulary as trigger `then` entries:
   `set_story_variable {name,value}`, `complete_objective {id}`, `fail_objective {id}`,
   `transition_scene {target}`, `quit_game`.
+- **Node `audio`** (`"audio": "voices/greta_01.wav"`, resolved like `play_sound` — the project's
+  `resources/sounds/` first) is a recorded line: it plays once on the Voice channel (3D at the NPC)
+  when the node is shown and is cut when the player advances or the conversation ends. A node with
+  audio is never TTS-spoken or AI-rephrased. A file that cannot play emits
+  **`dialogue_audio_failed`** `{tree, node, audio, error}` and the line falls back to TTS.
 - **Choice `condition`** hides a choice until earned: `equals` / `not_equals` / `gte` / `lte` /
   `"exists": true` against a story variable. Missing variables fail closed (choice hidden).
 - Every node shown fires a **`dialogue_node_reached`** gameplay event `{tree, node, speaker}` —

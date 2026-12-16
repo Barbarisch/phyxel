@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <glm/vec3.hpp>
 #include <mutex>
 
 namespace Phyxel {
@@ -165,8 +166,23 @@ public:
     /// Optional local TTS for speaking NPC lines. Null = text-only (default).
     void setTTSService(AI::TTSService* tts) { m_tts = tts; }
 
+    /// Recorded per-node audio (DialogueNode::audio). play(file, speakerPosOrNull) returns a handle >= 0, or -1
+    /// with *error set; stop(handle) cuts it. Without a player, a node's audio is reported once per node
+    /// (dialogue_audio_failed) and the line falls back to TTS. Hosts wire this via HostActions::wireDialogueAudio.
+    using LinePlayer = std::function<int(const std::string& file, const glm::vec3* position, std::string* error)>;
+    using LineStopper = std::function<void(int handle)>;
+    void setLinePlayer(LinePlayer play, LineStopper stop) {
+        m_linePlay = std::move(play);
+        m_lineStop = std::move(stop);
+    }
+    /// The handle of the recorded line now playing, or -1.
+    int currentLineHandle() const { return m_lineHandle; }
+
 private:
     void loadNode(const std::string& nodeId);
+    void stopLine();
+    /// Plays the node's recorded line. True = it is playing (the caller must not TTS/AI-enhance the node).
+    bool playLine(const DialogueNode& node);
     /// Evaluate a DialogueChoice::conditionJson against story variables.
     /// Empty condition = true; missing resolver/variable fails CLOSED (hidden).
     bool evaluateCondition(const nlohmann::json& condition) const;
@@ -219,6 +235,9 @@ private:
     ConversationEndCallback m_endCallback;
     Core::GameEventLog* m_gameEventLog = nullptr;
     AI::TTSService* m_tts = nullptr;
+    LinePlayer m_linePlay;
+    LineStopper m_lineStop;
+    int m_lineHandle = -1;
     EventSink m_eventSink;
     ActionExecutor m_actionExecutor;
     VariableResolver m_variableResolver;

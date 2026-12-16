@@ -75,6 +75,24 @@ bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* 
     return true;
 }
 
+void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio) {
+    if (!audio) return;
+    dialogue.setLinePlayer(
+        [audio](const std::string& file, const glm::vec3* position, std::string* error) -> int {
+            const std::string path = AssetManager::instance().resolveSound(file);
+            std::error_code ec;
+            if (path.empty() || !std::filesystem::is_regular_file(path, ec)) {
+                if (error) *error = "no sound file '" + file + "'";
+                return -1;
+            }
+            const int handle = audio->playLoop(path, AudioChannel::Voice, 1.0f, 0, position, "dialogue_line",
+                                               /*loop=*/false);
+            if (handle < 0 && error) *error = "the audio system could not open '" + path + "'";
+            return handle;
+        },
+        [audio](int handle) { audio->stopLoop(handle, 80); });
+}
+
 }  // namespace HostActions
 }  // namespace Core
 }  // namespace Phyxel
