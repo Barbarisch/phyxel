@@ -18097,6 +18097,13 @@ void Application::registerEnvAudioCommands() {
         // project's own sounds dir (EngineConfig.soundsSubdir) works too, and
         // subfolder-organized libraries (ambience/, sfx/break/) resolve.
         std::string path = Core::AssetManager::instance().resolveSound(file);
+        {   // A file that is not there is an error, not a silent "success" (feedback 2026-12-16).
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec)) {
+                r = {{"success", false}, {"error", "no sound file '" + file + "' (looked for " + path + ")"}};
+                return;
+            }
+        }
         float volume = cmd.params.value("volume", 1.0f);
         Core::AudioChannel channel = channelFrom(cmd.params.value("channel", std::string("SFX")), Core::AudioChannel::SFX);
         if (cmd.params.contains("x") && cmd.params.contains("y") && cmd.params.contains("z")) {

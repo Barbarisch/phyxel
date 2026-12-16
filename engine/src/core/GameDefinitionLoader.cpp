@@ -652,6 +652,12 @@ json GameDefinitionLoader::applyDeferred() {
         else if (d.sub.npcManager) e = d.sub.npcManager->getNPC(rs.id);
         if (!e) continue;
         e->setPosition(rs.pos);   // resets fall velocity and grounding
+        // The structures' cells arrive over the next frames: hold the body until the floor under it exists, so it
+        // cannot fall through before there is anything to stand on (an NPC landed 1.35 m low, feedback 2026-12-16).
+        Scene::AnimatedVoxelCharacter* body = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+        if (!body)
+            if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) body = npc->getAnimatedCharacter();
+        if (body) body->holdUntilGround();
         ++restaged;
     }
     if (restaged)
@@ -1171,6 +1177,13 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             continue;
         } else if (stype == "template") {
             std::string templateName = s.value("template", "");
+            // "name" is what docs/GameCreationGuide.md has always shown ({"type":"template","name":"tree.voxel"}) -
+            // it was silently refused as "no template name". Accepted, with or without the .voxel extension.
+            if (templateName.empty() && s.contains("name") && s["name"].is_string()) {
+                templateName = s["name"].get<std::string>();
+                if (templateName.size() > 6 && templateName.compare(templateName.size() - 6, 6, ".voxel") == 0)
+                    templateName.resize(templateName.size() - 6);
+            }
             if (templateName.empty() && s.contains("path") && s["path"].is_string())
                 templateName = std::filesystem::path(s["path"].get<std::string>()).stem().string();
             if (templateName.empty()) {

@@ -2,6 +2,9 @@
 #include "core/EngineConfig.h"
 #include "core/AssetManager.h"
 
+#include <filesystem>
+#include <fstream>
+
 using namespace Phyxel;
 
 class AssetManagerTest : public ::testing::Test {
@@ -132,4 +135,21 @@ TEST_F(AssetManagerTest, RegisterAndResolveSearchPath) {
     auto& am = Core::AssetManager::instance();
     am.registerSearchPath("mods", "mods/textures");
     EXPECT_EQ(am.resolve("mods", "custom.png"), "mods/textures/custom.png");
+}
+
+
+// Feedback 2026-12-16: a project's own sounds (resources/sounds/sub/clip.wav) were never found - dialogue lines and
+// play_sound looked in the engine's sounds only. The open project's sounds come first; the engine's are the fallback.
+TEST_F(AssetManagerTest, ResolveSoundPrefersTheOpenProjectsSounds) {
+    namespace fs = std::filesystem;
+    auto& am = Core::AssetManager::instance();
+    const fs::path proj = fs::temp_directory_path() / "phyxel_asset_sound_project";
+    fs::create_directories(proj / "resources" / "sounds" / "subdir");
+    std::ofstream(proj / "resources" / "sounds" / "subdir" / "clip.wav") << "RIFF";
+    am.setProjectDir(proj.string());
+    EXPECT_EQ(fs::path(am.resolveSound("subdir/clip.wav")), proj / "resources" / "sounds" / "subdir" / "clip.wav");
+    EXPECT_EQ(am.resolveSound("place.wav"), "resources/sounds/place.wav");   // not in the project: engine's
+    am.setProjectDir("");
+    EXPECT_EQ(am.resolveSound("subdir/clip.wav"), "resources/sounds/subdir/clip.wav");
+    fs::remove_all(proj);
 }

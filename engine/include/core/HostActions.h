@@ -26,7 +26,8 @@ bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::Dialog
                       std::string* error);
 
 /// {"type":"play_sound", ...} -- either a catalog event {"event":"ui.click"} (SoundRegistry) or a file
-/// {"file":"voices/line_001.wav","channel":"Voice"} (resolved like the play_sound API: the project's sounds first).
+/// {"file":"voices/line_001.wav","channel":"Voice"} (AssetManager::resolveSound: the open project's resources/sounds
+/// first, then the engine's).
 /// Optional "volume" (default 1) and "position" {x,y,z} (3D). Channel names: Master SFX Music Voice Ambience.
 bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* registry, std::string* error);
 

@@ -520,6 +520,20 @@ namespace Scene {
         /// exactly where setPosition() puts it. Used by the anim editor.
         void setKinematicFrozen(bool frozen) { m_kinFrozen = frozen; if (frozen) m_kinVelocity = glm::vec3(0.0f); }
         bool isKinematicFrozen() const { return m_kinFrozen; }
+
+        /// Hold in place (no gravity) until the 1/8 m voxel under the feet collides, or `timeoutSec` passes.
+        /// For a character staged into a world whose content is still arriving (deferred structures are written
+        /// over several frames): without it the character fell ~0.5 s before the floor existed and landed on
+        /// whatever was below (feedback 2026-12-16: an authored NPC 1.35 m under its floor). Gravity is not
+        /// changed; it only starts once there is ground to stand on.
+        void holdUntilGround(float timeoutSec = 5.0f) {
+            m_groundHoldLeft = timeoutSec;
+            m_kinFrozen = true;
+            m_kinVelocity = glm::vec3(0.0f);
+        }
+        bool isHoldingForGround() const { return m_groundHoldLeft > 0.0f; }
+        /// True when the 1/8 m voxel directly under the feet collides in the switched world (false with no world).
+        bool groundUnderFeet() const;
         void setPlaybackSpeed(float s) { m_playbackSpeed = std::max(0.01f, s); }
         float getPlaybackSpeed() const { return m_playbackSpeed; }
         glm::vec3 getSeatSurfacePos() const { return m_seatSurfacePos; }
@@ -1249,6 +1263,7 @@ namespace Scene {
         int m_anchorClipIndex = -1;           // clip index of the anchored animation
 
         bool m_kinFrozen = false;             // suppresses gravity + ground snap (anim editor use)
+        float m_groundHoldLeft = 0.0f;        // holdUntilGround: seconds left; > 0 = frozen until ground
         float m_playbackSpeed      = 1.0f;   // animation time multiplier (editor slow-mo)
         // A0 #5: external-velocity (behaviour-driven) movement scales playback to
         // bodySpeed / clip.Speed so stance feet stay planted; 1.0 on every other path.

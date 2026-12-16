@@ -376,6 +376,13 @@ void GameApiService::registerCommands() {
         const std::string file = cmd.params.value("file", "");
         if (file.empty()) { r = {{"error", "Missing 'file' field"}}; return; }
         const std::string path = Core::AssetManager::instance().resolveSound(file);
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec)) {
+                r = {{"success", false}, {"error", "no sound file '" + file + "' (looked for " + path + ")"}};
+                return;
+            }
+        }
         const float volume = cmd.params.value("volume", 1.0f);
         if (cmd.params.contains("x") && cmd.params.contains("y") && cmd.params.contains("z")) {
             glm::vec3 pos(cmd.params["x"].get<float>(), cmd.params["y"].get<float>(),

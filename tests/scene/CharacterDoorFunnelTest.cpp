@@ -298,3 +298,27 @@ TEST(CharacterStandingTest, TheShippedBarrowFloorIsSolidThroughTheRealLoader) {
     EXPECT_NEAR(ch->getPosition().y, 17.0f, 0.02f)
         << "shipped barrow: the character stands one cube INSIDE the StoneTiles floor";
 }
+
+
+// Feedback 2026-12-16: a character staged into a world whose floor is still being written fell before the floor
+// existed. holdUntilGround keeps it exactly where it was put (no gravity) until there is ground under its feet or the
+// timeout runs out; then gravity resumes as normal. Here there is no switched world, so only the timeout releases it.
+TEST(CharacterStageHold, HoldsInPlaceUntilGroundOrTimeout) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(5.0f, 40.0f, 5.0f));
+    ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+    ch->setChunkManager(&cm);
+    ch->setPosition(glm::vec3(5.0f, 40.0f, 5.0f));
+    ch->holdUntilGround(1.0f);
+    EXPECT_FALSE(ch->groundUnderFeet());
+    for (int i = 0; i < 45; ++i) ch->update(1.0f / 60.0f);   // 0.75 s: still held
+    EXPECT_TRUE(ch->isHoldingForGround());
+    EXPECT_NEAR(ch->getPosition().y, 40.0f, 1e-4f);
+    for (int i = 0; i < 60; ++i) ch->update(1.0f / 60.0f);   // past the timeout: gravity resumes
+    EXPECT_FALSE(ch->isHoldingForGround());
+    EXPECT_FALSE(ch->isKinematicFrozen());
+    EXPECT_LT(ch->getPosition().y, 39.9f);
+}

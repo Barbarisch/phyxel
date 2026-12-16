@@ -118,7 +118,30 @@ static constexpr float kControllerHeadClearance = 0.05f;
         if (glm::length(m_pushVel) < 1e-3f) m_pushVel = glm::vec2(0.0f);
     }
 
+    bool AnimatedVoxelCharacter::groundUnderFeet() const {
+        const auto* reads = m_chunkManager ? m_chunkManager->voxFoundReads() : nullptr;
+        if (!reads) return false;
+        constexpr float kVoxel = 1.0f / 8.0f;
+        const glm::ivec3 below(static_cast<int>(std::floor(worldPosition.x / kVoxel)),
+                               static_cast<int>(std::floor((worldPosition.y - 0.5f * kVoxel) / kVoxel)),
+                               static_cast<int>(std::floor(worldPosition.z / kVoxel)));
+        return reads->collidesVoxel(below);
+    }
+
     void AnimatedVoxelCharacter::resolveKinematicMovementImpl(float dt) {
+        if (m_groundHoldLeft > 0.0f) {   // holdUntilGround: frozen until the floor under the feet exists
+            m_groundHoldLeft -= std::max(dt, 0.0f);
+            if (groundUnderFeet() || m_groundHoldLeft <= 0.0f) {
+                if (m_groundHoldLeft <= 0.0f)
+                    LOG_WARN_FMT("AnimatedVoxelCharacter", "No ground under (" << worldPosition.x << ", "
+                                 << worldPosition.y << ", " << worldPosition.z
+                                 << ") after the stage hold; gravity resumes");
+                m_groundHoldLeft = 0.0f;
+                m_kinFrozen = false;
+            } else {
+                return;
+            }
+        }
         if (m_kinFrozen) return;  // anim editor: position is set externally
         // A long frame is integrated as several short ones. The axis-separated resolve
         // only tests the END of each step, so a step longer than the body (a 7 s frame
