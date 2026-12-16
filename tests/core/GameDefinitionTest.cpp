@@ -707,3 +707,22 @@ TEST(GameDefinitionTest, ContainersNeedAUniqueIdAndAPosition) {
     EXPECT_NE(dup.second.find("duplicate id 'a'"), std::string::npos) << dup.second;
     EXPECT_FALSE(GameDefinitionLoader::validate({{"containers", json::array({{{"id", "b"}}})}}).first);
 }
+
+
+// Feedback 2026-12-16: the live register_door API calls the door frame "origin"; game.json said "position" and
+// refused "origin" at startup. Either name is accepted; both with different values is refused.
+TEST(GameDefinitionTest, DoorsAcceptOriginOrPosition) {
+    const json leaves = json::array({{{"template", "slide_leaf"}, {"offset", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                                      {"open", {{"x", 1}, {"y", 0}, {"z", 0}}}}});
+    const json a = {{"x", 1}, {"y", 2}, {"z", 3}}, b = {{"x", 4}, {"y", 2}, {"z", 3}};
+    const auto viaOrigin = GameDefinitionLoader::validate(
+        {{"doors", json::array({{{"motion", "slide"}, {"origin", a}, {"leaves", leaves}}})}});
+    EXPECT_TRUE(viaOrigin.first) << viaOrigin.second;
+    EXPECT_TRUE(GameDefinitionLoader::validate(
+        {{"doors", json::array({{{"motion", "slide"}, {"position", a}, {"leaves", leaves}}})}}).first);
+    const auto clash = GameDefinitionLoader::validate(
+        {{"doors", json::array({{{"motion", "slide"}, {"position", a}, {"origin", b}, {"leaves", leaves}}})}});
+    EXPECT_FALSE(clash.first);
+    EXPECT_NE(clash.second.find("differ"), std::string::npos) << clash.second;
+    EXPECT_FALSE(GameDefinitionLoader::validate({{"doors", json::array({{{"motion", "slide"}, {"leaves", leaves}}})}}).first);
+}

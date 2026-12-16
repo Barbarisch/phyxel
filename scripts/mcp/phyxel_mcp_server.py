@@ -54,6 +54,7 @@ import engine_identity  # noqa: E402
 import toolsets  # noqa: E402
 import feedback_inbox  # noqa: E402
 import engine_guide  # noqa: E402
+import engine_port  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -8017,11 +8018,55 @@ def _clear_engine_logs() -> dict:
         return {"success": False, "error": str(e)}
 
 
+def _target_port(extra_args: list | None = None) -> int | None:
+    """The API port this MCP's engine uses: an explicit --port in the launch args, else ENGINE_API_URL's."""
+    args = list(extra_args or [])
+    if "--port" in args and args.index("--port") + 1 < len(args) and str(args[args.index("--port") + 1]).isdigit():
+        return int(args[args.index("--port") + 1])
+    tail = ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")
+    return int(tail) if tail.isdigit() else None
+
+
+async def _wait_port_free(port: int, seconds: float = 8.0) -> bool:
+    import time
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if engine_port.port_owner(port) is None:
+            return True
+        await asyncio.sleep(0.25)
+    return engine_port.port_owner(port) is None
+
+
+async def _stop_port_engine() -> dict | None:
+    """Stop the Phyxel engine holding THIS MCP's port when this server did not launch it (a `phyxel up` engine).
+
+    Without this, stop_engine said "not running" while that engine kept the port and restart_engine started a
+    second engine that could not bind (feedback 2026-12-16). Only a phyxel.exe owner is stopped; anything else on
+    the port is reported, never killed."""
+    port = _target_port(list(_engine_launch_args.get("args", [])))
+    if port is None:
+        return None
+    owner = engine_port.port_owner(port)
+    if owner is None:
+        return None
+    if not owner["is_engine"]:
+        return {"success": False, "error": f"port {port} is held by {owner['image'] or 'an unknown process'} "
+                                           f"(pid {owner['pid']}), not a Phyxel engine; not stopping it"}
+    if not engine_port.stop_pid(owner["pid"]):
+        return {"success": False, "error": f"could not stop the engine on port {port} (pid {owner['pid']})"}
+    if not await _wait_port_free(port):
+        return {"success": False, "error": f"stopped pid {owner['pid']} but port {port} is still in use"}
+    return {"success": True, "message": f"Engine on port {port} (pid {owner['pid']}, not launched by this "
+                                        f"session) stopped"}
+
+
 async def _stop_engine(grace_seconds: float = 5.0) -> dict:
-    """Terminate the engine process if it is running."""
+    """Terminate the engine process if it is running (this server's own launch, else the engine on its port)."""
     global _engine_process
     if _engine_process is None or _engine_process.poll() is not None:
-        return {"success": True, "message": "Engine was not running"}
+        _engine_process = None
+        other = await _stop_port_engine()
+        return other if other is not None else {"success": True, "message": "Engine was not running"}
 
     pid = _engine_process.pid
     _engine_process.terminate()
@@ -8048,9 +8093,15 @@ async def _restart_engine(args: dict) -> dict:
     stop_result = await _stop_engine()
     if not stop_result.get("success"):
         return stop_result
+    # The old engine may still be holding the port after our own process exited (or it was never ours).
+    leftover = await _stop_port_engine()
+    if leftover is not None and not leftover.get("success"):
+        return leftover
     _clear_engine_logs()
-    await asyncio.sleep(1.0)  # brief pause so ports are released
     launch_args = {**_engine_launch_args, **args}  # caller can override any field
+    port = _target_port(list(launch_args.get("args", [])))
+    if port is not None and not await _wait_port_free(port):
+        return {"success": False, "error": f"port {port} is still in use after stopping the engine; not relaunching"}
     return await _launch_engine(launch_args)
 
 
@@ -8118,6 +8169,15 @@ async def _launch_engine(args: dict) -> dict:
                                 f"{my_port}; launching on {my_port} so MCP tools can reach it.")
                 except Exception:
                     pass  # best-effort warning only
+
+    # Refuse a taken port instead of starting an engine that cannot bind (and reporting success).
+    port = _target_port(extra_args)
+    owner = engine_port.port_owner(port) if port is not None else None
+    if owner is not None:
+        who = "a Phyxel engine" if owner["is_engine"] else (owner["image"] or "another process")
+        return {"success": False,
+                "error": f"port {port} is already held by {who} (pid {owner['pid']}); "
+                         f"use stop_engine / restart_engine, or launch on another --port"}
 
     try:
         _engine_process = subprocess.Popen(

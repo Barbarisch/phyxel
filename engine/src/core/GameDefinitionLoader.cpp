@@ -425,8 +425,14 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!door.is_object())
                 return {false, "Door at index " + std::to_string(i) + " must be an object"};
             const std::string at = "Door at index " + std::to_string(i);
-            if (!door.contains("position") || !door["position"].is_object())
-                return {false, at + " missing 'position'"};
+            // "position" and "origin" are the same field (the live register_door API calls it origin -
+            // feedback 2026-12-16). Both given and different is an authoring mistake, refused.
+            const bool hasPos = door.contains("position") && door["position"].is_object();
+            const bool hasOrigin = door.contains("origin") && door["origin"].is_object();
+            if (!hasPos && !hasOrigin)
+                return {false, at + " missing 'position' (or 'origin') {x,y,z}"};
+            if (hasPos && hasOrigin && door["position"] != door["origin"])
+                return {false, at + " has both 'position' and 'origin' and they differ"};
             const std::string motion = door.value("motion", std::string("swing"));
             if (motion == "slide") {
                 // Sliding / multi-leaf: "leaves": [{"template", "offset":{x,y,z}, "open":{x,y,z}}, ...] (metres, door frame)
@@ -1331,7 +1337,7 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
         if (d.value("motion", std::string("swing")) == "slide") {
             // Sliding / multi-leaf door: leaves are 1/8 m templates (project templates_g8 first) translating in the
             // door's frame. The fixture is the door's addressable record (id, lock, persistence, interaction).
-            const glm::vec3 origin = v3(d.value("position", json::object()));
+            const glm::vec3 origin = v3(d.contains("position") ? d["position"] : d.value("origin", json::object()));
             const int rotation = d.value("rotation", 0);
             std::vector<DoorLeafSpec> specs;
             for (const auto& l : d.value("leaves", json::array()))
@@ -1371,7 +1377,7 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
         // Standalone-authored doors must install them here so their handle is a
         // real InteractionManager target in the packaged game too.
         sub.placedObjectManager->registerTemplateDefs(templateName, tmpl->interactionPoints);
-        const auto& p = d["position"];
+        const json& p = d.contains("position") ? d["position"] : d["origin"];   // validated: one of them exists
         const glm::vec3 hinge(p.value("x", 0.0f), p.value("y", 0.0f), p.value("z", 0.0f));
         const int rotation = d.value("rotation", 0);
         const std::string objectId =

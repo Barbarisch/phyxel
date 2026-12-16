@@ -16573,15 +16573,17 @@ void Application::registerDoorCommands() {
                 return o.is_object() ? glm::vec3(o.value("x", 0.0f), o.value("y", 0.0f), o.value("z", 0.0f))
                                      : glm::vec3(0.0f);
             };
-            if (!cmd.params.contains("origin") || !cmd.params.contains("leaves") || !cmd.params["leaves"].is_array()) {
-                r = {{"error", "slide needs 'origin' {x,y,z} and a 'leaves' array"}};
+            // "origin" or "position" (game.json's name for it) - same field.
+            const char* originKey = cmd.params.contains("origin") ? "origin" : "position";
+            if (!cmd.params.contains(originKey) || !cmd.params.contains("leaves") || !cmd.params["leaves"].is_array()) {
+                r = {{"error", "slide needs 'origin' (or 'position') {x,y,z} and a 'leaves' array"}};
                 return;
             }
             std::vector<Core::DoorLeafSpec> specs;
             for (const auto& l : cmd.params["leaves"])
                 specs.push_back({l.value("template", std::string()), v3(l.value("offset", nlohmann::json::object())),
                                  v3(l.value("open", nlohmann::json::object()))});
-            const glm::vec3 origin = v3(cmd.params["origin"]);
+            const glm::vec3 origin = v3(cmd.params[originKey]);
             const int rot = cmd.params.value("base_rotation", 0);
             std::string poId = cmd.params.value("placed_object_id", std::string());
             const bool created = poId.empty();

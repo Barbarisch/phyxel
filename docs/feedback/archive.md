@@ -851,3 +851,20 @@ Data-driven conversations need authored per-node recorded audio, ideally a node 
 > **Triage 2026-12-16 (kept open): the play_sound trigger/dialogue action is DONE (89acac85, {"file", "channel": "Voice"} or {"event"}). Still open: a per-node "audio" field with stop/replace on advance.**
 
 > **RESOLVED 2026-12-16: dialogue node "audio" field - plays once on the Voice channel (3D at the NPC) when the node is shown, cut on advance and on conversation end, no TTS/AI rephrase over it; an unplayable file emits dialogue_audio_failed {tree,node,audio,error} and falls back to TTS. Editor + standalone via HostActions::wireDialogueAudio; AudioSystem::playLoop(loop=false) one-shot handles. Verified live (45 s line cut mid-play on advance and on end). docs/GameCreationGuide.md dialogue section.**
+
+## 2026-12-16 — EndarSpire2 — bug
+The game-session MCP advertises a persistent loot_containers tool, but the promoted editor binary on the configured project port does not implement the corresponding RPG action even after a verified cold restart. Command: loot_containers {op:"list"}. Raw result: POST /api/rpg/loot_containers HTTP 200 with {"error":"Unknown RPG action: loot_containers"}. Please keep the promoted editor executable and its MCP capability surface version-locked so a listed game tool is callable after restart.
+
+> **Triage 2026-12-16 (kept open): cause found - the engine was relaunched from the repo-root phyxel.exe copy (built 11:24), which the build cannot refresh while an engine runs from it; the feature is in build/editor/Release/phyxel.exe (13:49). Fix wanted: launches use a current binary, or refuse a stale one.**
+
+> **RESOLVED 2026-12-16: the restart was running an 11:24 binary (no build had ever been promoted, and the launcher fell back to the stale repo-root copy). Today's build is promoted (`phyxel promote`), the launcher fallback picks the newest build (5986865a), and restart_engine now really replaces the old engine (entry above).**
+
+## 2026-12-16 — EndarSpire2 — gotcha
+Persistent sliding-door definitions require a `position` field even though the live `register_door` surface describes the door frame as `origin`. A definition containing `motion: slide`, `origin`, `leaves`, and `speed` was rejected at startup with raw result `[ERROR] [Application] Failed to load game definition: Door at index 0 missing 'position'`. Please document the persistent schema alongside the live API or accept `origin` consistently.
+
+> **RESOLVED 2026-12-16: doors accept 'origin' or 'position' (same field) in game.json and in register_door; both given with different values is refused. GameDefinitionTest.DoorsAcceptOriginOrPosition; verified live (origin-only slide door loaded with 2 leaves).**
+
+## 2026-12-16 — EndarSpire2 — bug
+`restart_engine {}` launched a second editor process but did not terminate the existing port owner. Raw result reported `success: true, pid: 8396`; process inspection showed both old PID 45944 and new PID 8396 running, with PID 45944 still listening on port 8120, and the new editor logged `[ERROR] [EngineAPIServer] Port 8120 is already in use`. `stop_engine {}` then stopped only PID 8396 and reported the engine was not running while PID 45944 remained alive. Restart should verify the old project/port process exits before launching and should fail rather than report success if the new process cannot bind.
+
+> **RESOLVED 2026-12-16: the MCP lifecycle tools now act on the engine holding the session's port (scripts/mcp/engine_port.py). stop_engine stops a phyxel.exe on that port even when this MCP did not launch it (a `phyxel up` engine); restart_engine waits for the port to be free and refuses to relaunch otherwise; launch_engine refuses a taken port instead of starting an engine that cannot bind. Never stops a non-Phyxel process. Takes effect when the game session's MCP server restarts.**
