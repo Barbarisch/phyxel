@@ -652,9 +652,22 @@ docs/            # Documentation
 
 ## Testing
 
+**Unit tests: use `python tools/run_unit_tests.py`, never the bare exe.** The suite is ~4,500
+tests / ~8,300 CPU-seconds even in Release; run serially in Debug it takes hours. The runner runs
+it in parallel across all cores, from the repo root (tests load `resources/` by relative path),
+with `python312.dll` on PATH, in **Release by default** (hydrology/meshing tests are hundreds of
+times slower in Debug). Tiers come from the measured `tests/test_timings.json`:
+- `--tier fast` (default): the ~4,200 tests under 1 s; seconds of wall time.
+- `--tier slow`: the ~275 world-scale tests, one process each, longest first (~10 min, bounded by
+  the longest test). `--tier all` = both.
+- `--filter "WaterSkin*"` narrows; failures are re-run alone and reported as LOAD/ORDER-DEPENDENT
+  if they pass alone (a wall-clock assert under load, or state leaked from another test). Refresh the tiers after adding heavy tests:
+  `--tier all --record-timings`. Build Release first (`build_project` config `Release`).
+
 ```powershell
-# Unit tests (~2,300)
-.\build\tests\Debug\phyxel_tests.exe --gtest_brief=1
+# Unit tests: fast tier (default), slow tier, or both
+python tools/run_unit_tests.py
+python tools/run_unit_tests.py --tier all
 
 # Integration tests (47)
 .\build\tests\integration\Debug\phyxel_integration_tests.exe --gtest_brief=1

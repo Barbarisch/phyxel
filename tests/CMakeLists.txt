@@ -43,4 +43,7 @@ endif()
 
 # Register tests with CTest
 include(GoogleTest)
-gtest_discover_tests(phyxel_tests)
+# PRE_TEST: list tests when CTest runs, not as a POST_BUILD step. Build-time discovery runs the
+# exe, which needs python312.dll on PATH and fails the build (0xc0000135) when it is not.
+# Unit tests are normally run with tools/run_unit_tests.py, not CTest.
+gtest_discover_tests(phyxel_tests DISCOVERY_MODE PRE_TEST)

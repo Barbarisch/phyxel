@@ -2,7 +2,7 @@
 # Sets up VS environment and builds/tests the project
 
 param(
-    [string]$Config = "Debug",
+    [string]$Config = "Release",
     [switch]$RunTests,
     [switch]$UnitOnly,
     [switch]$IntegrationOnly,
@@ -86,6 +86,8 @@ if ($null -eq $VsDevShell) {
 
 & $VsDevShell -Arch amd64 -SkipAutomaticLocation
 
+# Set before the build branch: with -SkipBuild it was never assigned, so no tests ever ran.
+$BuildSuccess = $true
 if (-not $SkipBuild) {
     Write-Host ""
     Write-Host "========================================" -ForegroundColor Cyan
@@ -213,15 +215,21 @@ if ($BuildSuccess -and ($RunTests -or $UnitOnly -or $IntegrationOnly -or $Benchm
         
         $UnitTestExe = Join-Path "build" (Join-Path "tests" (Join-Path $Config "phyxel_tests.exe"))
         if (Test-Path $UnitTestExe) {
-            # Exclude slow benchmark tests by default (ChunkBenchmarks takes ~88s)
-            if ($UnitOnly) {
-                # When explicitly requested, run all unit tests including benchmarks
-                & $UnitTestExe
-            } else {
-                # By default, skip the slow benchmark tests
-                & $UnitTestExe --gtest_filter=-ChunkBenchmarks.*:PhysicsBenchmarks.*
+            # tools/run_unit_tests.py runs the suite in parallel across all cores, from the repo
+            # root, with python312.dll on PATH. -RunTests = the FAST tier (tests under 1 s in
+            # Release; ~94% of the suite). -UnitOnly = fast + SLOW tiers (the 275 world-scale
+            # tests in tests/test_timings.json). Both tiers use the -Config build: in Debug the
+            # hydrology/meshing tests run hundreds of times slower, which is why -Config now
+            # defaults to Release.
+            if ($Config -eq "Debug") {
+                Write-Host "Note: Debug unit tests are very slow for world-generation tests; prefer -Config Release." -ForegroundColor Yellow
             }
-            
+            if ($UnitOnly) {
+                & python tools/run_unit_tests.py --tier all --config $Config --slow-config $Config
+            } else {
+                & python tools/run_unit_tests.py --tier fast --config $Config
+            }
+
             if ($LASTEXITCODE -ne 0) {
                 Write-Host ""
                 Write-Host "========================================" -ForegroundColor Red

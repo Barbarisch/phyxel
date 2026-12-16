@@ -152,21 +152,14 @@ This definition exercises all the systems changed in Phases 1–5.
 Always run these before and after changes:
 
 ```powershell
-# Unit tests (~2,900+ as of this audit; CLAUDE.md cites ~2,300 as the round figure — both were
-# 1033+ at time of writing, now far higher)
-.\build\tests\Debug\phyxel_tests.exe --gtest_brief=1
+# Unit tests: parallel, Release, fast tier (see CLAUDE.md "Testing"; add --tier all for the slow tier)
+python tools/run_unit_tests.py
 
-# Integration tests (86 as of this audit, not 36)
-.\build\tests\integration\Debug\phyxel_integration_tests.exe --gtest_brief=1
+# Integration tests (run from the repo root)
+.\build\tests\integration\Release\phyxel_integration_tests.exe --gtest_brief=1
 
-# PatrolBehavior-specific (velocity-based movement)
-.\build\tests\Debug\phyxel_tests.exe --gtest_filter="PatrolBehaviorTest.*"
-
-# EngineRuntime tests (getLastDeltaTime, etc.)
-.\build\tests\Debug\phyxel_tests.exe --gtest_filter="EngineRuntimeTest.*"
-
-# GameCallbacks tests
-.\build\tests\Debug\phyxel_tests.exe --gtest_filter="GameCallbacksTest.*"
+# PatrolBehavior / EngineRuntime / GameCallbacks only
+python tools/run_unit_tests.py --tier all --filter "PatrolBehaviorTest.*" --filter "EngineRuntimeTest.*" --filter "GameCallbacksTest.*"
 ```
 
 ## Key Implementation Details (for debugging)
