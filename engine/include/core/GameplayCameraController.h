@@ -152,13 +152,7 @@ public:
                 const float mag = std::min(1.0f, std::sqrt(in.forward * in.forward +
                                                            in.strafe * in.strafe));
                 if (mag > 0.05f) {
-                    const float camYaw = glm::radians(90.0f - in.yaw);   // world yaw of camera-forward
-                    // atan2(x,z) convention: dir(θ) = (sin θ, cos θ). Stick
-                    // forward is NEGATIVE in.forward (W drives forward -= 1).
-                    const glm::vec2 fwd(std::sin(camYaw), std::cos(camYaw));
-                    const glm::vec2 right(std::sin(camYaw + glm::half_pi<float>()),
-                                          std::cos(camYaw + glm::half_pi<float>()));
-                    const glm::vec2 move = fwd * (-in.forward) + right * in.strafe;
+                    const glm::vec2 move = cameraRelativeMove(in.forward, in.strafe, in.yaw);
                     character->setFacingYaw(std::atan2(move.x, move.y));
                     character->setControlInput(-mag, 0.0f, 0.0f);   // pure forward
                 } else {
@@ -289,6 +283,18 @@ public:
 
     static constexpr float kFollowTurnRate = 720.0f;   // deg/s while A/D turn the body
     static constexpr float kFollowMoveRate = 150.0f;   // deg/s while walking after an orbit
+
+    /// World XZ direction (x, z) of a camera-relative stick: `forward` NEGATIVE = forward (W drives forward -= 1),
+    /// `strafe` positive = right, `cameraYawDeg` the InputManager yaw (-90 looks down -Z, 0 down +X).
+    /// Right is the camera direction turned CLOCKWISE seen from above, cross(forward, +Y) in this right-handed,
+    /// Y-up world. It used to be turned +90 deg, i.e. LEFT, so A/D strafed the wrong way in third person with the
+    /// FPS scheme (feedback 2026-12-16).
+    static glm::vec2 cameraRelativeMove(float forward, float strafe, float cameraYawDeg) {
+        const float camYaw = glm::radians(90.0f - cameraYawDeg);   // atan2(x,z) yaw: dir(t) = (sin t, cos t)
+        const glm::vec2 fwd(std::sin(camYaw), std::cos(camYaw));
+        const glm::vec2 right(std::sin(camYaw - glm::half_pi<float>()), std::cos(camYaw - glm::half_pi<float>()));
+        return fwd * (-forward) + right * strafe;
+    }
 
     /// Move `yaw` toward `target` (degrees) by at most `maxStep` along the short arc.
     static float easeYawToward(float yaw, float target, float maxStep) {

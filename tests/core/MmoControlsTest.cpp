@@ -428,3 +428,28 @@ TEST(MmoControlsTest, RunStrafeLeansTheDrawnBodyNotTheLogicalFacing) {
     ch.setFacingYaw(0.0f);
     EXPECT_FLOAT_EQ(ch.getDrawYaw(), ch.getYaw()) << "no input: drawn = logical";
 }
+
+
+// Feedback 2026-12-16: third person + FPS scheme, A moved the character RIGHT and D moved it LEFT. The camera-relative
+// move must put D on the camera's right = cross(cameraForward, +Y) in this right-handed, Y-up world.
+TEST(CameraRelativeMove, DStrafesToTheCamerasRightAndWWalksAhead) {
+    using C = Phyxel::Core::GameplayCameraController;
+    auto expectNear = [](glm::vec2 got, glm::vec2 want, const char* what) {
+        EXPECT_NEAR(got.x, want.x, 1e-5f) << what;
+        EXPECT_NEAR(got.y, want.y, 1e-5f) << what;
+    };
+    // Looking down -Z (yaw -90): right is +X.
+    expectNear(C::cameraRelativeMove(-1.0f, 0.0f, -90.0f), {0.0f, -1.0f}, "W looking -Z");
+    expectNear(C::cameraRelativeMove(0.0f, 1.0f, -90.0f), {1.0f, 0.0f}, "D looking -Z");
+    expectNear(C::cameraRelativeMove(0.0f, -1.0f, -90.0f), {-1.0f, 0.0f}, "A looking -Z");
+    // Looking down +X (yaw 0): right is +Z.
+    expectNear(C::cameraRelativeMove(-1.0f, 0.0f, 0.0f), {1.0f, 0.0f}, "W looking +X");
+    expectNear(C::cameraRelativeMove(0.0f, 1.0f, 0.0f), {0.0f, 1.0f}, "D looking +X");
+    // Every yaw: right == cross(forward, up).
+    for (float yaw = -180.0f; yaw <= 180.0f; yaw += 15.0f) {
+        const glm::vec2 f = C::cameraRelativeMove(-1.0f, 0.0f, yaw), r = C::cameraRelativeMove(0.0f, 1.0f, yaw);
+        const glm::vec3 cr = glm::cross(glm::vec3(f.x, 0.0f, f.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        EXPECT_NEAR(r.x, cr.x, 1e-5f) << "yaw " << yaw;
+        EXPECT_NEAR(r.y, cr.z, 1e-5f) << "yaw " << yaw;
+    }
+}
