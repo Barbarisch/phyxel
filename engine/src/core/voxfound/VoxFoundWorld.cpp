@@ -1767,29 +1767,32 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     namespace fs = std::filesystem;
     const std::string name = params.value("name", "");
     if (name.empty()) return {{"error", "Template name required"}};
-    std::string path;
-    const fs::path root = "resources/templates_g8";
-    if (fs::exists(root / (name + ".voxel"))) path = (root / (name + ".voxel")).string();
-    else if (fs::exists(root))
-        for (const auto& e : fs::recursive_directory_iterator(root))
-            if (e.is_regular_file() && e.path().stem().string() == name && e.path().extension() == ".voxel") {
-                path = e.path().string();
-                break;
-            }
+    // A library, by stem or relative path: the open project's resources/<lib> first, then the engine's
+    const std::string projRes = Core::AssetManager::instance().projectResourcesDir();
+    auto findIn = [&](const std::string& lib) -> std::string {
+        std::vector<fs::path> roots;
+        if (!projRes.empty()) roots.push_back(fs::path(projRes) / lib);
+        roots.push_back(fs::path("resources") / lib);
+        std::error_code ec;
+        for (const auto& root : roots) {
+            if (fs::is_regular_file(root / (name + ".voxel"), ec)) return (root / (name + ".voxel")).string();
+            if (!fs::is_directory(root, ec)) continue;
+            for (const auto& e : fs::recursive_directory_iterator(root, ec))
+                if (e.is_regular_file() && e.path().stem().string() == name && e.path().extension() == ".voxel")
+                    return e.path().string();
+        }
+        return {};
+    };
+    std::string path = findIn("templates_g8");
     // step 7 D3a: no 1/8 m version -> today's C / S / M template, converted (the PXB2 resampler)
     std::string legacyPath;
-    if (path.empty() && !voxFoundLegacyTemplateStub) {
-        const fs::path lroot = "resources/templates";
-        if (fs::exists(lroot / (name + ".voxel"))) legacyPath = (lroot / (name + ".voxel")).string();
-        else if (fs::exists(lroot))
-            for (const auto& e : fs::recursive_directory_iterator(lroot))
-                if (e.is_regular_file() && e.path().stem().string() == name && e.path().extension() == ".voxel") {
-                    legacyPath = e.path().string();
-                    break;
-                }
-    }
+    if (path.empty() && !voxFoundLegacyTemplateStub) legacyPath = findIn("templates");
     if (params.contains("path")) {   // D3-core part 3 (the asset editor): this file, whatever library it is in
-        const std::string pth = params["path"].get<std::string>();
+        // a project-relative path ("resources/templates_g8/x.voxel") resolves against the open project
+        const std::string pth = Core::AssetManager::instance().resolveProjectRelative(params["path"].get<std::string>());
+        std::error_code pec;
+        if (!fs::is_regular_file(pth, pec))
+            return {{"success", false}, {"world", "voxfound"}, {"error", "template path not found: " + pth}};
         std::ifstream pin(pth);
         std::string head((std::istreambuf_iterator<char>(pin)), {});
         path.clear();
@@ -2885,6 +2888,15 @@ bool VoxFoundWorld::voxFoundApiRegion(const std::string& action, const nlohmann:
 
 bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::json& p, nlohmann::json& response) {
     if (!voxFoundWorldReads || voxFoundApiStub || voxFoundEdit.empty()) return false;
+    if (action == "spawn_template") {   // game.json "template" structures (GameDefinitionLoader)
+        try {
+            response = voxFoundSpawnTemplate(p);
+        } catch (const std::exception& e) {
+            response = {{"success", false}, {"world", "voxfound"}, {"error", e.what()}};
+        }
+        if (!response.contains("success")) response["success"] = !response.contains("error");
+        return true;
+    }
     const bool vu = p.value("units", std::string("cube")) == "voxel";
     const glm::ivec3 at(p.value("x", 0), p.value("y", 0), p.value("z", 0));
     const std::string material = p.value("material", std::string("Default"));
@@ -4127,6 +4139,10 @@ bool VoxFoundWorld::preInit(const std::string& gameJsonPath) {
         [this](const std::string& a, const nlohmann::json& p, nlohmann::json& r) { return voxFoundApiEdit(a, p, r); });
     const bool off = (voxFoundBootPending || voxFoundMultiScene) && !voxFoundTodayKeep;
     ChunkStreamingManager::setTodayWorldDisabled(off);
+    // A project opened at runtime: the LAST project's region is still up and flagged ready, so the
+    // loader placed this project's structures into it and the boot then replaced it. Not ready until
+    // this project's boot runs (it applies the deferred content).
+    if (off) Core::GameDefinitionLoader::setSwitchedReady(false);
     return off;
 }
 
@@ -4201,6 +4217,10 @@ nlohmann::json VoxFoundWorld::defaultBootConfig(const nlohmann::json& worldOrNul
         std::string t = w["type"].get<std::string>();
         for (size_t k = 0; k < t.size(); ++k) t[k] = char(k == 0 ? std::toupper(uint8_t(t[k])) : std::tolower(uint8_t(t[k])));
         w["type"] = t;
+        if (t == "Empty") {   // authored interior: no generator -- the DB's saved chunks, else an empty region
+            w.erase("type");
+            w.erase("streaming");
+        }
     }
     if (w.value("streaming", false) || w.contains("type"))   // D1b: typed = generated around the camera
         w["voxfound"] = {{"enabled", true}, {"size", {4, 2, 4}}, {"y_from", 0}, {"load_saved", true},

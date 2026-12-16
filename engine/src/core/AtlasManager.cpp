@@ -9,6 +9,7 @@
 #include "bc7enc.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <thread>
@@ -19,7 +20,7 @@
 
 namespace Phyxel {
 namespace Core {
-namespace { std::string bc7CachePath(int baseSize, const char* tag); }
+namespace { std::string bc7CachePath(int baseSize, const char* tag, const std::string& projectResourcesDir); }
 
 AtlasManager::AtlasManager() = default;
 AtlasManager::~AtlasManager() = default;
@@ -123,9 +124,9 @@ bool AtlasManager::buildClass(int resClass, bool forceDecode) {
     // happen only when an input changed, and their result is written back for next time.
     if (!forceDecode) {
         const uint64_t hash = computeSourceHash(resClass);
-        const bool albedoHit = loadBC7File(bc7CachePath(baseSize, "albedo"), hash, baseSize, layerCount,
+        const bool albedoHit = loadBC7File(bc7CachePath(baseSize, "albedo", projectResourcesDir_), hash, baseSize, layerCount,
                                            a.bc7Data, a.bc7LevelOffsets, a.bc7MipLevels);
-        const bool nrHit = albedoHit && loadBC7File(bc7CachePath(baseSize, "nr"), hash, baseSize, layerCount,
+        const bool nrHit = albedoHit && loadBC7File(bc7CachePath(baseSize, "nr", projectResourcesDir_), hash, baseSize, layerCount,
                                                     a.nrBc7Data, a.nrBc7LevelOffsets, a.nrBc7MipLevels);
         if (albedoHit && nrHit) {
             a.pixels.clear(); a.nrPixels.clear();
@@ -180,7 +181,7 @@ void AtlasManager::decodeClassPixels(int resClass) {
             if (idx == MaterialRegistry::INVALID_TEXTURE_INDEX) continue;
             int layer = idx & MaterialRegistry::LAYER_MASK;
 
-            std::string path = sourceDirectory_ + "/" + faceFiles[faceID];
+            std::string path = sourcePath(faceFiles[faceID]);
             auto texPixels = loadPNG(path, baseSize);
             if (texPixels.empty()) {
                 LOG_WARN("AtlasManager", "Missing texture: {}, using fallback", path);
@@ -192,7 +193,7 @@ void AtlasManager::decodeClassPixels(int resClass) {
             std::string base = faceFiles[faceID];
             size_t dot = base.find_last_of('.');
             if (dot != std::string::npos) base = base.substr(0, dot);
-            auto nrPixels = loadPNG(sourceDirectory_ + "/" + base + "_nr.png", baseSize);
+            auto nrPixels = loadPNG(sourcePath(base + "_nr.png"), baseSize);
             if (!nrPixels.empty()) {
                 blitLayer(a.nrPixels, baseSize, layer, nrPixels.data());
             }
@@ -337,12 +338,19 @@ uint64_t AtlasManager::computeSourceHash(int resClass) const {
 
     namespace fs = std::filesystem;
     std::error_code ec;
-    std::vector<std::string> names;
-    if (fs::is_directory(sourceDirectory_, ec)) {
-        for (const auto& e : fs::directory_iterator(sourceDirectory_, ec))
-            if (e.is_regular_file(ec)) names.push_back(e.path().filename().string());
-    }
-    std::sort(names.begin(), names.end());
+    // The engine's files keyed by bare name (unchanged key, so no re-encode without a project),
+    // then the project's (lookup order is project first) keyed "project/<name>".
+    std::vector<std::pair<std::string, fs::path>> files;   // {key, path}
+    auto listDir = [&](const fs::path& d, const std::string& prefix) {
+        std::vector<std::pair<std::string, fs::path>> here;
+        if (fs::is_directory(d, ec))
+            for (const auto& e : fs::directory_iterator(d, ec))
+                if (e.is_regular_file(ec)) here.push_back({prefix + e.path().filename().string(), e.path()});
+        std::sort(here.begin(), here.end());
+        files.insert(files.end(), here.begin(), here.end());
+    };
+    listDir(fs::path(sourceDirectory_), "");
+    if (!projectResourcesDir_.empty()) listDir(fs::path(projectResourcesDir_) / "textures" / "source", "project/");
     // CONTENT-keyed (G-114): name + size + the first and last 64 KB of each file. A build
     // copies resources/ with fresh modification times, so an mtime key missed on every
     // post-build boot (re-encoding ~550 MB of BC7); a same-size edit still changes the PNG
@@ -364,25 +372,51 @@ uint64_t AtlasManager::computeSourceHash(int resClass) const {
             mix(buf.data(), static_cast<size_t>(f.gcount()));
         }
     };
-    for (const auto& name : names) {
+    for (const auto& [name, p] : files) {
         mix(name.data(), name.size());
-        fs::path p = fs::path(sourceDirectory_) / name;
         uintmax_t fsz = fs::file_size(p, ec);
         mix(&fsz, sizeof(fsz));
         mixFileEdges(p);
     }
-    {
-        std::ifstream mj("resources/materials.json", std::ios::binary);
+    std::vector<fs::path> materialFiles{fs::path("resources/materials.json")};
+    if (!projectResourcesDir_.empty()) materialFiles.push_back(fs::path(projectResourcesDir_) / "materials.json");
+    for (const auto& mp : materialFiles) {
+        std::ifstream mj(mp, std::ios::binary);
         std::string body((std::istreambuf_iterator<char>(mj)), std::istreambuf_iterator<char>());
         mix(body.data(), body.size());
     }
     return h;
 }
 
+std::string AtlasManager::sourcePath(const std::string& file) const {
+    if (!projectResourcesDir_.empty()) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path p = fs::path(projectResourcesDir_) / "textures" / "source" / file;
+        if (fs::is_regular_file(p, ec)) return p.string();
+    }
+    return sourceDirectory_ + "/" + file;
+}
+
 namespace {
 const char* kBC7CacheMagic = "PBX7";
-std::string bc7CachePath(int baseSize, const char* tag) {
-    return "cache/textures/voxel_bc7_" + std::string(tag) + "_" + std::to_string(baseSize) + ".bin";
+// A project with materials or textures of its own keeps its own cache file (keyed by its resources
+// path), so switching projects does not re-encode the whole atlas each time; the engine's is unchanged.
+std::string bc7CachePath(int baseSize, const char* tag, const std::string& projectResourcesDir) {
+    std::string suffix;
+    if (!projectResourcesDir.empty()) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path r(projectResourcesDir);
+        if (fs::is_regular_file(r / "materials.json", ec) || fs::is_directory(r / "textures" / "source", ec)) {
+            uint64_t h = 1469598103934665603ull;
+            for (unsigned char c : fs::absolute(r, ec).generic_string()) { h ^= c; h *= 1099511628211ull; }
+            char buf[24];
+            std::snprintf(buf, sizeof(buf), "_p%016llx", static_cast<unsigned long long>(h));
+            suffix = buf;
+        }
+    }
+    return "cache/textures/voxel_bc7_" + std::string(tag) + "_" + std::to_string(baseSize) + suffix + ".bin";
 }
 struct BC7CacheHeader {
     char     magic[4];
@@ -458,7 +492,7 @@ bool AtlasManager::uploadToGPU(Vulkan::VulkanDevice* device) {
                          int target) {
             bool uploaded = false;
             if (device->bc7Supported()) {
-                std::string path = bc7CachePath(a.baseSize, tag);
+                std::string path = bc7CachePath(a.baseSize, tag, projectResourcesDir_);
                 // Chains already loaded by buildClass (cache-first) upload as they are.
                 bool ready = (!bc7.empty() && mips > 0) ||
                              loadBC7File(path, hash, a.baseSize, a.layerCount, bc7, offsets, mips);
@@ -543,9 +577,9 @@ void AtlasManager::updateUVSSBO(Vulkan::VulkanDevice* device) {
     device->updateAtlasUVBuffer(props, registry.getPlaceholderIndex(), c0, c1);
 }
 
-bool AtlasManager::hotReload(Vulkan::VulkanDevice* device) {
+bool AtlasManager::hotReload(Vulkan::VulkanDevice* device, bool forceDecode) {
     LOG_INFO("AtlasManager", "Hot-reloading texture arrays...");
-    if (!buildAtlas(/*forceDecode=*/true)) { LOG_ERROR("AtlasManager", "Failed to rebuild atlas"); return false; }
+    if (!buildAtlas(forceDecode)) { LOG_ERROR("AtlasManager", "Failed to rebuild atlas"); return false; }
     if (!uploadToGPU(device)) { LOG_ERROR("AtlasManager", "Failed to upload atlas to GPU"); return false; }
     updateUVSSBO(device);
     LOG_INFO("AtlasManager", "Hot-reload complete");
@@ -574,7 +608,7 @@ bool AtlasManager::reloadMaterial(const std::string& materialName, Vulkan::Vulka
     for (int faceID = 0; faceID < 6; faceID++) {
         uint16_t idx = registry.getTextureIndex(matID, faceID);
         if (idx == MaterialRegistry::INVALID_TEXTURE_INDEX) continue;
-        std::string path = sourceDirectory_ + "/" + faceFiles[faceID];
+        std::string path = sourcePath(faceFiles[faceID]);
         auto pixels = loadPNG(path, baseSize);
         if (pixels.empty()) pixels = generateFallbackTexture(baseSize);
         blitLayer(atlas_[cls].pixels, baseSize, idx & MaterialRegistry::LAYER_MASK, pixels.data());

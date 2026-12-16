@@ -1,4 +1,5 @@
 #include "core/GameDefinitionLoader.h"
+#include <cctype>
 #include <chrono>
 #include "core/PlayBounds.h"
 #include "core/TransitionMarkers.h"
@@ -58,6 +59,7 @@ json GameDefinitionResult::toJson() const {
     if (!error.empty()) j["error"] = error;
     j["chunks_generated"] = chunksGenerated;
     j["structures_placed"] = structuresPlaced;
+    j["structures_failed"] = structuresFailed;
     j["npcs_spawned"] = npcsSpawned;
     j["npcs_skipped_slain"] = npcsSkippedSlain;
     j["locations_registered"] = locationsRegistered;
@@ -82,6 +84,14 @@ Deferred s_deferred;
 bool s_switchedReady = false;
 }  // namespace
 
+// game.json world types are case-insensitive ("flat" == "Flat"), matching the switched-world boot
+// (VoxFoundWorld::defaultBootConfig). "Empty" is an authored-interior world: no terrain is generated.
+std::string GameDefinitionLoader::normalizeWorldType(std::string t) {
+    for (size_t k = 0; k < t.size(); ++k)
+        t[k] = char(k == 0 ? std::toupper(uint8_t(t[k])) : std::tolower(uint8_t(t[k])));
+    return t;
+}
+
 bool GameDefinitionLoader::parseDayNight(const json& definition, DayNightSettings& out) {
     if (!definition.is_object() || !definition.contains("dayNight")) return false;
     const json& block = definition["dayNight"];
@@ -104,10 +114,13 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         const auto& world = definition["world"];
         if (!world.is_object()) return {false, "'world' must be an object"};
         if (world.contains("type")) {
-            std::string type = world["type"].get<std::string>();
-            if (type != "Random" && type != "Perlin" && type != "Flat" &&
-                type != "Mountains" && type != "Caves" && type != "City") {
-                return {false, "Invalid world type: " + type};
+            if (!world["type"].is_string()) return {false, "'world.type' must be a string"};
+            const std::string raw = world["type"].get<std::string>();
+            const std::string type = normalizeWorldType(raw);
+            if (type != "Random" && type != "Perlin" && type != "Flat" && type != "Mountains" &&
+                type != "Caves" && type != "City" && type != "Empty") {
+                return {false, "Invalid world type: " + raw +
+                               " (expected Perlin, Mountains, Flat, Caves, City, Random or Empty)"};
             }
         }
     }
@@ -296,8 +309,9 @@ json GameDefinitionLoader::applyDeferred() {
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
     LOG_INFO("GameDefinitionLoader", "Deferred world content applied on the switched world: " +
-             std::to_string(r.structuresPlaced) + " structures");
-    return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"error", r.error}};
+             std::to_string(r.structuresPlaced) + " structures, " + std::to_string(r.structuresFailed) + " failed");
+    return {{"deferred", true}, {"structures_placed", r.structuresPlaced},
+            {"structures_failed", r.structuresFailed}, {"error", r.error}};
 }
 
 GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubsystems& subsystems) {
@@ -447,7 +461,8 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
         return;
     }
 
-    std::string typeStr = worldDef.value("type", "Perlin");
+    const std::string typeStr = normalizeWorldType(worldDef.value("type", std::string("Perlin")));
+    const bool emptyWorld = typeStr == "Empty";   // authored interior: config only, no terrain
     uint32_t seed = worldDef.value("seed", 0u);
 
     WorldGenerator::GenerationType genType = WorldGenerator::GenerationType::Perlin;
@@ -456,6 +471,15 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     else if (typeStr == "Mountains") genType = WorldGenerator::GenerationType::Mountains;
     else if (typeStr == "Caves") genType = WorldGenerator::GenerationType::Caves;
     else if (typeStr == "City") genType = WorldGenerator::GenerationType::City;
+
+    if (emptyWorld) {
+        // Before any generator work: no recipe, no hydrology bake, no streaming. The switched world
+        // boots the DB's saved chunks or an empty editable region (VoxFoundWorld::defaultBootConfig).
+        sub.chunkManager->configureStreamingGeneration(false);
+        result.streaming = false;
+        LOG_INFO("GameDefinitionLoader", "World: Empty -- no terrain generated (authored interior)");
+        return;
+    }
 
     WorldGenerator generator(genType, seed);
 
@@ -575,10 +599,10 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     // far terrain to the horizon, so the player never sees the last chunk from inside.
     // Default ON for height-based terrain; `streaming: false` opts out EXPLICITLY. Random /
     // City / Custom keep the old default (their "surround" would be noise or void).
-    const bool heightBased = genType == WorldGenerator::GenerationType::Perlin ||
+    const bool heightBased = (genType == WorldGenerator::GenerationType::Perlin ||
                              genType == WorldGenerator::GenerationType::Flat ||
                              genType == WorldGenerator::GenerationType::Mountains ||
-                             genType == WorldGenerator::GenerationType::Caves;
+                             genType == WorldGenerator::GenerationType::Caves);
     const bool streaming = worldDef.value("streaming", heightBased);
     result.streaming = streaming;
     if (!streaming) {
@@ -722,6 +746,33 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // (Today's Chunk fill went with D4: only the switched world above places voxels.)
             LOG_WARN("GameDefinitionLoader", "Fill structure skipped: the switched world is not active (today's chunk store was deleted in D4)");
             continue;
+        } else if (stype == "template" && ChunkStreamingManager::todayWorldDisabled()) {
+            // The switched world's placer (VoxFoundWorld::voxFoundSpawnTemplate): 1/8 m templates from the
+            // project's resources/templates_g8 then the engine's, or an explicit (project-relative) "path".
+            // Feedback 2026-12-16: these went through PlacedObjectManager, which only knows the engine's
+            // legacy library, and were dropped with success:true.
+            std::string name = s.value("template", std::string());
+            if (name.empty() && s.contains("path") && s["path"].is_string())
+                name = std::filesystem::path(s["path"].get<std::string>()).stem().string();
+            if (name.empty()) {
+                LOG_WARN("GameDefinitionLoader", "Skipping template structure: no template name or path");
+                result.structuresFailed++;
+                continue;
+            }
+            json p = {{"name", name}};
+            if (s.contains("path")) p["path"] = s["path"];
+            if (s.contains("position")) p["position"] = s["position"];
+            if (s.contains("rotation")) p["rotation"] = s["rotation"];
+            if (s.contains("snap")) p["snap"] = s["snap"];
+            json r;
+            const bool ok = s_switchedEditFn && s_switchedEditFn("spawn_template", p, r) && r.value("success", false);
+            if (ok) {
+                result.structuresPlaced++;
+            } else {
+                result.structuresFailed++;
+                LOG_WARN("GameDefinitionLoader", "Template structure " + name + " FAILED on the switched world: " + r.dump());
+            }
+            continue;
         } else if (stype == "template") {
             if (!sub.templateManager) {
                 LOG_WARN("GameDefinitionLoader", "Skipping template structure: ObjectTemplateManager not available");
@@ -754,6 +805,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 result.structuresPlaced++;
                 LOG_DEBUG("GameDefinitionLoader", "Template: spawned " + templateName);
             } else {
+                result.structuresFailed++;
                 LOG_WARN("GameDefinitionLoader", "Failed to spawn template: " + templateName);
             }
 

@@ -2262,10 +2262,11 @@ def _all_tools() -> list[Tool]:
                     "version": {"type": "string", "description": "Version string"},
                     "world": {
                         "type": "object",
-                        "description": "World generation config. type: Perlin|Flat|Mountains|Caves|City|Random. "
+                        "description": "World generation config. type: Perlin|Flat|Mountains|Caves|City|Random|Empty "
+                                       "(Empty = authored interior, no terrain; case-insensitive). "
                                        "Specify chunks as array of {x,y,z} or from/to range. Max 64 chunks.",
                         "properties": {
-                            "type": {"type": "string", "enum": ["Perlin", "Flat", "Mountains", "Caves", "City", "Random"]},
+                            "type": {"type": "string", "enum": ["Perlin", "Flat", "Mountains", "Caves", "City", "Random", "Empty"]},
                             "seed": {"type": "integer"},
                             "chunks": {"type": "array", "items": {"type": "object"}},
                             "from": {"type": "object"},

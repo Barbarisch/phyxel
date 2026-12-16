@@ -119,6 +119,9 @@ struct GameDefinitionResult {
     /// The inline world block was ignored because the DB already held its chunks (see the WARN).
     bool worldGenerationRefused = false;
     int structuresPlaced = 0;
+    /// Structures the definition asked for that were NOT placed (unknown template, bad path,
+    /// placer refusal). Counted, never silent.
+    int structuresFailed = 0;
     int npcsSpawned = 0;
     /// G-171: authored NPCs NOT spawned because the host's slain ledger says the player killed
     /// them in this scene. Counted, never silent - a missing NPC with no number is a bug hunt.
@@ -222,6 +225,9 @@ public:
 
     /// Validate a game definition without loading it.
     static std::pair<bool, std::string> validate(const json& definition);
+
+    /// "flat" -> "Flat": world types are case-insensitive, as in the switched-world boot.
+    static std::string normalizeWorldType(std::string type);
 
     /// Read a top-level "dayNight" block into `out`. Returns false when absent. A MULTI-SCENE
     /// game never passes its top-level document through load() - only each scene's definition

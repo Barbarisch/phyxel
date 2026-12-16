@@ -136,6 +136,11 @@ public:
     /// Load materials from JSON file. Returns true on success.
     bool loadFromJson(const std::string& path);
 
+    /// Merge a second materials file (a project's resources/materials.json) over the loaded
+    /// set: new names are appended (engine IDs stay stable), a name that already exists is
+    /// replaced in place at the same ID. Returns materials merged, or -1 if the file failed.
+    int mergeFromJson(const std::string& path);
+
     /// Save current materials back to JSON file.
     bool saveToJson(const std::string& path) const;
 

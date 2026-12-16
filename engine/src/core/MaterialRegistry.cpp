@@ -98,6 +98,8 @@ static json serializeTextures(const MaterialTextures& t) {
     };
 }
 
+static bool parseMaterialDef(const json& matJson, MaterialDef& def);   // one entry; false = skip it
+
 bool MaterialRegistry::loadFromJson(const std::string& path) {
     std::ifstream file(path);
     if (!file.is_open()) {
@@ -123,6 +125,23 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
 
     for (const auto& matJson : root["materials"]) {
         MaterialDef def;
+        if (!parseMaterialDef(matJson, def)) continue;
+        materials_.push_back(std::move(def));
+    }
+
+    // Assign IDs and build lookup structures
+    assignAtlasIndices();
+    rebuildLookupCache();
+
+    LOG_INFO_FMT("MaterialRegistry", "Loaded " << materials_.size()
+                 << " materials (" << getTextureCount() << " texture slots) from " << path);
+
+    notifyChanged();
+    return true;
+}
+
+static bool parseMaterialDef(const json& matJson, MaterialDef& def) {
+    {
         def.name = matJson.value("name", "");
         def.description = matJson.value("description", "");
         def.category = matJson.value("category", "material");
@@ -137,7 +156,7 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
 
         if (def.name.empty()) {
             LOG_WARN("MaterialRegistry", "Skipping material with empty name");
-            continue;
+            return false;
         }
 
         if (matJson.contains("physics")) {
@@ -151,19 +170,52 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
         if (matJson.contains("textures")) {
             def.textures = parseTextures(matJson["textures"]);
         }
-
-        materials_.push_back(std::move(def));
     }
+    return true;
+}
 
-    // Assign IDs and build lookup structures
+int MaterialRegistry::mergeFromJson(const std::string& path) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        LOG_ERROR_FMT("MaterialRegistry", "Failed to open materials file: " << path);
+        return -1;
+    }
+    json root;
+    try {
+        file >> root;
+    } catch (const json::parse_error& e) {
+        LOG_ERROR_FMT("MaterialRegistry", "JSON parse error in " << path << ": " << e.what());
+        return -1;
+    }
+    if (!root.contains("materials") || !root["materials"].is_array()) {
+        LOG_ERROR_FMT("MaterialRegistry", path << " missing 'materials' array");
+        return -1;
+    }
+    int added = 0, replaced = 0, refused = 0;
+    for (const auto& matJson : root["materials"]) {
+        MaterialDef def;
+        if (!parseMaterialDef(matJson, def)) continue;
+        auto it = nameToID_.find(def.name);
+        if (it != nameToID_.end()) {   // same name: the project's definition wins, at the same ID
+            materials_[it->second] = std::move(def);
+            ++replaced;
+        } else if (static_cast<int>(materials_.size()) < MAX_MATERIALS) {
+            nameToID_[def.name] = static_cast<int>(materials_.size());
+            materials_.push_back(std::move(def));
+            ++added;
+        } else {
+            ++refused;
+        }
+    }
+    if (refused > 0)
+        LOG_ERROR_FMT("MaterialRegistry", "Merge " << path << ": " << refused
+                      << " materials refused (registry full at " << MAX_MATERIALS << ")");
     assignAtlasIndices();
     rebuildLookupCache();
-
-    LOG_INFO_FMT("MaterialRegistry", "Loaded " << materials_.size()
-                 << " materials (" << getTextureCount() << " texture slots) from " << path);
-
+    LOG_INFO_FMT("MaterialRegistry", "Merged " << path << ": " << added << " added, " << replaced
+                 << " replaced (" << materials_.size() << " materials total)");
     notifyChanged();
-    return true;
+    return added + replaced;
 }
 
 bool MaterialRegistry::saveToJson(const std::string& path) const {

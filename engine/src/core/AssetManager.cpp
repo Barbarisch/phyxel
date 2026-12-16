@@ -1,6 +1,8 @@
 #include "core/AssetManager.h"
 #include "core/EngineConfig.h"
 
+#include <filesystem>
+
 namespace Phyxel {
 namespace Core {
 
@@ -32,6 +34,7 @@ void AssetManager::initialize(const EngineConfig& config) {
     m_worldDatabasePath = config.worldDatabasePath();
     m_loggingConfigPath = config.loggingConfigFile;
     m_defaultAnimFile   = config.defaultAnimFile;
+    m_projectDir        = config.projectDir;
 
     // Register all as named search paths too
     m_searchPaths["shaders"]          = m_shadersDir;
@@ -101,6 +104,19 @@ std::string AssetManager::resolve(const std::string& name, const std::string& fi
         return joinPath(it->second, filename);
     }
     return filename; // fallback: return filename as-is
+}
+
+std::string AssetManager::projectResourcesDir() const {
+    if (m_projectDir.empty()) return {};
+    return (std::filesystem::path(m_projectDir) / "resources").string();
+}
+
+std::string AssetManager::resolveProjectRelative(const std::string& path) const {
+    namespace fs = std::filesystem;
+    if (m_projectDir.empty() || path.empty() || fs::path(path).is_absolute()) return path;
+    std::error_code ec;
+    const fs::path p = fs::path(m_projectDir) / path;
+    return fs::exists(p, ec) ? p.string() : path;
 }
 
 } // namespace Core

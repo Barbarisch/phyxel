@@ -34,6 +34,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/TraversalProbe.h"
 #include "core/GameSettings.h"   // Core::stringToKey for inject_input
 #include "core/AtlasManager.h"
+#include "core/WorldInitializer.h"
 #include "core/VfxSystem.h"
 #include "core/VfxDirector.h"
 #include "core/SpellVfxMapper.h"
@@ -2833,6 +2834,32 @@ void Application::applyProjectSelection(const std::string& projectPath) {
     projectDir_ = projectPath;
     engineConfig.projectDir = projectPath;
     engineConfig.worldsDir = (projPath / "worlds").string();
+
+    // The project's resources (materials.json merged over the engine's, textures/source and
+    // template libraries searched first). The atlas only rebuilds when the old or the new
+    // project carries materials or textures of its own.
+    {
+        auto& assets = Core::AssetManager::instance();
+        auto& atlas = Core::AtlasManager::instance();
+        auto hasOwn = [](const std::string& res) {
+            std::error_code ec;
+            return !res.empty() && (fs::is_regular_file(fs::path(res) / "materials.json", ec) ||
+                                    fs::is_directory(fs::path(res) / "textures" / "source", ec));
+        };
+        const std::string oldRes = atlas.projectResourcesDir();
+        assets.setProjectDir(projectPath);
+        const std::string newRes = assets.projectResourcesDir();
+        if (hasOwn(oldRes) || hasOwn(newRes)) {
+            LOG_INFO("Application", "Project materials: {}", Core::WorldInitializer::loadProjectMaterials(newRes));
+            if (vulkanDevice) {
+                vkDeviceWaitIdle(vulkanDevice->getDevice());
+                if (!atlas.hotReload(vulkanDevice, /*forceDecode=*/false))
+                    LOG_ERROR("Application", "Project materials: atlas reload FAILED");
+            }
+        } else {
+            atlas.setProjectResourcesDir(newRes);
+        }
+    }
 
     // Load project's engine.json for window title
     auto projConfigPath = projPath / "engine.json";
@@ -7802,7 +7829,9 @@ static nlohmann::json handleMaterialCommand(
     if (action == "add_material") {
         std::string name = params.value("name", "");
         if (name.empty()) return {{"error", "Material name is required"}};
-        if (reg.getMaterialID(name) >= 0) return {{"error", "Material already exists: " + name}};
+        // hasMaterial, not getMaterialID: getMaterialID falls back to Default for unknown
+        // names, so ">= 0" was always true and no new material could ever be added.
+        if (reg.hasMaterial(name)) return {{"error", "Material already exists: " + name}};
 
         Phyxel::Core::MaterialDef def;
         def.name = name;

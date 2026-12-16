@@ -43,6 +43,34 @@ TEST(GameDefinitionTest, ValidateWorldTypeInvalid) {
     EXPECT_NE(err.find("Lava"), std::string::npos);
 }
 
+// Feedback 2026-12-16 (EndarSpire2): an authored-interior world -- load_definition refused it with
+// "Invalid world type: Empty" though the switched-world boot reads it.
+TEST(GameDefinitionTest, ValidateWorldTypeEmpty) {
+    for (const char* t : {"Empty", "empty", "EMPTY"}) {
+        json def = {{"world", {{"type", t}}}};
+        auto [valid, err] = GameDefinitionLoader::validate(def);
+        EXPECT_TRUE(valid) << t << ": " << err;
+    }
+}
+
+// The boot normalises "flat" -> "Flat"; the validator refused the lowercase spelling
+// (TavernTest logged "Invalid world type: flat").
+TEST(GameDefinitionTest, ValidateWorldTypeIsCaseInsensitive) {
+    for (const char* t : {"flat", "perlin", "MOUNTAINS", "caves"}) {
+        json def = {{"world", {{"type", t}}}};
+        auto [valid, err] = GameDefinitionLoader::validate(def);
+        EXPECT_TRUE(valid) << t << ": " << err;
+    }
+    EXPECT_EQ(GameDefinitionLoader::normalizeWorldType("flat"), "Flat");
+    EXPECT_EQ(GameDefinitionLoader::normalizeWorldType("EMPTY"), "Empty");
+}
+
+TEST(GameDefinitionTest, ValidateWorldTypeNotStringFails) {
+    json def = {{"world", {{"type", 3}}}};
+    auto [valid, err] = GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(valid);
+}
+
 TEST(GameDefinitionTest, ValidateWorldNotObject) {
     json def = {{"world", "flat"}};
     auto [valid, err] = GameDefinitionLoader::validate(def);

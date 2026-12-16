@@ -94,6 +94,21 @@ public:
     const std::string& defaultAnimFile() const { return m_defaultAnimFile; }
 
     // =================================================================
+    // Game project resources (--project / a project opened at runtime)
+    // =================================================================
+
+    /// The open game project's directory (empty = none).
+    void setProjectDir(const std::string& dir) { m_projectDir = dir; }
+    const std::string& projectDir() const { return m_projectDir; }
+    /// <project>/resources, or empty with no project. Project resources are looked up BEFORE
+    /// the engine's (materials.json is merged over the engine's; textures/source, templates and
+    /// templates_g8 are searched first).
+    std::string projectResourcesDir() const;
+    /// A project-relative path ("resources/templates_g8/x.voxel") made absolute against the
+    /// project dir when that file exists there; otherwise returned unchanged.
+    std::string resolveProjectRelative(const std::string& path) const;
+
+    // =================================================================
     // Generic resolver (for custom/dynamic paths)
     // =================================================================
 
@@ -126,6 +141,8 @@ private:
     std::string m_worldDatabasePath;
     std::string m_loggingConfigPath;
     std::string m_defaultAnimFile;
+
+    std::string m_projectDir;
 
     // Custom named search paths
     std::unordered_map<std::string, std::string> m_searchPaths;
