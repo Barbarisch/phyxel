@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "core/DoorManager.h"
+#include "core/HostActions.h"
 #include "core/GameDefinitionLoader.h"
 #include "core/KinematicVoxelManager.h"
 #include "core/ObjectTemplateManager.h"
@@ -220,4 +221,48 @@ TEST(SlidingDoorTest, ReloadingTheDefinitionReplacesItsDoors) {
     }
     EXPECT_EQ(rig.doors.getDoors().count(rig.id), 1u);
     GameDefinitionLoader::setSwitchedReady(false);
+}
+
+
+// Feedback 2026-12-16: lock and unlock a door by its AUTHORED id from a trigger / API, with events triggers can chain
+// on. A miss is reported, not a silent success; the key survives an unlock-relock unless one is given.
+TEST(SlidingDoorTest, LockUnlockByAuthoredIdEmitsEventsAndReportsMisses) {
+    SlideRig rig;
+    rig.placed.setMetadata(rig.id, "source_id", "bay_door");
+    std::vector<std::pair<std::string, nlohmann::json>> events;
+    rig.doors.setEventSink([&](const std::string& e, const nlohmann::json& d) { events.emplace_back(e, d); });
+
+    std::string err;
+    ASSERT_TRUE(Phyxel::Core::HostActions::setDoorLock(
+        {{"type", "lock_door"}, {"door", "bay_door"}, {"key_item_id", "bridge_key"}}, &rig.doors, &err)) << err;
+    EXPECT_TRUE(rig.doors.isLocked(rig.id));
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].first, "door_locked");
+    EXPECT_EQ(events[0].second.value("door", ""), "bay_door");
+    EXPECT_EQ(events[0].second.value("placed_object_id", ""), rig.id);
+
+    rig.doors.open(rig.id);
+    EXPECT_FALSE(rig.door().targetProgress > 0.0f) << "locked: a script open does nothing";
+
+    ASSERT_TRUE(Phyxel::Core::HostActions::setDoorLock({{"type", "unlock_door"}, {"door", "bay_door"}}, &rig.doors,
+                                                       &err)) << err;
+    EXPECT_FALSE(rig.doors.isLocked(rig.id));
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[1].first, "door_unlocked");
+    rig.doors.open("bay_door");   // the authored id opens it too (it used to be a silent no-op)
+    rig.run(1.0f);
+    EXPECT_TRUE(rig.doors.isOpen(rig.id)) << "unlocked: it opens";
+
+    // Re-lock without a key keeps the door's key; locking an already-locked door emits nothing.
+    ASSERT_TRUE(Phyxel::Core::HostActions::setDoorLock({{"type", "lock_door"}, {"door", rig.id}}, &rig.doors, &err));
+    EXPECT_EQ(rig.door().keyItemId, "bridge_key");
+    ASSERT_TRUE(Phyxel::Core::HostActions::setDoorLock({{"type", "lock_door"}, {"door", rig.id}}, &rig.doors, &err));
+    EXPECT_EQ(events.size(), 3u) << "no event for a door that was already locked";
+
+    EXPECT_FALSE(Phyxel::Core::HostActions::setDoorLock({{"type", "unlock_door"}, {"door", "nope"}}, &rig.doors, &err));
+    EXPECT_NE(err.find("no door 'nope'"), std::string::npos) << err;
+    EXPECT_FALSE(Phyxel::Core::HostActions::setDoorLock({{"type", "unlock_door"}}, &rig.doors, &err));
+    EXPECT_FALSE(Phyxel::Core::HostActions::setDoorLock({{"type", "unlock_door"}, {"door", "bay_door"}}, nullptr, &err));
+    EXPECT_FALSE(rig.doors.setLocked("nope", true)) << "the manager reports a miss too";
+    EXPECT_EQ(events.size(), 3u);
 }

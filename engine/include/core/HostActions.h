@@ -8,6 +8,7 @@ namespace UI { class DialogueSystem; }
 namespace Core {
 
 class NPCManager;
+class DoorManager;
 class AudioSystem;
 class SoundRegistry;
 
@@ -30,6 +31,12 @@ bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::Dialog
 /// first, then the engine's).
 /// Optional "volume" (default 1) and "position" {x,y,z} (3D). Channel names: Master SFX Music Voice Ambience.
 bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* registry, std::string* error);
+
+/// {"type":"lock_door","door":"bay_door"} / {"type":"unlock_door","door":"bay_door"} -- the authored game.json door
+/// id (or the runtime placed-object id). lock_door may set "key_item_id" (absent = keep the door's key). The state is
+/// written to the door's record (saved with the world) and the DoorManager emits door_locked / door_unlocked. Fails
+/// when there is no door manager or no such door.
+bool setDoorLock(const nlohmann::json& action, DoorManager* doors, std::string* error);
 
 /// Give the DialogueSystem its recorded-line player (DialogueNode::audio): the file resolves like play_sound, plays
 /// once on the Voice channel (3D at the speaker when there is one) and is cut when the conversation moves on.

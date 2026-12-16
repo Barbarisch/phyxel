@@ -848,13 +848,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // These target the STANDALONE shell's built-in screens. In the editor,
             // author victory/credits as menu-type scenes and use transition_scene.
             LOG_WARN("TriggerSystem", "Action '{}' is standalone-only; in the editor use transition_scene to a menu scene (trigger '{}')", type, tid);
-        } else if (type == "start_dialogue" || type == "play_sound") {
+        } else if (type == "start_dialogue" || type == "play_sound" || type == "lock_door" || type == "unlock_door") {
             // Shared with the standalone shell (Core::HostActions): one implementation, one failure report.
             std::string err;
             const bool ok = type == "start_dialogue"
                 ? Core::HostActions::startNpcDialogue(a, npcManager.get(), dialogueSystem.get(), &err)
-                : Core::HostActions::playSound(a, audioSystem,
-                                               runtime ? runtime->getSoundRegistry() : nullptr, &err);
+                : type == "play_sound"
+                ? Core::HostActions::playSound(a, audioSystem,
+                                               runtime ? runtime->getSoundRegistry() : nullptr, &err)
+                : Core::HostActions::setDoorLock(a, doorManager.get(), &err);
             if (!ok) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 if (gameEventLog) gameEventLog->emit("trigger_action_failed", {{"type", type}, {"trigger", tid}, {"error", err}});
@@ -2015,6 +2017,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     // Initialize Door Manager
     doorManager = std::make_unique<Core::DoorManager>();
+    // door_locked / door_unlocked reach triggers and the event log (any path: API, trigger, dialogue action).
+    doorManager->setEventSink([this](const std::string& event, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(event, data);
+        if (triggerSystem) triggerSystem->onEvent(event, data);
+    });
     doorManager->setKinematicVoxelManager(kinematicVoxelManager.get());
     doorManager->setPlacedObjectManager(placedObjectManager.get());
     doorManager->setObjectTemplateManager(objectTemplateManager.get());
@@ -3255,6 +3262,11 @@ void Application::run() {
                 lastUiWindow_ = vp;
                 renderCoordinator->getUISystem()->setWindowSize(vp.x, vp.y);
             }
+            // The game view is shown inside the Viewport panel, scaled: remap the real mouse into the full-size
+            // image the UI is laid out on (what voxel hover already does), or every click misses.
+            renderCoordinator->getUISystem()->setInputViewport(m_viewportPosX, m_viewportPosY, m_viewportSizeW,
+                                                               m_viewportSizeH, static_cast<float>(vp.x),
+                                                               static_cast<float>(vp.y));
             uiConsumedInput = renderCoordinator->getUISystem()->handleInput(inputManager);
         }
 
@@ -10411,7 +10423,11 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
         float x = cmd.params.value("x", 0.0f);
         float y = cmd.params.value("y", 0.0f);
         bool consumed = ui->injectClick(glm::vec2(x, y));
-        response = {{"success", true}, {"consumed", consumed}, {"x", x}, {"y", y}};
+        response = {{"success", true}, {"consumed", consumed}, {"x", x}, {"y", y},
+                    // Where the game view is shown in the editor window (window px); x/y above are surface px. A real
+                    // mouse at window (wx, wy) lands at surface ((wx - x) / w * surface_w, (wy - y) / h * surface_h).
+                    {"input_viewport", {{"x", m_viewportPosX}, {"y", m_viewportPosY}, {"w", m_viewportSizeW},
+                                        {"h", m_viewportSizeH}}}};
         return true;
     }
 
@@ -16549,6 +16565,25 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
                                      renderCoordinator->getLightManager(), &lightError);
         if (!lightError.empty()) LOG_WARN("Application", "game.json lights: {}", lightError);
     }
+    // A game with a player starts with the player's authored inventory ("player.inventory": [{"item","count"}]),
+    // empty when none is given. The bare editor seeds the inventory with every material as its build palette; a
+    // game kept those 36 full stacks as the player's real inventory, so nothing could be picked up or looted
+    // (feedback 2026-12-16: take_all -> "the player's inventory is full").
+    if (inventory && gameDef.contains("player") && gameDef["player"].is_object()) {
+        inventory->clear();
+        int given = 0, refused = 0;
+        const auto& inv = gameDef["player"].value("inventory", nlohmann::json::array());
+        for (const auto& e : inv.is_array() ? inv : nlohmann::json::array()) {
+            const std::string id = e.is_object() ? e.value("item", e.value("id", std::string())) : std::string();
+            const int count = e.is_object() ? e.value("count", 1) : 0;
+            if (id.empty() || count <= 0) { ++refused; continue; }
+            const int left = inventory->addItem(id, count);
+            given += count - left;
+            if (left > 0) ++refused;
+        }
+        LOG_INFO("Application", "Player inventory set from game.json: {} item(s){}", given,
+                 refused ? " (" + std::to_string(refused) + " entr(ies) malformed or did not fit)" : std::string());
+    }
     if (!lootContainers || !placedObjectManager) return 0;
     // A reload replaces the containers: drop the old ones' interaction fixtures (they hold no voxels) first.
     for (const auto& id : lootContainers->containerIds())
@@ -16641,7 +16676,9 @@ void Application::registerDoorCommands() {
     reg.on("toggle_door", [this, noDoor, needId](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!doorManager) return noDoor(r);
         if (!cmd.params.contains("placed_object_id")) return needId(r);
-        std::string poId = cmd.params.value("placed_object_id", "");
+        const std::string given = cmd.params.value("placed_object_id", "");
+        const std::string poId = doorManager->resolveDoorId(given);
+        if (poId.empty()) { r = {{"success", false}, {"error", "no door '" + given + "'"}}; return; }
         doorManager->toggle(poId);
         const auto& doors = doorManager->getDoors();
         auto it = doors.find(poId);
@@ -16663,7 +16700,13 @@ void Application::registerDoorCommands() {
     reg.on("open_door", [this, noDoor, needId](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!doorManager) return noDoor(r);
         if (!cmd.params.contains("placed_object_id")) return needId(r);
-        std::string poId = cmd.params.value("placed_object_id", "");
+        const std::string given = cmd.params.value("placed_object_id", "");
+        const std::string poId = doorManager->resolveDoorId(given);
+        if (poId.empty()) { r = {{"success", false}, {"error", "no door '" + given + "'"}}; return; }
+        if (doorManager->isLocked(poId)) {
+            r = {{"success", false}, {"placed_object_id", poId}, {"locked", true}, {"error", "the door is locked"}};
+            return;
+        }
         doorManager->open(poId);
         r = {{"success", true}, {"placed_object_id", poId}};
     });
@@ -16671,7 +16714,9 @@ void Application::registerDoorCommands() {
     reg.on("close_door", [this, noDoor, needId](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!doorManager) return noDoor(r);
         if (!cmd.params.contains("placed_object_id")) return needId(r);
-        std::string poId = cmd.params.value("placed_object_id", "");
+        const std::string given = cmd.params.value("placed_object_id", "");
+        const std::string poId = doorManager->resolveDoorId(given);
+        if (poId.empty()) { r = {{"success", false}, {"error", "no door '" + given + "'"}}; return; }
         doorManager->close(poId);
         r = {{"success", true}, {"placed_object_id", poId}};
     });
@@ -16713,14 +16758,20 @@ void Application::registerDoorCommands() {
         r = {{"doors", doorList}, {"count", doors.size()}};
     });
 
-    reg.on("set_door_lock", [this, noDoor, needId](const Core::APICommand& cmd, nlohmann::json& r) {
+    reg.on("set_door_lock", [this, noDoor](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!doorManager) return noDoor(r);
-        if (!cmd.params.contains("placed_object_id")) return needId(r);
-        std::string poId = cmd.params.value("placed_object_id", "");
-        bool locked = cmd.params.value("locked", true);
-        std::string keyItemId = cmd.params.value("key_item_id", "");
-        doorManager->setLocked(poId, locked, keyItemId);
-        r = {{"success", true}, {"placed_object_id", poId}, {"locked", locked}};
+        // "door_id" (the authored game.json id) or "placed_object_id" (the runtime record) - either resolves.
+        const std::string given = cmd.params.value("door_id", cmd.params.value("placed_object_id", std::string()));
+        if (given.empty()) { r = {{"error", "Missing 'door_id' (or 'placed_object_id')"}}; return; }
+        const bool locked = cmd.params.value("locked", true);
+        const bool hasKey = cmd.params.contains("key_item_id") && cmd.params["key_item_id"].is_string();
+        const std::string key = hasKey ? cmd.params["key_item_id"].get<std::string>() : std::string();
+        if (!doorManager->setLocked(given, locked, hasKey ? &key : nullptr)) {
+            r = {{"success", false}, {"error", "no door '" + given + "'"}};
+            return;
+        }
+        r = {{"success", true}, {"door_id", given}, {"placed_object_id", doorManager->resolveDoorId(given)},
+             {"locked", locked}};
     });
 
     reg.on("unregister_door", [this, noDoor, needId](const Core::APICommand& cmd, nlohmann::json& r) {

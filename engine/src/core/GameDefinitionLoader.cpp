@@ -1441,7 +1441,10 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
                 continue;
             }
             sub.placedObjectManager->setMetadata(objectId, "source_id", d.value("id", objectId));
-            sub.doorManager->setLocked(objectId, d.value("locked", false), d.value("keyItemId", ""));
+            {
+                const std::string key = d.value("keyItemId", std::string());
+                sub.doorManager->setLocked(objectId, d.value("locked", false), &key, /*emitEvent=*/false);
+            }
             sub.doorManager->setNpcAutoOpen(objectId, d.value("npcAutoOpen", false));
             if (d.value("open", false)) sub.doorManager->open(objectId);
             ++result.doorsPlaced;
@@ -1477,7 +1480,10 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
             continue;
         }
         sub.placedObjectManager->setMetadata(objectId, "source_id", d.value("id", objectId));
-        sub.doorManager->setLocked(objectId, d.value("locked", false), d.value("keyItemId", ""));
+        {
+            const std::string key = d.value("keyItemId", std::string());
+            sub.doorManager->setLocked(objectId, d.value("locked", false), &key, /*emitEvent=*/false);
+        }
         sub.doorManager->setNpcAutoOpen(objectId, d.value("npcAutoOpen", false));
         if (d.value("open", false)) sub.doorManager->open(objectId);
         ++result.doorsPlaced;

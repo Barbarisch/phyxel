@@ -187,7 +187,7 @@ bool UISystem::handleInput(Input::InputManager* input) {
 
     double mx, my;
     input->getCurrentMousePosition(mx, my);
-    glm::vec2 mousePos = toLogical({static_cast<float>(mx), static_cast<float>(my)});
+    glm::vec2 mousePos = toLogical(mouseToSurface({static_cast<float>(mx), static_cast<float>(my)}));
     lastMousePos_ = mousePos;        // G-148: where a tooltip would be drawn
     hoverTooltip_.clear();
 

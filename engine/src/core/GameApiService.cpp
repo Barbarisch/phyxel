@@ -244,9 +244,13 @@ void GameApiService::registerCommands() {
     });
     reg.on("set_door_lock", [this, doorReply](const APICommand& cmd, json& r) {
         if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
-        doorManager->setLocked(cmd.params.value("placed_object_id", ""),
-                               cmd.params.value("locked", false),
-                               cmd.params.value("key_item_id", ""));
+        const std::string given = cmd.params.value("door_id", cmd.params.value("placed_object_id", std::string()));
+        const bool hasKey = cmd.params.contains("key_item_id") && cmd.params["key_item_id"].is_string();
+        const std::string key = hasKey ? cmd.params["key_item_id"].get<std::string>() : std::string();
+        if (!doorManager->setLocked(given, cmd.params.value("locked", true), hasKey ? &key : nullptr)) {
+            r = {{"success", false}, {"error", "no door '" + given + "'"}};
+            return;
+        }
         doorReply(r);
     });
 

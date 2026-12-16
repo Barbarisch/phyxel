@@ -397,7 +397,9 @@ void DoorManager::update(float dt) {
 // Control
 // ============================================================================
 
-void DoorManager::open(const std::string& placedObjectId) {
+void DoorManager::open(const std::string& doorId) {
+    // The authored game.json door id works as well as the runtime record id (it used to be a silent no-op).
+    const std::string placedObjectId = resolveDoorId(doorId);
     auto it = m_doors.find(placedObjectId);
     if (it == m_doors.end()) return;
     DoorState& door = it->second;
@@ -415,7 +417,9 @@ void DoorManager::open(const std::string& placedObjectId) {
     setBlocks(door, false);
 }
 
-void DoorManager::close(const std::string& placedObjectId) {
+void DoorManager::close(const std::string& doorId) {
+    // The authored game.json door id works as well as the runtime record id (it used to be a silent no-op).
+    const std::string placedObjectId = resolveDoorId(doorId);
     auto it = m_doors.find(placedObjectId);
     if (it == m_doors.end()) return;
     DoorState& door = it->second;
@@ -426,7 +430,9 @@ void DoorManager::close(const std::string& placedObjectId) {
     setBlocks(door, false);
 }
 
-void DoorManager::toggle(const std::string& placedObjectId) {
+void DoorManager::toggle(const std::string& doorId) {
+    // The authored game.json door id works as well as the runtime record id (it used to be a silent no-op).
+    const std::string placedObjectId = resolveDoorId(doorId);
     auto it = m_doors.find(placedObjectId);
     if (it == m_doors.end()) return;
     DoorState& door = it->second;
@@ -554,19 +560,26 @@ std::vector<std::pair<glm::vec3, glm::vec3>> DoorManager::navObstacleBoxes() con
     return boxes;
 }
 
-void DoorManager::setLocked(const std::string& placedObjectId, bool locked,
-                              const std::string& keyItemId)
+bool DoorManager::setLocked(const std::string& doorId, bool locked, const std::string* keyItemId, bool emitEvent)
 {
+    const std::string placedObjectId = resolveDoorId(doorId);
     auto it = m_doors.find(placedObjectId);
-    if (it == m_doors.end()) return;
-    it->second.locked    = locked;
-    it->second.keyItemId = keyItemId;
+    if (it == m_doors.end()) return false;
+    const bool changed = it->second.locked != locked;
+    it->second.locked = locked;
+    if (keyItemId) it->second.keyItemId = *keyItemId;
 
-    auto* obj = const_cast<PlacedObject*>(m_placedObjects->get(placedObjectId));
+    auto* obj = m_placedObjects ? const_cast<PlacedObject*>(m_placedObjects->get(placedObjectId)) : nullptr;
+    std::string sourceId = placedObjectId;
     if (obj) {
         obj->metadata["locked"]      = locked;
-        obj->metadata["key_item_id"] = keyItemId;
+        obj->metadata["key_item_id"] = it->second.keyItemId;
+        sourceId = obj->metadata.value("source_id", placedObjectId);
     }
+    if (changed && emitEvent && m_eventSink)
+        m_eventSink(locked ? "door_locked" : "door_unlocked",
+                    {{"door", sourceId}, {"placed_object_id", placedObjectId}, {"key_item_id", it->second.keyItemId}});
+    return true;
 }
 
 // ============================================================================

@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 namespace Phyxel {
 
@@ -149,9 +150,10 @@ public:
     /// Step all door animations. Call once per frame before the physics step.
     void update(float dt);
 
-    void open(const std::string& placedObjectId);
-    void close(const std::string& placedObjectId);
-    void toggle(const std::string& placedObjectId);
+    /// Open / close / toggle by the runtime placed-object id OR the authored game.json door id.
+    void open(const std::string& doorId);
+    void close(const std::string& doorId);
+    void toggle(const std::string& doorId);
 
     /// Player-facing door use. A locked door opens only when its required key
     /// is present according to `hasKey`; successful key use permanently
@@ -177,8 +179,20 @@ public:
     /// Resolve either the runtime placed-object id or the authored game.json
     /// door id stored as PlacedObject metadata. Returns empty when absent.
     std::string resolveDoorId(const std::string& runtimeOrSourceId) const;
-    void setLocked(const std::string& placedObjectId, bool locked,
-                   const std::string& keyItemId = "");
+    /// Lock or unlock a door by its runtime placed-object id OR its authored game.json door id. A null keyItemId keeps
+    /// the door's current key; "" clears it. Returns false (nothing changed) when there is no such door. Emits
+    /// "door_locked" / "door_unlocked" {door, placed_object_id, key_item_id} through the event sink on a change of
+    /// state, so triggers can chain on it (feedback 2026-12-16).
+    /// `emitEvent` false = a silent set (the definition loader's initial state is not a gameplay event).
+    bool setLocked(const std::string& doorId, bool locked, const std::string* keyItemId = nullptr,
+                   bool emitEvent = true);
+    /// Legacy form: always sets the key (an empty key = none).
+    bool setLocked(const std::string& doorId, bool locked, const std::string& keyItemId) {
+        return setLocked(doorId, locked, &keyItemId);
+    }
+
+    using EventSink = std::function<void(const std::string& event, const nlohmann::json& data)>;
+    void setEventSink(EventSink sink) { m_eventSink = std::move(sink); }
 
     const std::unordered_map<std::string, DoorState>& getDoors() const { return m_doors; }
 
@@ -218,6 +232,7 @@ private:
     ObjectTemplateManager* m_templateManager = nullptr;
     NavGrid*               m_navGrid         = nullptr;
     SettleCallback         m_settleCallback;
+    EventSink              m_eventSink;
 
     std::unordered_map<std::string, DoorState> m_doors;
 };

@@ -778,15 +778,20 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="set_door_lock",
-            description="Lock or unlock a door. Locked doors cannot be opened until unlocked. Optionally require a specific item key.",
+            description="Lock or unlock a door by its game.json door id (door_id) or its runtime placed_object_id. "
+                        "Locked doors cannot be opened until unlocked. Optionally require a specific item key "
+                        "(omitted = the door keeps its key). Fails with an error for an unknown door. Emits "
+                        "door_locked / door_unlocked events (see poll_events). Triggers can do the same with the "
+                        "lock_door / unlock_door actions.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "placed_object_id": {"type": "string", "description": "ID of the door's placed object"},
+                    "door_id": {"type": "string", "description": "The door's game.json id (or its placed object id)"},
+                    "placed_object_id": {"type": "string", "description": "ID of the door's placed object (alternative to door_id)"},
                     "locked": {"type": "boolean", "description": "True to lock, false to unlock"},
-                    "key_item_id": {"type": "string", "description": "Item ID required to unlock (empty = no key needed)", "default": ""}
+                    "key_item_id": {"type": "string", "description": "Item ID required to unlock (empty = no key needed; omit to keep the door's key)"}
                 },
-                "required": ["placed_object_id", "locked"]
+                "required": ["locked"]
             }
         ),
         Tool(
@@ -5308,8 +5313,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_post(f"/api/rpg/loot_containers/{action}", {"id": args.get("id", "")})
 
     elif name == "set_door_lock":
+        door = args.get("door_id") or args.get("placed_object_id")
+        if not door:
+            return {"error": "set_door_lock needs door_id (the game.json door id) or placed_object_id"}
         body = {
-            "placed_object_id": args["placed_object_id"],
+            "door_id": door,
             "locked": args["locked"],
         }
         if "key_item_id" in args:

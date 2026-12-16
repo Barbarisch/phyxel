@@ -1273,6 +1273,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             kinematicVoxelManager_ = std::make_unique<Phyxel::Core::KinematicVoxelManager>();
             kinematicVoxelManager_->setPhysicsWorld(engine.getPhysicsWorld());
             doorManager_ = std::make_unique<Phyxel::Core::DoorManager>();
+            doorManager_->setEventSink([this](const std::string& event, const nlohmann::json& data) {{
+                triggers_.onEvent(event, data);   // door_locked / door_unlocked
+            }});
             doorManager_->setKinematicVoxelManager(kinematicVoxelManager_.get());
             doorManager_->setPlacedObjectManager(placedObjects_.get());
             doorManager_->setObjectTemplateManager(templates_.get());
@@ -2199,16 +2202,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
                     }}
-                }} else if (type == "play_sound" || type == "start_dialogue") {{
+                }} else if (type == "play_sound" || type == "start_dialogue" ||
+                           type == "lock_door" || type == "unlock_door") {{
                     // Shared with the editor (Core::HostActions), so the two hosts never drift:
                     //   {{"type":"play_sound","event":"ui.click"}} or {{"type":"play_sound","file":"voices/l1.wav","channel":"Voice"}}
                     //   (+ optional "volume", "position"{{x,y,z}});
                     //   {{"type":"start_dialogue","npc":"Guide"}} starts the NPC's attached dialogue tree.
                     std::string err;
+                    //   {{"type":"lock_door","door":"bay_door"}} / {{"type":"unlock_door","door":"bay_door"}}.
                     const bool ok = type == "play_sound"
                         ? Phyxel::Core::HostActions::playSound(a, engine_ ? engine_->getAudioSystem() : nullptr,
                                                                engine_ ? engine_->getSoundRegistry() : nullptr, &err)
-                        : Phyxel::Core::HostActions::startNpcDialogue(a, npcManager_.get(), dialogueSystem_.get(), &err);
+                        : type == "start_dialogue"
+                        ? Phyxel::Core::HostActions::startNpcDialogue(a, npcManager_.get(), dialogueSystem_.get(), &err)
+                        : Phyxel::Core::HostActions::setDoorLock(a, doorManager_.get(), &err);
                     if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                 }} else if (type == "start_cinematic") {{
                     nlohmann::json definition = nlohmann::json::object();

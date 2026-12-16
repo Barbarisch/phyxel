@@ -1,3 +1,4 @@
+#include "core/DoorManager.h"
 #include "core/HostActions.h"
 
 #include "core/AssetManager.h"
@@ -72,6 +73,24 @@ bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* 
     if (!registry) return fail(error, "play_sound: no sound catalog");
     if (!registry->hasEvent(event)) return fail(error, "play_sound: unknown sound event '" + event + "'");
     registry->playEvent(event, position, volume);
+    return true;
+}
+
+bool setDoorLock(const nlohmann::json& action, DoorManager* doors, std::string* error) {
+    auto fail = [error](std::string m) { if (error) *error = std::move(m); return false; };
+    const std::string type = action.value("type", std::string());
+    const std::string door = action.value("door", action.value("id", action.value("placed_object_id", std::string())));
+    if (door.empty()) return fail(type + ": needs \"door\" (the game.json door id)");
+    if (!doors) return fail(type + " '" + door + "': this game has no doors");
+    const bool lock = type != "unlock_door";
+    bool ok = false;
+    if (lock && action.contains("key_item_id") && action["key_item_id"].is_string()) {
+        const std::string key = action["key_item_id"].get<std::string>();
+        ok = doors->setLocked(door, true, &key);
+    } else {
+        ok = doors->setLocked(door, lock, nullptr);
+    }
+    if (!ok) return fail(type + ": no door '" + door + "'");
     return true;
 }
 
