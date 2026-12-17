@@ -18,6 +18,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
 #include "core/PerfCapture.h"
+#include "core/GameShell.h"
 #include "core/HostActions.h"
 #include "ui/LootContainerHud.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
@@ -5206,12 +5207,23 @@ void Application::update(float deltaTime) {
                                ? "first_person" : "third_person");
                     if (!cameraCtl_.ready() || cameraCtl_.rigName() != wantRig) {
                         if (cameraCtl_.setRigByName(wantRig)) {
+                            m_configuredGameRig = nullptr;   // a new rig (it may reuse the old one's address)
                             cameraCtl_.rig()->eyeHeight = 0.5f;
                             if (wantRig == "third_person")
                                 cameraCtl_.rig()->distance = camera->getDistanceFromTarget();
                         }
                         if (!cameraCtl_.scheme())
                             cameraCtl_.setSchemeByName("tank");
+                    }
+                    // A new rig gets the game's authored camera tuning (game.json "camera", when its mode is this
+                    // rig) and wall collision against the world -- the same two calls the standalone shell makes, so
+                    // the editor's game view frames like the shipped game.
+                    if (auto* rig = cameraCtl_.rig(); rig && rig != m_configuredGameRig) {
+                        const std::string authoredMode = m_gameCameraDefinition.value("mode", "");
+                        if (!authoredMode.empty() && Core::GameShell::cameraRigMatchesMode(*rig, authoredMode))
+                            Core::GameShell::applyCameraRigDefinition(*rig, m_gameCameraDefinition);
+                        Core::GameShell::wireCameraCollision(*rig, chunkManager);
+                        m_configuredGameRig = rig;
                     }
                     cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
                                       *camera, /*advanceCharacter=*/false);
@@ -7014,8 +7026,8 @@ void Application::updateCombatCamera(float dt) {
     glm::vec3 target = ch->getCameraTrackPosition();
 
     // Third-person orbit rig, pulled back to a tactical distance on entry.
-    if (!cameraCtl_.rig() || cameraCtl_.rigName() != "third_person")
-        cameraCtl_.setRigByName("third_person");
+    if ((!cameraCtl_.rig() || cameraCtl_.rigName() != "third_person") && cameraCtl_.setRigByName("third_person"))
+        m_configuredGameRig = nullptr;   // a new rig: re-tuned and re-wired by the Camera Sync block
     auto* rig = cameraCtl_.rig();
     if (!rig) return;
 
@@ -16648,6 +16660,10 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     // A (re)loaded game starts with no authored camera beat and its world overlays shown.
     releaseAuthoredCamera();
     m_worldOverlaysVisible = true;
+    // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
+    m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
+                                                                                          : nlohmann::json::object();
+    m_configuredGameRig = nullptr;
 
     // game.json "lights": authored scene lights, replaced (never doubled) on every load / reload.
     if (renderCoordinator) {

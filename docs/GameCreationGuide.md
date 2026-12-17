@@ -473,7 +473,12 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
 - Optional rig tuning is data-driven: `distance`, `distanceMin`, `distanceMax`,
   `zoomStep`, `fov`, `eyeHeight`, `orthoScale`, `pitchClampMin`, and
   `pitchClampMax`; the MMO third-person rig also accepts `shoulderOffset`,
-  `adaptiveShoulder`, `shoulderTransitionSpeed`, and `collisionRecoverySpeed`.
+  `adaptiveShoulder`, `shoulderTransitionSpeed`, `collisionRecoverySpeed`,
+  `collision` (default `true`; `false` lets the boom pass through walls) and
+  `collisionPadding` (alias `collisionRadius`, default 0.35 m, 0-2: the gap kept
+  between the camera and the first colliding voxel). The boom collides against
+  the world's 1/8 m voxels (plant matter does not block it) in the editor's game
+  view and in the shipped game alike, so a thin interior wall stops it at its face.
   These values are reapplied
   when a temporary combat/cinematic rig hands control back to the authored
   exploration rig. `fov` is the live vertical perspective angle used by

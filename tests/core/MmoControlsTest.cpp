@@ -453,3 +453,40 @@ TEST(CameraRelativeMove, DStrafesToTheCamerasRightAndWWalksAhead) {
         EXPECT_NEAR(r.y, cr.z, 1e-5f) << "yaw " << yaw;
     }
 }
+
+// Feedback 2026-12-16 (EndarSpire2): in a confined 1/8 m interior the chase camera sat inside the wall. The boom now
+// collides against the world's 1/8 m voxels (GameShell::wireCameraCollision, called by the editor AND the standalone),
+// so a one-voxel-thick wall stops it at the wall's face; game.json can turn collision off and set its padding.
+TEST(MmoControlsTest, TheBoomStopsAtAThinOneEighthMetreWall) {
+    Graphics::MmoRig rig;
+    // One voxel thick: world z in [5.0, 5.125), as 1/8 m cells z == 40.
+    rig.solidAt = [](const glm::ivec3& v) { return v.z == 40 && v.y >= 0 && v.y < 48 && v.x >= -80 && v.x < 80; };
+    rig.solidCellSize = 0.125f;
+    rig.distance = 8.0f;
+    rig.eyeHeight = 1.0f;
+    Graphics::Camera cam;
+    const glm::vec3 target{0.5f, 0.0f, 7.5f};
+    rig.update(cam, target, 90.0f, 0.0f, kDt);   // looking +z: the boom runs back through the wall
+    EXPECT_NEAR(cam.getPosition().z, 5.125f + rig.collisionPadding, 0.02f) << "stops at the thin wall's face";
+
+    rig.collisionEnabled = false;
+    rig.update(cam, target, 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(cam.getPosition().z, 7.5f - 8.0f, 1e-3f) << "collision off: the full boom";
+}
+
+TEST(MmoControlsTest, GameJsonCameraCollisionKnobs) {
+    Graphics::MmoRig rig;
+    Core::GameShell::applyCameraRigDefinition(rig, nlohmann::json{{"collision", false}, {"collisionRadius", 0.6f}});
+    EXPECT_FALSE(rig.collisionEnabled);
+    EXPECT_FLOAT_EQ(rig.collisionPadding, 0.6f);
+    Core::GameShell::applyCameraRigDefinition(rig, nlohmann::json{{"collision", true}, {"collisionPadding", 9.0f}});
+    EXPECT_TRUE(rig.collisionEnabled);
+    EXPECT_FLOAT_EQ(rig.collisionPadding, 2.0f) << "padding is clamped to 0..2 m";
+
+    // No world: the host's wiring leaves the rig without collision instead of a dangling query.
+    rig.solidAt = [](const glm::ivec3&) { return true; };
+    Core::GameShell::wireCameraCollision(rig, nullptr);
+    EXPECT_FALSE(static_cast<bool>(rig.solidAt));
+    EXPECT_TRUE(Core::GameShell::cameraRigMatchesMode(rig, "third_person"));
+    EXPECT_FALSE(Core::GameShell::cameraRigMatchesMode(rig, "chase"));
+}

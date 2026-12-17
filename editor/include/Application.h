@@ -660,6 +660,9 @@ private:
     // set_world_overlays_visible: hides speech bubbles and interaction prompts for camera beats (not the HUD).
     bool m_worldOverlaysVisible = true;
     void releaseAuthoredCamera();
+    // game.json "camera" (mode + rig knobs) and the rig it was last applied to (see the Camera Sync block).
+    nlohmann::json m_gameCameraDefinition = nlohmann::json::object();
+    const Graphics::CameraRig* m_configuredGameRig = nullptr;
     std::string gameplayRigOverride_;
 
     // Player health & respawn

@@ -356,3 +356,36 @@ TEST(CharacterStageHold, WaitsForTheFloorsCollisionNotJustItsVoxels) {
     EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "stands on the floor once it is solid";
     physics->getVoxelWorld()->unregisterGrid(g.get());
 }
+
+
+// A spawn authored a few cm inside its floor is lifted out by the spawn gate (one 1/3 m step), and the hold then saw no
+// ground "under its feet" and kept the character floating for the full 5 s before it dropped (StageTest Guide,
+// 2026-12-16). Ground a spawn-gate step below counts; a floor a storey down still does not.
+TEST(CharacterStageHold, ReleasesWhenTheFloorIsASpawnGateStepBelow) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    for (int x = 0; x < 32; ++x)
+        for (int z = 0; z < 32; ++z) g->setCube(glm::ivec3(x, 15, z), true);   // floor top at y = 16
+    physics->getVoxelWorld()->registerGrid(g.get());
+
+    auto lifted = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(5.5f, 16.0f + 1.0f / 3.0f, 5.5f));
+    ASSERT_TRUE(lifted->loadModel("resources/animated_characters/humanoid.anim"));
+    lifted->setChunkManager(&cm);
+    lifted->setPosition(glm::vec3(5.5f, 16.0f + 1.0f / 3.0f, 5.5f));
+    lifted->holdUntilGround(5.0f);
+    for (int i = 0; i < 6; ++i) lifted->update(1.0f / 60.0f);
+    EXPECT_FALSE(lifted->isHoldingForGround()) << "held in the air above a floor 1/3 m down";
+
+    auto storey = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(20.5f, 17.25f, 20.5f));
+    ASSERT_TRUE(storey->loadModel("resources/animated_characters/humanoid.anim"));
+    storey->setChunkManager(&cm);
+    storey->setPosition(glm::vec3(20.5f, 17.25f, 20.5f));
+    storey->holdUntilGround(5.0f);
+    for (int i = 0; i < 6; ++i) storey->update(1.0f / 60.0f);
+    EXPECT_TRUE(storey->isHoldingForGround()) << "a floor 1.25 m down is not the floor it was authored on";
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}

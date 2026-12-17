@@ -150,9 +150,11 @@ while either held mouse button still preserves the player's deliberate orbit.
 track point, wheel zoom 0–24 m in 1 m steps (`distanceMin/Max/zoomStep` are rig
 knobs now; the tactical rig keeps 8–34 by 2), a full zoom-in becomes first person
 (WoW does the same), pitch clamped to [-85, 45], and **wall collision**: the boom is
-shortened to the first solid cube between the track point and the camera
-(`solidAt`, wired by `GameShell` from the chunk world on every rig swap) minus a
-0.35 m padding, so the camera never sits inside a wall. An authored signed
+shortened to the first colliding 1/8 m voxel between the track point and the camera
+(`solidAt` + `solidCellSize`, wired by `GameShell::wireCameraCollision` on every rig swap -
+the standalone shell and the editor's game view both call it; plant matter does not block it)
+minus a 0.35 m padding, so the camera never sits inside a wall. game.json `camera.collision`
+(default true) and `camera.collisionPadding` (alias `collisionRadius`) tune it. An authored signed
 `shoulderOffset` moves the full collision ray laterally for true over-the-shoulder
 composition. With `adaptiveShoulder` enabled (the default), the rig uses the
 mirrored shoulder when it has materially more rear clearance and recentres in a

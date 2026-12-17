@@ -122,12 +122,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
         // The ground the body will really stand on: the physics occupancy movement collides against, NOT the voxel
         // store. The store has a structure's cells before its collision is published, and in a large interior that
         // gap was long enough for an NPC to be released, fall through the not-yet-solid floor and land on the slab
-        // below (feedback 2026-12-16, reopened). Ground within 0.25 m under the feet (or 0.1 m into them) counts.
+        // below (feedback 2026-12-16, reopened). Ground within 0.45 m under the feet (or 0.1 m into them) counts: the
+        // spawn gate lifts a spawn authored a few cm inside its floor by one 1/3 m step, and that character must drop
+        // onto the floor, not float out the whole hold. A floor a storey down (>= 1 m) is never taken for it.
         auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
         if (!voxelWorld) return false;
         const glm::vec3 probe(worldPosition.x, worldPosition.y + 0.1f, worldPosition.z);
-        const float groundY = voxelWorld->groundHeight(probe, m_originalHalfWidth, 0.35f);
-        return groundY > worldPosition.y - 0.25f;
+        const float groundY = voxelWorld->groundHeight(probe, m_originalHalfWidth, 0.55f);
+        return groundY > worldPosition.y - 0.45f;
     }
 
     void AnimatedVoxelCharacter::resolveKinematicMovementImpl(float dt) {

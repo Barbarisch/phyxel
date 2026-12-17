@@ -1212,6 +1212,9 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     {"position", {{"x", x}, {"y", y}, {"z", z}}},
                     {"rotation", quarterTurns},
                     {"snap", s.value("snap", true)},
+                    // A reload (or a cold boot over a saved world) finds the copy an earlier load placed: land on it,
+                    // never on top of it (core/voxfound/TemplateSnap.h).
+                    {"reuse_existing", true},
                 };
                 const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
                 if (!resolvedPath.empty()) p["path"] = resolvedPath;
@@ -1546,6 +1549,10 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
                 // the red one, with the bounds reported correctly by the API.
                 if (sub.chunkManager && !animChar->hasChunkManager())
                     animChar->setChunkManager(sub.chunkManager);
+                // The structures this load (re)placed get their collision over the next frames: a reloaded
+                // definition dropped every character through the floor it had just been put back on. Hold until
+                // there is ground (released on the first frame there is; times out into a normal fall).
+                animChar->holdUntilGround();
                 if (hasVisualDef) {
                     // Full rebuild so proportions apply too (recolor alone
                     // silently dropped them).
@@ -1754,6 +1761,8 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             continue;
         }
         result.npcsSpawned++;
+        // Same as the player: hold until the (re)placed floor's collision exists.
+        if (auto* body = npc->getAnimatedCharacter()) body->holdUntilGround();
 
         // Optional party formation slot for follow-mode NPCs:
         // "follow": {"target":"player", "distance":0.75,

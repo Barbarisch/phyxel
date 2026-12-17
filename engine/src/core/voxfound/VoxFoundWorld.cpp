@@ -6,6 +6,7 @@
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/MaterialFaceFlags.h"
 #include "core/voxfound/BootConfig.h"
+#include "core/voxfound/TemplateSnap.h"
 #include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the re-stamp worker reduces occupancy
 #include "core/voxfound/BlastEnergy.h"
 #include <unordered_map>
@@ -1959,21 +1960,12 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     glm::vec3 pos(0.0f);
     if (params.contains("position"))
         pos = {params["position"].value("x", 0.0f), params["position"].value("y", 0.0f), params["position"].value("z", 0.0f)};
-    glm::ivec3 origin(glm::floor(pos * float(kVoxelsPerM)));
-    int groundTop = std::numeric_limits<int>::min();
-    if (params.value("snap", true)) {   // the highest solid voxel under the footprint, searched down from origin + 16 m
-        int minY = std::numeric_limits<int>::max();
-        for (const auto& [p, m] : local) minY = std::min(minY, p.y);
-        std::set<std::pair<int, int>> cols;
-        for (const auto& [p, m] : local) cols.insert({p.x, p.z});
-        for (const auto& [x, z] : cols)
-            for (int y = origin.y + 16 * kVoxelsPerM; y > origin.y - 64 * kVoxelsPerM; --y)
-                if (voxFoundEdit.voxelAt({origin.x + x, y, origin.z + z})) {
-                    groundTop = std::max(groundTop, y);
-                    break;
-                }
-        if (groundTop != std::numeric_limits<int>::min()) origin.y = groundTop + 1 - minY;
-    }
+    // snap: onto the highest solid voxel under the footprint (core/voxfound/TemplateSnap.h). reuse_existing (the
+    // game-definition loader): an earlier copy of this template is the template, not ground to stack on.
+    const Core::VoxFound::TemplateSnapResult snapped = Core::VoxFound::snapTemplateOrigin(
+        local, glm::ivec3(glm::floor(pos * float(kVoxelsPerM))), params.value("snap", true),
+        params.value("reuse_existing", false), [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); }, kVoxelsPerM);
+    const glm::ivec3 origin = snapped.origin;
     std::vector<std::pair<glm::ivec3, uint8_t>> cells;
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
@@ -1997,8 +1989,9 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
                           {"other_lines", csm.otherLines}, {"rescued", csm.rescued}, {"voxels", t.cells}};
     r["template_cells"] = local.size();
     r["origin"] = {origin.x, origin.y, origin.z};
+    r["snapped"] = snapped.snapped;
+    r["reused_existing"] = snapped.reusedExisting;
     r["rotation"] = rot;
-    if (groundTop != std::numeric_limits<int>::min()) r["snap_ground_top"] = groundTop;
     return r;
 }
 

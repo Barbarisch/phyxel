@@ -22,6 +22,7 @@
 #include "graphics/CameraRig.h"
 #include "input/ControlScheme.h"
 #include "core/ChunkManager.h"
+#include "core/voxfound/WorldReads.h"
 #include "core/Inventory.h"
 #include "core/SoundRegistry.h"
 #include "core/PerfCapture.h"
@@ -95,10 +96,36 @@ void GameShell::applyCameraRigDefinition(Graphics::CameraRig& rig,
         mmo->shoulderTransitionSpeed = std::max(0.0f, mmo->shoulderTransitionSpeed);
         number("collisionRecoverySpeed", mmo->collisionRecoverySpeed);
         mmo->collisionRecoverySpeed = std::max(0.0f, mmo->collisionRecoverySpeed);
+        number("collisionRadius", mmo->collisionPadding);    // alias
+        number("collisionPadding", mmo->collisionPadding);
+        mmo->collisionPadding = std::clamp(mmo->collisionPadding, 0.0f, 2.0f);
+        const auto collision = definition.find("collision");
+        if (collision != definition.end() && collision->is_boolean())
+            mmo->collisionEnabled = collision->get<bool>();
         const auto adaptive = definition.find("adaptiveShoulder");
         if (adaptive != definition.end() && adaptive->is_boolean())
             mmo->adaptiveShoulder = adaptive->get<bool>();
     }
+}
+
+bool GameShell::cameraRigMatchesMode(const Graphics::CameraRig& rig, const std::string& mode) {
+    return rigMatchesMode(rig, mode);
+}
+
+void GameShell::wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks) {
+    auto* mmo = dynamic_cast<Graphics::MmoRig*>(&rig);
+    if (!mmo) return;
+    if (!chunks) {
+        mmo->solidAt = nullptr;
+        return;
+    }
+    // The 1/8 m voxels that collide (TreeSystemPlan 3.10: plant matter is not a wall). The reads are looked up per
+    // query, so a world switch never leaves the rig on a dead store.
+    mmo->solidAt = [chunks](const glm::ivec3& v) {
+        const auto* reads = chunks->voxFoundReads();
+        return reads && reads->collidesVoxel(v);
+    };
+    mmo->solidCellSize = 1.0f / 8.0f;
 }
 
 void GameShell::onBeforeEngineShutdown() {
@@ -446,10 +473,7 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         if (!authoredMode.empty() && rigMatchesMode(*rig, authoredMode))
             applyCameraRigDefinition(*rig, resolvedCameraDefinition_);
         onCameraRigResolved(*rig);
-        if (auto* mmo = dynamic_cast<Graphics::MmoRig*>(rig)) {
-            if (auto* cm = engine.getChunkManager())
-                mmo->solidAt = [cm](const glm::ivec3& c) { return cm->collidesAt(c); };   // §3.10: leaves are not walls
-        }
+        wireCameraCollision(*rig, engine.getChunkManager());
         configuredRig_ = rig;
     }
     if (auto* scheme = cameraController_.scheme(); scheme != configuredScheme_) {

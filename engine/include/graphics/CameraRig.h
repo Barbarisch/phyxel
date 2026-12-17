@@ -139,8 +139,15 @@ public:
         pitchClampMin = -85.0f;
         pitchClampMax = 45.0f;
     }
-    /// World occupancy for camera collision (a cube is solid?). Null = no collision.
+    /// World occupancy for camera collision (is this cell solid?). Null = no collision.
     std::function<bool(const glm::ivec3&)> solidAt;
+    /// World units per solidAt cell: 1 = metre cubes, 0.125 = the 1/8 m voxels (GameShell::wireCameraCollision), so a
+    /// thin interior wall stops the boom at its face rather than at the edge of its 1 m block.
+    float solidCellSize = 1.0f;
+    /// game.json camera.collision: false lets the boom pass through geometry. On by default whenever solidAt is wired.
+    bool collisionEnabled = true;
+    /// Distance kept between the camera and the first solid cell (game.json camera.collisionPadding, alias
+    /// collisionRadius).
     float collisionPadding = 0.35f;
     /// Signed camera-right displacement in world units. Zero preserves the
     /// classic centred boom; positive frames over the camera's right shoulder.
@@ -162,10 +169,11 @@ public:
     /// Boom length actually clear of geometry from `from` looking back along `dir`
     /// (unit), at most `wanted`. Pure; exposed for tests.
     float clearBoom(const glm::vec3& from, const glm::vec3& dir, float wanted) const {
-        if (!solidAt || wanted <= 0.0f) return wanted;
-        const Utils::VoxelRayHit h = Utils::marchVoxels(from, dir, wanted, solidAt);
+        if (!solidAt || !collisionEnabled || wanted <= 0.0f) return wanted;
+        const float cell = solidCellSize > 0.0f ? solidCellSize : 1.0f;
+        const Utils::VoxelRayHit h = Utils::marchVoxels(from / cell, dir, wanted / cell, solidAt);
         if (!h.hit) return wanted;
-        return std::max(0.0f, h.t - collisionPadding);
+        return std::max(0.0f, h.t * cell - collisionPadding);
     }
 
     void update(Camera& cam, const glm::vec3& target,
@@ -197,7 +205,7 @@ public:
         };
 
         float selectedShoulder = shoulderOffset;
-        if (adaptiveShoulder && std::abs(shoulderOffset) > 1e-4f && solidAt) {
+        if (adaptiveShoulder && std::abs(shoulderOffset) > 1e-4f && solidAt && collisionEnabled) {
             constexpr float kSwapMargin = 0.25f;
             const float preferredClearance = backClearance(shoulderOffset);
             const float mirroredClearance = backClearance(-shoulderOffset);
