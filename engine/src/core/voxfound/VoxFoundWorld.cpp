@@ -7,6 +7,7 @@
 #include "core/voxfound/MaterialFaceFlags.h"
 #include "core/voxfound/BootConfig.h"
 #include "core/voxfound/TemplateSnap.h"
+#include "core/MaterialVariant.h"
 #include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the re-stamp worker reduces occupancy
 #include "core/voxfound/BlastEnergy.h"
 #include <unordered_map>
@@ -1386,7 +1387,7 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
         voxFoundPreview.faceTex.assign(kFaceTexWords, 0u);
         for (size_t m = 0; m < tex.size() && m < 256; ++m)
             for (int f = 0; f < 6; ++f)
-                voxFoundPreview.faceTex[m * 6 + f] = tex[m][f] | (m ? voxFoundMaterialFlags(area.palette[m]) : 0u);
+                voxFoundPreview.faceTex[m * 6 + f] = tex[m][f] | (m ? voxFoundFaceFlags(area.palette[m], int(f)) : 0u);
         voxFoundPreview.faces = packed;
         voxFoundPreview.chunks.clear();   // one area: drawn at originMetres
         voxFoundEdit.clear();             // F2.16: edits are for region previews
@@ -1437,7 +1438,8 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
     if (name.empty() || name == "air") return 0;
     const auto* md = Core::MaterialRegistry::instance().getMaterial(name);
     if (!md) {
-        if (err) *err = "unknown material " + name;
+        const MaterialVariant v = parseMaterialVariant(name);
+        if (err) *err = !v.error.empty() ? v.error : "unknown material " + (v.isVariant ? v.base + " (in " + name + ")" : name);
         return -1;
     }
     size_t m = 1;
@@ -1452,7 +1454,7 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
         voxFoundLeafTex.resize(voxFoundPalette.size(), 0);
         for (int f = 0; f < 6; ++f) {
             const uint16_t t = Core::MaterialRegistry::instance().getTextureIndex(name, f);
-            voxFoundPreview.faceTex[m * 6 + size_t(f)] = t | voxFoundMaterialFlags(name);
+            voxFoundPreview.faceTex[m * 6 + size_t(f)] = t | voxFoundFaceFlags(name, f);
             if (f == 0) voxFoundLeafTex[m] = t;
         }
         CardSet cards = voxFoundEdit.cards(), see = voxFoundEdit.seeThrough();
@@ -4688,6 +4690,12 @@ uint32_t voxFoundMaterialFlags(const std::string& name) {
             (md->isMirror ? (1u << 10) : 0u)) << 16;
 }
 
+uint32_t voxFoundFaceFlags(const std::string& name, int face) {
+    const MaterialVariant v = parseMaterialVariant(name);
+    const bool hidden = v.error.empty() && face >= 0 && face < 6 && (v.hiddenFaces >> face) & 1u;
+    return voxFoundMaterialFlags(name) | (hidden ? kVoxFoundHiddenFaceBit : 0u);
+}
+
 VoxFoundWorld::CubeContent VoxFoundWorld::cubeContent(const glm::ivec3& cube) const {
     CubeContent c;
     std::array<size_t, 256> count{};
@@ -5537,7 +5545,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     for (size_t m = 1; m < palette.size() && m < 256; ++m)
         for (int f = 0; f < 6; ++f) {
             const uint16_t t = Core::MaterialRegistry::instance().getTextureIndex(palette[m], f);
-            voxFoundPreview.faceTex[m * 6 + f] = t | voxFoundMaterialFlags(palette[m]);
+            voxFoundPreview.faceTex[m * 6 + f] = t | voxFoundFaceFlags(palette[m], int(f));
             if (f == 0) leafTex[m] = t;
         }
     voxFoundPalette = palette;   // F2.16: edits look materials up here (and may append)

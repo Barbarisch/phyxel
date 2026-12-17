@@ -398,7 +398,7 @@
     },
     "voxfound_body.vert": {
       "built": true,
-      "sources": "fbfe6d7f69ae44dd2a5f62abeb7e0f5f3fd576d3c2a9ca10fd1ca7f421050c1c",
+      "sources": "10b029b22750581e247435e3badf9337112d477c2c4248759122369cbc752c4e",
       "spv_present": true
     },
     "voxfound_body_shadow.vert": {
@@ -413,12 +413,12 @@
     },
     "voxfound_face.vert": {
       "built": true,
-      "sources": "59d8dcab3f621e7613aa25b83796f41183379d2a5395f30943799ccd4d9fd8dc",
+      "sources": "d80d6ce94409f2d7460f2923f3ad6e548031c8372252d64cf9e23074f3b36169",
       "spv_present": true
     },
     "voxfound_face_mdi.vert": {
       "built": true,
-      "sources": "6e00a7e958e0bdef69e6a016d40f0641c28a4aa89a52720751d773159c04fdef",
+      "sources": "f1b6d892da5cf2658426b87808f254fa6e5e18ddb9964366bfac04c012bf67e5",
       "spv_present": true
     },
     "voxfound_face_shadow.vert": {

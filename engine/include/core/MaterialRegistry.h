@@ -173,6 +173,9 @@ public:
     /// Get full material definition by ID. Returns nullptr if out of range.
     const MaterialDef* getMaterial(int materialID) const;
 
+    /// core/MaterialVariant.h: the base material of a valid "<base>#<modifiers>" name, else nullptr.
+    const MaterialDef* variantBase(const std::string& name) const;
+
     /// Get the placeholder fallback texture index (placeholder bottom face)
     uint16_t getPlaceholderIndex() const { return placeholderIndex_; }
 

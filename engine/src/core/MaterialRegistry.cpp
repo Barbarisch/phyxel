@@ -1,3 +1,4 @@
+#include "core/MaterialVariant.h"
 #include "core/MaterialRegistry.h"
 #include "utils/Logger.h"
 #include <nlohmann/json.hpp>
@@ -339,6 +340,7 @@ void MaterialRegistry::rebuildLookupCache() {
 int MaterialRegistry::getMaterialID(const std::string& name) const {
     auto it = nameToID_.find(name);
     if (it != nameToID_.end()) return it->second;
+    if (const MaterialDef* base = variantBase(name)) return base->materialID;   // core/MaterialVariant.h
     return defaultMaterialID_; // Fallback to Default, matching old behavior
 }
 
@@ -357,8 +359,18 @@ uint16_t MaterialRegistry::getTextureIndex(int materialID, int faceID) const {
 
 const MaterialDef* MaterialRegistry::getMaterial(const std::string& name) const {
     auto it = nameToID_.find(name);
-    if (it == nameToID_.end()) return nullptr;
+    if (it == nameToID_.end()) return variantBase(name);
     return &materials_[it->second];
+}
+
+// core/MaterialVariant.h: "<base>#<modifiers>" is its base material. Pure lookup (no registration), so it is safe on
+// the streaming workers that resolve saved palettes. A malformed variant is unknown (nullptr).
+const MaterialDef* MaterialRegistry::variantBase(const std::string& name) const {
+    if (name.find('#') == std::string::npos) return nullptr;
+    const MaterialVariant v = parseMaterialVariant(name);
+    if (!v.error.empty()) return nullptr;
+    auto it = nameToID_.find(v.base);
+    return it == nameToID_.end() ? nullptr : &materials_[it->second];
 }
 
 const MaterialDef* MaterialRegistry::getMaterial(int materialID) const {
@@ -376,13 +388,13 @@ std::vector<std::string> MaterialRegistry::getAllMaterialNames() const {
 }
 
 bool MaterialRegistry::hasMaterial(const std::string& name) const {
-    return nameToID_.find(name) != nameToID_.end();
+    return nameToID_.find(name) != nameToID_.end() || variantBase(name) != nullptr;
 }
 
 // ---- Runtime Mutation ----
 
 int MaterialRegistry::addMaterial(const MaterialDef& def) {
-    if (def.name.empty() || hasMaterial(def.name)) {
+    if (def.name.empty() || hasMaterial(def.name) || def.name.find('#') != std::string::npos) {
         LOG_WARN_FMT("MaterialRegistry", "Cannot add material: empty name or already exists: " << def.name);
         return -1;
     }

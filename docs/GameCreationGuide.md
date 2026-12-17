@@ -122,6 +122,23 @@ occupied voxels (e.g. carving windows into an existing wall with Glass).
 ]
 ```
 
+**One-sided and render-only surfaces (material variants).** Any material name in a 1/8 m template (`B ... Stone`) or
+a paint call can carry modifiers: `<material>#hide=<faces>`, `<material>#show=<faces>` (faces: `+x -x +y -y +z -z`,
+comma separated, or `all`) and `<material>#nocollide`, combined with `#` (`Stone#show=+x#nocollide`).
+
+| Variant | What it does | Use |
+|---|---|---|
+| `Stone#show=+x` | its voxels draw only their +X face | an interior wall seen from the room only; from outside it is not a slab |
+| `Stone#hide=-x,+y` | those faces are never drawn | trims the back / top of a one-sided surface |
+| `Stone#hide=all` | nothing drawn, still collides | an invisible collision shell |
+| `Stone#nocollide` | drawn, does not collide (bodies, characters, navigation pass through) | render-only trim |
+
+The variant IS its base material (texture, physics, transparency, emission). Hidden faces still hide their neighbours,
+cast shadows and block light; only the drawn face is dropped, so a one-sided room stays dark and enclosed. A loose
+piece broken off one draws every face. Each distinct variant used in a world takes one of its 256 material-palette
+slots. A malformed modifier is refused with the reason (`unknown face 'up'`). Far LOD levels (distant chunks) are
+not verified one-sided yet. Design: `engine/include/core/MaterialVariant.h`.
+
 Browse the catalog with `search_templates` / `list_templates` (e.g. the tavern set:
 `tavern_bar`, `tavern_table`, `chair_wood`, `stool`, `bench_wood`, `barrel`, `crate_wood`,
 `fireplace`, `candle_holder`, `lantern`, `torch_wall`).

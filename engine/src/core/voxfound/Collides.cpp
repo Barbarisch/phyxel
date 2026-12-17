@@ -1,3 +1,4 @@
+#include "core/MaterialVariant.h"
 #include "core/voxfound/Collides.h"
 
 #include <algorithm>
@@ -19,7 +20,8 @@ std::vector<uint8_t> collidesTable(const std::vector<std::string>& palette) {
     auto& reg = MaterialRegistry::instance();
     for (size_t i = 1; i < palette.size(); ++i) {
         const MaterialDef* md = palette[i].empty() ? nullptr : reg.getMaterial(palette[i]);
-        t[i] = (md && md->passable()) ? 0 : 1;   // unknown names collide (the safe answer)
+        const bool renderOnly = md && parseMaterialVariant(palette[i]).noCollide;   // core/MaterialVariant.h
+        t[i] = (md && (md->passable() || renderOnly)) ? 0 : 1;   // unknown names collide (the safe answer)
     }
     return t;
 }
