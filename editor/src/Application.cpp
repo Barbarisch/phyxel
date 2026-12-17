@@ -15625,6 +15625,11 @@ void Application::registerWaterCommands() {
 // the returned work units on MainThreadJobs (one per frame, [no-frozen-engine]) and to
 // supply the undo hook. Pass {"async": false} to run every unit inline.
 Core::SettlementBuildService::Deps Application::makeSettlementBuildDeps() {
+    // merge with main (75bddc8d defers the global template library until project content needs it): a settlement /
+    // structure build is such content - its buildings ask for fixture templates (bed_single, table_wood, ...), and with
+    // the library unloaded every lot was refused for 14 unsatisfied asset requests (scratch pin3/run.txt, the lab hamlet
+    // and village, 2026-12-17). Every settlement build takes its deps here, so the library loads on the first one.
+    ensureTemplateLibraryLoaded();
     Core::SettlementBuildService::Deps deps;
     deps.chunkManager  = chunkManager;
     deps.placedObjects = placedObjectManager ? &*placedObjectManager : nullptr;
