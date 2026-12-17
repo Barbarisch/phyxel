@@ -20172,7 +20172,8 @@ void Application::processAPICommands() {
                             nlohmann::json entry = {
                                 {"name", n},
                                 {"position", {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}}},
-                                {"interactionRadius", npc->getInteractionRadius()}
+                                {"interactionRadius", npc->getInteractionRadius()},
+                                {"interactable", npc->isInteractable()}
                             };
                             if (npc->getBehavior()) {
                                 entry["behavior"] = npc->getBehavior()->getBehaviorName();

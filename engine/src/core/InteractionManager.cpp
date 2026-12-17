@@ -128,7 +128,7 @@ void InteractionManager::update(float dt, const glm::vec3& playerPos,
         }
         for (const auto& [id, entity] : m_registry->getEntitiesByType("npc")) {
             auto* npc = dynamic_cast<Scene::NPCEntity*>(entity);
-            if (!npc) continue;
+            if (!npc || !npc->isInteractable()) continue;
             if (auto* health = npc->getHealthComponent(); health && !health->isAlive()) continue;
             const float radius = npc->getInteractionRadius() > 0.0f
                 ? npc->getInteractionRadius() : defaultRadius;

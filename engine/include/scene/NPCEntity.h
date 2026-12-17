@@ -85,6 +85,10 @@ public:
     // Interaction
     float getInteractionRadius() const { return m_interactionRadius; }
     void setInteractionRadius(float radius) { m_interactionRadius = radius; }
+    /// game.json "interactable": false -- hostile encounter actors and cinematic extras: never an interaction target
+    /// (no "[E] Talk to" prompt, E does nothing for it). Default true.
+    void setInteractable(bool interactable) { m_interactable = interactable; }
+    bool isInteractable() const { return m_interactable; }
 
     // Context wiring (set by NPCManager after construction)
     void setContext(Core::EntityRegistry* registry, Graphics::LightManager* lightManager,
@@ -182,6 +186,7 @@ public:
 private:
     std::string m_monsterId;
     bool        m_hostile = false;
+    bool        m_interactable = true;
     std::string m_name;
     std::unique_ptr<AnimatedVoxelCharacter> m_character;
     std::unique_ptr<NPCBehavior> m_behavior;

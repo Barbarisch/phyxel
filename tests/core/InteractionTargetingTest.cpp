@@ -107,3 +107,23 @@ TEST(InteractionTargetingTest, ExplicitCycleLocksTargetUntilClearedOrInvalid) {
     rig.interactions.update(1.0f / 60.0f, player, glm::vec3(1.0f, 0.0f, 0.0f));
     EXPECT_EQ(rig.interactions.getSelectedTargetType(), "door_handle");
 }
+
+// Feedback 2026-12-16 (EndarSpire2): a hostile encounter actor with no dialogue still showed "[E] Talk to Republic
+// Soldier One". An NPC authored "interactable": false never becomes a candidate (no prompt, E does nothing for it),
+// while an interactable one beside it still does.
+TEST(InteractionTargetingTest, NonInteractableNpcIsNeverATarget) {
+    TargetingRig rig;
+    rig.interactions.setOcclusionTest([](const glm::vec3&, const glm::vec3& target) {
+        return target.x > 12.0f;  // hide the door so only the companion could be chosen
+    });
+    rig.companion.setInteractable(false);
+    rig.interactions.update(1.0f / 60.0f, glm::vec3(11.0f, 1.35f, 10.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_TRUE(rig.interactions.getSelectedTargetId().empty()) << rig.interactions.getSelectedTargetId();
+    EXPECT_FALSE(rig.interactions.shouldShowPrompt());
+    rig.interactions.tryInteract(nullptr);
+    EXPECT_EQ(rig.npcInteractions, 0);
+
+    rig.companion.setInteractable(true);
+    rig.interactions.update(1.0f / 60.0f, glm::vec3(11.0f, 1.35f, 10.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    EXPECT_EQ(rig.interactions.getSelectedTargetId(), "npc_companion");
+}

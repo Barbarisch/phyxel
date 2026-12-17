@@ -1787,6 +1787,13 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
         if (!faction.empty()) npc->setFaction(faction);
         // "hostile": true — fights the player on sight / when engaged (G-137).
         if (npcDef.value("hostile", false)) npc->setHostile(true);
+        // "interactable": false -- never an interaction target (encounter actors, cinematic extras).
+        if (npcDef.contains("interactable")) {
+            if (npcDef["interactable"].is_boolean())
+                npc->setInteractable(npcDef["interactable"].get<bool>());
+            else
+                LOG_WARN("GameDefinitionLoader", "NPC '{}': 'interactable' must be true or false", npc->getName());
+        }
         // "torch": "night" | "dark" | "always" | "never" (NpcTorchPolicy). Unset = the game
         // default for townsfolk, "never" for hostiles. An unknown value is refused loudly.
         if (npcDef.contains("torch")) {
