@@ -843,3 +843,63 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
     shells 98.52-100 %), not run in the editor; default resident region (32 chunks) too small - proposal: site span
     + 2 per axis (village 84 chunks, town 126; boot 3.63 GB at 32 vs 3.77 GB at 120, ~4x faces). Not changed.
   MY OWN READING of ed2/rehearsal_ed_r5_town_above.png and _lot20.png is in the report to the owner.
+
+================================================================================================================
+2026-12-17 - STAGE 1: origin/main (111 commits) MERGED INTO THE PORT - HAMLETS AND VILLAGES ON THE 1/8 m WORLD
+================================================================================================================
+  Branch rehearsal/worldforge-v2-on-main, local, NOT pushed, NOT merged to main. Owner scope: "hamlets and villages
+  on the 1/8 m voxel world"; towns and larger are a later stage.
+  COMMITS SINCE 4dd28e14 (oldest first):
+    1951be5c merge: origin/main (111 commits: water rethink + eighth-metre integration, MCP interface v2,
+             matsimb-lab fold-in, evidence prune, tree unification) - 37 hunks over 25 files, both sides kept
+    6ab329a0 merge fixup: the port's code meets main's flora rules (isTreeMatter, the edit-layer codec pair)
+    792bbbe5 test(far terrain): the pre-filter test's "version 1" arm - a bare generator plants nothing on main
+    d2a77258 test(live-site rig): the rig loads resources/materials.json, as the editor does
+    6119bd5a fix(settlement terrace): a tree on already-graded ground no longer raises it
+    db8c006a fix(settlement): restore the 1/8 m ground under flora at a site
+    33fd4a31 fix(worldgen): terraces and way benches set the 1/8 m ground too (bedHeight = Y + 0.5)
+    a16c1f13 fix(editor): a settlement build loads the deferred template library (main's 75bddc8d)
+    ae38f481 test(lab hamlet): re-pin the four sums to a fresh editor reading on the merged code
+    b29f5add chore: strip the rehearsal diagnostics; three switches kept as named test hooks
+             (PHYXEL_TEST_NAV_SEAT_FROM_TOP, PHYXEL_TEST_RIG_BLANK_WORLD, PHYXEL_TEST_OVERLAP_BY_BOX)
+    (this commit) docs: the stage-1 record + docs/WorldForge.md API rows for /lazy and /voxel_sum
+  RED, THEN GREEN (Release, from the repo root):
+    civ village (TheFirstVillageBuildsFromItsMapWithEveryDoorMeasured), gate = walkable/blocked:
+      merged code 32/6, 15 spur risers, 4 lots differ -> material table loaded 33/1, 5 risers, 3 lots ->
+      + terrace fix 34/1, 2 lots -> CONTROL (restore with the old terrace) 32/2, 3 lots -> all three 34/0, PASSED.
+      After the strip: PASSED, 34/0, residents' graph 11 lots 0/0.
+    lab hamlet (TheLabRigWithFloraIsTheEditorsWorldBeforeAndAfterABuild): failed on its 4 pinned sums only; bare
+      rig (PHYXEL_TEST_RIG_BLANK_WORLD=1) 2e0cf312771ccb86 / 97,620,169 = the pre-merge census byte for byte, so the
+      move is main's tree unification. Re-pinned to the editor: PASSED, and again after the strip.
+    FarTerrainMesherTest: (a) red 786 mismatches at step 2 / 113 at step 4 (main's WaterCore 65.3 clamps the near
+      rings under the 1/8 m ground, the terraces were cube-only) -> 33fd4a31 -> 15/15; (b) red by a deliberately
+      wrong filter (711 vs 725, 535 vs 553) -> green. 15/15 again after the strip.
+    Rest of the suite (sharded + batches, 5,017 ran): failing after the fixes - 5 of the census (RoadFieldSeam
+      Mountains, VoxFoundBridge8 piers, Earthwork hairpin, RiverGeometry channel sections, CharacterStanding
+      barrow; F55c passed), FloraForge parity x2 (main's gitignored p1a_python_stats.json is absent),
+      PlayerTurnControllerTest.AreaSpellHitsMultipleTargetsInRadius (order-dependent, passes alone).
+      The whole suite was NOT rerun in one piece after the last commits (memory).
+  EDITOR READINGS (fresh project copies, Release editor, the lazy realizer, ports above 8150):
+    hamlet, LazyLab_pin4, region [6,4,6] (36/36 chunks): before e2beda40cb6d3295 / 98,184,502 = the rig; BUILT,
+      gate 10/0, 4 buildings; after 3b216aa189eea1e1 / 98,457,958 = the rig. Frame: free camera (-1200,81,-1006),
+      yaw -90, pitch -50.
+    PERSISTENCE: restarted with the lazy realizer OFF (it stayed off, no outcome, nothing started): before any
+      build the box read 3b216aa189eea1e1 / 98,457,958, 36/36, 48 placed objects (23 fixture, 21 item, 4 structure),
+      structure registry 4 / lights 10 read from world.db. THE SAVED SETTLEMENT RELOADS; it is not rebuilt.
+      voxfound_chunk_blobs holds the 3 footprint chunks. "saved_chunks 0" at the explicit save is expected: the
+      build's checkpointWorld (host.saveVoxels) had already written them at completion.
+    village, LazyLab_pin5, region [10,2,6]: before 6906ebfc8b0cd237 / 160,951,167 (40 present / 40 missing); BUILT,
+      gate 32/0, 10 of 10 doors, residents' graph 0/0; after b6c7b3714dc5ecb6 / 162,223,558, same after save.
+      Frame: free camera (-1240,83,258), yaw -90, pitch -55. RESTART LEG NOT DONE: the memory reaper killed the
+      first try; not retried (free memory ~11 GB, under the 12 GB bar).
+  OPEN:
+    - resources/asset_requests.json: the refused pin3 run (before a16c1f13) appended 20 FALSE "open" requests
+      (bed, chair, table, ...) for assets that exist. Left modified and uncommitted for the owner.
+    - The village restart re-read; village canopy above y 64 under a 2-layer region is unmeasured.
+    - Shipped resident region (4x2x4) is too small for a village; the projects set world.voxfound.size.
+    - The restored ground under flora takes the nearest ground voxel's material below it - a choice, ungrounded.
+    - PHYXEL_SETTLEMENT_GROUND_CHECK (M5b-1a diagnostic, pre-rehearsal) is still in SettlementBuildService.
+    - create_project.py: the host's saveWorldRecords stays ungated under --test (merge choice, unsure).
+    - Towns: not in this stage (two taverns refused, lab town stoop riser, lights count).
+  Logs: the agent scratchpad (strip_village.txt, strip_hamlet.txt, strip_farterrain.txt, pin4/persist_run2.txt,
+    pin4/run.txt, pin5/run.txt, village_*.txt, hamlet_*.txt, stage1_shard*.txt, rest_*.txt, build1-21 logs).
