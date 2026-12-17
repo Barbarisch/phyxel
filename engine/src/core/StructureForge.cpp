@@ -353,42 +353,6 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
                 }
                 furnished["fixtures"] = fixtures;
                 furnished["seat_points"] = seatPoints;
-                // REHEARSAL-DIAG BEGIN (temporary, remove): every placed piece, every door passage and every doorway
-                // repair of this building, as half-open boxes in ONE unit - 1/8 m cells, canvas frame and world
-                if (out.value("success", false) && out.contains("origin")) {
-                    const glm::ivec3 o(out["origin"][0].get<int>(), out["origin"][1].get<int>(), out["origin"][2].get<int>());
-                    auto box = [&](const nlohmann::json& lo, const glm::ivec3& ext) {
-                        const glm::ivec3 l(lo[0].get<int>(), lo[1].get<int>(), lo[2].get<int>());
-                        const glm::ivec3 w = o + l, wh = w + ext;
-                        std::ostringstream b;
-                        b << "canvas [" << l.x << "," << l.y << "," << l.z << ")..(" << l.x + ext.x << "," << l.y + ext.y << "," << l.z + ext.z
-                          << ") world eighths [" << w.x << "," << w.y << "," << w.z << ")..(" << wh.x << "," << wh.y << "," << wh.z
-                          << ") = m (" << w.x / 8.0 << "," << w.y / 8.0 << "," << w.z / 8.0 << ")..(" << wh.x / 8.0 << "," << wh.y / 8.0 << "," << wh.z / 8.0 << ")";
-                        return b.str();
-                    };
-                    auto iv = [](const nlohmann::json& j) { return glm::ivec3(j[0].get<int>(), j[1].get<int>(), j[2].get<int>()); };
-                    const std::string tag = ctx.program.typology + " @" + std::to_string(ctx.ox) + "," + std::to_string(ctx.oz);
-                    LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | origin eighths (" << o.x << "," << o.y << "," << o.z
-                                 << "), floor top canvas " << ctx.shell.floorTopMicro << " = world " << (o.y + ctx.shell.floorTopMicro) << " eighths");
-                    for (const auto& d : furnished["rehearsal_diag_doors"])
-                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | DOOR " << d["kind"].get<std::string>() << " along_z="
-                                     << d["along_z"].get<bool>() << " clear " << box(d["lo"], iv(d["hi"]) - iv(d["lo"]))
-                                     << " ; the passage tested = this widened 10 eighths each way along the wall normal, 15 up");
-                    for (const auto& pc : furnished["pieces"])
-                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | PIECE " << pc["type"].get<std::string>() << " room '"
-                                     << pc["room"].get<std::string>() << "' rot " << pc["rotation"].get<int>() << " voxels " << pc["voxels"].get<size_t>()
-                                     << " " << box(pc["cell"], iv(pc["ext"])));
-                    for (const auto& rp : furnished["doorway_blockers_removed"])
-                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | DOORWAY REPAIR " << rp["action"].get<std::string>() << " "
-                                     << rp["type"].get<std::string>() << " room '" << rp["room"].get<std::string>() << "' cubes " << rp["cubes"].get<int>()
-                                     << " WAS " << box(rp["from_cell"], iv(rp["ext"])) << " NOW "
-                                     << (rp["action"].get<std::string>() == "removed" ? std::string("(removed)") : box(rp["to_cell"], iv(rp["ext"]))));
-                    for (const auto& b : furnished["builtins"])
-                        LOG_INFO_FMT("StructureForge", "REHEARSAL-DIAG furnish " << tag << " | BUILT-IN " << b["type"].get<std::string>() << " room '"
-                                     << b["room"].get<std::string>() << "' cube (" << b["cube"][0].get<int>() << "," << b["cube"][1].get<int>()
-                                     << ") (footprint cubes; the shell built it)");
-                }
-                // REHEARSAL-DIAG END
                 out["furnish_grid8"] = furnished;
             }
             // REHEARSAL (run R2: "0 front doors of 4 built"): the skipped place stage is what reported a building's
@@ -701,19 +665,6 @@ nlohmann::json StructureForge::furnishCanvasGrid8(Context& ctx) {
                                     {"rotation", s.rotation}, {"template", s.type}});
         }
     }
-    // REHEARSAL-DIAG (temporary): every door passage's carved clear box (canvas frame, eighths, half-open) for the log
-    nlohmann::json diagDoors = nlohmann::json::array();
-    for (const auto& o : plan.openings) {
-        if (o.kind == "window") continue;
-        glm::ivec3 lo(INT_MAX), hi(INT_MIN);
-        for (const auto& tb : o.reveal) {
-            if (tb.role != "clear") continue;
-            lo = glm::min(lo, glm::ivec3(tb.x, tb.y, tb.z));
-            hi = glm::max(hi, glm::ivec3(tb.x + tb.w, tb.y + tb.h, tb.z + tb.d));
-        }
-        if (lo.x > hi.x) continue;
-        diagDoors.push_back({{"kind", o.kind}, {"along_z", o.alongZ}, {"lo", {lo.x, lo.y, lo.z}}, {"hi", {hi.x, hi.y, hi.z}}});
-    }
     // F7.21f: place_signage (#47) on the 1/8 m shell, in the CANVAS frame (footprint at 0, the world placement is the
     // sink's): planSignMount keeps its 1/9 m units (m9 = cell8 x 9 / 8) and probes the CANVAS (eaves, roofs, jetties);
     // the bracket's 1/9 m cells become the 1/8 m voxels holding their centres (Metal, empty cells only); the painted
@@ -788,7 +739,6 @@ nlohmann::json StructureForge::furnishCanvasGrid8(Context& ctx) {
     return {{"pieces", pieces}, {"count", pieces.size()}, {"voxels", voxels}, {"refused_cells", refusedCells},
             {"no_grid8_template", noTemplate}, {"unplaced", unplacedJ}, {"builtins", builtins}, {"emitters", emitters},
             {"surfaces", surfaces}, {"sign", sign}, {"doorway_blockers_removed", doorwayRepairs},
-            {"rehearsal_diag_doors", diagDoors},   // REHEARSAL-DIAG (temporary)
             {"not_in_this_stage", {"nav"}}};
 }
 

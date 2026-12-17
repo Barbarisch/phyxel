@@ -145,9 +145,6 @@ public:
         /// in-memory one); a host with a commanded build of its own hands BOTH the same store
         std::function<std::string()> loadLedger;
         std::function<void(const std::string&)> saveLedger;
-        /// REHEARSAL-DIAG: asked once when a site is about to start; true = that site's build runs WHOLE and one route
-        /// is then marked blocked, so the gate refuses it (the test's own device, for a live refusal). Null = never.
-        std::function<bool()> debugRefuseNext;
     };
     explicit WorldForgeLazyRealizer(Deps deps) : m_deps(std::move(deps)) {}
     /// the audit of M6 (pm_chain675.txt): a realizer destroyed while its job runs cancels the job, undoes the site as

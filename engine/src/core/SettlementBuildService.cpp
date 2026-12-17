@@ -2553,26 +2553,6 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 ap = applyPavingPlan(chunkManager, pave, groundMicro, groundTopAt, fl9, emitMicro,
                                      pavedCols, *sharedRoadBand, *sharedStamp, tierStreetMat, sharedSides.get(),
                                      /*buildingBlind=*/true, oy);   // laid after the buildings: no eave read as ground
-            {   // REHEARSAL-DIAG (the village, run 0: the longhouse's door column, planned cut to 895, read SnowGrass to 900
-                // at the gate). After the apply, from the world: every planned spur column whose top solid micro row
-                // (read down from its surface + one walker height) is NOT its planned surface, by what stands there.
-                int notAt = 0, over = 0, underS = 0, worstOver = 0, shown = 0;
-                std::string list;
-                for (const auto& c : pave.columns) {
-                    const int t = groundTopMicroBelow(chunkManager, c.x, c.z, c.surface + kAgentHeightMicro, spurScanFloor);
-                    if (t == c.surface) continue;
-                    ++notAt;
-                    if (t > c.surface) { ++over; worstOver = std::max(worstOver, t - c.surface); } else ++underS;
-                    if (shown < 12 && t != INT_MIN) {
-                        ++shown;
-                        const std::string m = chunkManager->voxFoundMaterialAt(glm::ivec3(voxelUnderMicroCentre(c.x), voxelUnderMicroCentre(t), voxelUnderMicroCentre(c.z)));
-                        list += " (" + std::to_string(c.x) + "," + std::to_string(c.z) + ") planned " + std::to_string(c.surface) + (c.cut ? " cut" : "") + " stands " + std::to_string(t) + " " + m + ";";
-                    }
-                }
-                (*pathsJsonP)["spur_columns_not_at_their_surface"] = notAt;
-                LOG_INFO_FMT("Settlement", "REHEARSAL-DIAG door spurs read back: of " << pave.columns.size() << " planned columns " << notAt << " do not stand at their planned surface ("
-                             << over << " over it, worst " << worstOver << " micro; " << underS << " under it or empty):" << list);
-            }
             LOG_INFO_FMT("Settlement", "door spurs: " << pave.spursPlanned << " planned from "
                          << doors.size() << " realized doors, " << pave.spursFailed << " too steep, "
                          << ap.placedMicros << " micros over " << pave.columns.size() << " columns, "
@@ -4008,11 +3988,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                  navDoors, navHub, navHubSet, navSite = glm::ivec4(ox, oz, W, D), navGateBlocks = p.value("nav_gate", true),
                  // tests (the 35th audit's A/B): {"nav_seat_from_threshold": false} seats a lot's asked cell from the top of
                  // its column again - the rule before the door's threshold was the hint (the red). Never set by a caller.
-                 // REHEARSAL-DIAG (temporary): the environment PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP=1 does the same for a build
-                 // that takes no parameters from a caller (the editor's lazy realizer) - the A/B in the EDITOR, where the
-                 // refusal was measured; the headless rig does not show it (its column top over the tavern's roof reads the
-                 // ground: with the switch off the rig's village still passes 32 / 0).
-                 navSeatFromThreshold = p.value("nav_seat_from_threshold", true) && !([] { const char* e = std::getenv("PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP"); return e && std::string(e) == "1"; }())]() {
+                 // TEST HOOK PHYXEL_TEST_NAV_SEAT_FROM_TOP=1 (was PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP): the same red arm for a
+                 // build that takes no parameters from a caller (the editor's lazy realizer). The headless rig does not
+                 // reproduce the refusal (DISABLED_TheLabVillagesTavernIsAskedAtItsDoorsThresholdNotOnItsRoof), so the
+                 // editor A/B is the only red of the door-threshold fix; read once per build, never set in a shipped run.
+                 navSeatFromThreshold = p.value("nav_seat_from_threshold", true) && !([] { const char* e = std::getenv("PHYXEL_TEST_NAV_SEAT_FROM_TOP"); return e && std::string(e) == "1"; }())]() {
             if (!chunkManager) return;
             const std::function<bool(int, int, int)> occ = [chunkManager](int x, int y, int z) {
                 return chunkManager->walkOccupiedMicro(glm::ivec3(x, y, z));
@@ -4056,7 +4036,6 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 return colTop != INT_MIN ? colTop + 1 : cellTopFace;
             };
             nlohmann::json routesJ = nlohmann::json::array();
-            std::vector<std::string> rehearsalDiagLines; bool rehearsalDiagAnyBlocked = false;   // REHEARSAL-DIAG (temporary)
             int walkable = 0, blocked = 0, skipped = 0;
             for (const auto& fd : *sharedFrontDoors) {
                 if (fd.thresholdMicro < 0) { ++skipped; continue; }
@@ -4193,122 +4172,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     }
                     routesJ.push_back(j);
                 }
-                // REHEARSAL-DIAG BEGIN (temporary, remove): the occupancy round this door as the probe reads it (1/9 cells)
-                {
-                    const bool sdBlocked = !rep.routes.empty() && !rep.routes[0].walkable;
-                    if (sdBlocked) rehearsalDiagAnyBlocked = true;
-                    auto& DL = rehearsalDiagLines;
-                    const std::string T = std::string(sdBlocked ? "BLOCKED " : "PASS ") + tag + " | ";
-                    auto vox8 = [](int m) { return voxelUnderMicroCentre(m); };   // (MicroVoxelRelation.h)
-                    auto matAt = [&](int x, int y, int z) { return chunkManager->voxFoundMaterialAt(glm::ivec3(vox8(x), vox8(y), vox8(z))); };
-                    const int yLo = std::min(in.from.y, in.to.y) - 6, yHi = std::max(in.from.y, in.to.y) + 22;
-                    const glm::ivec2 nrm = da.normal, tan(std::abs(da.normal.y), std::abs(da.normal.x));
-                    const glm::ivec2 dc(da.wall.x * 9 + 4, da.wall.y * 9 + 4);          // the door wall cube's centre column
-                    const glm::ivec2 oc(da.outside.x * 9 + 4, da.outside.y * 9 + 4);    // the cell outside it
-                    {
-                        std::ostringstream h;
-                        h << T << "door wall cube (" << da.wall.x << "," << da.wall.y << ") n(" << nrm.x << "," << nrm.y << ") threshold " << fd.thresholdMicro
-                          << " start(from) (" << in.from.x << "," << in.from.y << "," << in.from.z << ") goal(to) (" << in.to.x << "," << in.to.y << "," << in.to.z
-                          << ") radius " << in.goalRadiusMicro << " height " << in.goalHeightMicro << " | box hw " << box.halfWidthMicro << " h " << box.heightMicro
-                          << " step " << box.maxStepUpMicro << " | goal fits=" << probe.fits(in.to.x, in.to.y, in.to.z) << " sup=" << probe.supported(in.to.x, in.to.y, in.to.z)
-                          << " start fits=" << probe.fits(in.from.x, in.from.y, in.from.z) << " sup=" << probe.supported(in.from.x, in.from.y, in.from.z);
-                        DL.push_back(h.str());
-                    }
-                    auto blockers = [&](const std::string& name, int fx0, int fy0, int fz0) {
-                        std::ostringstream b; int n = 0;
-                        b << T << name << " box at feet (" << fx0 << "," << fy0 << "," << fz0 << ") fits=" << probe.fits(fx0, fy0, fz0) << " sup=" << probe.supported(fx0, fy0, fz0) << " solid:";
-                        const int hw = box.halfWidthMicro;
-                        const int xs[5] = {fx0, fx0 - hw, fx0 + hw, fx0 - hw, fx0 + hw}, zs[5] = {fz0, fz0 - hw, fz0 - hw, fz0 + hw, fz0 + hw};
-                        for (int i = 0; i < 5; ++i)
-                            for (int y = fy0; y < fy0 + box.heightMicro; ++y)
-                                if (occ(xs[i], y, zs[i])) { if (++n <= 9) b << " (" << xs[i] << "," << y << "," << zs[i] << ")" << matAt(xs[i], y, zs[i]); }
-                        b << " [" << n << " solid of " << 5 * box.heightMicro << " sampled]";
-                        DL.push_back(b.str());
-                    };
-                    blockers("goal", in.to.x, in.to.y, in.to.z);
-                    blockers("door-cube-centre@goalY", dc.x, in.to.y, dc.y);
-                    blockers("outside-cell-centre@goalY", oc.x, in.to.y, oc.y);
-                    blockers("outside-cell-centre@startY", oc.x, in.from.y, oc.y);
-                    {   // standing levels along the door's normal through its centre column: k micro from the wall cube's centre, + = outward
-                        std::ostringstream w; w << T << "stand levels (lowest fits+supported feet, minus goal feet " << in.to.y << "; x none) k=-13..40 along n:";
-                        for (int k = -13; k <= 40; ++k) {
-                            const int x = dc.x + nrm.x * k, z = dc.y + nrm.y * k; int s = INT_MIN;
-                            for (int y = yLo; y <= yHi; ++y) if (probe.fits(x, y, z) && probe.supported(x, y, z)) { s = y; break; }
-                            if (s == INT_MIN) w << " x"; else w << " " << (s - in.to.y);
-                        }
-                        DL.push_back(w.str());
-                    }
-                    auto slice = [&](const std::string& name, glm::ivec2 a, glm::ivec2 b, int ext) {
-                        const int n = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y));
-                        std::vector<glm::ivec2> cols;
-                        for (int k = -ext; k <= n + ext; ++k) {
-                            const double t = n > 0 ? double(k) / double(n) : 0.0;
-                            cols.push_back(glm::ivec2(a.x + static_cast<int>(std::lround((b.x - a.x) * t)), a.y + static_cast<int>(std::lround((b.y - a.y) * t))));
-                        }
-                        std::map<char, std::set<std::string>> legend;
-                        std::vector<std::string> rows;
-                        for (int y = yHi; y >= yLo; --y) {
-                            std::string r;
-                            for (const auto& c : cols) {
-                                if (!occ(c.x, y, c.y)) { r += '.'; continue; }
-                                const std::string m = matAt(c.x, y, c.y);
-                                const char ch = m.empty() ? '#' : m[0];
-                                legend[ch].insert(m.empty() ? std::string("(unnamed)") : m);
-                                r += ch;
-                            }
-                            rows.push_back(r);
-                        }
-                        std::ostringstream h;
-                        h << T << "SLICE " << name << ": " << cols.size() << " cols (x,z) first (" << cols.front().x << "," << cols.front().y << ") a=col " << ext << " (" << a.x << "," << a.y
-                          << ") b=col " << (ext + n) << " (" << b.x << "," << b.y << ") last (" << cols.back().x << "," << cols.back().y << "); legend:";
-                        for (const auto& kv : legend) { h << " " << kv.first << "="; bool first = true; for (const auto& s : kv.second) { h << (first ? "" : "/") << s; first = false; } }
-                        DL.push_back(h.str());
-                        for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-                            const int y = yHi - i;
-                            std::ostringstream r;
-                            r << T << name << " y=" << y << (y == in.to.y ? " G" : "  ") << (y == in.from.y ? "S" : " ") << " |" << rows[i] << "|";
-                            DL.push_back(r.str());
-                        }
-                    };
-                    if (sdBlocked) {
-                        const auto& rr0 = rep.routes[0];
-                        slice("pinch", glm::ivec2(rr0.pinchFrom.x, rr0.pinchFrom.z), glm::ivec2(rr0.pinchTo.x, rr0.pinchTo.z), 9);
-                    }
-                    slice("normal", dc - nrm * 13, dc + nrm * 40, 0);
-                    slice("across@wall", dc - tan * 13, dc + tan * 13, 0);
-                    slice("across@out", oc - tan * 13, oc + tan * 13, 0);
-                    slice("across@out+9", oc + nrm * 9 - tan * 13, oc + nrm * 9 + tan * 13, 0);
-                    {   // tall slice along the normal (to see the roof over the door) and plan views at two heights
-                        std::ostringstream h; h << T << "SLICE tall: cols k=-13..40 along n through the door centre, y " << (in.to.y + 70) << " down to " << (in.to.y + 18);
-                        DL.push_back(h.str());
-                        for (int y = in.to.y + 70; y >= in.to.y + 18; --y) {
-                            std::string r;
-                            for (int k = -13; k <= 40; ++k) {
-                                const int x = dc.x + nrm.x * k, z = dc.y + nrm.y * k;
-                                if (!occ(x, y, z)) { r += '.'; continue; }
-                                const std::string m = matAt(x, y, z); r += m.empty() ? '#' : m[0];
-                            }
-                            std::ostringstream o; o << T << "tall y=" << y << " |" << r << "|"; DL.push_back(o.str());
-                        }
-                        for (int dy : {1, 8, 15}) {
-                            std::ostringstream h2; h2 << T << "PLAN at y=" << (in.to.y + dy) << " (goal feet+" << dy << "): cols k=-13..40 along n, rows j=+22..-22 along tangent (" << tan.x << "," << tan.y << ") from door centre (" << dc.x << "," << dc.y << ")";
-                            DL.push_back(h2.str());
-                            for (int j = 22; j >= -22; --j) {
-                                std::string r;
-                                for (int k = -13; k <= 40; ++k) {
-                                    const int x = dc.x + nrm.x * k + tan.x * j, z = dc.y + nrm.y * k + tan.y * j;
-                                    if (!occ(x, in.to.y + dy, z)) { r += '.'; continue; }
-                                    const std::string m = matAt(x, in.to.y + dy, z); r += m.empty() ? '#' : m[0];
-                                }
-                                std::ostringstream o; o << T << "plan+" << dy << " j=" << j << " |" << r << "|"; DL.push_back(o.str());
-                            }
-                        }
-                    }
-                }
-                // REHEARSAL-DIAG END
             }
-            if (rehearsalDiagAnyBlocked)   // REHEARSAL-DIAG (temporary)
-                for (const auto& l : rehearsalDiagLines) LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG " << l);
             // M5d-2a (D62 PROPOSED): the way OUT - one route along the world road through each place the wall stands on it
             int leaveRoutes = 0, leaveBlocked = 0, leaveUnplaced = 0, leaveHopOnly = 0, gateRoutes = 0, gateRoutesBlocked = 0;
             struct OutRoute { glm::ivec2 a, b; bool placed; std::string label; int kind; };   // kind 0 = through a gate, 1 = the road out
@@ -4595,42 +4459,6 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                                     prevIn = ci; prevOut = co;
                                 }
                                 LOG_WARN_FMT("Settlement", "walkability:   " << label << " - along the straight line from the hub, where the graph's answer changes:" << trace);
-                            }
-                            {   // REHEARSAL-DIAG (the village, run 3: the walker's probe WALKS between the asked cell and the hub
-                                // and the graph does not). What the GRAPH holds: the surfaces of the asked cell and its four
-                                // neighbours, each with its four crossings (the neighbour's feet it joins, - = none); and what
-                                // STANDS: the standing offset of every micro column of the 3 x 3 cells against the asked feet.
-                                const int feetA = static_cast<int>(std::lround(a.y * 9.0f));
-                                static const int kGX[5] = {0, 1, -1, 0, 0}, kGZ[5] = {0, 0, 0, 1, -1};
-                                static const int kEX[4] = {1, -1, 0, 0}, kEZ[4] = {0, 0, 1, -1};   // NavSurface::edge order: +x, -x, +z, -z
-                                for (int n = 0; n < 5; ++n) {
-                                    const int gx = cell.x + kGX[n], gz = cell.y + kGZ[n];
-                                    std::string s;
-                                    for (const auto& sf : graph.columnSurfaces(gx, gz)) {
-                                        if (std::abs(sf.floorTopMicro - feetA) > 45) continue;
-                                        s += " [feet " + std::to_string(sf.floorTopMicro) + " headroom " + std::to_string(sf.headroomMicro) + " ->";
-                                        for (int d = 0; d < 4; ++d) {
-                                            const auto& nc = graph.columnSurfaces(gx + kEX[d], gz + kEZ[d]);
-                                            s += (d == 0 ? " +x " : d == 1 ? " -x " : d == 2 ? " +z " : " -z ");
-                                            s += (sf.edge[d] >= 0 && sf.edge[d] < static_cast<int>(nc.size())) ? std::to_string(nc[static_cast<size_t>(sf.edge[d])].floorTopMicro) + "/slack " + std::to_string(sf.slack[d]) : std::string("-");
-                                        }
-                                        s += "]";
-                                    }
-                                    LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG NAV " << label << " | graph cell (" << gx << "," << gz << ")" << (n == 0 ? " ASKED" : "") << ":" << (s.empty() ? " no surface within 45 micro of the asked feet" : s));
-                                }
-                                LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG NAV " << label << " | standing offsets against feet " << feetA << " over the 3 x 3 cells, x " << (cell.x - 1) * kMicroPerCell << ".." << (cell.x + 2) * kMicroPerCell - 1
-                                             << " left to right, z " << (cell.y + 2) * kMicroPerCell - 1 << " down to " << (cell.y - 1) * kMicroPerCell << " (. at the feet, 1-9 above, # more, a-i below, _ more, blank none within 30 under the head):");
-                                for (int mz = (cell.y + 2) * kMicroPerCell - 1; mz >= (cell.y - 1) * kMicroPerCell; --mz) {
-                                    std::string row;
-                                    for (int mx = (cell.x - 1) * kMicroPerCell; mx < (cell.x + 2) * kMicroPerCell; ++mx) {
-                                        int top = INT_MIN;
-                                        for (int my = feetA + kAgentHeightMicro; my > feetA - 30; --my) if (occ(mx, my, mz)) { top = my; break; }
-                                        const int dlt = top == INT_MIN ? INT_MIN : top + 1 - feetA;
-                                        row += dlt == INT_MIN ? ' ' : dlt == 0 ? '.' : (dlt > 0 ? (dlt <= 9 ? static_cast<char>('0' + dlt) : '#') : (dlt >= -9 ? static_cast<char>('a' - 1 - dlt) : '_'));
-                                        if ((mx + 1) % kMicroPerCell == 0) row += '|';
-                                    }
-                                    LOG_WARN_FMT("Settlement", "REHEARSAL-DIAG NAV " << label << " | z " << mz << " " << row << ((mz % kMicroPerCell == 0) ? "  <- cell edge" : ""));
-                                }
                             }
                         }
                         if (navGateBlocks) routesJ.push_back({{"label", label + (in ? ": cannot be left (nav graph)" : ": cannot be reached (nav graph)")}, {"walkable", false}, {"nav_graph", true}});

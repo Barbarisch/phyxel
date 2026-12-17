@@ -691,15 +691,6 @@ void WorldForgeLazyRealizer::update() {
         // included; a plan made through the older seam with the host's own copy makes lights the undo never hears of)
         if (m_deps.planSettlementWith) deps.planSettlement = [with = m_deps.planSettlementWith, settle = deps.settlement](const nlohmann::json& params) { return with(params, settle); };
         else if (m_deps.planSettlement) deps.planSettlement = m_deps.planSettlement;
-        else if (m_deps.debugRefuseNext && m_deps.debugRefuseNext()) {   // REHEARSAL-DIAG: the whole build, then one route marked blocked
-            LOG_WARN_FMT("WorldForge", "[WORLDFORGE] lazy: REHEARSAL-DIAG debug_refuse_next - site " << site.id << " will be built whole and then refused");
-            deps.planSettlement = [settle = deps.settlement](const nlohmann::json& params) {
-                SettlementBuildService::Plan p = SettlementBuildService::plan(params, settle);
-                if (p.ok() && p.walkability)
-                    p.units.push_back({"REHEARSAL-DIAG: one route marked blocked", [w = p.walkability] { if (w->is_object()) (*w)["blocked"] = w->value("blocked", 0) + 1; }});
-                return p;
-            };
-        }
         // O53 (pm_chain681.txt): the save paths skip held chunks, and the orchestrator checkpoints a BUILT site from
         // inside its job - so the hold is released at that moment (the site is built; the hold's work is over)
         if (deps.checkpointWorld)

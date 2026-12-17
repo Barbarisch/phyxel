@@ -84,10 +84,11 @@ inline std::string chr10() { return std::string(1, static_cast<char>(10)); }
 // persists WorldGenerator::makeRecipe()'s result, and makeRecipe() sets these five flags on every NEW world (creekCarve
 // 25.22, carveDrainsBasins 51.12, bakeFloodsTerrain 51.13, levelRivers 51.14, fallingRiverStage 58.5). civRecipe() and
 // cityLabRecipe() both end in it, so every recipe of this file has them. The rig's flora is on by default for the
-// same reason (LiveSiteRig::flora). THE CONTROL: environment REHEARSAL_RIG_BLANK_WORLD=1 gives the world these rigs
-// generated before this change (no flag, no flora unless a test sets it) - a measurement switch, read once.
+// same reason (LiveSiteRig::flora). THE CONTROL (TEST HOOK): environment PHYXEL_TEST_RIG_BLANK_WORLD=1 (was REHEARSAL_RIG_BLANK_WORLD) gives the
+// world these rigs generated before this change (no flag, no flora unless a test sets it) - the red arm of the
+// "rig world == editor world" pins (the bare-rig sums 2e0cf312771ccb86 / 97,620,169), read once.
 bool rigBlankWorld() {
-    static const bool blank = [] { const char* e = std::getenv("REHEARSAL_RIG_BLANK_WORLD"); return e && std::string(e) == "1"; }();
+    static const bool blank = [] { const char* e = std::getenv("PHYXEL_TEST_RIG_BLANK_WORLD"); return e && std::string(e) == "1"; }();
     return blank;
 }
 void asTheEditorsFirstLoad(WorldRecipe& r) {
@@ -244,7 +245,7 @@ struct LiveSiteRig {
     // M5b-1a (O21 a): the rig WITH flora - each generated chunk decorated by the template manager from the same
     // generator (ObjectTemplateManager::decorateChunk, the live worker's decorator). Off for every other arm.
     // REHEARSAL (the 34th audit, claim D): ON by default - the editor's world has its trees. Off only under the
-    // control switch REHEARSAL_RIG_BLANK_WORLD=1 (the world every rig but the lab's generated before).
+    // control switch PHYXEL_TEST_RIG_BLANK_WORLD=1 (the world every rig but the lab's generated before).
     bool flora = !rigBlankWorld();
     std::string era = "medieval";   // M5f-2b: the world's era - set BEFORE setUp (a roman world has its own site rects)
     // O16: a world of its own - set BEFORE setUp. recipeKey names the baked prototype; empty = the civ recipe of `era`.
@@ -632,14 +633,6 @@ nlohmann::json realizeOnce(LiveSiteRig& rig, bool legacyLayout, const nlohmann::
         ++goalChecked;
         if (!bld) {
             std::printf("[ M5a-1 ]   goal box of '%s': no placed structure holds its start (%d,%d)\n", label.c_str(), cx, cz); ++goalWrong;
-            // REHEARSAL-DIAG (the town's general store, 2 wrong): the structure records standing near the start
-            constexpr int kNear = 12;
-            for (const auto& [id2, o2] : rig.placed.getAllObjects())
-                if (o2.category == "structure" && cx >= o2.boundingMin.x - kNear && cx <= o2.boundingMax.x + kNear && cz >= o2.boundingMin.z - kNear && cz <= o2.boundingMax.z + kNear)
-                    std::printf("[ M5a-1 ]     near it: structure %s type %s at (%d,%d,%d) bbox (%d,%d,%d)..(%d,%d,%d)\n", o2.id.c_str(), o2.templateName.c_str(),
-                                static_cast<int>(o2.position.x), static_cast<int>(o2.position.y), static_cast<int>(o2.position.z),
-                                static_cast<int>(o2.boundingMin.x), static_cast<int>(o2.boundingMin.y), static_cast<int>(o2.boundingMin.z),
-                                static_cast<int>(o2.boundingMax.x), static_cast<int>(o2.boundingMax.y), static_cast<int>(o2.boundingMax.z));
             continue;
         }
         const auto& g = r["goal_box"];
@@ -742,21 +735,6 @@ void labObjects(LiveSiteRig& rig, const char* when) {
     for (const auto& kv : byCategory) cats += " " + kv.first + ":" + std::to_string(kv.second);
     std::printf("[ labsum ] %s: placed objects %zu (%s ), registry entries %zu, sink painted %d refused %d, lights %zu\n", when,
                 rig.placed.getAllObjects().size(), cats.c_str(), rig.w.structures.size(), rig.w.canvasPainted, rig.w.canvasRefused, rig.w.lights.size());
-}
-
-// REHEARSAL-DIAG (the census pass): one world column as text - for each cube y in [yLo, yHi] that holds anything, its
-// solid 1/8 m voxels per material name. Prints nothing else; asserts nothing.
-std::string labColumnText(LiveSiteRig& rig, int wx, int wz, int yLo, int yHi) {
-    std::string out;
-    for (int y = yHi; y >= yLo; --y) {
-        const std::map<std::string, int> mc = rig.w.cubeMaterialCounts(glm::ivec3(wx, y, wz));
-        if (mc.empty()) continue;
-        out += " y" + std::to_string(y) + "{";
-        bool first = true;
-        for (const auto& kv : mc) { out += (first ? "" : ",") + kv.first + ":" + std::to_string(kv.second); first = false; }
-        out += "}";
-    }
-    return out.empty() ? std::string(" (empty)") : out;
 }
 
 // PORT(voxfound): the chunk-model fixture of this file, restated on the rig's store.
@@ -5960,10 +5938,6 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
     for (int x = rig.site->pos.x - rig.site->width / 2 - 8; x <= rig.site->pos.x + rig.site->width / 2 + 8; ++x)
         for (int z = rig.site->pos.y - rig.site->depth / 2 - 8; z <= rig.site->pos.y + rig.site->depth / 2 + 8; ++z)
             if (rig.gen->sampleSurface(x, z).riverOrder > 0) channel.push_back({x, z, settlementTopScan(&rig.cm, oy, x, z, /*floraBlind=*/true)});
-    // REHEARSAL-DIAG (the census pass): every channel column's content before the build (top - 3 .. top + 14), printed
-    // beside its content after for a column the scan reads as changed
-    std::map<std::pair<int, int>, std::string> columnBefore;
-    for (const auto& c : channel) columnBefore[{std::get<0>(c), std::get<1>(c)}] = labColumnText(rig, std::get<0>(c), std::get<1>(c), std::get<2>(c) - 3, std::get<2>(c) + 14);
     WorldForgeBuildService::Host host;
     host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
     host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
@@ -6003,17 +5977,6 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         ++changed; if (now > std::get<2>(c)) ++raised;
         if (!fordSet.count({std::get<0>(c), std::get<1>(c)})) ++changedOutsideAFord;
         if (shown++ < 6) std::printf("[ O70 ]   channel column (%d,%d): top %d before the build, %d after\n", std::get<0>(c), std::get<1>(c), std::get<2>(c), now);
-        if (shown <= 6) {   // REHEARSAL-DIAG (the census pass): what the changed column holds, and whose box it stands in
-            const int cx0 = std::get<0>(c), cz0 = std::get<1>(c), before0 = std::get<2>(c);
-            std::printf("[ O70diag ]   (%d,%d) BEFORE:%s\n", cx0, cz0, columnBefore[{cx0, cz0}].c_str());
-            std::printf("[ O70diag ]   (%d,%d) AFTER :%s\n", cx0, cz0, labColumnText(rig, cx0, cz0, before0 - 3, before0 + 14).c_str());
-            std::printf("[ O70diag ]   (%d,%d) reads: flora-blind from the sky %d; raw from the sky %d; flora-blind capped at the old top + 2 (cell %d) %d; generator surfaceY %d\n", cx0, cz0, now,
-                        settlementTopScan(&rig.cm, oy, cx0, cz0, /*floraBlind=*/false), before0 + 2, settlementTopScanBelow(&rig.cm, oy, cx0, cz0, /*floraBlind=*/true, before0 + 2), rig.gen->sampleSurface(cx0, cz0).surfaceY);
-            for (const auto& [oid, o] : rig.placed.getAllObjects())
-                if (cx0 >= o.boundingMin.x && cx0 <= o.boundingMax.x && cz0 >= o.boundingMin.z && cz0 <= o.boundingMax.z)
-                    std::printf("[ O70diag ]   (%d,%d) lies in the x/z box of %s %s (%s) bbox (%d,%d,%d)-(%d,%d,%d)\n", cx0, cz0, o.category.c_str(), oid.c_str(), o.templateName.c_str(),
-                                o.boundingMin.x, o.boundingMin.y, o.boundingMin.z, o.boundingMax.x, o.boundingMax.y, o.boundingMax.z);
-        }
     }
     std::printf("[ O70 ] the lab hamlet built: %s%s%s, %d buildings, gate %s; the terrace unit cut %ld, filled %ld; channel columns in the site + 8: %zu, changed by the build %d (raised %d)\n",
                 status.c_str(), why.empty() ? "" : ": ", why.substr(0, 120).c_str(), buildings, gate.c_str(), cut, fill, channel.size(), changed, raised);
@@ -6477,15 +6440,14 @@ static void labSiteBuiltHeadlessAgainstTheEditor(const LabSiteEditorReading& ed)
     ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
     ASSERT_EQ(rig.site->tier, ed.tier);
     const auto sumOf = [&](const char* when, bool chunks) {
-        nlohmann::json s = WorldForgeRuntimeHost::voxelSum(rig.cm, ed.mn, ed.mx, {{"by_material", true}});
-        std::printf("[ labsite ] site %d %s: sum %s over %lld voxels, chunks present %d missing %d; by_material %s\n", ed.siteId, when, s.value("sum", std::string("?")).c_str(),
-                    s.value("voxels", -1LL), s.value("chunks_present", -1), s.value("chunks_missing", -1), s.contains("by_material") ? s["by_material"].dump().c_str() : "-");
+        nlohmann::json s = WorldForgeRuntimeHost::voxelSum(rig.cm, ed.mn, ed.mx);
+        std::printf("[ labsite ] site %d %s: sum %s over %lld voxels, chunks present %d missing %d\n", ed.siteId, when, s.value("sum", std::string("?")).c_str(),
+                    s.value("voxels", -1LL), s.value("chunks_present", -1), s.value("chunks_missing", -1));
         if (chunks)
             for (int cx = floorDiv32(ed.mn.x); cx <= floorDiv32(ed.mx.x); ++cx) for (int cy = floorDiv32(ed.mn.y); cy <= floorDiv32(ed.mx.y); ++cy) for (int cz = floorDiv32(ed.mn.z); cz <= floorDiv32(ed.mx.z); ++cz) {
-                const nlohmann::json c = WorldForgeRuntimeHost::voxelSum(rig.cm, glm::max(ed.mn, glm::ivec3(cx, cy, cz) * 32), glm::min(ed.mx, glm::ivec3(cx, cy, cz) * 32 + 31), {{"by_material", true}});
+                const nlohmann::json c = WorldForgeRuntimeHost::voxelSum(rig.cm, glm::max(ed.mn, glm::ivec3(cx, cy, cz) * 32), glm::min(ed.mx, glm::ivec3(cx, cy, cz) * 32 + 31));
                 if (c.value("chunks_present", 0) > 0)
-                    std::printf("[ labsite ]   site %d %s chunk (%d,%d,%d): sum %s voxels %lld by_material %s\n", ed.siteId, when, cx, cy, cz, c.value("sum", std::string("?")).c_str(), c.value("voxels", -1LL),
-                                c.contains("by_material") ? c["by_material"].dump().c_str() : "-");
+                    std::printf("[ labsite ]   site %d %s chunk (%d,%d,%d): sum %s voxels %lld\n", ed.siteId, when, cx, cy, cz, c.value("sum", std::string("?")).c_str(), c.value("voxels", -1LL));
             }
         return s;
     };
@@ -6507,20 +6469,6 @@ static void labSiteBuiltHeadlessAgainstTheEditor(const LabSiteEditorReading& ed)
     std::printf("[ labsite ] site %d (%s) headless: ledger status %s; job result %s\n", ed.siteId, ed.tier, status.c_str(), st.is_object() && st.contains("result") ? st["result"].dump().c_str() : "?");
     labObjects(rig, "after the build");
     const nlohmann::json b = sumOf("after the build", true);
-    // REHEARSAL-DIAG: environment REHEARSAL_LABSITE_REQ = a JSON file holding a LIST of voxel_sum bodies ({"min","max",
-    // "by_material"?, "cells"?} - what the editor's /api/worldforge/voxel_sum takes); the replies go to
-    // REHEARSAL_LABSITE_OUT. For laying a headless cell list beside an editor one.
-    if (const char* reqPath = std::getenv("REHEARSAL_LABSITE_REQ")) {
-        std::ifstream in(reqPath);
-        nlohmann::json replies = nlohmann::json::array();
-        if (in.good())
-            for (const auto& q : nlohmann::json::parse(in)) {
-                const glm::ivec3 mn(q["min"][0].get<int>(), q["min"][1].get<int>(), q["min"][2].get<int>()), mx(q["max"][0].get<int>(), q["max"][1].get<int>(), q["max"][2].get<int>());
-                replies.push_back(WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx, q));
-            }
-        if (const char* outPath = std::getenv("REHEARSAL_LABSITE_OUT")) { std::ofstream out(outPath); out << replies.dump(); }
-        std::printf("[ labsite ] %zu diagnostic replies\n", replies.size());
-    }
     EXPECT_EQ(status, ed.status) << "the headless outcome is not the editor's";
     if (status == "built") recordsAreStandingShells(rig, -1, "lab site");
     EXPECT_EQ(b.value("voxels", -1LL), ed.voxels) << "the site built headless is not the editor's";
@@ -6582,7 +6530,7 @@ TEST(SettlementMapLiveSiteTest, TheLabTownIsBuiltWithEveryDoorWalked) {
 // switch off passes too - "gate passed, 32 walkable, 0 blocked" - so the rig does not reproduce what the editor
 // measured (the editor on the same rule: refused, 32 + 1, feet 258 on the roof). The rig's read of that column's top
 // is not the editor's; the cause is not measured. The A/B that shows the fix is the EDITOR's, by the environment
-// switch PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP (scratch ed/out_r7). The assertions below are kept as they were written.
+// switch PHYXEL_TEST_NAV_SEAT_FROM_TOP (named PHYXEL_REHEARSAL_NAV_SEAT_FROM_TOP in scratch ed/out_r7). The assertions below are kept as they were written.
 TEST(SettlementMapLiveSiteTest, DISABLED_TheLabVillagesTavernIsAskedAtItsDoorsThresholdNotOnItsRoof) {
     for (const bool fromThreshold : {false, true}) {
         LiveSiteRig rig;
@@ -6676,65 +6624,4 @@ TEST(SettlementMapLiveSiteTest, TheLabTownsResidentsAreSeatedAtTheirDoorsNotOnRo
     EXPECT_EQ(perched, 0) << "a resident's seat is on a roof or an eave";
     EXPECT_EQ(embedded, 0) << "a resident's seat is inside a solid";
     EXPECT_EQ(noGround, 0);
-}
-// REHEARSAL-DIAG: the settlement MAP of a lab site as planned (nothing built) - every lot and way, world cubes.
-// Environment REHEARSAL_LABSITE = the site id (default 2, the town). Prints; asserts set-up only.
-TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheLabSitesPlannedMap) {
-    const char* e = std::getenv("REHEARSAL_LABSITE");
-    const int siteId = e ? std::atoi(e) : 2;
-    LiveSiteRig rig;
-    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
-    rig.recipeFn = [] { return labHamletRecipe(); };
-    ASSERT_TRUE(rig.setUp(siteId, 24)) << rig.why;
-    SettlementBuildService::Deps deps;
-    deps.chunkManager = &rig.cm; deps.templates = &rig.templates; deps.placedObjects = &rig.placed;
-    rig.sink(deps);
-    const nlohmann::json params = WorldForgeBuildService::settlementParamsFor(*rig.gen->worldForge(), *rig.site);
-    auto plan = SettlementBuildService::plan(params, deps);
-    ASSERT_TRUE(plan.ok()) << plan.error.dump();
-    const int ox = plan.map["origin"].value("x", 0), oz = plan.map["origin"].value("z", 0);
-    std::printf("[ labmap ] site %d params %s\n[ labmap ] origin (%d,%d); keys:", siteId, params.dump().c_str(), ox, oz);
-    for (auto it = plan.map.begin(); it != plan.map.end(); ++it) std::printf(" %s", it.key().c_str());
-    std::printf("\n");
-    for (const auto& l : plan.map.value("lots", nlohmann::json::array())) {
-        nlohmann::json c = l; c.erase("approach");
-        std::printf("[ labmap ] lot %s\n", c.dump().c_str());
-    }
-    for (const auto& w : plan.map.value("ways", nlohmann::json::array())) std::printf("[ labmap ] way %s\n", w.dump().c_str());
-    for (const auto& n : plan.map.value("nodes", nlohmann::json::array())) std::printf("[ labmap ] node %s\n", n.dump().c_str());
-}
-// REHEARSAL-DIAG (the census pass, Part 1: the test world is not the editor's world). The lab world BEFORE any build,
-// read by the editor's own function with its diag keys. Environment: REHEARSAL_DIAG_REQ = a JSON file holding a LIST of
-// requests ({"min", "max", "by_material"?, "cells"?} - the body the editor's /api/worldforge/voxel_sum takes),
-// REHEARSAL_DIAG_OUT = where the list of replies is written, REHEARSAL_DIAG_FLORA = "0" for the rig without flora
-// (default: with). Without a request file: the box per chunk with by_material. Prints / writes; asserts set-up only.
-TEST(SettlementMapLiveSiteTest, DISABLED_DiagTheLabWorldBeforeAnyBuild) {
-    const char* reqPath = std::getenv("REHEARSAL_DIAG_REQ");
-    const char* outPath = std::getenv("REHEARSAL_DIAG_OUT");
-    const char* floraEnv = std::getenv("REHEARSAL_DIAG_FLORA");
-    LiveSiteRig rig;
-    rig.flora = !(floraEnv && std::string(floraEnv) == "0");
-    rig.recipeKey = "lazylab hamlet gates"; rig.worldSeed = 7001u;
-    rig.recipeFn = [] { return labHamletRecipe(); };   // REHEARSAL (census, Part 1): one recipe for every holder of this key, with what the editor's first load adds
-    ASSERT_TRUE(rig.setUp(0, 24)) << rig.why;
-    ASSERT_EQ(rig.gen->worldForge()->planHash(), 9055894318058997290ULL) << "this is not the lab world of the engine runs";
-    nlohmann::json requests = nlohmann::json::array();
-    if (reqPath) { std::ifstream in(reqPath); ASSERT_TRUE(in.good()) << reqPath; requests = nlohmann::json::parse(in); }
-    else {
-        const glm::ivec3 mn(-1244, 11, -1080), mx(-1156, 101, -1000);
-        requests.push_back({{"min", {mn.x, mn.y, mn.z}}, {"max", {mx.x, mx.y, mx.z}}, {"by_material", true}});
-        for (int cx = floorDiv32(mn.x); cx <= floorDiv32(mx.x); ++cx) for (int cy = floorDiv32(mn.y); cy <= floorDiv32(mx.y); ++cy) for (int cz = floorDiv32(mn.z); cz <= floorDiv32(mx.z); ++cz) {
-            const glm::ivec3 lo = glm::max(mn, glm::ivec3(cx, cy, cz) * 32), hi = glm::min(mx, glm::ivec3(cx, cy, cz) * 32 + 31);
-            requests.push_back({{"min", {lo.x, lo.y, lo.z}}, {"max", {hi.x, hi.y, hi.z}}, {"by_material", true}});
-        }
-    }
-    nlohmann::json replies = nlohmann::json::array();
-    for (const auto& q : requests) {
-        const glm::ivec3 mn(q["min"][0].get<int>(), q["min"][1].get<int>(), q["min"][2].get<int>()), mx(q["max"][0].get<int>(), q["max"][1].get<int>(), q["max"][2].get<int>());
-        nlohmann::json a = WorldForgeRuntimeHost::voxelSum(rig.cm, mn, mx, q);
-        std::printf("[ labworld ] flora %s box (%d,%d,%d)-(%d,%d,%d): sum %s voxels %lld by_material %s\n", rig.flora ? "ON" : "off", mn.x, mn.y, mn.z, mx.x, mx.y, mx.z,
-                    a.value("sum", std::string("?")).c_str(), a.value("voxels", -1LL), a.contains("by_material") ? a["by_material"].dump().c_str() : "-");
-        replies.push_back(std::move(a));
-    }
-    if (outPath) { std::ofstream out(outPath); out << replies.dump(); std::printf("[ labworld ] %zu replies written to %s\n", replies.size(), outPath); }
 }
