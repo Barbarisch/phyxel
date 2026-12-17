@@ -143,6 +143,11 @@ public:
                     const KinematicSurface& surface = {},
                     const glm::vec3& worldToLocalShift = glm::vec3(3.4e38f));
 
+    /// Register an object drawn from these FACES as given (no voxels; nothing collides): render-only geometry such as
+    /// decals (core/Decals.h). localMin / localMax bound the faces in object space (culling).
+    std::string addFaces(const std::string& idHint, std::vector<KinematicFaceData> faces,
+                         const glm::mat4& initialTransform, const glm::vec3& localMin, const glm::vec3& localMax);
+
     /// Remove an object and free all resources.
     void remove(const std::string& id);
 

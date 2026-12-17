@@ -1,3 +1,4 @@
+#include "core/Decals.h"
 #include "core/GameDefinitionLoader.h"
 #include <cctype>
 #include <set>
@@ -70,6 +71,7 @@ json GameDefinitionResult::toJson() const {
     j["structures_placed"] = structuresPlaced;
     j["structures_failed"] = structuresFailed;
     j["doors_placed"] = doorsPlaced;
+    j["decals_placed"] = decalsPlaced;
     j["npcs_spawned"] = npcsSpawned;
     j["npcs_skipped_slain"] = npcsSkippedSlain;
     j["locations_registered"] = locationsRegistered;
@@ -470,6 +472,19 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             return {false, bad};
     }
 
+    if (definition.contains("decals")) {
+        if (!definition["decals"].is_array()) return {false, "'decals' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["decals"].size(); ++i) {
+            DecalDef d;
+            std::string why;
+            if (!parseDecal(definition["decals"][i], d, why))
+                return {false, "Decal at index " + std::to_string(i) + ": " + why};
+            if (!ids.insert(d.id).second)
+                return {false, "Decal at index " + std::to_string(i) + ": duplicate id '" + d.id + "'"};
+        }
+    }
+
     if (definition.contains("doors")) {
         if (!definition["doors"].is_array()) return {false, "'doors' must be an array"};
         for (size_t i = 0; i < definition["doors"].size(); ++i) {
@@ -733,6 +748,31 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
         } else {
             loadStructures(definition["structures"], subsystems, result);
             if (!result.error.empty()) return result;
+        }
+    }
+
+    // Render-only decals (core/Decals.h): they need no world, so never deferred. A load replaces every decal an
+    // earlier load of a definition placed (a reload must not leave the old set behind or double it).
+    if (subsystems.kinematicVoxelManager) {
+        const size_t cleared = clearDecals(*subsystems.kinematicVoxelManager);
+        if (cleared) LOG_INFO("GameDefinitionLoader", "Replaced {} decal(s) from an earlier load", cleared);
+    }
+    if (definition.contains("decals")) {
+        if (!subsystems.kinematicVoxelManager) {
+            result.warnings.push_back("'decals' skipped: this host has no kinematic renderer");
+            appendUnique(result.skippedSections, "decals");
+        } else {
+            for (const auto& dj : definition["decals"]) {
+                DecalDef d;
+                std::string why;
+                if (parseDecal(dj, d, why) && addDecal(*subsystems.kinematicVoxelManager, d, why)) {
+                    ++result.decalsPlaced;
+                } else {
+                    result.warnings.push_back("Decal not placed: " + why);
+                    appendUnique(result.skippedSections, "decals");
+                }
+            }
+            LOG_INFO("GameDefinitionLoader", "Decals: placed {} of {}", result.decalsPlaced, definition["decals"].size());
         }
     }
 

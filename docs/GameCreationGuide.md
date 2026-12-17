@@ -675,6 +675,30 @@ half-angles, `enabled: true`. Validation refuses a missing/duplicate id, a missi
 cone (0 < inner ≤ outer < 90) and `"castShadows": false` (there is no per-light shadow opt-out yet).
 Top-level definitions only: per-scene lights in a multi-scene game are not loaded yet.
 
+## Decals (`"decals"`)
+
+Render-only textured quads for scorch marks, dirt, damage and signage: one image across the whole quad (continuous UVs,
+not restarted per metre), no voxels and no collision. They are lit and shadowed like any surface.
+
+```json
+"decals": [
+  {"id": "scorch_1", "material": "Scorch", "position": {"x": 7, "y": 21.375, "z": 4},
+   "normal": {"x": 0, "y": 1, "z": 0}, "size": {"w": 3, "h": 2}, "spin": 0,
+   "uv": {"offset": [0, 0], "scale": [1, 1]}, "tint": "#ffffff", "depthBias": 0.004}
+]
+```
+
+- `material`: any material, project materials included; its +Z face texture is the image. `position` is the centre ON
+  the surface; `depthBias` (metres, default 0.004) lifts it off along `normal` so it does not z-fight.
+- `uv.scale` > 1 repeats the image; `offset` picks the part shown. `spin` turns it about the normal (a wall decal's
+  image is upright at 0; a floor decal's top points to -Z).
+- **Alpha-masked only:** texels whose alpha is under the shared cutout threshold are not drawn (give the PNG an alpha
+  channel); there is no soft alpha blend. One-sided: seen from the normal side.
+- A load or reload of the definition REPLACES every decal (decals added at runtime included). Bad entries fail
+  validation naming the field and index; an unknown material is refused with the reason.
+- Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the
+  editor and standalone `--test` builds alike.
+
 ## Doors (`"doors"`)
 
 A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and

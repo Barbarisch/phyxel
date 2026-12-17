@@ -768,6 +768,19 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="decals",
+            description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). Alpha-MASKED only (texels under the cutout threshold are not drawn). A game.json load/reload replaces every decal.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string", "enum": ["list", "add", "remove"]},
+                    "decal": {"type": "object", "description": "add: the decal entry"},
+                    "id": {"type": "string", "description": "remove: the decal id"}
+                },
+                "required": ["op"]
+            }
+        ),
+        Tool(
             name="list_doors",
             description="List all registered doors with their current state (open/closed, angle, locked, hinge position).",
             inputSchema={
@@ -5305,6 +5318,16 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "list_doors":
         return await api_get("/api/doors")
+
+    elif name == "decals":
+        op = args.get("op", "list")
+        if op == "list":
+            return await api_get("/api/decals")
+        if op == "add":
+            return await api_post("/api/decals/add", args.get("decal", {}))
+        if op == "remove":
+            return await api_post("/api/decals/remove", {"id": args.get("id", "")})
+        return {"success": False, "error": "op must be list, add or remove"}
 
     elif name == "loot_containers":
         action = args.get("action", "list")

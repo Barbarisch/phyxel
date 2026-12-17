@@ -245,6 +245,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.dialogueSystem   = apiDialogueSystem();
     gameApi_.interactionManager = apiInteractionManager();
     gameApi_.doorManager      = apiDoorManager();
+    gameApi_.kinematicVoxelManager = apiKinematicVoxelManager();
     gameApi_.npcHeldItems     = apiNpcHeldItems();
     gameApi_.playerHeldItem   = apiPlayerHeldItem();
     gameApi_.itemEffects      = apiItemEffects();

@@ -1,3 +1,4 @@
+#include "core/Decals.h"
 #include "core/GameApiService.h"
 #include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
@@ -215,6 +216,12 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"count", doors.size()}, {"doors", std::move(doors)}};
     };
     reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
+    for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (same command as the editor)
+        const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
+        reg.on(name, [this, op = std::string(op)](const APICommand& cmd, json& r) {
+            r = decalCommand(kinematicVoxelManager, op, cmd.params);
+        });
+    }
     // The shared EngineAPIServer already owns the editor's
     // POST /api/debug/voxfound_preview route. Standalone test mode implements
     // only its production-safe save action so produce_game can pre-bake the

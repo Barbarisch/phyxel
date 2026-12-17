@@ -19,6 +19,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/NavGraph.h"
 #include "core/PerfCapture.h"
 #include "core/GameShell.h"
+#include "core/Decals.h"
 #include "core/HostActions.h"
 #include "ui/LootContainerHud.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
@@ -7629,6 +7630,7 @@ void Application::autoLoadGameDefinition() {
         subsystems.templateManager  = objectTemplateManager.get();
         subsystems.placedObjectManager = placedObjectManager.get();
         subsystems.doorManager      = doorManager.get();
+        subsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // core/Decals.h
         subsystems.gameEventLog     = gameEventLog.get();
         subsystems.triggerSystem    = triggerSystem.get();
         subsystems.locationRegistry = locationRegistry;
@@ -16828,6 +16830,13 @@ void Application::registerDoorCommands() {
         r = {{"success", true}, {"placed_object_id", poId}};
     });
 
+    for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (shared with the standalone host)
+        const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
+        reg.on(name, [this, op = std::string(op)](const Core::APICommand& cmd, nlohmann::json& r) {
+            r = Core::decalCommand(kinematicVoxelManager.get(), op, cmd.params);
+        });
+    }
+
     reg.on("list_doors", [this, noDoor](const Core::APICommand&, nlohmann::json& r) {
         if (!doorManager) return noDoor(r);
         const auto& doors = doorManager->getDoors();
@@ -18956,6 +18965,7 @@ void Application::processAPICommands() {
                             subsystems.templateManager = objectTemplateManager.get();
                             subsystems.placedObjectManager = placedObjectManager.get();
                             subsystems.doorManager = doorManager.get();
+                            subsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // core/Decals.h
                             subsystems.gameEventLog = gameEventLog.get();
                             subsystems.triggerSystem = triggerSystem.get();
                             subsystems.locationRegistry = locationRegistry;
@@ -20548,6 +20558,7 @@ void Application::processAPICommands() {
                 subsystems.templateManager = objectTemplateManager.get();
                 subsystems.placedObjectManager = placedObjectManager.get();
                 subsystems.doorManager = doorManager.get();
+                subsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // core/Decals.h
                 subsystems.gameEventLog = gameEventLog.get();
                 subsystems.triggerSystem = triggerSystem.get();
                 subsystems.locationRegistry = locationRegistry;

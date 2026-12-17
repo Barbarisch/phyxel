@@ -3473,6 +3473,22 @@ void EngineAPIServer::setupRoutes() {
     });
 
     // ====================================================================
+    // Render-only decals (core/Decals.h): GET /api/decals, POST /api/decals/add {decal}, POST /api/decals/remove {id}
+    // ====================================================================
+    srv.Get("/api/decals", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("list_decals", json::object()).dump(), "application/json");
+    });
+    srv.Post(R"(/api/decals/(add|remove))", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            res.set_content(queueAndWait(req.matches[1].str() + "_decal", params).dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json({{"error", "Invalid JSON"}, {"detail", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    // ====================================================================
     // GET /api/doors — List all registered doors
     // ====================================================================
     srv.Get("/api/doors", [this](const httplib::Request&, httplib::Response& res) {

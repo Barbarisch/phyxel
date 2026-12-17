@@ -483,6 +483,7 @@ def create_project(
         "    Phyxel::UI::DialogueSystem*         apiDialogueSystem() override { return dialogueSystem_.get(); }",
         "    Phyxel::Core::InteractionManager*   apiInteractionManager() override { return interactionManager_.get(); }",
         "    Phyxel::Core::DoorManager*          apiDoorManager() override { return doorManager_.get(); }",
+        "    Phyxel::Core::KinematicVoxelManager* apiKinematicVoxelManager() override { return kinematicVoxelManager_.get(); }",
         "    Phyxel::Core::NpcHeldItems*         apiNpcHeldItems() override { return npcHeldItems_.get(); }",
         "    Phyxel::Core::CharacterHeldItem*    apiPlayerHeldItem() override { return playerHeldItem_.get(); }",
         "    Phyxel::Core::ItemEffectSystem*     apiItemEffects() override { return itemEffects_.get(); }",
@@ -2971,6 +2972,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 subsystems.templateManager = templates_.get();
                 subsystems.placedObjectManager = placedObjects_.get();
                 subsystems.doorManager = doorManager_.get();
+                subsystems.kinematicVoxelManager = kinematicVoxelManager_.get();   // core/Decals.h
                 // game.json and the packaged structural library are rooted at
                 // the executable's working directory. Make this explicit so
                 // definition loading never depends on the engine repository CWD.

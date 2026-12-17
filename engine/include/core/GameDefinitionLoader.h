@@ -26,6 +26,7 @@ class LocationRegistry;
 class PlacedObjectManager;
 class TriggerSystem;
 class DoorManager;
+class KinematicVoxelManager;
 }
 
 namespace Graphics {
@@ -128,6 +129,7 @@ struct GameDefinitionResult {
     /// placer refusal). Counted, never silent.
     int structuresFailed = 0;
     int doorsPlaced = 0;
+    int decalsPlaced = 0;
     int npcsSpawned = 0;
     /// G-171: authored NPCs NOT spawned because the host's slain ledger says the player killed
     /// them in this scene. Counted, never silent - a missing NPC with no number is a bug hunt.
@@ -166,6 +168,8 @@ struct GameSubsystems {
     ObjectTemplateManager* templateManager = nullptr;
     Core::PlacedObjectManager* placedObjectManager = nullptr;
     Core::DoorManager* doorManager = nullptr;
+    /// Render-only decals (core/Decals.h) are one-face kinematic objects. Null: a "decals" section is skipped (counted).
+    Core::KinematicVoxelManager* kinematicVoxelManager = nullptr;
     Core::GameEventLog* gameEventLog = nullptr;
     Core::TriggerSystem* triggerSystem = nullptr;
     Core::LocationRegistry* locationRegistry = nullptr;

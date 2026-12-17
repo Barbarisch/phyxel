@@ -38,6 +38,7 @@ class Inventory;
 class LootContainerManager;
 class ObjectiveTracker;
 class DoorManager;
+class KinematicVoxelManager;
 
 // ============================================================================
 // GameApiService — opt-in HTTP API host for STANDALONE (packaged) games.
@@ -127,6 +128,7 @@ public:
     std::function<void()> saveProfileProvider;      // explicit persistence proof hook
     ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
     DoorManager*          doorManager = nullptr;      // authored door observability/control
+    KinematicVoxelManager* kinematicVoxelManager = nullptr; // render-only decals (core/Decals.h)
     std::string projectName;  // reported by project_info (identifies the running game)
     /// GPU debris (DebrisInteractionPlan Phase 5b): apply_damage, physics_impulse, occupancy_diff,
     /// settle_probe, gpu_physics, spawn_gpu_lattice, ... - the SAME handlers the editor uses
