@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 #include "core/StructureGenerator.h"
+#include "core/ChunkManager.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cstdio>
 #include <set>
+#include <tuple>
 #include <unordered_set>
 
 using namespace Phyxel::Core;
@@ -50,6 +53,33 @@ TEST(StructureGeneratorTest, PlanPadLevelIsMedian) {
     EXPECT_EQ(StructureGenerator::planPadLevel({3, 5, 4}), 4);       // median of 3,4,5
     EXPECT_EQ(StructureGenerator::planPadLevel({10, 10, 10, 10, 99}), 10); // stray peak ignored
     EXPECT_EQ(StructureGenerator::planPadLevel({2, 10, 10, 10, 10}), 10);  // stray pit ignored
+}
+
+// A building's voxel list names one cube once per subcube/microcube inside it (up to 729 times). removeVoxels clears
+// whole cubes as 512 1/8 m voxels each, so it must clear each cube ONCE: expanding every repeat built a write list of
+// gigabytes for one manor hall (SettlementMapLiveSiteTest.TheMapsDoorIsTheForgesDoorOnEveryPlannedLot peaked > 8 GB on
+// a 20x13 m building, 2026-12-17). Prediction before the fix: 730 x 512 = 373,760 entries; after: 2 x 512 = 1,024.
+// Control: the voxels changed (the hook's count) is the same either way - a repeat clears nothing new.
+TEST(StructureGeneratorTest, RemoveVoxelsClearsEachCubeOnceHoweverOftenItIsListed) {
+    Phyxel::ChunkManager cm;
+    size_t entries = 0, calls = 0;
+    std::set<std::tuple<int, int, int>> distinct;
+    cm.setVoxFoundWrite([&](const std::vector<std::pair<glm::ivec3, std::string>>& v, const std::string&) {
+        ++calls;
+        entries += v.size();
+        for (const auto& [p, m] : v) {
+            EXPECT_TRUE(m.empty());
+            distinct.insert({p.x, p.y, p.z});
+        }
+        return static_cast<size_t>(distinct.size());
+    });
+    std::vector<glm::ivec3> cells(729, glm::ivec3(3, 30, -2));   // one cube listed once per microcube
+    cells.push_back(glm::ivec3(-1, 30, -2));                       // and a second cube, listed once
+    StructureGenerator::removeVoxels(&cm, cells);
+    std::printf("[ removeVoxels ] %zu cells listed, %zu write entries in %zu call(s), %zu distinct voxels\n",
+                cells.size(), entries, calls, distinct.size());
+    EXPECT_EQ(distinct.size(), 2u * 512u);   // both cubes are cleared in full
+    EXPECT_EQ(entries, 2u * 512u);           // and each only once
 }
 
 TEST(StructureGeneratorTest, FacingToString) {

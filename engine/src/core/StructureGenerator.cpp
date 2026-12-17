@@ -7,6 +7,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace Phyxel {
 namespace Core {
@@ -821,8 +822,17 @@ PlacementResult StructureGenerator::place(ChunkManager* chunkManager, const Stru
 int StructureGenerator::removeVoxels(ChunkManager* chunkManager, const std::vector<glm::ivec3>& positions) {
     if (!chunkManager) return 0;
     if (chunkManager->voxFoundWrite()) {   // F7.13: air over each cube in the new store
+        // Each cube ONCE: a building's voxel list names a cube once per subcube/microcube in it (up to 729 times),
+        // and expanding every repeat to 512 voxels built gigabytes of write list for one building
+        // (StructureGeneratorTest.RemoveVoxelsClearsEachCubeOnceHoweverOftenItIsListed).
+        std::vector<glm::ivec3> cubes(positions);
+        std::sort(cubes.begin(), cubes.end(), [](const glm::ivec3& a, const glm::ivec3& b) {
+            return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
+        });
+        cubes.erase(std::unique(cubes.begin(), cubes.end()), cubes.end());
         std::vector<std::pair<glm::ivec3, std::string>> voxels;
-        for (const auto& p : positions)
+        voxels.reserve(cubes.size() * 512);
+        for (const auto& p : cubes)
             for (int k = 0; k < 512; ++k) voxels.push_back({p * 8 + glm::ivec3(k >> 6, (k >> 3) & 7, k & 7), std::string()});
         return static_cast<int>(chunkManager->voxFoundWrite()(voxels, "structure_remove"));
     }
