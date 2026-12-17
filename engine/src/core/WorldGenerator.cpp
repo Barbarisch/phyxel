@@ -2174,7 +2174,11 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
                                          waterLevelAt(static_cast<float>(wx), static_cast<float>(wz + 1)), waterLevelAt(static_cast<float>(wx), static_cast<float>(wz - 1))};
                 keep = terraceKeepsWater(terraceY, levels);
             }
-            if (keep) col.surfaceY = terraceY;
+            // merge with main (WaterCore 65.3: the far tier's near rings are bounded under the 1/8 m continuous ground,
+            // graded ? gradedHeight : bedHeight): the terrace is written into that ground too, its top face at terraceY + 1
+            // as the cube figure's (the ground's top face is h + 0.5 - the graded road's gradeY + 0.5 rule). It changed
+            // surfaceY alone, so the 1/8 m world and the far tier drew the natural ground under a planned terrace.
+            if (keep) { col.surfaceY = terraceY; col.bedHeight = static_cast<float>(terraceY) + 0.5f; if (col.graded) col.gradedHeight = col.bedHeight; }
         }
         // M6-8c (pm_chain739.txt; D90 a, PROPOSED): a planned way's cube-level bench - after the terraces, as the
         // realizer does (a way across a terrace's skirt wins); the same exclusions and the same water guard
@@ -2188,7 +2192,8 @@ WorldGenerator::ColumnSample WorldGenerator::sampleColumn(int wx, int wz) {
                                          waterLevelAt(static_cast<float>(wx), static_cast<float>(wz + 1)), waterLevelAt(static_cast<float>(wx), static_cast<float>(wz - 1))};
                 keep = terraceKeepsWater(benchY, levels);
             }
-            if (keep) col.surfaceY = benchY;
+            // merge with main (65.3): the bench into the continuous ground too, as the terrace above
+            if (keep) { col.surfaceY = benchY; col.bedHeight = static_cast<float>(benchY) + 0.5f; if (col.graded) col.gradedHeight = col.bedHeight; }
         }
     }
     // M4a / D28: beyond the hydrology box the continent corridor is stamped at macro fidelity —

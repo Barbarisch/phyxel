@@ -680,17 +680,19 @@ TEST(FarTerrainMesherTest, AGatedSiteShowsItsTerracesAndNoParcelTrees) {
                     const std::vector<Quad> qa = extractQuads(a), qb = extractQuads(b);
                     for (int j = 0; j < FarTerrainMesher::kColumns; ++j)
                         for (int i = 0; i < FarTerrainMesher::kColumns; ++i) {
-                            // the cell's whole footprint as the mesher reads it: its columns and the far corner's
+                            // the cell's whole footprint as the mesher reads it: its columns, the far corner's, and (since
+                            // WaterCore 65.3) the 1/8 m ground bound's footprint grown by one metre (dx/dz from -1), so a
+                            // cell at a terrace's edge, whose bound rightly reads the lower ground beside it, is not counted
                             int level = INT_MIN; bool whole = true;
-                            for (int dz = 0; dz <= step && whole; ++dz)
-                                for (int dx = 0; dx <= step && whole; ++dx) {
+                            for (int dz = -1; dz <= step && whole; ++dz)
+                                for (int dx = -1; dx <= step && whole; ++dx) {
                                     const auto it = target.find({kx * tileSize + i * step + dx, kz * tileSize + j * step + dz});
                                     if (it == target.end() || (level != INT_MIN && it->second != level)) whole = false; else level = it->second;
                                 }
                             if (!whole) continue;
                             // and every one of them really AT that level in the gated world (a road or channel column is left as generated)
-                            for (int dz = 0; dz <= step && whole; ++dz)
-                                for (int dx = 0; dx <= step && whole; ++dx)
+                            for (int dz = -1; dz <= step && whole; ++dz)
+                                for (int dx = -1; dx <= step && whole; ++dx)
                                     if (on->sampleSurface(kx * tileSize + i * step + dx, kz * tileSize + j * step + dz).surfaceY != level) whole = false;
                             if (!whole) continue;
                             ++exactCells;
