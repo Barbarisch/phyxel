@@ -314,7 +314,9 @@ def main() -> int:
     list_cfg = args.config if args.tier in ("fast", "all") else args.slow_config
     names = list_tests(exe_for(list_cfg), env)
     if args.filter:
-        names = [n for n in names if any(fnmatch.fnmatchcase(n, f) for f in args.filter)]
+        # gtest's own syntax works too: "A*:B*" is two patterns (it matched nothing before)
+        pats = [p for f in args.filter for p in f.split(":") if p]
+        names = [n for n in names if any(fnmatch.fnmatchcase(n, f) for f in pats)]
     timings, threshold = load_timings()
     if args.threshold is not None:
         threshold = args.threshold

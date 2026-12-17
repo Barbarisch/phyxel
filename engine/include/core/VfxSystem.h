@@ -174,6 +174,13 @@ public:
     // Returns the number of particles actually spawned.
     int spawnEffect(const std::string& effect, const glm::vec3& position);
 
+    // The named burst presets as data (feedback 2026-12-17: story beats need explosion / smoke / flash / sparks).
+    // False for an unknown name -- spawnEffect then falls back to a spark burst; the spawn_effect trigger action refuses.
+    static bool burstPreset(const std::string& effect, VfxBurstParams* out);
+    static const char* burstPresetList() {
+        return "explosion, smoke, flash, spark, sparks, fireball, magic_missile, eldritch_blast, shield, heal";
+    }
+
     // Launch a single travelling projectile from origin (Phase 2). Returns its instance id.
     std::string spawnProjectile(const glm::vec3& origin, const VfxProjectileParams& params);
 

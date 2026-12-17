@@ -2203,6 +2203,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
                     }}
+                }} else if (type == "spawn_effect") {{
+                    // Shared with the editor (Core::HostActions): {{"type":"spawn_effect","effect":"explosion",
+                    //   "position":{{x,y,z}}}} (+ optional "scale", "duration" seconds).
+                    std::string err;
+                    if (!Phyxel::Core::HostActions::spawnEffect(a, renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr, &err))
+                        {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "play_sound" || type == "start_dialogue" ||
                            type == "lock_door" || type == "unlock_door") {{
                     // Shared with the editor (Core::HostActions), so the two hosts never drift:
@@ -2217,7 +2223,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : type == "start_dialogue"
                         ? Phyxel::Core::HostActions::startNpcDialogue(a, npcManager_.get(), dialogueSystem_.get(), &err)
                         : Phyxel::Core::HostActions::setDoorLock(a, doorManager_.get(), &err);
-                    if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                    if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "start_cinematic") {{
                     nlohmann::json definition = nlohmann::json::object();
                     if (a.contains("timeline") && a["timeline"].is_object())
@@ -2383,7 +2389,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         lastCameraValidation_ = report;
                     }}
                     if (!ok) {{
-                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                     }} else {{
                         setDetachedCamera(true, pose.position, pose.yaw, pose.pitch, pose.perspective,
                                           pose.fov, pose.orthoHalfHeight);
@@ -2408,7 +2414,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : type == "set_npc_position"  ? Phyxel::Core::HostActions::setNpcPosition(a, npcs, &err)
                         : type == "equip_npc_item"    ? Phyxel::Core::HostActions::equipNpcItem(a, npcs, &err)
                                                       : Phyxel::Core::HostActions::unequipNpcItem(a, npcs, &err);
-                    if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                    if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                     else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
                 }} else if (type == "play_semantic_pose") {{
                     // Rig-independent story pose. The resolver selects an FSM
@@ -2499,7 +2505,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : type == "set_npc_dead"        ? Phyxel::Core::HostActions::setNpcDead(a, npcs, &err)
                         : type == "spawn_npc"           ? Phyxel::Core::HostActions::spawnNpc(a, npcs, &err)
                                                         : Phyxel::Core::HostActions::removeNpc(a, npcs, &err);
-                    if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                    if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                     else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
                 }} else if (type == "join_party") {{
                     // Recruit a companion (usually from a dialogue node action):
@@ -2538,6 +2544,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     }}
                 }} else {{
                     LOG_WARN("{class_name}", "Unhandled trigger action '{{}}' (trigger '{{}}')", type, tid);
+                    triggers_.reportActionFailure(type, tid, "unknown action type");
                 }}
             }});
 

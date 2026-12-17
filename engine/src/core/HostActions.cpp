@@ -1,5 +1,6 @@
 #include "core/DoorManager.h"
 #include "core/HostActions.h"
+#include "core/VfxSystem.h"
 
 #include "core/AssetManager.h"
 #include "core/AudioSystem.h"
@@ -227,9 +228,43 @@ bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::strin
     return true;
 }
 
+bool spawnEffect(const nlohmann::json& action, VfxSystem* vfx, std::string* error) {
+    const std::string effect = action.value("effect", std::string());
+    if (effect.empty()) return fail(error, "spawn_effect: missing 'effect'");
+    VfxBurstParams p;
+    if (!VfxSystem::burstPreset(effect, &p))
+        return fail(error, "spawn_effect: unknown effect '" + effect + "' (known: " + VfxSystem::burstPresetList() + ")");
+    glm::vec3 pos;
+    if (!readPosition(action, "position", &pos)) return fail(error, "spawn_effect: 'position' needs numeric x, y, z");
+    const nlohmann::json sj = action.value("scale", nlohmann::json(1.0));
+    const nlohmann::json dj = action.value("duration", nlohmann::json());
+    if (!sj.is_number() || sj.get<float>() <= 0.0f) return fail(error, "spawn_effect: 'scale' must be a positive number");
+    if (!dj.is_null() && (!dj.is_number() || dj.get<float>() <= 0.0f))
+        return fail(error, "spawn_effect: 'duration' must be a positive number of seconds");
+    if (!vfx) return fail(error, "spawn_effect: no VFX system");
+    const float s = sj.get<float>();
+    p.speed *= s; p.speedVar *= s; p.size *= s; p.sizeVar *= s; p.lightRadius *= s;
+    p.count = std::clamp(int(float(p.count) * s * s), 1, 2000);
+    if (!dj.is_null()) {
+        const float k = dj.get<float>() / std::max(p.lifetime, 1e-3f);
+        p.lifetime *= k; p.lifetimeVar *= k;
+    }
+    vfx->spawnBurst(pos, p);
+    return true;
+}
+
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
     NpcBody b;
     if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
+    // Feedback 2026-12-17: die() with no death clip enters Death but holds the idle pose, so a scripted casualty
+    // reported success and stayed standing. Refuse first, change nothing, and name the clips the rig does have.
+    if (findClip(*b.ch, "death_front").empty() && findClip(*b.ch, "death_back").empty() &&
+        findClip(*b.ch, "death").empty()) {
+        std::string have;
+        for (const auto& n : b.ch->getAnimationNames()) have += (have.empty() ? "" : ", ") + n;
+        return fail(error, "set_npc_dead: NPC '" + b.npc->getName() + "' has no death_front / death_back / death clip"
+                           " (its clips: " + (have.empty() ? std::string("none") : have) + ")");
+    }
     b.npc->setBehaviorSuspended(true);
     stopMoving(*b.ch);
     b.ch->die(action.value("backward", false));

@@ -11,6 +11,7 @@
 namespace Phyxel {
 namespace UI { class DialogueSystem; }
 namespace Scene { class AnimatedVoxelCharacter; }
+class VfxSystem;   // Phyxel::VfxSystem (not Core)
 namespace Core {
 
 class NPCManager;
@@ -38,6 +39,13 @@ bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::Dialog
 /// first, then the engine's).
 /// Optional "volume" (default 1) and "position" {x,y,z} (3D). Channel names: Master SFX Music Voice Ambience.
 bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* registry, std::string* error);
+
+/// {"type":"spawn_effect","effect":"explosion","position":{x,y,z}} -- a one-shot voxel particle burst at a world
+/// position (VfxSystem::burstPreset: explosion smoke flash spark(s) fireball magic_missile eldritch_blast shield heal).
+/// Optional "scale" (default 1: speed, size, light radius, count by scale^2, capped) and "duration" (seconds: the
+/// particles' lifetime; default = the preset's). Fails -- spawning nothing -- on an unknown effect, a bad position,
+/// a non-positive scale/duration, or no VFX system.
+bool spawnEffect(const nlohmann::json& action, Phyxel::VfxSystem* vfx, std::string* error);
 
 /// {"type":"lock_door","door":"bay_door"} / {"type":"unlock_door","door":"bay_door"} -- the authored game.json door
 /// id (or the runtime placed-object id). lock_door may set "key_item_id" (absent = keep the door's key). The state is

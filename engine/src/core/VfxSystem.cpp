@@ -267,8 +267,7 @@ void VfxSystem::spawnBurst(const glm::vec3& position, const VfxBurstParams& para
               spawned, position.x, position.y, position.z);
 }
 
-int VfxSystem::spawnEffect(const std::string& effect, const glm::vec3& position) {
-    size_t before = m_activeCount;
+bool VfxSystem::burstPreset(const std::string& effect, VfxBurstParams* out) {
     VfxBurstParams p;
 
     if (effect == "fireball") {
@@ -300,10 +299,39 @@ int VfxSystem::spawnEffect(const std::string& effect, const glm::vec3& position)
         p.size = 0.13f; p.sizeVar = 0.05f; p.intensity = 1.6f;
         p.color = glm::vec3(1.0f, 0.95f, 0.4f); // golden
         p.light = true; p.lightRadius = 5.0f; p.lightIntensity = 1.8f; p.lightDuration = 0.45f;
-    } else {
-        // "spark" / generic fallback.
+    } else if (effect == "explosion") {
+        // a short violent fireball: big fast spray, a hot flash light, embers falling back
+        p.count = 160; p.speed = 9.0f; p.speedVar = 4.0f; p.upBias = 0.25f;
+        p.gravity = -4.0f; p.drag = 1.6f; p.lifetime = 1.2f; p.lifetimeVar = 0.5f;
+        p.size = 0.3f; p.sizeVar = 0.15f; p.intensity = 2.2f;
+        p.color = glm::vec3(1.0f, 0.5f, 0.12f);
+        p.light = true; p.lightRadius = 14.0f; p.lightIntensity = 7.0f; p.lightDuration = 0.4f;
+    } else if (effect == "smoke") {
+        // slow grey cubes rising and drifting, barely lit (intensity < 1 = darker than the albedo)
+        p.count = 70; p.speed = 1.2f; p.speedVar = 0.6f; p.upBias = 0.85f;
+        p.gravity = 0.8f; p.drag = 1.5f; p.lifetime = 3.0f; p.lifetimeVar = 1.0f;
+        p.size = 0.35f; p.sizeVar = 0.15f; p.intensity = 0.25f;
+        p.color = glm::vec3(0.35f, 0.35f, 0.36f);
+    } else if (effect == "flash") {
+        // a blink of white light with a few motes: muzzle flash, spark-gap, teleport
+        p.count = 12; p.speed = 0.5f; p.speedVar = 0.3f; p.upBias = 0.0f;
+        p.gravity = 0.0f; p.drag = 2.0f; p.lifetime = 0.15f; p.lifetimeVar = 0.05f;
+        p.size = 0.2f; p.sizeVar = 0.05f; p.intensity = 3.0f;
+        p.color = glm::vec3(1.0f, 0.97f, 0.9f);
+        p.light = true; p.lightRadius = 16.0f; p.lightIntensity = 9.0f; p.lightDuration = 0.2f;
+    } else if (effect == "spark" || effect == "sparks") {
         p.count = 40; p.color = glm::vec3(1.0f, 0.7f, 0.2f);
+    } else {
+        return false;
     }
+    if (out) *out = p;
+    return true;
+}
+
+int VfxSystem::spawnEffect(const std::string& effect, const glm::vec3& position) {
+    size_t before = m_activeCount;
+    VfxBurstParams p;
+    if (!burstPreset(effect, &p)) burstPreset("spark", &p);   // unknown names: the generic spark burst (API compat)
 
     spawnBurst(position, p);
     return static_cast<int>(m_activeCount) - static_cast<int>(before);

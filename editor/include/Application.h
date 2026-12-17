@@ -146,6 +146,7 @@
 namespace Phyxel {
 
 class WorldGenerator;   // 51.4 step 2
+namespace Core { struct MaterialDef; }
 
 /// Editor mode — Edit for development workflow, Play for game testing.
 enum class EditorMode {
@@ -326,6 +327,7 @@ private:
     // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world lives in phyxel_core (VoxFoundWorld);
     // the editor keeps its HTTP dispatch. Host pointers are re-bound every frame (vfwBind).
     std::unique_ptr<VoxFoundWorld> vfw;
+    void addMaterialRenderInfo(nlohmann::json& entry, const Core::MaterialDef& mat) const;
     void vfwBind();
     void applyWaterSpanEdit(int x, int y, int z, bool solid);          // Phase D2: edits never create water (docs/WaterCore.md 16.3)
     long m_waterHeldEdits = 0;                                          // Phase D2: edits held because a run reaches into a non-resident chunk

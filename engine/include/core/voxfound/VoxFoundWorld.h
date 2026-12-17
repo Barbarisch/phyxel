@@ -171,6 +171,10 @@ public:
                                      const std::string& name);
 
     WorldEditHit voxFoundPick(const glm::vec3& origin, const glm::vec3& dir, float maxMetres) const;
+    /// How the LIVE switched world draws a material (feedback 2026-12-16, glass readback): its region palette slot,
+    /// and from the uploaded face words the transparent bit + alpha byte the OIT pass reads, plus the mesher's clear
+    /// (seen-through) mark. {"in_palette":false} when no voxel of the region has used it yet.
+    nlohmann::json voxFoundMaterialRenderInfo(const std::string& name) const;
     size_t voxFoundBrush(const glm::ivec3& voxel, int size, const std::string& material);
     std::unique_ptr<Core::VoxFound::FaceBuilderGpu> voxFoundBuilder;   // F2.2 1/8 m face preview builder (lazy)
     std::unique_ptr<Core::VoxFound::LodBuilderGpu> voxFoundLodBuilder;   // F2.14e GPU level build (lazy)

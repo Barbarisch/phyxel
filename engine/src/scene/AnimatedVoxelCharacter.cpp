@@ -3189,9 +3189,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     void AnimatedVoxelCharacter::die(bool backward) {
         if (currentState == AnimatedCharacterState::Death) return;
+        // creature_forge rigs name their one death clip plain "death" (feedback 2026-12-17: without this a raptor
+        // entered Death holding idle, i.e. visibly alive)
         m_deathClip = (backward && hasClip("death_back")) ? "death_back"
                     : (hasClip("death_front") ? "death_front"
-                       : (hasClip("death_back") ? "death_back" : ""));
+                       : (hasClip("death_back") ? "death_back" : (hasClip("death") ? "death" : "")));
         currentState = AnimatedCharacterState::Death;
         stateTimer = 0.0f;
         m_hitReactRequested = false;

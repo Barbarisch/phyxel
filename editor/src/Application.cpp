@@ -234,6 +234,15 @@ Application::~Application() {
     cleanup();
 }
 
+// Feedback 2026-12-16 (glass readback): the registry's alpha / transparent class AND what the live world drew from it,
+// so a game session can tell "the material is not transparent" from "the world did not pick it up".
+void Application::addMaterialRenderInfo(nlohmann::json& entry, const Core::MaterialDef& mat) const {
+    entry["alpha"] = mat.alpha;
+    entry["transparent"] = !mat.billboarded && mat.alpha < 0.99f;
+    entry["render_class"] = mat.billboarded ? "card" : (mat.alpha < 0.99f ? "transparent" : "opaque");
+    if (vfw && vfw->voxFoundWorldReads) entry["world"] = vfw->voxFoundMaterialRenderInfo(mat.name);
+}
+
 void Application::setBootPhase(BootPhase phase, float progress) {
     m_bootProgress.store(std::clamp(progress, 0.0f, 1.0f), std::memory_order_release);
     m_bootPhase.store(phase, std::memory_order_release);
@@ -850,6 +859,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // These target the STANDALONE shell's built-in screens. In the editor,
             // author victory/credits as menu-type scenes and use transition_scene.
             LOG_WARN("TriggerSystem", "Action '{}' is standalone-only; in the editor use transition_scene to a menu scene (trigger '{}')", type, tid);
+        } else if (type == "spawn_effect") {
+            // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-17: a transient story effect.
+            std::string err;
+            if (!Core::HostActions::spawnEffect(a, renderCoordinator ? renderCoordinator->getVfxSystem() : nullptr, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "start_dialogue" || type == "play_sound" || type == "lock_door" || type == "unlock_door") {
             // Shared with the standalone shell (Core::HostActions): one implementation, one failure report.
             std::string err;
@@ -861,7 +877,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 : Core::HostActions::setDoorLock(a, doorManager.get(), &err);
             if (!ok) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
-                if (gameEventLog) gameEventLog->emit("trigger_action_failed", {{"type", type}, {"trigger", tid}, {"error", err}});
+                triggerSystem->reportActionFailure(type, tid, err);
             }
         } else if (type == "set_npc_position" || type == "equip_npc_item" || type == "unequip_npc_item" ||
                    type == "play_npc_animation" || type == "set_npc_dead" || type == "spawn_npc" ||
@@ -926,13 +942,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             }
             if (!ok) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
-                if (gameEventLog) gameEventLog->emit("trigger_action_failed", {{"type", type}, {"trigger", tid}, {"error", err}});
+                triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
             LOG_WARN("TriggerSystem", "Unknown trigger action type '{}' (trigger '{}')", type, tid);
-            if (gameEventLog)
-                gameEventLog->emit("trigger_action_failed",
-                                   {{"type", type}, {"trigger", tid}, {"error", "unknown action type"}});
+            triggerSystem->reportActionFailure(type, tid, "unknown action type");
         }
     });
     // Objective completions become gameplay events (any completion path) so
@@ -1179,7 +1193,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         return state;
     });
 
-    apiServer->setMaterialListHandler([]() -> nlohmann::json {
+    apiServer->setMaterialListHandler([this]() -> nlohmann::json {
         auto& reg = Phyxel::Core::MaterialRegistry::instance();
         const auto& materials = reg.getAllMaterials();
         nlohmann::json matArr = nlohmann::json::array();
@@ -1189,6 +1203,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 {"id", reg.getMaterialID(mat.name)},
                 {"emissive", mat.emissive}
             };
+            addMaterialRenderInfo(entry, mat);
             if (mat.hasPhysics()) {
                 entry["mass"] = mat.physics.mass;
                 entry["friction"] = mat.physics.friction;
@@ -13213,15 +13228,19 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                 response = {{"success", false}, {"error", "No trigger with id '" + id + "'"}};
                 return true;
             }
-            nlohmann::json executed = nlohmann::json::array();
+            nlohmann::json executed = nlohmann::json::array(), failed = nlohmann::json::array();
             if (found->contains("then") && (*found)["then"].is_array()) {
                 for (const auto& a : (*found)["then"]) {
+                    const size_t before = triggerSystem->actionFailureCount();
                     triggerSystem->executeHostAction(a, id);
-                    executed.push_back(a.value("type", std::string("?")));
+                    const auto f = triggerSystem->actionFailuresSince(before);
+                    if (f.empty()) executed.push_back(a.value("type", std::string("?")));
+                    for (const auto& e : f) failed.push_back({{"type", e.value("type", "")}, {"error", e.value("error", "")}});
                 }
             }
-            response = {{"success", true}, {"id", id}, {"mode", "direct"},
-                        {"executed", executed},
+            // feedback 2026-12-17: a failed action made the whole call report success
+            response = {{"success", failed.empty()}, {"id", id}, {"mode", "direct"},
+                        {"executed", executed}, {"failed", failed},
                         {"note", "ran the trigger's then-actions immediately via the host executor"}};
             return true;
         }
@@ -18859,6 +18878,7 @@ void Application::processAPICommands() {
                         {"id", reg.getMaterialID(mat.name)},
                         {"emissive", mat.emissive}
                     };
+                    addMaterialRenderInfo(entry, mat);
                     if (mat.hasPhysics()) {
                         const auto& p = mat.physics;
                         entry["mass"] = p.mass;

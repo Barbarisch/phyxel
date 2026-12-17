@@ -158,3 +158,83 @@ TEST(HostActionsTest, EncounterKeepsTheLivingAndRefusesWithoutAnEnemy) {
     EXPECT_NE(err.find("npc_Missing"), std::string::npos) << "a missing participant is named: " << err;
     EXPECT_FALSE(HostActions::buildEncounter(action, nullptr, {}, &out, &err));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Feedback 2026-12-17 (EndarSpire2): a story beat had no transient visual effect. spawn_effect is a one-shot burst from
+// a named preset; an unknown preset must fail with a reason, never silently become sparks.
+// ---------------------------------------------------------------------------------------------------------------------
+#include "core/VfxSystem.h"
+
+TEST(HostActionsTest, SpawnEffectBurstsAndRefusesWithAReason) {
+    VfxSystem vfx;
+    std::string err;
+    const nlohmann::json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+
+    for (const char* name : {"explosion", "smoke", "flash", "spark", "sparks", "fireball", "heal"})
+        EXPECT_TRUE(VfxSystem::burstPreset(name, nullptr)) << name;
+    EXPECT_FALSE(VfxSystem::burstPreset("explosoin", nullptr));
+
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "explosion"}, {"position", pos}}, &vfx, &err)) << err;
+    const size_t one = vfx.getActiveCount();
+    EXPECT_GT(one, 100u);   // the explosion preset is a 160-particle spray (pool permitting)
+
+    // scale 2 = 4x the particles (count by scale^2)
+    VfxSystem big;
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "explosion"}, {"position", pos}, {"scale", 2}}, &big, &err)) << err;
+    EXPECT_GT(big.getActiveCount(), one * 3);
+
+    // duration sets the particles' lifetime: after 0.5 s a 0.2 s smoke is gone, a default (3 s) smoke is not
+    VfxSystem shortSmoke, longSmoke;
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}, {"duration", 0.2}}, &shortSmoke, &err));
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}}, &longSmoke, &err));
+    for (int i = 0; i < 10; ++i) { shortSmoke.update(0.05f); longSmoke.update(0.05f); }
+    EXPECT_EQ(shortSmoke.getActiveCount(), 0u);
+    EXPECT_GT(longSmoke.getActiveCount(), 0u);
+
+    VfxSystem none;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "explosoin"}, {"position", pos}}, &none, &err));
+    EXPECT_NE(err.find("unknown effect 'explosoin'"), std::string::npos) << err;
+    EXPECT_NE(err.find("explosion"), std::string::npos) << err;   // the known list
+    EXPECT_FALSE(HostActions::spawnEffect({{"position", pos}}, &none, &err));
+    EXPECT_NE(err.find("missing 'effect'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", {{"x", 1}}}}, &none, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}, {"scale", 0}}, &none, &err));
+    EXPECT_NE(err.find("'scale'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}, {"duration", -1}}, &none, &err));
+    EXPECT_NE(err.find("'duration'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}}, nullptr, &err));
+    EXPECT_NE(err.find("no VFX system"), std::string::npos) << err;
+    EXPECT_EQ(none.getActiveCount(), 0u);   // every refusal spawned nothing
+}
+
+// Feedback 2026-12-17: fire_trigger listed a failed action under "executed" with success:true. Hosts now report each
+// failure to the TriggerSystem, which records it and emits trigger_action_failed; callers read it back by count.
+#include "core/TriggerSystem.h"
+
+TEST(HostActionsTest, TriggerSystemRecordsActionFailures) {
+    TriggerSystem ts;
+    std::vector<std::string> emitted;
+    ts.setEventSink([&](const std::string& type, const nlohmann::json& d) { emitted.push_back(type + ":" + d.value("error", "")); });
+    ts.setActionExecutor([&](const nlohmann::json& a, const std::string& tid) {
+        if (a.value("type", "") == "bad") ts.reportActionFailure("bad", tid, "no such thing");
+    });
+
+    const size_t before = ts.actionFailureCount();
+    ts.executeHostAction({{"type", "good"}}, "t1");
+    EXPECT_TRUE(ts.actionFailuresSince(before).empty());
+    ts.executeHostAction({{"type", "bad"}}, "t1");
+    const auto f = ts.actionFailuresSince(before);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_EQ(f[0].value("type", ""), "bad");
+    EXPECT_EQ(f[0].value("trigger", ""), "t1");
+    EXPECT_EQ(f[0].value("error", ""), "no such thing");
+    ASSERT_EQ(emitted.size(), 1u);
+    EXPECT_EQ(emitted[0], "trigger_action_failed:no such thing");
+
+    // the record is bounded (64) but the count is not; asking past the window returns what is kept
+    for (int i = 0; i < 100; ++i) ts.reportActionFailure("bad", "t2", "x");
+    EXPECT_EQ(ts.actionFailureCount(), before + 101);
+    EXPECT_EQ(ts.actionFailuresSince(before).size(), 64u);
+    EXPECT_EQ(ts.actionFailuresSince(ts.actionFailureCount()).size(), 0u);
+}

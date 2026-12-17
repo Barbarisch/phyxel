@@ -768,13 +768,16 @@ void GameApiService::registerCommands() {
             for (const auto& t : list)
                 if (t.value("id", std::string()) == id) { found = &t; break; }
             if (!found) { r = {{"success", false}, {"error", "No trigger with id '" + id + "'"}}; return; }
-            json executed = json::array();
+            json executed = json::array(), failed = json::array();
             if (found->contains("then") && (*found)["then"].is_array())
                 for (const auto& a : (*found)["then"]) {
+                    const size_t before = triggers->actionFailureCount();
                     triggers->executeHostAction(a, id);
-                    executed.push_back(a.value("type", std::string("?")));
+                    const auto f = triggers->actionFailuresSince(before);
+                    if (f.empty()) executed.push_back(a.value("type", std::string("?")));
+                    for (const auto& e : f) failed.push_back({{"type", e.value("type", "")}, {"error", e.value("error", "")}});
                 }
-            r = {{"success", true}, {"id", id}, {"mode", "direct"}, {"executed", executed}};
+            r = {{"success", failed.empty()}, {"id", id}, {"mode", "direct"}, {"executed", executed}, {"failed", failed}};
             return;
         }
         if (!evt.empty()) {

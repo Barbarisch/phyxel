@@ -4690,6 +4690,25 @@ uint32_t voxFoundMaterialFlags(const std::string& name) {
             (md->isMirror ? (1u << 10) : 0u)) << 16;
 }
 
+nlohmann::json VoxFoundWorld::voxFoundMaterialRenderInfo(const std::string& name) const {
+    size_t m = 1;
+    while (m < voxFoundPalette.size() && voxFoundPalette[m] != name) ++m;
+    if (m >= voxFoundPalette.size()) return {{"in_palette", false}};
+    nlohmann::json faces = nlohmann::json::array();
+    bool allTransparent = true;
+    for (int f = 0; f < 6; ++f) {
+        const size_t i = m * 6 + size_t(f);
+        const uint32_t w = i < voxFoundPreview.faceTex.size() ? voxFoundPreview.faceTex[i] : 0u;
+        const uint32_t flags = w >> 16;
+        const bool tr = (flags & 2u) != 0u;
+        allTransparent = allTransparent && tr;
+        faces.push_back({{"transparent", tr}, {"alpha_byte", (flags >> 2) & 0xFFu}, {"hidden", (w & kVoxFoundHiddenFaceBit) != 0u}});
+    }
+    return {{"in_palette", true}, {"slot", m}, {"faces_transparent", allTransparent},
+            {"clear", voxFoundEdit.cards().isClear(uint8_t(m))}, {"see_through", voxFoundEdit.seeThrough().has(uint8_t(m))},
+            {"faces", faces}};
+}
+
 uint32_t voxFoundFaceFlags(const std::string& name, int face) {
     const MaterialVariant v = parseMaterialVariant(name);
     const bool hidden = v.error.empty() && face >= 0 && face < 6 && (v.hiddenFaces >> face) & 1u;

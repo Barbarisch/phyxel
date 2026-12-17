@@ -66,6 +66,24 @@ public:
     /// without duplicating the host's executor wiring.
     void executeHostAction(const nlohmann::json& action, const std::string& sourceId);
 
+    /// Feedback 2026-12-17: hosts report a failed action here (never only a log line). It is recorded and emitted
+    /// through the event sink as "trigger_action_failed" {type, trigger, error}; fire_trigger reads the record so it
+    /// lists the action under "failed", not "executed".
+    void reportActionFailure(const std::string& type, const std::string& triggerId, const std::string& error) {
+        nlohmann::json f = {{"type", type}, {"trigger", triggerId}, {"error", error}};
+        m_failures.push_back(f);
+        if (m_failures.size() > 64) m_failures.erase(m_failures.begin());
+        ++m_failureCount;
+        if (m_eventSink) m_eventSink("trigger_action_failed", f);
+    }
+    /// Monotonic count of reported failures (take it before running actions, then read actionFailuresSince).
+    size_t actionFailureCount() const { return m_failureCount; }
+    /// The failures reported after the count was `count` (at most the last 64).
+    std::vector<nlohmann::json> actionFailuresSince(size_t count) const {
+        const size_t n = std::min(m_failureCount - std::min(count, m_failureCount), m_failures.size());
+        return std::vector<nlohmann::json>(m_failures.end() - std::ptrdiff_t(n), m_failures.end());
+    }
+
     /// Feed a gameplay event. Matching triggers are marked fired and their
     /// actions queued (executed on the next update()).
     void onEvent(const std::string& type, const nlohmann::json& data = nlohmann::json::object());
@@ -163,6 +181,8 @@ private:
     std::vector<DelayedAction> m_delayedActions;
     ActionExecutor m_execute;
     EventSink      m_eventSink;
+    std::vector<nlohmann::json> m_failures;
+    size_t m_failureCount = 0;
     EventObserver  m_eventObserver;
     int m_autoId = 0;
 };
