@@ -1,16 +1,23 @@
 #pragma once
 
+#include "core/CinematicCameraSolver.h"
+#include "core/CombatDirector.h"
+
+#include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <vector>
 
 namespace Phyxel {
 namespace UI { class DialogueSystem; }
+namespace Scene { class AnimatedVoxelCharacter; }
 namespace Core {
 
 class NPCManager;
 class DoorManager;
 class AudioSystem;
 class SoundRegistry;
+class EntityRegistry;
 
 // ============================================================================
 // Shared host actions (trigger "then" / dialogue node "actions"), one implementation for the editor and the
@@ -42,6 +49,68 @@ bool setDoorLock(const nlohmann::json& action, DoorManager* doors, std::string* 
 /// once on the Voice channel (3D at the speaker when there is one) and is cut when the conversation moves on.
 /// A null audio system leaves the dialogue with no player (lines report dialogue_audio_failed, then fall back to TTS).
 void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio);
+
+// ---- Actor staging (feedback 2026-12-16: these were standalone-only, so the editor could not playtest a scripted
+// encounter). NPCs are named by "name" or "id"; an "npc_" prefix is accepted. The host clears its own click-to-move
+// before the player actions run; everything else lives here. -------------------------------------------------------
+
+/// {"type":"set_npc_position","name":"Guide","position":{x,y,z},"yaw":90,"suspend_behavior":true}
+bool setNpcPosition(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"equip_npc_item","name":"Guard","item":"sword"} -- a holdable main-hand registry item with a template.
+bool equipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"unequip_npc_item","name":"Guard"}
+bool unequipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"play_npc_animation","name":"Trask","clip":"point","suspend_behavior":true} -- clip names match without
+/// case; the clip plays in Preview so locomotion does not replace it next frame.
+bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"set_npc_dead","name":"Guard","backward":true} -- suspends the NPC and holds the final death pose.
+bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}
+bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"remove_npc","name":"Guard"}
+bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"set_player_position","position":{x,y,z},"yaw":90}
+bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+/// {"type":"seat_player","position":{x,y,z},"floor_y":1.25,"yaw":90} -- through the character's seat solver.
+bool seatPlayer(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+/// {"type":"play_player_animation","clip":"sitting_idle"}
+bool playPlayerAnimation(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+
+// ---- Authored camera ------------------------------------------------------------------------------------------------
+
+/// The pose a set_camera_pose action resolves to. The host parks its camera there until release_camera.
+struct CameraPose {
+    glm::vec3 position{0.0f};
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    bool perspective = true;
+    float fov = -1.0f;              ///< <= 0: keep the camera's
+    float orthoHalfHeight = -1.0f;  ///< <= 0: keep the camera's
+};
+
+/// What the camera solver needs from the host (all optional).
+struct CameraContext {
+    NPCManager* npcs = nullptr;
+    Scene::AnimatedVoxelCharacter* player = nullptr;
+    CinematicCameraSolver::OccupancyQuery occupied;  ///< world point -> solid
+    float aspect = 16.0f / 9.0f;
+};
+
+/// {"type":"set_camera_pose","position":{x,y,z},"yaw":-90,"pitch":-10,"projection":"perspective","fov":50,
+///  "ortho_scale":10, "validation":{...}, "target":{x,y,z}, "actors":["player","Guard"]}
+/// With a non-empty "validation" the pose goes through CinematicCameraSolver (solve by default); a rejected pose
+/// fails unless validation.required is false. *report (optional) receives the solver's verdict.
+bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, CameraPose* out,
+                       nlohmann::json* report, std::string* error);
+
+// ---- Combat -------------------------------------------------------------------------------------------------------
+
+/// {"type":"start_combat","participants":[{"entity_id":"player","player_side":true},{"entity_id":"npc_Rat"}]}
+/// Builds the encounter: listed participants plus `allies` (party members, player side) not already listed, minus the
+/// dead and the missing. Fails when no living enemy remains. Starting it (and refusing while a fight runs) is the
+/// host's, since each host records its encounter differently.
+bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, const std::vector<std::string>& allies,
+                    std::vector<CombatDirector::Combatant>* out, std::string* error);
 
 }  // namespace HostActions
 }  // namespace Core

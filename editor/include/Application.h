@@ -13,6 +13,7 @@
 #include "graphics/Camera.h"
 #include "graphics/CameraManager.h"
 #include "core/GameplayCameraController.h"
+#include "core/HostActions.h"
 #include "scene/VoxelInteractionSystem.h"
 #include "physics/PhysicsWorld.h"
 #include "utils/Timer.h"
@@ -647,6 +648,18 @@ private:
     // Camera panel or the set_camera MCP tool â€” e.g. "overhead"/"isometric");
     // pressing V clears the override. See docs/CameraControlSystem.md.
     Core::GameplayCameraController cameraCtl_;
+    // Authored camera beats (set_camera_pose / release_camera trigger actions, shared Core::HostActions): while
+    // active the camera is parked at the pose and the gameplay rig is skipped. The pre-pose projection is restored on
+    // release.
+    bool m_authoredCameraActive = false;
+    Core::HostActions::CameraPose m_authoredCamera;
+    Graphics::ProjectionMode m_preAuthoredProjection = Graphics::ProjectionMode::Perspective;
+    float m_preAuthoredZoom = 45.0f;
+    float m_preAuthoredOrthoHalfHeight = 10.0f;
+    nlohmann::json m_lastCameraValidation;
+    // set_world_overlays_visible: hides speech bubbles and interaction prompts for camera beats (not the HUD).
+    bool m_worldOverlaysVisible = true;
+    void releaseAuthoredCamera();
     std::string gameplayRigOverride_;
 
     // Player health & respawn

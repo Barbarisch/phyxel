@@ -861,6 +861,71 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 if (gameEventLog) gameEventLog->emit("trigger_action_failed", {{"type", type}, {"trigger", tid}, {"error", err}});
             }
+        } else if (type == "set_npc_position" || type == "equip_npc_item" || type == "unequip_npc_item" ||
+                   type == "play_npc_animation" || type == "set_npc_dead" || type == "spawn_npc" ||
+                   type == "remove_npc" || type == "set_player_position" || type == "seat_player" ||
+                   type == "play_player_animation" || type == "set_camera_pose" || type == "release_camera" ||
+                   type == "set_world_overlays_visible" || type == "set_nameplates_visible" ||
+                   type == "start_combat") {
+            // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-16: these were standalone-only,
+            // so a scripted encounter could not be playtested in the editor.
+            std::string err;
+            bool ok = true;
+            auto* npcs = npcManager.get();
+            if (type == "set_npc_position") ok = Core::HostActions::setNpcPosition(a, npcs, &err);
+            else if (type == "equip_npc_item") ok = Core::HostActions::equipNpcItem(a, npcs, &err);
+            else if (type == "unequip_npc_item") ok = Core::HostActions::unequipNpcItem(a, npcs, &err);
+            else if (type == "play_npc_animation") ok = Core::HostActions::playNpcAnimation(a, npcs, &err);
+            else if (type == "set_npc_dead") ok = Core::HostActions::setNpcDead(a, npcs, &err);
+            else if (type == "spawn_npc") ok = Core::HostActions::spawnNpc(a, npcs, &err);
+            else if (type == "remove_npc") ok = Core::HostActions::removeNpc(a, npcs, &err);
+            else if (type == "set_player_position") ok = Core::HostActions::setPlayerPosition(a, animatedCharacter, &err);
+            else if (type == "seat_player") ok = Core::HostActions::seatPlayer(a, animatedCharacter, &err);
+            else if (type == "play_player_animation") ok = Core::HostActions::playPlayerAnimation(a, animatedCharacter, &err);
+            else if (type == "set_world_overlays_visible" || type == "set_nameplates_visible") {
+                m_worldOverlaysVisible = a.value("visible", true);
+            } else if (type == "release_camera") {
+                releaseAuthoredCamera();
+            } else if (type == "set_camera_pose") {
+                Core::HostActions::CameraContext ctx;
+                ctx.npcs = npcs;
+                ctx.player = animatedCharacter;
+                if (windowManager && windowManager->getHeight() > 0)
+                    ctx.aspect = static_cast<float>(windowManager->getWidth()) / static_cast<float>(windowManager->getHeight());
+                if (auto* cm = chunkManager)
+                    ctx.occupied = [cm](const glm::vec3& point) { return cm->occupiedMicro(glm::ivec3(glm::floor(point * 9.0f))); };
+                Core::HostActions::CameraPose pose;
+                nlohmann::json report;
+                ok = Core::HostActions::resolveCameraPose(a, ctx, &pose, &report, &err);
+                if (!report.is_null()) { report["source"] = tid; m_lastCameraValidation = report; }
+                if (ok && camera) {
+                    if (!m_authoredCameraActive) {
+                        m_preAuthoredProjection = camera->getProjectionMode();
+                        m_preAuthoredZoom = camera->getZoom();
+                        m_preAuthoredOrthoHalfHeight = camera->getOrthoHalfHeight();
+                    }
+                    m_authoredCamera = pose;
+                    m_authoredCameraActive = true;
+                }
+            } else if (type == "start_combat") {
+                std::vector<std::string> allies;
+                for (const auto& m : m_rpgParty.getMembers())
+                    if (m.isAlive) allies.push_back(m.entityId);
+                std::vector<Core::CombatDirector::Combatant> combatants;
+                if (m_combatDirector.inCombat()) {
+                    LOG_INFO("TriggerSystem", "start_combat (trigger '{}') skipped: already in combat", tid);
+                } else if ((ok = Core::HostActions::buildEncounter(a, entityRegistry.get(), allies, &combatants, &err))) {
+                    Core::DiceSystem dice;
+                    m_combatDirector.beginEncounter(combatants, dice);
+                    if (gameEventLog)
+                        gameEventLog->emit("combat_started", {{"trigger", tid}, {"combatants", combatants.size()},
+                                                              {"encounter_id", a.value("encounter_id", tid)}});
+                }
+            }
+            if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                if (gameEventLog) gameEventLog->emit("trigger_action_failed", {{"type", type}, {"trigger", tid}, {"error", err}});
+            }
         } else {
             LOG_WARN("TriggerSystem", "Unknown trigger action type '{}' (trigger '{}')", type, tid);
             if (gameEventLog)
@@ -3531,7 +3596,7 @@ void Application::run() {
         // by getUISystem()->handleInput above. (docs/HudSystem.md Â§11a.)
 
         // Render Speech Bubbles & Interaction Prompt
-        if (speechBubbleManager || interactionManager) {
+        if (m_worldOverlaysVisible && (speechBubbleManager || interactionManager)) {
             float sw = static_cast<float>(windowManager->getWidth());
             float sh = static_cast<float>(windowManager->getHeight());
 
@@ -5085,7 +5150,18 @@ void Application::update(float deltaTime) {
     // Camera sync
     {
         PROFILE_SCOPE(*performanceProfiler, "Camera Sync");
-        if (camera->getMode() == Graphics::CameraMode::Free) {
+        if (m_authoredCameraActive) {
+            // set_camera_pose: a fixed authored pose owns the camera; the rig and free-cam input are skipped (the
+            // world and characters keep updating).
+            camera->setPosition(m_authoredCamera.position);
+            camera->setYaw(m_authoredCamera.yaw);
+            camera->setPitch(m_authoredCamera.pitch);
+            camera->setProjectionMode(m_authoredCamera.perspective ? Graphics::ProjectionMode::Perspective
+                                                                   : Graphics::ProjectionMode::Orthographic);
+            if (m_authoredCamera.perspective && m_authoredCamera.fov > 0.0f) camera->setZoom(m_authoredCamera.fov);
+            if (!m_authoredCamera.perspective && m_authoredCamera.orthoHalfHeight > 0.0f)
+                camera->setOrthoHalfHeight(m_authoredCamera.orthoHalfHeight);
+        } else if (camera->getMode() == Graphics::CameraMode::Free) {
             // Debug sync
             static int syncLogCounter = 0;
             if (++syncLogCounter % 60 == 0) {
@@ -16557,7 +16633,22 @@ void Application::applyWaterSpanEdit(int x, int y, int z, bool solid) {
 
 // Door management commands, migrated from the static handleDoorCommand() helper onto the
 // CommandRegistry. Handlers read doorManager/placedObjectManager lazily at dispatch.
+void Application::releaseAuthoredCamera() {
+    if (!m_authoredCameraActive) return;
+    m_authoredCameraActive = false;
+    if (camera) {
+        camera->setProjectionMode(m_preAuthoredProjection);
+        camera->setZoom(m_preAuthoredZoom);
+        camera->setOrthoHalfHeight(m_preAuthoredOrthoHalfHeight);
+    }
+    cameraCtl_.invalidateAppliedFov();   // the rig reapplies its own FOV next frame
+}
+
 int Application::loadContainers(const nlohmann::json& gameDef) {
+    // A (re)loaded game starts with no authored camera beat and its world overlays shown.
+    releaseAuthoredCamera();
+    m_worldOverlaysVisible = true;
+
     // game.json "lights": authored scene lights, replaced (never doubled) on every load / reload.
     if (renderCoordinator) {
         std::string lightError;

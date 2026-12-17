@@ -278,25 +278,30 @@ def test_realtime_multi_enemy_victory_uses_director_side_state():
         assert 'a.value("encounter_id", tid)' in source
         assert '{"encounter_id", activeEncounterId_}' in source
         assert "activeEncounterId_.clear();" in source
-        assert 'type == "remove_npc"' in source
-        assert "npcManager_->removeNPC(name)" in source
-        assert 'type == "play_npc_animation"' in source
-        assert "npc->getAnimatedCharacter()" in source
-        assert "ch->setMoveVelocity(glm::vec3(0.0f))" in source
-        assert "ch->setControlInput(0.0f, 0.0f, 0.0f)" in source
-        assert "ch->setAnimationState(Phyxel::Scene::AnimatedCharacterState::Preview)" in source
-        assert "ch->playAnimation(clip)" in source
-        assert 'type == "set_npc_dead"' in source
-        assert "npc->setBehaviorSuspended(true)" in source
-        assert "ch->die(backward)" in source
-        assert 'type == "spawn_npc"' in source
-        assert "CharacterAppearance::fromJson" in source
-        assert "NPCBehaviorType::Idle" in source
-        assert "npcManager_->spawnNPC(" in source
-        assert "spawned->setRotation" in source
+        # Actor staging, the authored camera and start_combat are shared with the editor (Core::HostActions,
+        # unit-tested in HostActionsTest); the template dispatches to them and keeps only its own hookup.
+        for action, call in [
+            ("remove_npc", "HostActions::removeNpc(a, npcs, &err)"),
+            ("play_npc_animation", "HostActions::playNpcAnimation(a, npcs, &err)"),
+            ("set_npc_dead", "HostActions::setNpcDead(a, npcs, &err)"),
+            ("spawn_npc", "HostActions::spawnNpc(a, npcs, &err)"),
+            ("set_player_position", "HostActions::setPlayerPosition(a, playerCharacter_, &err)"),
+            ("seat_player", "HostActions::seatPlayer(a, playerCharacter_, &err)"),
+            ("set_npc_position", "HostActions::setNpcPosition(a, npcs, &err)"),
+            ("equip_npc_item", "HostActions::equipNpcItem(a, npcs, &err)"),
+            ("unequip_npc_item", "HostActions::unequipNpcItem(a, npcs, &err)"),
+            ("play_player_animation", "HostActions::playPlayerAnimation(a, playerCharacter_, &err)"),
+        ]:
+            assert f'type == "{action}"' in source, action
+            assert call in source, call
         assert 'type == "set_camera_pose"' in source
-        assert "setDetachedCamera(" in source
+        assert "HostActions::resolveCameraPose(a, ctx, &pose, &report, &err)" in source
+        assert "lastCameraValidation_ = report;" in source
+        assert "setDetachedCamera(true, pose.position" in source
         assert 'type == "release_camera"' in source
+        assert "setDetachedCamera(false)" in source
+        assert 'type == "start_combat"' in source
+        assert "HostActions::buildEncounter(a, entityRegistry_.get(), allies" in source
         assert 'type == "set_world_overlays_visible"' in source
         assert 'type == "set_nameplates_visible"' in source  # compatibility alias
         assert 'worldOverlaysVisible_ = a.value("visible", true)' in source
@@ -305,26 +310,7 @@ def test_realtime_multi_enemy_victory_uses_director_side_state():
         assert "worldOverlaysVisible_ && combatDirector_.inCombat()" in source
         assert "entityRegistry_ && engine_ && engine_->getCamera()" in source
         assert "worldOverlaysVisible_ = true;" in source
-        assert 'type == "set_player_position"' in source
         assert "clickToMove_.cancel()" in source
-        assert "playerCharacter_->setPosition(glm::vec3(" in source
-        assert "playerCharacter_->setFacingYaw(glm::radians" in source
-        assert 'type == "seat_player"' in source
-        assert "playerCharacter_->sitAt(seat, yaw)" in source
-        assert "Phyxel::Scene::AnimatedCharacterState::SittingIdle" in source
-        assert 'type == "set_npc_position"' in source
-        assert "npc->setBehaviorSuspended" in source
-        assert "npc->setPosition(glm::vec3(" in source
-        assert 'a.contains("yaw") && a["yaw"].is_number()' in source
-        assert "npc->setRotation(glm::angleAxis" in source
-        assert 'type == "equip_npc_item"' in source
-        assert "def->equipSlot != Phyxel::Core::EquipSlot::MainHand" in source
-        assert "npc->getEquipment().equip(" in source
-        assert 'type == "unequip_npc_item"' in source
-        assert "npc->getEquipment().unequip(Phyxel::Core::EquipSlot::MainHand)" in source
-        assert 'type == "play_player_animation"' in source
-        assert "playerCharacter_->setAnimationState(" in source
-        assert "playerCharacter_->playAnimation(clip)" in source
         assert '#include "scene/CharacterAppearance.h"' in header
         assert '#include "core/SoundRegistry.h"' in header
         assert 'type == "play_sound"' in source

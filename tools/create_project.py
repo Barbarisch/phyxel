@@ -2357,236 +2357,58 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     LOG_INFO("{class_name}", "World overlays {{}} (trigger '{{}}')",
                              worldOverlaysVisible_ ? "shown" : "hidden", tid);
                 }} else if (type == "set_camera_pose") {{
-                    // Authored fixed camera for short story beats:
-                    // {{"type":"set_camera_pose","position":{{"x":1,"y":2,"z":3}},
+                    // Authored fixed camera for short story beats, resolved by the code shared with the
+                    // editor (Core::HostActions::resolveCameraPose, incl. the optional CinematicCameraSolver
+                    // "validation"): {{"type":"set_camera_pose","position":{{"x":1,"y":2,"z":3}},
                     //   "yaw":-90,"pitch":-10,"projection":"perspective","fov":50}}.
-                    const auto position = a.value("position", nlohmann::json::object());
-                    const bool validPosition = position.is_object() &&
-                        position.contains("x") && position.contains("y") && position.contains("z") &&
-                        position["x"].is_number() && position["y"].is_number() &&
-                        position["z"].is_number();
-                    if (!validPosition) {{
-                        LOG_WARN("{class_name}", "set_camera_pose: invalid position (trigger '{{}}')", tid);
+                    Phyxel::Core::HostActions::CameraContext ctx;
+                    ctx.npcs = npcManager_.get();
+                    ctx.player = playerCharacter_;
+                    if (auto* window = engine_ ? engine_->getWindowManager() : nullptr;
+                        window && window->getHeight() > 0)
+                        ctx.aspect = static_cast<float>(window->getWidth()) /
+                                     static_cast<float>(window->getHeight());
+                    if (auto* chunks = engine_ ? engine_->getChunkManager() : nullptr)
+                        ctx.occupied = [chunks](const glm::vec3& point) {{
+                            return chunks->occupiedMicro(glm::ivec3(glm::floor(point * 9.0f)));
+                        }};
+                    Phyxel::Core::HostActions::CameraPose pose;
+                    nlohmann::json report;
+                    std::string err;
+                    const bool ok = Phyxel::Core::HostActions::resolveCameraPose(a, ctx, &pose, &report, &err);
+                    if (!report.is_null()) {{
+                        report["success"] = true;
+                        report["source"] = tid;
+                        lastCameraValidation_ = report;
+                    }}
+                    if (!ok) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     }} else {{
-                        std::string projection = a.value("projection", std::string("perspective"));
-                        std::transform(projection.begin(), projection.end(), projection.begin(),
-                                       [](unsigned char c) {{ return static_cast<char>(std::tolower(c)); }});
-                        glm::vec3 cameraPosition(position["x"].get<float>(),
-                                                 position["y"].get<float>(),
-                                                 position["z"].get<float>());
-                        float cameraYaw = a.value("yaw", 0.0f);
-                        float cameraPitch = a.value("pitch", 0.0f);
-                        float cameraFov = a.value("fov", -1.0f);
-                        const auto validation = a.value("validation", nlohmann::json::object());
-                        bool cameraAccepted = true;
-                        if (validation.is_object() && !validation.empty()) {{
-                            Phyxel::Core::CinematicCameraSolver::Request request;
-                            request.position = cameraPosition;
-                            request.yaw = cameraYaw;
-                            request.pitch = cameraPitch;
-                            request.projection = projection == "orthographic"
-                                ? Phyxel::Core::CinematicCameraSolver::Projection::Orthographic
-                                : Phyxel::Core::CinematicCameraSolver::Projection::Perspective;
-                            request.fovY = cameraFov > 0.0f ? cameraFov : 45.0f;
-                            request.orthoHalfHeight = a.value("ortho_scale", 10.0f);
-                            if (auto* window = engine_ ? engine_->getWindowManager() : nullptr;
-                                window && window->getHeight() > 0)
-                                request.aspect = static_cast<float>(window->getWidth()) /
-                                                 static_cast<float>(window->getHeight());
-                            request.framingPadding = validation.value("framing_padding", 0.08f);
-                            request.collisionRadius = validation.value("collision_radius", 0.15f);
-                            request.maxAdjustment = validation.value("max_adjustment", 2.0f);
-                            request.adjustmentStep = validation.value("adjustment_step", 0.25f);
-                            request.allowFovWiden = validation.value("allow_fov_widen", true);
-                            request.maxFovY = validation.value("max_fov", 70.0f);
-                            const auto target = a.value("target", nlohmann::json::object());
-                            if (target.is_object() && target.contains("x") &&
-                                target.contains("y") && target.contains("z")) {{
-                                request.aimAtTarget = true;
-                                request.target = glm::vec3(target["x"].get<float>(),
-                                                           target["y"].get<float>(),
-                                                           target["z"].get<float>());
-                            }}
-                            if (a.contains("actors") && a["actors"].is_array()) {{
-                                for (const auto& value : a["actors"]) {{
-                                    if (!value.is_string()) continue;
-                                    std::string actorId = value.get<std::string>();
-                                    glm::vec3 feet(0.0f);
-                                    bool found = false;
-                                    if (actorId == "player" && playerCharacter_) {{
-                                        feet = playerCharacter_->getPosition(); found = true;
-                                    }} else {{
-                                        std::string name = actorId;
-                                        if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                                        if (auto* npc = npcManager_ ? npcManager_->getNPC(name) : nullptr) {{
-                                            feet = npc->getPosition(); found = true;
-                                            actorId = "npc_" + name;
-                                        }}
-                                    }}
-                                    if (found) request.actors.push_back({{actorId,
-                                        feet + glm::vec3(-0.35f, 0.0f, -0.35f),
-                                        feet + glm::vec3(0.35f, 1.9f, 0.35f)}});
-                                }}
-                            }}
-                            auto* chunks = engine_ ? engine_->getChunkManager() : nullptr;
-                            const auto occupied = [chunks](const glm::vec3& point) {{
-                                return chunks && chunks->occupiedMicro(
-                                    glm::ivec3(glm::floor(point * 9.0f)));
-                            }};
-                            const auto result = validation.value("solve", true)
-                                ? Phyxel::Core::CinematicCameraSolver::solve(request, occupied)
-                                : Phyxel::Core::CinematicCameraSolver::validate(request, occupied);
-                            lastCameraValidation_ = {{{{"success", true}}, {{"valid", result.valid}},
-                                {{"solved", result.solved}}, {{"projection_valid", result.projectionValid}},
-                                {{"camera_clear", result.cameraClear}}, {{"target_visible", result.targetVisible}},
-                                {{"actors_framed", result.actorsFramed}}, {{"adjustment", result.adjustment}},
-                                {{"position", {{{{"x", result.position.x}}, {{"y", result.position.y}},
-                                                {{"z", result.position.z}}}}}},
-                                {{"yaw", result.yaw}}, {{"pitch", result.pitch}}, {{"fov", result.fovY}},
-                                {{"actor_count", request.actors.size()}}, {{"errors", result.errors}},
-                                {{"source", tid}}}};
-                            cameraAccepted = result.valid || !validation.value("required", true);
-                            if (result.valid) {{
-                                cameraPosition = result.position;
-                                cameraYaw = result.yaw;
-                                cameraPitch = result.pitch;
-                                cameraFov = result.fovY;
-                            }} else {{
-                                LOG_WARN("{class_name}", "Authored camera rejected (trigger '{{}}'): {{}}",
-                                         tid, nlohmann::json(result.errors).dump());
-                            }}
-                        }}
-                        if (!cameraAccepted) return;
-                        setDetachedCamera(
-                            true,
-                            cameraPosition, cameraYaw, cameraPitch,
-                            projection != "orthographic", cameraFov,
-                            a.value("ortho_scale", -1.0f));
+                        setDetachedCamera(true, pose.position, pose.yaw, pose.pitch, pose.perspective,
+                                          pose.fov, pose.orthoHalfHeight);
                         LOG_INFO("{class_name}", "Authored camera pose applied (trigger '{{}}')", tid);
                     }}
                 }} else if (type == "release_camera") {{
                     setDetachedCamera(false);
                     LOG_INFO("{class_name}", "Authored camera released (trigger '{{}}')", tid);
-                }} else if (type == "set_player_position") {{
-                    // Scripted scene staging:
-                    // {{"type":"set_player_position","position":{{"x":1,"y":2,"z":3}},"yaw":90}}.
-                    // AnimatedVoxelCharacter::setPosition synchronizes its
-                    // controller and spring state, so this is safer than writing
-                    // only the registry Entity transform. Optional yaw is an
-                    // absolute model heading in degrees (+Z is zero), which makes
-                    // seated/anchored cinematic poses independent of approach.
-                    const auto position = a.value("position", nlohmann::json::object());
-                    const bool validPosition = position.is_object() &&
-                        position.contains("x") && position.contains("y") && position.contains("z") &&
-                        position["x"].is_number() && position["y"].is_number() &&
-                        position["z"].is_number();
-                    if (!playerCharacter_ || !validPosition) {{
-                        LOG_WARN("{class_name}", "set_player_position: invalid player/position (trigger '{{}}')", tid);
-                    }} else {{
-                        clickToMove_.cancel();
-                        playerCharacter_->setMoveVelocity(glm::vec3(0.0f));
-                        playerCharacter_->setControlInput(0.0f, 0.0f, 0.0f);
-                        playerCharacter_->setPosition(glm::vec3(
-                            position["x"].get<float>(), position["y"].get<float>(),
-                            position["z"].get<float>()));
-                        if (a.contains("yaw") && a["yaw"].is_number())
-                            playerCharacter_->setFacingYaw(glm::radians(a["yaw"].get<float>()));
-                        LOG_INFO("{class_name}", "Player staged at ({{}}, {{}}, {{}}) (trigger '{{}}')",
-                                 position["x"].get<float>(), position["y"].get<float>(),
-                                 position["z"].get<float>(), tid);
-                    }}
-                }} else if (type == "seat_player") {{
-                    // Deterministic seated scene staging through the character's
-                    // real seat solver, rather than Preview playback. Preview
-                    // applies sitting_idle root motion to worldPosition because it
-                    // has no seat ownership; sitAt() anchors the pelvis, suppresses
-                    // gravity/root drift, and keeps the authored facing.
-                    // {{"type":"seat_player","position":{{"x":1,"y":2,"z":3}},
-                    //   "floor_y":1.25,"yaw":90}}
-                    const auto position = a.value("position", nlohmann::json::object());
-                    const bool validPosition = position.is_object() &&
-                        position.contains("x") && position.contains("y") && position.contains("z") &&
-                        position["x"].is_number() && position["y"].is_number() &&
-                        position["z"].is_number();
-                    if (!playerCharacter_ || !validPosition) {{
-                        LOG_WARN("{class_name}", "seat_player: invalid player/seat position (trigger '{{}}')", tid);
-                    }} else {{
-                        const glm::vec3 seat(position["x"].get<float>(), position["y"].get<float>(),
-                                             position["z"].get<float>());
-                        const float floorY = a.value("floor_y", seat.y);
-                        const float yaw = glm::radians(a.value("yaw", 0.0f));
-                        clickToMove_.cancel();
-                        playerCharacter_->setMoveVelocity(glm::vec3(0.0f));
-                        playerCharacter_->setControlInput(0.0f, 0.0f, 0.0f);
-                        playerCharacter_->setPosition(glm::vec3(seat.x, floorY, seat.z));
-                        playerCharacter_->sitAt(seat, yaw);
-                        playerCharacter_->setAnimationState(
-                            Phyxel::Scene::AnimatedCharacterState::SittingIdle);
-                        LOG_INFO("{class_name}", "Player seated at ({{}}, {{}}, {{}}), floorY={{}} (trigger '{{}}')",
-                                 seat.x, seat.y, seat.z, floorY, tid);
-                    }}
-                }} else if (type == "set_npc_position") {{
-                    // Deterministic actor marks for short authored story beats:
-                    // {{"type":"set_npc_position","name":"Guide",
-                    //   "position":{{"x":1,"y":2,"z":3}},"yaw":90,
-                    //   "suspend_behavior":true}}.
-                    std::string name = a.value("name", a.value("id", ""));
-                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                    const auto position = a.value("position", nlohmann::json::object());
-                    const bool validPosition = position.is_object() &&
-                        position.contains("x") && position.contains("y") && position.contains("z") &&
-                        position["x"].is_number() && position["y"].is_number() &&
-                        position["z"].is_number();
-                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
-                    auto* ch = npc ? npc->getAnimatedCharacter() : nullptr;
-                    if (!npc || !ch || !validPosition) {{
-                        LOG_WARN("{class_name}", "set_npc_position: unknown NPC/invalid position '{{}}' (trigger '{{}}')",
-                                 name, tid);
-                    }} else {{
-                        if (a.contains("suspend_behavior"))
-                            npc->setBehaviorSuspended(a.value("suspend_behavior", false));
-                        ch->setMoveVelocity(glm::vec3(0.0f));
-                        ch->setControlInput(0.0f, 0.0f, 0.0f);
-                        npc->setPosition(glm::vec3(
-                            position["x"].get<float>(), position["y"].get<float>(),
-                            position["z"].get<float>()));
-                        if (a.contains("yaw") && a["yaw"].is_number()) {{
-                            const float yaw = glm::radians(a["yaw"].get<float>());
-                            npc->setRotation(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
-                        }}
-                        LOG_INFO("{class_name}", "NPC '{{}}' staged at ({{}}, {{}}, {{}}) (trigger '{{}}')",
-                                 name, position["x"].get<float>(), position["y"].get<float>(),
-                                 position["z"].get<float>(), tid);
-                    }}
-                }} else if (type == "equip_npc_item") {{
-                    // Equip a real registry item so NpcHeldItems builds and animates
-                    // its voxel template on the normal grip-bone path.
-                    std::string name = a.value("name", a.value("id", ""));
-                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                    const std::string itemId = a.value("item", a.value("item_id", ""));
-                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
-                    const auto* def = itemId.empty()
-                        ? nullptr : Phyxel::Core::ItemRegistry::instance().getItem(itemId);
-                    if (!npc || !def || def->equipSlot != Phyxel::Core::EquipSlot::MainHand ||
-                        !def->holdable || def->templateFile.empty()) {{
-                        LOG_WARN("{class_name}", "equip_npc_item: invalid NPC/held item '{{}}'/'{{}}' (trigger '{{}}')",
-                                 name, itemId, tid);
-                    }} else if (!npc->getEquipment().equip(
-                                   *def, a.value("instance_uuid", std::string()))) {{
-                        LOG_WARN("{class_name}", "equip_npc_item: NPC '{{}}' rejected '{{}}' (trigger '{{}}')",
-                                 name, itemId, tid);
-                    }} else {{
-                        LOG_INFO("{class_name}", "NPC '{{}}' equipped '{{}}' (trigger '{{}}')", name, itemId, tid);
-                    }}
-                }} else if (type == "unequip_npc_item") {{
-                    std::string name = a.value("name", a.value("id", ""));
-                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
-                    if (!npc || !npc->getEquipment().unequip(Phyxel::Core::EquipSlot::MainHand))
-                        LOG_WARN("{class_name}", "unequip_npc_item: NPC '{{}}' has no main-hand item (trigger '{{}}')",
-                                 name, tid);
-                    else
-                        LOG_INFO("{class_name}", "NPC '{{}}' cleared its main hand (trigger '{{}}')", name, tid);
+                }} else if (type == "set_player_position" || type == "seat_player" ||
+                           type == "set_npc_position" || type == "equip_npc_item" ||
+                           type == "unequip_npc_item") {{
+                    // Shared with the editor (Core::HostActions): one implementation, one failure report.
+                    //   set_player_position {{position, yaw?}} / seat_player {{position, floor_y?, yaw?}}
+                    //   set_npc_position {{name, position, yaw?, suspend_behavior?}}
+                    //   equip_npc_item {{name, item, instance_uuid?}} / unequip_npc_item {{name}}
+                    if (type == "set_player_position" || type == "seat_player") clickToMove_.cancel();
+                    std::string err;
+                    auto* npcs = npcManager_.get();
+                    const bool ok =
+                        type == "set_player_position" ? Phyxel::Core::HostActions::setPlayerPosition(a, playerCharacter_, &err)
+                        : type == "seat_player"       ? Phyxel::Core::HostActions::seatPlayer(a, playerCharacter_, &err)
+                        : type == "set_npc_position"  ? Phyxel::Core::HostActions::setNpcPosition(a, npcs, &err)
+                        : type == "equip_npc_item"    ? Phyxel::Core::HostActions::equipNpcItem(a, npcs, &err)
+                                                      : Phyxel::Core::HostActions::unequipNpcItem(a, npcs, &err);
+                    if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                    else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
                 }} else if (type == "play_semantic_pose") {{
                     // Rig-independent story pose. The resolver selects an FSM
                     // state or the first available clip fallback and preserves
@@ -2661,141 +2483,23 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }}
                         semanticPosePreviousSuspension_.erase(actorId);
                     }}
-                }} else if (type == "play_player_animation") {{
-                    // Hold a story pose until ordinary locomotion takes control:
-                    // {{"type":"play_player_animation","clip":"sitting_idle"}}.
-                    const std::string clip = a.value("clip", a.value("animation", ""));
-                    if (!playerCharacter_ || clip.empty()) {{
-                        LOG_WARN("{class_name}", "play_player_animation: invalid player/clip '{{}}' (trigger '{{}}')",
-                                 clip, tid);
-                    }} else {{
-                        const auto clips = playerCharacter_->getAnimationNames();
-                        const bool found = std::any_of(clips.begin(), clips.end(), [&](const std::string& candidate) {{
-                            return candidate.size() == clip.size() &&
-                                   std::equal(candidate.begin(), candidate.end(), clip.begin(),
-                                              [](char lhs, char rhs) {{
-                                                  return std::tolower(static_cast<unsigned char>(lhs)) ==
-                                                         std::tolower(static_cast<unsigned char>(rhs));
-                                              }});
-                        }});
-                        if (!found) {{
-                            LOG_WARN("{class_name}", "play_player_animation: player has no clip '{{}}' (trigger '{{}}')",
-                                     clip, tid);
-                        }} else {{
-                            clickToMove_.cancel();
-                            playerCharacter_->setMoveVelocity(glm::vec3(0.0f));
-                            playerCharacter_->setControlInput(0.0f, 0.0f, 0.0f);
-                            playerCharacter_->setAnimationState(
-                                Phyxel::Scene::AnimatedCharacterState::Preview);
-                            playerCharacter_->playAnimation(clip);
-                            LOG_INFO("{class_name}", "Player plays '{{}}' (trigger '{{}}')", clip, tid);
-                        }}
-                    }}
-                }} else if (type == "play_npc_animation") {{
-                    // Scripted story gesture on an authored NPC:
-                    // {{"type":"play_npc_animation","name":"Trask","clip":"point",
-                    //   "suspend_behavior":true}}. Preview owns the requested clip
-                    // instead of letting the locomotion FSM replace it next frame.
-                    std::string name = a.value("name", a.value("id", ""));
-                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                    const std::string clip = a.value("clip", a.value("animation", ""));
-                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
-                    auto* ch = npc ? npc->getAnimatedCharacter() : nullptr;
-                    if (!ch || clip.empty()) {{
-                        LOG_WARN("{class_name}", "play_npc_animation: unknown NPC/clip '{{}}'/'{{}}' (trigger '{{}}')",
-                                 name, clip, tid);
-                    }} else {{
-                        const auto clips = ch->getAnimationNames();
-                        const bool found = std::any_of(clips.begin(), clips.end(), [&](const std::string& candidate) {{
-                            return candidate.size() == clip.size() &&
-                                   std::equal(candidate.begin(), candidate.end(), clip.begin(),
-                                              [](char lhs, char rhs) {{
-                                                  return std::tolower(static_cast<unsigned char>(lhs)) ==
-                                                         std::tolower(static_cast<unsigned char>(rhs));
-                                              }});
-                        }});
-                        if (!found) {{
-                            LOG_WARN("{class_name}", "play_npc_animation: NPC '{{}}' has no clip '{{}}' (trigger '{{}}')",
-                                     name, clip, tid);
-                        }} else {{
-                            if (a.contains("suspend_behavior"))
-                                npc->setBehaviorSuspended(a.value("suspend_behavior", false));
-                            // Suspending a behavior stops future writes, but the
-                            // character can still hold the Follow/Patrol velocity
-                            // and synthesized control input from the preceding
-                            // frame. Clear both ownership paths before entering
-                            // Preview or its first update will immediately escape
-                            // back to Walk/Run and replace the scripted clip.
-                            ch->setMoveVelocity(glm::vec3(0.0f));
-                            ch->setControlInput(0.0f, 0.0f, 0.0f);
-                            ch->setAnimationState(Phyxel::Scene::AnimatedCharacterState::Preview);
-                            ch->playAnimation(clip);
-                            LOG_INFO("{class_name}", "NPC '{{}}' plays '{{}}' (trigger '{{}}')", name, clip, tid);
-                        }}
-                    }}
-                }} else if (type == "set_npc_dead") {{
-                    // Scripted terminal fall for story characters. Unlike a
-                    // generic Preview clip, Death plays once and holds its
-                    // final pose until removal/revival:
-                    // {{"type":"set_npc_dead","name":"Guard","backward":true}}.
-                    std::string name = a.value("name", a.value("id", ""));
-                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                    auto* npc = (!name.empty() && npcManager_) ? npcManager_->getNPC(name) : nullptr;
-                    auto* ch = npc ? npc->getAnimatedCharacter() : nullptr;
-                    if (!ch) {{
-                        LOG_WARN("{class_name}", "set_npc_dead: unknown NPC '{{}}' (trigger '{{}}')",
-                                 name, tid);
-                    }} else {{
-                        npc->setBehaviorSuspended(true);
-                        ch->setMoveVelocity(glm::vec3(0.0f));
-                        ch->setControlInput(0.0f, 0.0f, 0.0f);
-                        const bool backward = a.value("backward", false);
-                        ch->die(backward);
-                        LOG_INFO("{class_name}", "NPC '{{}}' enters terminal death pose (backward={{}}, trigger '{{}}')",
-                                 name, backward, tid);
-                    }}
-                }} else if (type == "spawn_npc") {{
-                    // Runtime story entrances without game-specific code:
-                    // {{"type":"spawn_npc","name":"Guard","position":{{"x":1,"y":2,"z":3}},
-                    //   "anim_file":"humanoid.anim","appearance":{{...}},"yaw":90}}.
-                    const std::string name = a.value("name", a.value("id", ""));
-                    const auto position = a.value("position", nlohmann::json::object());
-                    const bool validPosition = position.is_object() &&
-                        position.contains("x") && position.contains("y") && position.contains("z") &&
-                        position["x"].is_number() && position["y"].is_number() &&
-                        position["z"].is_number();
-                    if (name.empty() || !npcManager_ || !validPosition) {{
-                        LOG_WARN("{class_name}", "spawn_npc: invalid name/position (trigger '{{}}')", tid);
-                    }} else if (npcManager_->getNPC(name)) {{
-                        LOG_WARN("{class_name}", "spawn_npc: NPC '{{}}' already exists (trigger '{{}}')", name, tid);
-                    }} else {{
-                        const glm::vec3 spawnPosition(
-                            position["x"].get<float>(), position["y"].get<float>(),
-                            position["z"].get<float>());
-                        const auto appearance = Phyxel::Scene::CharacterAppearance::fromJson(
-                            a.value("appearance", nlohmann::json::object()));
-                        auto* spawned = npcManager_->spawnNPC(
-                            name, a.value("anim_file", std::string("humanoid.anim")),
-                            spawnPosition, Phyxel::Core::NPCBehaviorType::Idle,
-                            {{}}, 2.0f, 2.0f, appearance);
-                        if (!spawned) {{
-                            LOG_WARN("{class_name}", "spawn_npc: failed to create '{{}}' (trigger '{{}}')", name, tid);
-                        }} else {{
-                            const float yaw = glm::radians(a.value("yaw", 0.0f));
-                            spawned->setRotation(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
-                            LOG_INFO("{class_name}", "NPC '{{}}' spawned by trigger '{{}}'", name, tid);
-                        }}
-                    }}
-                }} else if (type == "remove_npc") {{
-                    // Story exits and scripted separations remove an authored NPC
-                    // through NPCManager so EntityRegistry and attached lights are
-                    // cleaned up together. Accept either the display name or npc_Name.
-                    std::string name = a.value("name", a.value("id", ""));
-                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
-                    if (name.empty() || !npcManager_ || !npcManager_->removeNPC(name))
-                        LOG_WARN("{class_name}", "remove_npc: unknown NPC '{{}}' (trigger '{{}}')", name, tid);
-                    else
-                        LOG_INFO("{class_name}", "NPC '{{}}' removed (trigger '{{}}')", name, tid);
+                }} else if (type == "play_player_animation" || type == "play_npc_animation" ||
+                           type == "set_npc_dead" || type == "spawn_npc" || type == "remove_npc") {{
+                    // Shared with the editor (Core::HostActions):
+                    //   play_player_animation {{clip}} / play_npc_animation {{name, clip, suspend_behavior?}}
+                    //   set_npc_dead {{name, backward?}} / spawn_npc {{name, position, anim_file?, appearance?, yaw?}}
+                    //   remove_npc {{name}}
+                    if (type == "play_player_animation") clickToMove_.cancel();
+                    std::string err;
+                    auto* npcs = npcManager_.get();
+                    const bool ok =
+                        type == "play_player_animation" ? Phyxel::Core::HostActions::playPlayerAnimation(a, playerCharacter_, &err)
+                        : type == "play_npc_animation"  ? Phyxel::Core::HostActions::playNpcAnimation(a, npcs, &err)
+                        : type == "set_npc_dead"        ? Phyxel::Core::HostActions::setNpcDead(a, npcs, &err)
+                        : type == "spawn_npc"           ? Phyxel::Core::HostActions::spawnNpc(a, npcs, &err)
+                                                        : Phyxel::Core::HostActions::removeNpc(a, npcs, &err);
+                    if (!ok) LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                    else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
                 }} else if (type == "join_party") {{
                     // Recruit a companion (usually from a dialogue node action):
                     //   {{"type":"join_party","entity_id":"npc_Bram","name":"Bram"}}
@@ -2810,54 +2514,23 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         triggers_.onEvent("party_joined", {{{{"id", eid}}, {{"name", name}}}});
                     }}
                 }} else if (type == "start_combat") {{
-                    // Authored encounter: {{"type":"start_combat","participants":
+                    // Authored encounter, built by the code shared with the editor
+                    // (Core::HostActions::buildEncounter): {{"type":"start_combat","participants":
                     //   [{{"entity_id":"player","player_side":true}},
                     //    {{"entity_id":"npc_Rat","initiative_bonus":2}}]}}
+                    // Living party members enlist on the player's side; the dead and the missing are dropped
+                    // (a region that re-fires over a battlefield lists corpses); no living enemy = no fight.
+                    std::vector<std::string> allies;
+                    for (const auto& m : rpgParty_.getMembers())
+                        if (m.isAlive) allies.push_back(m.entityId);
                     std::vector<Phyxel::Core::CombatDirector::Combatant> combatants;
-                    if (a.contains("participants") && a["participants"].is_array()) {{
-                        for (const auto& p : a["participants"]) {{
-                            const std::string eid = p.value("entity_id", "");
-                            if (eid.empty()) continue;
-                            Phyxel::Core::CombatDirector::Combatant c;
-                            c.entityId        = eid;
-                            c.isPlayerSide    = p.value("player_side", false);
-                            c.initiativeBonus = p.value("initiative_bonus", 0);
-                            c.speed           = p.value("speed", 30);
-                            combatants.push_back(c);
-                        }}
-                    }}
-                    // Party members auto-enlist on the player's side (skip any the
-                    // author already listed explicitly).
-                    for (const auto& m : rpgParty_.getMembers()) {{
-                        if (!m.isAlive) continue;
-                        bool listed = false;
-                        for (const auto& c : combatants)
-                            if (c.entityId == m.entityId) {{ listed = true; break; }}
-                        if (listed || !entityRegistry_ || !entityRegistry_->getEntity(m.entityId)) continue;
-                        Phyxel::Core::CombatDirector::Combatant c;
-                        c.entityId        = m.entityId;
-                        c.isPlayerSide    = true;
-                        c.initiativeBonus = 1;
-                        combatants.push_back(c);
-                    }}
-                    // A region that re-fires over a battlefield lists CORPSES (probe L4
-                    // 2026-09-17: the antechamber restarted with three dead skeletons):
-                    // drop the dead and the missing; no living enemy = no fight.
-                    int enemiesAlive = 0;
-                    combatants.erase(std::remove_if(combatants.begin(), combatants.end(),
-                        [&](const Phyxel::Core::CombatDirector::Combatant& c) {{
-                            auto* e = entityRegistry_ ? entityRegistry_->getEntity(c.entityId) : nullptr;
-                            const auto* hc = e ? e->getHealthComponent() : nullptr;
-                            const bool alive = e && (!hc || hc->isAlive());
-                            if (alive && !c.isPlayerSide) ++enemiesAlive;
-                            return !alive;
-                        }}), combatants.end());
-                    if (combatants.empty() || enemiesAlive == 0) {{
-                        LOG_WARN("{class_name}", "start_combat (trigger '{{}}'): no living enemy participants - skipped", tid);
-                    }} else if (combatDirector_.inCombat()) {{
-                        // The region fired while a fight (a sighting, an opening spell) is
-                        // already running: never restart it (G-137).
+                    std::string err;
+                    if (combatDirector_.inCombat()) {{
+                        // The region fired while a fight is already running: never restart it (G-137).
                         LOG_INFO("{class_name}", "start_combat (trigger '{{}}') skipped: already in combat", tid);
+                    }} else if (!Phyxel::Core::HostActions::buildEncounter(a, entityRegistry_.get(), allies,
+                                                                            &combatants, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}') - skipped", err, tid);
                     }} else {{
                         beginEncounterWith(std::move(combatants), "trigger '" + tid + "'",
                                            a.value("encounter_id", tid));

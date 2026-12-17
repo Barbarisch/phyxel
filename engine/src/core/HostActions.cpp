@@ -4,11 +4,19 @@
 #include "core/AssetManager.h"
 #include "core/AudioSystem.h"
 #include "core/NPCManager.h"
+#include "core/EntityRegistry.h"
+#include "core/HealthComponent.h"
+#include "core/ItemRegistry.h"
 #include "core/SoundRegistry.h"
+#include "scene/AnimatedVoxelCharacter.h"
+#include "scene/CharacterAppearance.h"
 #include "scene/NPCEntity.h"
 #include "ui/DialogueSystem.h"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
+#include <glm/gtc/quaternion.hpp>
 #include <optional>
 
 namespace Phyxel {
@@ -110,6 +118,309 @@ void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio) {
             return handle;
         },
         [audio](int handle) { audio->stopLoop(handle, 80); });
+}
+
+// ============================================================================
+// Actor staging, authored camera, combat (moved from the standalone template so the editor runs the same actions).
+// ============================================================================
+namespace {
+
+std::string npcNameOf(const nlohmann::json& action) {
+    std::string name = action.value("name", action.value("id", std::string()));
+    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+    return name;
+}
+
+bool readPosition(const nlohmann::json& action, const char* key, glm::vec3* out) {
+    if (!action.contains(key) || !action[key].is_object()) return false;
+    const auto& p = action[key];
+    if (!p.contains("x") || !p.contains("y") || !p.contains("z") || !p["x"].is_number() || !p["y"].is_number() ||
+        !p["z"].is_number())
+        return false;
+    *out = glm::vec3(p["x"].get<float>(), p["y"].get<float>(), p["z"].get<float>());
+    return true;
+}
+
+// The clip as the character names it (case-insensitive match), or "" when it has no such clip.
+std::string findClip(const Scene::AnimatedVoxelCharacter& ch, const std::string& clip) {
+    const auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    const std::string want = lower(clip);
+    for (const auto& name : ch.getAnimationNames())
+        if (lower(name) == want) return name;
+    return {};
+}
+
+void stopMoving(Scene::AnimatedVoxelCharacter& ch) {
+    // A suspended behavior stops future writes, but the character can still hold last frame's velocity and control
+    // input; clear both or the first update escapes back to Walk/Run.
+    ch.setMoveVelocity(glm::vec3(0.0f));
+    ch.setControlInput(0.0f, 0.0f, 0.0f);
+}
+
+struct NpcBody {
+    Scene::NPCEntity* npc = nullptr;
+    Scene::AnimatedVoxelCharacter* ch = nullptr;
+};
+
+bool findNpc(const char* verb, const nlohmann::json& action, NPCManager* npcs, NpcBody* out, std::string* error) {
+    const std::string name = npcNameOf(action);
+    if (name.empty()) return fail(error, std::string(verb) + ": missing 'name'");
+    if (!npcs) return fail(error, std::string(verb) + ": no NPC manager");
+    out->npc = npcs->getNPC(name);
+    if (!out->npc) return fail(error, std::string(verb) + ": no NPC named '" + name + "'");
+    out->ch = out->npc->getAnimatedCharacter();
+    if (!out->ch) return fail(error, std::string(verb) + ": NPC '" + name + "' has no animated body");
+    return true;
+}
+
+}  // namespace
+
+bool setNpcPosition(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    glm::vec3 pos;
+    if (!readPosition(action, "position", &pos)) return fail(error, "set_npc_position: 'position' needs numeric x, y, z");
+    NpcBody b;
+    if (!findNpc("set_npc_position", action, npcs, &b, error)) return false;
+    if (action.contains("suspend_behavior")) b.npc->setBehaviorSuspended(action.value("suspend_behavior", false));
+    stopMoving(*b.ch);
+    b.npc->setPosition(pos);
+    if (action.contains("yaw") && action["yaw"].is_number())
+        b.npc->setRotation(glm::angleAxis(glm::radians(action["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
+    return true;
+}
+
+bool equipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    NpcBody b;
+    if (!findNpc("equip_npc_item", action, npcs, &b, error)) return false;
+    const std::string itemId = action.value("item", action.value("item_id", std::string()));
+    if (itemId.empty()) return fail(error, "equip_npc_item: missing 'item'");
+    const ItemDefinition* def = ItemRegistry::instance().getItem(itemId);
+    if (!def) return fail(error, "equip_npc_item: no item '" + itemId + "' in the item registry");
+    if (def->equipSlot != EquipSlot::MainHand || !def->holdable || def->templateFile.empty())
+        return fail(error, "equip_npc_item: '" + itemId + "' is not a holdable main-hand item with a template");
+    if (!b.npc->getEquipment().equip(*def, action.value("instance_uuid", std::string())))
+        return fail(error, "equip_npc_item: NPC '" + b.npc->getName() + "' rejected '" + itemId + "'");
+    return true;
+}
+
+bool unequipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    NpcBody b;
+    if (!findNpc("unequip_npc_item", action, npcs, &b, error)) return false;
+    if (!b.npc->getEquipment().unequip(EquipSlot::MainHand))
+        return fail(error, "unequip_npc_item: NPC '" + b.npc->getName() + "' holds nothing in its main hand");
+    return true;
+}
+
+bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    const std::string clip = action.value("clip", action.value("animation", std::string()));
+    if (clip.empty()) return fail(error, "play_npc_animation: missing 'clip'");
+    NpcBody b;
+    if (!findNpc("play_npc_animation", action, npcs, &b, error)) return false;
+    const std::string resolved = findClip(*b.ch, clip);
+    if (resolved.empty()) return fail(error, "play_npc_animation: NPC '" + b.npc->getName() + "' has no clip '" + clip + "'");
+    if (action.contains("suspend_behavior")) b.npc->setBehaviorSuspended(action.value("suspend_behavior", false));
+    stopMoving(*b.ch);
+    b.ch->setAnimationState(Scene::AnimatedCharacterState::Preview);
+    b.ch->playAnimation(resolved);
+    return true;
+}
+
+bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    NpcBody b;
+    if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
+    b.npc->setBehaviorSuspended(true);
+    stopMoving(*b.ch);
+    b.ch->die(action.value("backward", false));
+    return true;
+}
+
+bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    const std::string name = action.value("name", action.value("id", std::string()));
+    if (name.empty()) return fail(error, "spawn_npc: missing 'name'");
+    glm::vec3 pos;
+    if (!readPosition(action, "position", &pos)) return fail(error, "spawn_npc: 'position' needs numeric x, y, z");
+    if (!npcs) return fail(error, "spawn_npc: no NPC manager");
+    if (npcs->getNPC(name)) return fail(error, "spawn_npc: NPC '" + name + "' already exists");
+    const auto appearance = Scene::CharacterAppearance::fromJson(action.value("appearance", nlohmann::json::object()));
+    Scene::NPCEntity* npc = npcs->spawnNPC(name, action.value("anim_file", std::string("humanoid.anim")), pos,
+                                           NPCBehaviorType::Idle, {}, 2.0f, 2.0f, appearance);
+    if (!npc) return fail(error, "spawn_npc: could not create '" + name + "'");
+    npc->setRotation(glm::angleAxis(glm::radians(action.value("yaw", 0.0f)), glm::vec3(0.0f, 1.0f, 0.0f)));
+    return true;
+}
+
+bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    const std::string name = npcNameOf(action);
+    if (name.empty()) return fail(error, "remove_npc: missing 'name'");
+    if (!npcs) return fail(error, "remove_npc: no NPC manager");
+    if (!npcs->removeNPC(name)) return fail(error, "remove_npc: no NPC named '" + name + "'");
+    return true;
+}
+
+bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error) {
+    glm::vec3 pos;
+    if (!readPosition(action, "position", &pos)) return fail(error, "set_player_position: 'position' needs numeric x, y, z");
+    if (!player) return fail(error, "set_player_position: no player character");
+    stopMoving(*player);
+    player->setPosition(pos);
+    if (action.contains("yaw") && action["yaw"].is_number()) player->setFacingYaw(glm::radians(action["yaw"].get<float>()));
+    return true;
+}
+
+bool seatPlayer(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error) {
+    glm::vec3 seat;
+    if (!readPosition(action, "position", &seat)) return fail(error, "seat_player: 'position' needs numeric x, y, z");
+    if (!player) return fail(error, "seat_player: no player character");
+    const float floorY = action.value("floor_y", seat.y);
+    stopMoving(*player);
+    player->setPosition(glm::vec3(seat.x, floorY, seat.z));
+    player->sitAt(seat, glm::radians(action.value("yaw", 0.0f)));
+    player->setAnimationState(Scene::AnimatedCharacterState::SittingIdle);
+    return true;
+}
+
+bool playPlayerAnimation(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error) {
+    const std::string clip = action.value("clip", action.value("animation", std::string()));
+    if (clip.empty()) return fail(error, "play_player_animation: missing 'clip'");
+    if (!player) return fail(error, "play_player_animation: no player character");
+    const std::string resolved = findClip(*player, clip);
+    if (resolved.empty()) return fail(error, "play_player_animation: the player has no clip '" + clip + "'");
+    stopMoving(*player);
+    player->setAnimationState(Scene::AnimatedCharacterState::Preview);
+    player->playAnimation(resolved);
+    return true;
+}
+
+bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, CameraPose* out,
+                       nlohmann::json* report, std::string* error) {
+    glm::vec3 pos;
+    if (!readPosition(action, "position", &pos)) return fail(error, "set_camera_pose: 'position' needs numeric x, y, z");
+    std::string projection = action.value("projection", std::string("perspective"));
+    std::transform(projection.begin(), projection.end(), projection.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (projection != "perspective" && projection != "orthographic")
+        return fail(error, "set_camera_pose: projection must be 'perspective' or 'orthographic'");
+    CameraPose pose;
+    pose.position = pos;
+    pose.yaw = action.value("yaw", 0.0f);
+    pose.pitch = action.value("pitch", 0.0f);
+    pose.perspective = projection == "perspective";
+    pose.fov = action.value("fov", -1.0f);
+    pose.orthoHalfHeight = action.value("ortho_scale", -1.0f);
+
+    const auto validation = action.value("validation", nlohmann::json::object());
+    if (validation.is_object() && !validation.empty()) {
+        CinematicCameraSolver::Request req;
+        req.position = pose.position;
+        req.yaw = pose.yaw;
+        req.pitch = pose.pitch;
+        req.projection = pose.perspective ? CinematicCameraSolver::Projection::Perspective
+                                          : CinematicCameraSolver::Projection::Orthographic;
+        req.fovY = pose.fov > 0.0f ? pose.fov : 45.0f;
+        req.orthoHalfHeight = action.value("ortho_scale", 10.0f);
+        req.aspect = ctx.aspect;
+        req.framingPadding = validation.value("framing_padding", 0.08f);
+        req.collisionRadius = validation.value("collision_radius", 0.15f);
+        req.maxAdjustment = validation.value("max_adjustment", 2.0f);
+        req.adjustmentStep = validation.value("adjustment_step", 0.25f);
+        req.allowFovWiden = validation.value("allow_fov_widen", true);
+        req.maxFovY = validation.value("max_fov", 70.0f);
+        glm::vec3 target;
+        if (readPosition(action, "target", &target)) {
+            req.aimAtTarget = true;
+            req.target = target;
+        }
+        if (action.contains("actors") && action["actors"].is_array()) {
+            for (const auto& v : action["actors"]) {
+                if (!v.is_string()) continue;
+                std::string id = v.get<std::string>();
+                glm::vec3 feet(0.0f);
+                bool found = false;
+                if (id == "player" && ctx.player) {
+                    feet = ctx.player->getPosition();
+                    found = true;
+                } else if (ctx.npcs) {
+                    std::string name = id;
+                    if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
+                    if (auto* npc = ctx.npcs->getNPC(name)) {
+                        feet = npc->getPosition();
+                        found = true;
+                        id = "npc_" + name;
+                    }
+                }
+                if (found)
+                    req.actors.push_back({id, feet + glm::vec3(-0.35f, 0.0f, -0.35f), feet + glm::vec3(0.35f, 1.9f, 0.35f)});
+            }
+        }
+        const auto r = validation.value("solve", true) ? CinematicCameraSolver::solve(req, ctx.occupied)
+                                                       : CinematicCameraSolver::validate(req, ctx.occupied);
+        if (report)
+            *report = {{"valid", r.valid}, {"solved", r.solved}, {"projection_valid", r.projectionValid},
+                       {"camera_clear", r.cameraClear}, {"target_visible", r.targetVisible},
+                       {"actors_framed", r.actorsFramed}, {"adjustment", r.adjustment},
+                       {"position", {{"x", r.position.x}, {"y", r.position.y}, {"z", r.position.z}}},
+                       {"yaw", r.yaw}, {"pitch", r.pitch}, {"fov", r.fovY},
+                       {"actor_count", req.actors.size()}, {"errors", r.errors}};
+        if (r.valid) {
+            pose.position = r.position;
+            pose.yaw = r.yaw;
+            pose.pitch = r.pitch;
+            pose.fov = r.fovY;
+        } else if (validation.value("required", true)) {
+            return fail(error, "set_camera_pose: the camera solver rejected the pose: " + nlohmann::json(r.errors).dump());
+        }
+    }
+    if (out) *out = pose;
+    return true;
+}
+
+bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, const std::vector<std::string>& allies,
+                    std::vector<CombatDirector::Combatant>* out, std::string* error) {
+    if (!entities) return fail(error, "start_combat: no entity registry");
+    std::vector<CombatDirector::Combatant> list;
+    if (action.contains("participants") && action["participants"].is_array()) {
+        for (const auto& p : action["participants"]) {
+            const std::string eid = p.value("entity_id", std::string());
+            if (eid.empty()) continue;
+            CombatDirector::Combatant c;
+            c.entityId = eid;
+            c.isPlayerSide = p.value("player_side", false);
+            c.initiativeBonus = p.value("initiative_bonus", 0);
+            c.speed = p.value("speed", 30);
+            list.push_back(c);
+        }
+    }
+    for (const auto& id : allies) {
+        const bool listed = std::any_of(list.begin(), list.end(), [&](const auto& c) { return c.entityId == id; });
+        if (listed) continue;
+        CombatDirector::Combatant c;
+        c.entityId = id;
+        c.isPlayerSide = true;
+        c.initiativeBonus = 1;
+        list.push_back(c);
+    }
+    // A region that re-fires over a battlefield lists corpses: drop the dead and the missing.
+    int enemiesAlive = 0;
+    std::vector<std::string> missing;
+    list.erase(std::remove_if(list.begin(), list.end(),
+                              [&](const CombatDirector::Combatant& c) {
+                                  auto* e = entities->getEntity(c.entityId);
+                                  if (!e) missing.push_back(c.entityId);
+                                  const auto* hc = e ? e->getHealthComponent() : nullptr;
+                                  const bool alive = e && (!hc || hc->isAlive());
+                                  if (alive && !c.isPlayerSide) ++enemiesAlive;
+                                  return !alive;
+                              }),
+               list.end());
+    if (enemiesAlive == 0) {
+        std::string why = "start_combat: no living enemy participant";
+        if (!missing.empty()) why += " (no entity '" + missing.front() + "'" + (missing.size() > 1 ? ", ..." : "") + ")";
+        return fail(error, why);
+    }
+    if (out) *out = std::move(list);
+    return true;
 }
 
 }  // namespace HostActions
