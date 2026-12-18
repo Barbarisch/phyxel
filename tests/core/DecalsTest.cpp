@@ -144,3 +144,28 @@ TEST(Decals, TheLoaderPlacesValidatesAndAReloadReplaces) {
     EXPECT_FALSE(v.first);
     EXPECT_NE(v.second.find("duplicate id"), std::string::npos) << v.second;
 }
+
+// Feedback 2026-12-17: a decal half a voxel below a template's top face reported success and never showed. With the
+// host's solid read set, a buried quad is refused and the error points at the face; one on the face is placed.
+TEST(Decals, ABuriedQuadIsRefusedAndNamesTheSurface) {
+    ensureMaterials();
+    // A 1/8 m slab: the voxel row y in [30.75, 30.875) is solid.
+    setDecalSolidQuery([](const glm::vec3& p) { return p.y >= 30.75f && p.y < 30.875f; });
+    KinematicVoxelManager kvm;
+    DecalDef d;
+    std::string err;
+    ASSERT_TRUE(parseDecal({{"id", "cursor"}, {"material", "Stone"},
+                            {"position", {{"x", 32.125}, {"y", 30.8125}, {"z", 21.125}}},
+                            {"normal", {{"x", 0}, {"y", 1}, {"z", 0}}}, {"depthBias", 0.02}},
+                           d, err)) << err;
+    EXPECT_FALSE(addDecal(kvm, d, err));
+    EXPECT_NE(err.find("inside solid geometry"), std::string::npos) << err;
+    EXPECT_NE(err.find("30.8"), std::string::npos) << "names the surface point: " << err;
+    EXPECT_TRUE(listDecals(kvm).empty()) << "nothing is left behind";
+
+    d.position.y = 30.875f;   // on the top face (+ the 4 mm default bias would also clear it)
+    d.depthBias = 0.004f;
+    EXPECT_TRUE(addDecal(kvm, d, err)) << err;
+    EXPECT_EQ(listDecals(kvm).size(), 1u);
+    setDecalSolidQuery({});
+}

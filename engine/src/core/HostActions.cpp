@@ -33,6 +33,36 @@ bool fail(std::string* error, const std::string& why) {
 
 bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::DialogueSystem* dialogue,
                       std::string* error) {
+    // A tree without a world NPC (feedback 2026-12-17: communicator / radio / narrator / off-screen): an inline
+    // "tree" or a project resources/dialogues "file", shown under "speaker". Same nodes, audio, choices, events.
+    if (action.contains("tree") || action.contains("file")) {
+        if (!dialogue) return fail(error, "start_dialogue: no dialogue system");
+        if (dialogue->isActive()) return fail(error, "start_dialogue: a conversation is already running");
+        std::optional<UI::DialogueTree> tree;
+        std::string what;
+        if (action.contains("tree")) {
+            if (!action["tree"].is_object()) return fail(error, "start_dialogue: 'tree' must be a dialogue tree object");
+            tree = UI::DialogueTree::fromJson(action["tree"]);
+            what = "the inline tree";
+        } else {
+            const std::string file = action.value("file", std::string());
+            if (file.empty()) return fail(error, "start_dialogue: 'file' must name a resources/dialogues file");
+            const std::string path = AssetManager::instance().resolveDialogue(file);
+            std::error_code ec;
+            if (path.empty() || !std::filesystem::is_regular_file(path, ec))
+                return fail(error, "start_dialogue: no dialogue file '" + file + "'");
+            tree = UI::loadDialogueFile(path);
+            if (!tree) return fail(error, "start_dialogue: '" + file + "' is not a valid dialogue tree");
+            what = "'" + file + "'";
+        }
+        if (tree->nodes.empty() || !tree->getNode(tree->startNodeId))
+            return fail(error, "start_dialogue: " + what + " has no start node '" + tree->startNodeId + "'");
+        std::string speaker = action.value("speaker", action.value("npc", std::string()));
+        if (speaker.rfind("npc_", 0) == 0) speaker.erase(0, 4);
+        if (!dialogue->startConversation(speaker, std::move(*tree)))
+            return fail(error, "start_dialogue: the dialogue system refused to start " + what);
+        return true;
+    }
     std::string name = action.value("npc", action.value("name", action.value("id", std::string())));
     if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
     if (name.empty()) return fail(error, "start_dialogue: missing 'npc'");
@@ -103,6 +133,25 @@ bool setDoorLock(const nlohmann::json& action, DoorManager* doors, std::string* 
     return true;
 }
 
+bool moveDoor(const nlohmann::json& action, DoorManager* doors, std::string* error) {
+    auto fail = [error](std::string m) { if (error) *error = std::move(m); return false; };
+    const std::string type = action.value("type", std::string());
+    const std::string door = action.value("door", action.value("id", action.value("door_id",
+                                         action.value("placed_object_id", std::string()))));
+    if (door.empty()) return fail(type + ": needs \"door\" (the game.json door id)");
+    if (!doors) return fail(type + " '" + door + "': this game has no doors");
+    const std::string id = doors->resolveDoorId(door);
+    if (id.empty() || !doors->getDoors().count(id)) return fail(type + ": no door '" + door + "'");
+    const bool opening = type == "open_door" || (type == "toggle_door" && !DoorManager::targetIsOpen(doors->getDoors().at(id)));
+    if (opening && doors->isLocked(id))
+        return fail(type + " '" + door + "': the door is locked (unlock_door first)");
+    if (type == "open_door") doors->open(id);
+    else if (type == "close_door") doors->close(id);
+    else if (type == "toggle_door") doors->toggle(id);
+    else return fail("moveDoor: unknown action '" + type + "'");
+    return true;
+}
+
 void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio) {
     if (!audio) return;
     dialogue.setLinePlayer(
@@ -127,7 +176,9 @@ void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio) {
 namespace {
 
 std::string npcNameOf(const nlohmann::json& action) {
-    std::string name = action.value("name", action.value("id", std::string()));
+    // "name" (game.json npc name), or "npc" / "id" / "entity_id" ("npc_<name>" works too) -- feedback 2026-12-17:
+    // authors tried all of these; only "name" and "id" were read.
+    std::string name = action.value("name", action.value("npc", action.value("id", action.value("entity_id", std::string()))));
     if (name.rfind("npc_", 0) == 0) name.erase(0, 4);
     return name;
 }
@@ -181,7 +232,14 @@ bool findNpc(const char* verb, const nlohmann::json& action, NPCManager* npcs, N
 
 bool setNpcPosition(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
     glm::vec3 pos;
-    if (!readPosition(action, "position", &pos)) return fail(error, "set_npc_position: 'position' needs numeric x, y, z");
+    // {"position":{x,y,z}} or top-level x, y, z.
+    if (!readPosition(action, "position", &pos)) {
+        if (action.contains("x") && action.contains("y") && action.contains("z") && action["x"].is_number() &&
+            action["y"].is_number() && action["z"].is_number())
+            pos = glm::vec3(action["x"].get<float>(), action["y"].get<float>(), action["z"].get<float>());
+        else
+            return fail(error, "set_npc_position: needs \"position\" with numeric x, y, z (or top-level x, y, z)");
+    }
     NpcBody b;
     if (!findNpc("set_npc_position", action, npcs, &b, error)) return false;
     if (action.contains("suspend_behavior")) b.npc->setBehaviorSuspended(action.value("suspend_behavior", false));
@@ -278,11 +336,29 @@ bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error
     if (!readPosition(action, "position", &pos)) return fail(error, "spawn_npc: 'position' needs numeric x, y, z");
     if (!npcs) return fail(error, "spawn_npc: no NPC manager");
     if (npcs->getNPC(name)) return fail(error, "spawn_npc: NPC '" + name + "' already exists");
+    // The game.json NPC fields a scripted actor needs (feedback 2026-12-17: maxHealth / interactable were ignored
+    // while the action reported success). Types are checked BEFORE anything is created.
+    for (const char* k : {"maxHealth", "health", "yaw"})
+        if (action.contains(k) && !action[k].is_number()) return fail(error, std::string("spawn_npc: '") + k + "' must be a number");
+    for (const char* k : {"interactable", "invulnerable"})
+        if (action.contains(k) && !action[k].is_boolean()) return fail(error, std::string("spawn_npc: '") + k + "' must be true or false");
+    if (action.contains("faction") && !action["faction"].is_string()) return fail(error, "spawn_npc: 'faction' must be a string");
+    if (action.contains("maxHealth") && action["maxHealth"].get<float>() <= 0.0f) return fail(error, "spawn_npc: 'maxHealth' must be > 0");
     const auto appearance = Scene::CharacterAppearance::fromJson(action.value("appearance", nlohmann::json::object()));
     Scene::NPCEntity* npc = npcs->spawnNPC(name, action.value("anim_file", std::string("humanoid.anim")), pos,
                                            NPCBehaviorType::Idle, {}, 2.0f, 2.0f, appearance);
     if (!npc) return fail(error, "spawn_npc: could not create '" + name + "'");
     npc->setRotation(glm::angleAxis(glm::radians(action.value("yaw", 0.0f)), glm::vec3(0.0f, 1.0f, 0.0f)));
+    if (action.contains("interactable")) npc->setInteractable(action["interactable"].get<bool>());
+    if (action.contains("faction")) npc->setFaction(action["faction"].get<std::string>());
+    if (auto* health = npc->getHealthComponent()) {
+        if (action.contains("maxHealth")) {
+            health->setMaxHealth(action["maxHealth"].get<float>());
+            health->setHealth(action["maxHealth"].get<float>());
+        }
+        if (action.contains("health")) health->setHealth(action["health"].get<float>());
+        if (action.contains("invulnerable")) health->setInvulnerable(action["invulnerable"].get<bool>());
+    }
     return true;
 }
 

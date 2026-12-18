@@ -80,6 +80,10 @@ public:
     /// steering) stalls the encounter. Hosts toggle this on the combat edges;
     /// the behavior object keeps its state and resumes untouched.
     void setBehaviorSuspended(bool suspended) { m_behaviorSuspended = suspended; }
+    /// The game.json npc entry this NPC was spawned from (serialised JSON; empty for API/procedural spawns).
+    /// set_npc_behavior reuses its loadout (faction, weapon, ranges) when it switches the behavior later.
+    void setAuthoredDefinition(std::string json) { m_authoredDefinition = std::move(json); }
+    const std::string& authoredDefinition() const { return m_authoredDefinition; }
     bool isBehaviorSuspended() const { return m_behaviorSuspended; }
 
     // Interaction
@@ -184,6 +188,7 @@ public:
     bool isHostile() const { return m_hostile; }
 
 private:
+    std::string m_authoredDefinition;
     std::string m_monsterId;
     bool        m_hostile = false;
     bool        m_interactable = true;

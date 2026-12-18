@@ -67,6 +67,17 @@ std::string AssetManager::resolveTexture(const std::string& filename) const {
 }
 
 std::string AssetManager::resolveDialogue(const std::string& filename) const {
+    // The open project's own resources/dialogues first (feedback 2026-12-17: a project tree started by file was
+    // looked up in the engine's dialogues only), then the engine's -- the same order as resolveSound.
+    std::error_code ec;
+    if (!filename.empty() && std::filesystem::path(filename).is_absolute() &&
+        std::filesystem::is_regular_file(filename, ec))
+        return filename;
+    const std::string projRes = projectResourcesDir();
+    if (!projRes.empty() && !filename.empty()) {
+        const std::string candidate = joinPath(joinPath(projRes, "dialogues"), filename);
+        if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
+    }
     return joinPath(m_dialoguesDir, filename);
 }
 

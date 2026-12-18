@@ -768,16 +768,22 @@ void GameApiService::registerCommands() {
             for (const auto& t : list)
                 if (t.value("id", std::string()) == id) { found = &t; break; }
             if (!found) { r = {{"success", false}, {"error", "No trigger with id '" + id + "'"}}; return; }
-            json executed = json::array(), failed = json::array();
+            json executed = json::array(), failed = json::array(), scheduled = json::array();
             if (found->contains("then") && (*found)["then"].is_array())
                 for (const auto& a : (*found)["then"]) {
+                    if (a.is_object() && a.value("delay", 0.0) > 0.0) {   // not run yet: scheduled, not executed
+                        triggers->executeHostAction(a, id);
+                        scheduled.push_back({{"type", a.value("type", std::string("?"))}, {"delay", a.value("delay", 0.0)}});
+                        continue;
+                    }
                     const size_t before = triggers->actionFailureCount();
                     triggers->executeHostAction(a, id);
                     const auto f = triggers->actionFailuresSince(before);
                     if (f.empty()) executed.push_back(a.value("type", std::string("?")));
                     for (const auto& e : f) failed.push_back({{"type", e.value("type", "")}, {"error", e.value("error", "")}});
                 }
-            r = {{"success", failed.empty()}, {"id", id}, {"mode", "direct"}, {"executed", executed}, {"failed", failed}};
+            r = {{"success", failed.empty()}, {"id", id}, {"mode", "direct"}, {"executed", executed}, {"failed", failed},
+                 {"scheduled", scheduled}};
             return;
         }
         if (!evt.empty()) {

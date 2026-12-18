@@ -1,5 +1,7 @@
 #include "core/Decals.h"
 
+#include <cstdio>
+
 #include "core/KinematicVoxelManager.h"
 #include "core/MaterialRegistry.h"
 
@@ -106,9 +108,39 @@ glm::mat4 decalTransform(const DecalDef& d) {
 
 std::string decalObjectPrefix(const std::string& id) { return std::string(kPrefix) + id + "_"; }
 
+namespace {
+DecalSolidQuery& solidQuery() { static DecalSolidQuery q; return q; }
+std::string fmtPoint(const glm::vec3& p) {
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "(%.4f, %.4f, %.4f)", p.x, p.y, p.z);
+    return buf;
+}
+}  // namespace
+
+void setDecalSolidQuery(DecalSolidQuery query) { solidQuery() = std::move(query); }
+
 bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error) {
     auto& reg = MaterialRegistry::instance();
     if (!reg.getMaterial(d.material)) return error = "decal '" + d.id + "': unknown material " + d.material, false;
+    if (const auto& solid = solidQuery()) {
+        const glm::vec3 n = glm::normalize(d.normal);
+        const glm::vec3 centre = d.position + n * d.depthBias;
+        if (solid(centre)) {
+            // Walk out along the normal (1/64 m steps, up to 1 m) to the first open point: where the surface is.
+            std::string hint = "no open space within 1 m along its normal - check the normal's direction";
+            for (int i = 1; i <= 64; ++i) {
+                const glm::vec3 p = d.position + n * (float(i) / 64.0f);
+                if (!solid(p)) {
+                    // p is the first open point (1/64 m steps): on, or within 1/64 m past, the face.
+                    hint = "the nearest open point along its normal is " + fmtPoint(p) +
+                           " - put \"position\" on the face (a voxel's top is its min corner + 0.125)";
+                    break;
+                }
+            }
+            return error = "decal '" + d.id + "': its centre " + fmtPoint(centre) +
+                           " is inside solid geometry, where it can never be seen; " + hint, false;
+        }
+    }
     removeDecal(kvm, d.id);
     KinematicFaceData f{};
     f.localPosition = glm::vec3(0.0f);

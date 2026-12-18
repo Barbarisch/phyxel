@@ -176,6 +176,8 @@ public:
 
     bool isOpen(const std::string& placedObjectId) const;
     bool isLocked(const std::string& placedObjectId) const;
+    /// True when the door is heading for (or at) its open pose.
+    static bool targetIsOpen(const DoorState& door);
     /// Resolve either the runtime placed-object id or the authored game.json
     /// door id stored as PlacedObject metadata. Returns empty when absent.
     std::string resolveDoorId(const std::string& runtimeOrSourceId) const;
@@ -220,8 +222,6 @@ private:
 
     /// Every kinematic object the door moves (Swing: one; Slide: one per leaf).
     std::vector<std::string> kineticIds(const DoorState& door) const;
-    /// True when the door is heading for (or at) its open pose.
-    static bool targetIsOpen(const DoorState& door);
     /// Union of the door's leaves' current world AABBs; false when none is known.
     bool doorAabb(const DoorState& door, glm::vec3& lo, glm::vec3& hi) const;
     void setBlocks(const DoorState& door, bool blocks);

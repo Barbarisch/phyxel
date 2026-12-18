@@ -53,6 +53,11 @@ bool spawnEffect(const nlohmann::json& action, Phyxel::VfxSystem* vfx, std::stri
 /// when there is no door manager or no such door.
 bool setDoorLock(const nlohmann::json& action, DoorManager* doors, std::string* error);
 
+/// {"type":"open_door"|"close_door"|"toggle_door","door":"bay_door"} -- the authored game.json door id (or
+/// "id"/"door_id", or the runtime placed-object id). Fails when there is no door manager, no such door, or (open, or
+/// a toggle that would open) the door is locked -- a locked door never "opens" silently. Delays are the TriggerSystem's.
+bool moveDoor(const nlohmann::json& action, DoorManager* doors, std::string* error);
+
 /// Give the DialogueSystem its recorded-line player (DialogueNode::audio): the file resolves like play_sound, plays
 /// once on the Voice channel (3D at the speaker when there is one) and is cut when the conversation moves on.
 /// A null audio system leaves the dialogue with no player (lines report dialogue_audio_failed, then fall back to TTS).

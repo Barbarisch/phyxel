@@ -1731,6 +1731,154 @@ std::string canonicalWeaponId(const std::string& name) {
 
 }  // namespace
 
+bool GameDefinitionLoader::parseNpcBehavior(const std::string& behavior, const json& npcDef, NPCBehaviorType* out) {
+    NPCBehaviorType t = NPCBehaviorType::Idle;
+    if (behavior == "idle" || behavior.empty()) t = NPCBehaviorType::Idle;
+    else if (behavior == "patrol") t = NPCBehaviorType::Patrol;
+    else if (behavior == "wander") t = NPCBehaviorType::Wander;
+    else if (behavior == "follow") t = NPCBehaviorType::Follow;
+    else if (behavior == "behavior_tree") t = NPCBehaviorType::BehaviorTree;
+    else if (behavior == "scheduled") t = NPCBehaviorType::Scheduled;
+    else if (behavior == "combat" || behavior == "aggressive") {
+        t = NPCBehaviorType::Combat;   // real-time melee...
+        // ...unless the weapon is a ranged item: feedback 2026-12-17, a pistol NPC closed to melee and swung it.
+        if (npcDef.is_object() && npcDef.contains("weapon") && npcDef["weapon"].is_string()) {
+            const auto* def = ItemRegistry::instance().getItem(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
+            if (def && def->ranged.enabled) t = NPCBehaviorType::RangedWeapon;
+        }
+    }
+    else if (behavior == "caster") t = NPCBehaviorType::RangedCaster;
+    else if (behavior == "ranged") t = NPCBehaviorType::RangedWeapon;
+    else { if (out) *out = NPCBehaviorType::Idle; return false; }
+    if (out) *out = t;
+    return true;
+}
+
+bool GameDefinitionLoader::setNpcBehavior(Scene::NPCEntity* npc, const json& params, GameSubsystems& sub,
+                                          std::string* error, json* report) {
+    auto fail = [error](std::string m) { if (error) *error = std::move(m); return false; };
+    if (!npc) return fail("set_npc_behavior: no such NPC");
+    if (!sub.npcManager) return fail("set_npc_behavior: no NPC manager");
+    // The NPC's own game.json entry supplies the loadout the call does not restate.
+    json def = json::object();
+    if (!npc->authoredDefinition().empty()) {
+        def = json::parse(npc->authoredDefinition(), nullptr, false);
+        if (!def.is_object()) def = json::object();
+    }
+    if (!def.contains("faction") && !npc->faction().empty()) def["faction"] = npc->faction();
+    for (auto it = params.begin(); it != params.end(); ++it)
+        if (it.key() != "name" && it.key() != "npc" && it.key() != "type" && it.key() != "delay") def[it.key()] = it.value();
+    const std::string behaviorStr = def.value("behavior", std::string());
+    if (behaviorStr.empty()) return fail("set_npc_behavior: needs \"behavior\"");
+    NPCBehaviorType type = NPCBehaviorType::Idle;
+    if (!parseNpcBehavior(behaviorStr, def, &type))
+        return fail("set_npc_behavior: unknown behavior '" + behaviorStr + "' (known: idle, patrol, wander, follow, "
+                    "combat, aggressive, ranged, caster, behavior_tree, scheduled)");
+    if (type == NPCBehaviorType::RangedWeapon) {
+        const auto* item = ItemRegistry::instance().getItem(canonicalWeaponId(def.value("weapon", std::string())));
+        if (!item || !item->ranged.enabled)
+            return fail("set_npc_behavior: '" + behaviorStr + "' needs \"weapon\" naming an item with a ranged block"
+                        " (got '" + def.value("weapon", std::string()) + "')");
+    }
+    std::vector<glm::vec3> waypoints;
+    if (def.contains("waypoints") && def["waypoints"].is_array())
+        for (const auto& wp : def["waypoints"])
+            waypoints.emplace_back(wp.value("x", 0.0f), wp.value("y", 0.0f), wp.value("z", 0.0f));
+    auto behavior = sub.npcManager->makeBehavior(type, waypoints, def.value("walkSpeed", 2.0f),
+                                                 def.value("waitTime", 2.0f), npc->getPosition());
+    if (!behavior) return fail("set_npc_behavior: could not build '" + behaviorStr + "'");
+    if (type == NPCBehaviorType::Wander && def.contains("radius"))
+        if (auto* p = dynamic_cast<Scene::PatrolBehavior*>(behavior.get()))
+            p->setWanderMode(npc->getPosition(), def.value("radius", 12.0f));
+    npc->setBehavior(std::move(behavior));
+    npc->setBehaviorSuspended(false);
+    if (def.contains("hostile") && def["hostile"].is_boolean()) npc->setHostile(def["hostile"].get<bool>());
+    applyCombatLoadout(npc, type, def, sub);
+    if (report) {
+        static const char* kNames[] = {"idle", "patrol", "wander", "follow", "behavior_tree", "scheduled",
+                                       "combat", "caster", "ranged"};
+        const char* n = type == NPCBehaviorType::Patrol ? kNames[1] : type == NPCBehaviorType::Wander ? kNames[2]
+                      : type == NPCBehaviorType::Follow ? kNames[3] : type == NPCBehaviorType::BehaviorTree ? kNames[4]
+                      : type == NPCBehaviorType::Scheduled ? kNames[5] : type == NPCBehaviorType::Combat ? kNames[6]
+                      : type == NPCBehaviorType::RangedCaster ? kNames[7] : type == NPCBehaviorType::RangedWeapon ? kNames[8]
+                      : kNames[0];
+        *report = {{"behavior", n}, {"faction", npc->faction()}, {"weapon", def.value("weapon", std::string())}};
+    }
+    return true;
+}
+
+void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType behaviorType,
+                                              const json& npcDef, GameSubsystems& sub) {
+    if (!npc) return;
+    const std::string faction = npcDef.value("faction", "");
+    if (!faction.empty()) npc->setFaction(faction);
+    if (behaviorType == NPCBehaviorType::Combat) {
+        if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {
+            if (!faction.empty()) cb->setFaction(faction);
+            // CANONICALISE THE WEAPON NAME ONCE, HERE. CombatBehavior resolves
+            // its melee moveset with ItemRegistry::getItem(weaponId); a friendly
+            // profile name like "longsword" is not an item id, the lookup returns
+            // null, and the fighter swings the UNARMED boxing chain while visibly
+            // holding a sword. Aliasing in the loader means the moveset AND the
+            // visible model resolve from the same id — two mapping layers that can
+            // disagree is what produced that split in the first place.
+            if (npcDef.contains("weapon"))
+                cb->setWeapon(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
+            // TACTICAL: "intelligence" (3-18) drives reaction speed, cover
+            // discipline, obedience and target choice; the chunk manager
+            // gives it line-of-sight so it can find cover at all.
+            if (npcDef.contains("intelligence"))
+                cb->setIntelligence(npcDef["intelligence"].get<int>());
+            cb->setChunkManager(sub.chunkManager);
+            // Shared async pathfinder: without it approach is a straight
+            // line and any wall stops the fighter dead against its face.
+            if (sub.npcManager) cb->setPathService(sub.npcManager->getPathService());
+            if (sub.commandStructure) cb->setCommandStructure(sub.commandStructure);
+            if (npcDef.contains("aggro_range"))    cb->setAggroRange(npcDef["aggro_range"].get<float>());
+            if (npcDef.contains("attack_damage"))  cb->setAttackDamage(npcDef["attack_damage"].get<float>());
+            if (npcDef.contains("attack_cooldown"))cb->setAttackCooldown(npcDef["attack_cooldown"].get<float>());
+        }
+    } else if (behaviorType == NPCBehaviorType::RangedCaster) {
+        if (auto* rb = dynamic_cast<Scene::RangedCasterBehavior*>(npc->getBehavior())) {
+            if (!faction.empty()) rb->setFaction(faction);
+            // Line of sight: without the world, a caster fires through walls.
+            rb->setChunkManager(sub.chunkManager);
+            if (npcDef.contains("spells") && npcDef["spells"].is_array()) {
+                std::vector<std::string> spells;
+                for (const auto& s : npcDef["spells"]) spells.push_back(s.get<std::string>());
+                rb->setSpells(std::move(spells));
+            }
+            if (npcDef.contains("aggro_range"))     rb->setAggroRange(npcDef["aggro_range"].get<float>());
+            if (npcDef.contains("preferred_range")) rb->setPreferredRange(npcDef["preferred_range"].get<float>());
+            if (npcDef.contains("cast_cooldown"))   rb->setCastCooldown(npcDef["cast_cooldown"].get<float>());
+            if (npcDef.contains("spell_damage"))    rb->setDamage(npcDef["spell_damage"].get<float>());
+        }
+    } else if (behaviorType == NPCBehaviorType::RangedWeapon) {
+        if (auto* rb = dynamic_cast<Scene::RangedWeaponBehavior*>(npc->getBehavior())) {
+            if (!faction.empty()) rb->setFaction(faction);
+            rb->setChunkManager(sub.chunkManager);
+            const std::string weapon = canonicalWeaponId(npcDef.value("weapon", ""));
+            rb->setWeapon(weapon);
+            if (const auto* def = ItemRegistry::instance().getItem(weapon);
+                def && def->ranged.enabled) {
+                rb->setAggroRange(def->ranged.range);
+                rb->setPreferredRange(def->ranged.range * 0.45f);
+                rb->setFireCooldown(def->ranged.cooldown);
+            } else {
+                LOG_WARN("GameDefinitionLoader",
+                         "NPC '{}': ranged behavior requires an item with a ranged block ('{}')",
+                         npc->getName(), weapon);
+            }
+            if (npcDef.contains("aggro_range"))
+                rb->setAggroRange(npcDef["aggro_range"].get<float>());
+            if (npcDef.contains("preferred_range"))
+                rb->setPreferredRange(npcDef["preferred_range"].get<float>());
+            if (npcDef.contains("fire_cooldown"))
+                rb->setFireCooldown(npcDef["fire_cooldown"].get<float>());
+        }
+    }
+}
+
 void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, GameDefinitionResult& result) {
     if (!sub.npcManager) {
         result.error = "NPCManager not available for NPC spawning";
@@ -1775,16 +1923,9 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             behaviorType = NPCBehaviorType::Wander;   // roam near spawn (fauna)
         } else if (behaviorStr == "follow") {
             behaviorType = NPCBehaviorType::Follow;   // party companion: follow the player
-        } else if (behaviorStr == "behavior_tree") {
-            behaviorType = NPCBehaviorType::BehaviorTree;
-        } else if (behaviorStr == "scheduled") {
-            behaviorType = NPCBehaviorType::Scheduled;
-        } else if (behaviorStr == "combat") {
-            behaviorType = NPCBehaviorType::Combat;        // real-time melee
-        } else if (behaviorStr == "caster") {
-            behaviorType = NPCBehaviorType::RangedCaster;  // real-time spellcaster
-        } else if (behaviorStr == "ranged") {
-            behaviorType = NPCBehaviorType::RangedWeapon;  // real-time projectile weapon
+        } else if (!parseNpcBehavior(behaviorStr, npcDef, &behaviorType) && !behaviorStr.empty() &&
+                   behaviorStr != "idle") {
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': unknown behavior '{}' - idle", name, behaviorStr);
         }
 
         std::string npcRole = npcDef.value("role", "");
@@ -1871,71 +2012,8 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
                 sq->rally += (glm::vec3(x, y, z) - sq->rally) / n;
             }
         }
-        if (behaviorType == NPCBehaviorType::Combat) {
-            if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {
-                if (!faction.empty()) cb->setFaction(faction);
-                // CANONICALISE THE WEAPON NAME ONCE, HERE. CombatBehavior resolves
-                // its melee moveset with ItemRegistry::getItem(weaponId); a friendly
-                // profile name like "longsword" is not an item id, the lookup returns
-                // null, and the fighter swings the UNARMED boxing chain while visibly
-                // holding a sword. Aliasing in the loader means the moveset AND the
-                // visible model resolve from the same id — two mapping layers that can
-                // disagree is what produced that split in the first place.
-                if (npcDef.contains("weapon"))
-                    cb->setWeapon(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
-                // TACTICAL: "intelligence" (3-18) drives reaction speed, cover
-                // discipline, obedience and target choice; the chunk manager
-                // gives it line-of-sight so it can find cover at all.
-                if (npcDef.contains("intelligence"))
-                    cb->setIntelligence(npcDef["intelligence"].get<int>());
-                cb->setChunkManager(sub.chunkManager);
-                // Shared async pathfinder: without it approach is a straight
-                // line and any wall stops the fighter dead against its face.
-                if (sub.npcManager) cb->setPathService(sub.npcManager->getPathService());
-                if (sub.commandStructure) cb->setCommandStructure(sub.commandStructure);
-                if (npcDef.contains("aggro_range"))    cb->setAggroRange(npcDef["aggro_range"].get<float>());
-                if (npcDef.contains("attack_damage"))  cb->setAttackDamage(npcDef["attack_damage"].get<float>());
-                if (npcDef.contains("attack_cooldown"))cb->setAttackCooldown(npcDef["attack_cooldown"].get<float>());
-            }
-        } else if (behaviorType == NPCBehaviorType::RangedCaster) {
-            if (auto* rb = dynamic_cast<Scene::RangedCasterBehavior*>(npc->getBehavior())) {
-                if (!faction.empty()) rb->setFaction(faction);
-                // Line of sight: without the world, a caster fires through walls.
-                rb->setChunkManager(sub.chunkManager);
-                if (npcDef.contains("spells") && npcDef["spells"].is_array()) {
-                    std::vector<std::string> spells;
-                    for (const auto& s : npcDef["spells"]) spells.push_back(s.get<std::string>());
-                    rb->setSpells(std::move(spells));
-                }
-                if (npcDef.contains("aggro_range"))     rb->setAggroRange(npcDef["aggro_range"].get<float>());
-                if (npcDef.contains("preferred_range")) rb->setPreferredRange(npcDef["preferred_range"].get<float>());
-                if (npcDef.contains("cast_cooldown"))   rb->setCastCooldown(npcDef["cast_cooldown"].get<float>());
-                if (npcDef.contains("spell_damage"))    rb->setDamage(npcDef["spell_damage"].get<float>());
-            }
-        } else if (behaviorType == NPCBehaviorType::RangedWeapon) {
-            if (auto* rb = dynamic_cast<Scene::RangedWeaponBehavior*>(npc->getBehavior())) {
-                if (!faction.empty()) rb->setFaction(faction);
-                rb->setChunkManager(sub.chunkManager);
-                const std::string weapon = canonicalWeaponId(npcDef.value("weapon", ""));
-                rb->setWeapon(weapon);
-                if (const auto* def = ItemRegistry::instance().getItem(weapon);
-                    def && def->ranged.enabled) {
-                    rb->setAggroRange(def->ranged.range);
-                    rb->setPreferredRange(def->ranged.range * 0.45f);
-                    rb->setFireCooldown(def->ranged.cooldown);
-                } else {
-                    LOG_WARN("GameDefinitionLoader",
-                             "NPC '{}': ranged behavior requires an item with a ranged block ('{}')",
-                             name, weapon);
-                }
-                if (npcDef.contains("aggro_range"))
-                    rb->setAggroRange(npcDef["aggro_range"].get<float>());
-                if (npcDef.contains("preferred_range"))
-                    rb->setPreferredRange(npcDef["preferred_range"].get<float>());
-                if (npcDef.contains("fire_cooldown"))
-                    rb->setFireCooldown(npcDef["fire_cooldown"].get<float>());
-            }
-        }
+        applyCombatLoadout(npc, behaviorType, npcDef, sub);
+        npc->setAuthoredDefinition(npcDef.dump());
 
         // Race/definition gait flavor: FSM state -> clip overrides (halfling
         // scamper, ogre prowl) resolved by CharacterVisualResolver.

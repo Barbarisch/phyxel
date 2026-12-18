@@ -5851,7 +5851,8 @@ bool RenderCoordinator::ensureScreenshotReadbackResources() {
     } catch (const std::exception& e) {
         LOG_ERROR("RenderCoordinator", "Could not allocate screenshot readback buffers: {}", e.what());
         destroyScreenshotReadbackResources(false);
-        m_screenshotCaptureEnabled = false;
+        m_screenshotCaptureEnabled = false;   // a capture request re-enables it (retry), see captureScreenshot
+        m_screenshotAllocFailed = true;
         return false;
     }
 
@@ -5927,11 +5928,30 @@ glm::uvec2 RenderCoordinator::getSwapChainSize() const {
 }
 
 std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
-    if (!vulkanDevice || !m_screenshotCaptureEnabled || !m_hasScreenshotReadback ||
-        m_lastScreenshotReadbackSlot >= m_screenshotReadbacks.size()) {
+    // Say WHY there is no picture (feedback 2026-12-17: a bare "Screenshot capture failed" 500 after a cold restart).
+    if (!vulkanDevice) {
+        m_screenshotError = "no Vulkan device";
+        return {};
+    }
+    const VkExtent2D swapExtent = vulkanDevice->getSwapChainExtent();
+    if (swapExtent.width == 0 || swapExtent.height == 0) {
+        m_screenshotError = "the window is minimized (zero-size swapchain): restore it and retry";
+        return {};
+    }
+    if (!m_screenshotCaptureEnabled) {
+        // A failed readback allocation turned capture off; turn it back on so the next frame retries.
+        m_screenshotCaptureEnabled = true;
+        m_screenshotError = m_screenshotAllocFailed
+                                ? "the screenshot readback buffers could not be allocated (GPU memory); retrying on the next frame"
+                                : "screenshot capture was off; enabled now - retry after the next frame";
+        return {};
+    }
+    if (!m_hasScreenshotReadback || m_lastScreenshotReadbackSlot >= m_screenshotReadbacks.size()) {
+        m_screenshotError = "no frame has been drawn with capture enabled yet (engine still booting?) - retry shortly";
         LOG_WARN("RenderCoordinator", "Screenshot requested before an enabled frame was available");
         return {};
     }
+    m_screenshotError.clear();
 
     VkDevice device = vulkanDevice->getDevice();
     const uint32_t width = m_screenshotReadbackExtent.width;
@@ -5952,6 +5972,7 @@ std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
     void* data = nullptr;
     if (vkMapMemory(device, readback.memory, 0, m_screenshotReadbackBytes, 0, &data) != VK_SUCCESS || !data) {
         LOG_ERROR("RenderCoordinator", "Could not map screenshot readback buffer");
+        m_screenshotError = "could not map the screenshot readback buffer";
         return {};
     }
 

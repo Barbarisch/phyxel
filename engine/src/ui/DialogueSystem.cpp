@@ -39,6 +39,19 @@ bool DialogueSystem::startConversation(const std::string& speakerName, const Dia
     loadNode(tree->startNodeId);
 
     LOG_INFO("DialogueSystem", "Started conversation with '{}'", speakerName);
+    if (m_gameEventLog) {
+        m_gameEventLog->emit("conversation_started", {
+            {"npc", m_npcName}, {"speaker", m_npcName}, {"tree", tree->id}
+        });
+    }
+    return true;
+}
+
+bool DialogueSystem::startConversation(const std::string& speakerName, DialogueTree tree) {
+    if (m_state != DialogueState::Inactive) return false;
+    auto owned = std::make_unique<DialogueTree>(std::move(tree));
+    if (!startConversation(speakerName, owned.get())) return false;
+    m_ownedTree = std::move(owned);   // replaced by the next owned conversation, never freed while in use
     return true;
 }
 

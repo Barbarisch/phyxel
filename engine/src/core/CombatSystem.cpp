@@ -24,10 +24,19 @@ std::vector<DamageEvent> CombatSystem::performAttack(
 
     float coneThreshold = std::cos(glm::radians(params.coneAngleDeg * 0.5f));
 
+    // Allies never hit each other: two combatants sharing a named faction (not "neutral", which the player may
+    // still strike) are on one side. Target choice already filtered them; the swing's cone did not, so a fighter
+    // killed its own squad-mate standing beside the player (feedback 2026-12-17).
+    const Scene::Entity* attacker = params.attackerEntity;
+    if (!attacker && !params.attackerId.empty()) attacker = registry.getEntity(params.attackerId);
+    const std::string attackerFaction = attacker ? attacker->faction() : std::string();
+    const bool attackerHasSide = !attackerFaction.empty() && attackerFaction != Scene::Entity::kNeutralFaction;
+
     for (const auto& [entityId, entity] : nearby) {
         // Skip self — by pointer (robust) and by id label.
         if (entity == params.attackerEntity) continue;
         if (entityId == params.attackerId) continue;
+        if (attackerHasSide && entity->faction() == attackerFaction) continue;   // same side
 
         // Skip if in invulnerability frames (post-hit timer, or an external
         // predicate such as dodge i-frames).

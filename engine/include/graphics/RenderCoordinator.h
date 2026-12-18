@@ -974,6 +974,8 @@ public:
     /// per-frame host-visible buffer before presentation. Keeping this opt-in
     /// avoids a full-frame transfer in ordinary player launches.
     void setScreenshotCaptureEnabled(bool enabled);
+    /// Why the last captureScreenshot() returned no pixels (window minimized, no frame yet, allocation failed...).
+    const std::string& screenshotError() const { return m_screenshotError; }
 
     /// Capture the most recently completed frame as RGBA pixel data.
     /// Returns an empty vector until at least one enabled frame has completed.
@@ -1387,6 +1389,8 @@ private:
     uint32_t m_lastScreenshotReadbackSlot = 0;
     bool m_screenshotCaptureEnabled = false;
     bool m_hasScreenshotReadback = false;
+    bool m_screenshotAllocFailed = false;
+    std::string m_screenshotError;   ///< why the last captureScreenshot() returned nothing ("" = it did not fail)
 
     bool ensureScreenshotReadbackResources();
     void destroyScreenshotReadbackResources(bool waitForGpu);

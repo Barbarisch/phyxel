@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <functional>
 #include <nlohmann/json.hpp>
 
 namespace Phyxel {
@@ -62,6 +63,18 @@ public:
 
     /// End the encounter and clear all combat state.
     void endEncounter();
+
+    /// What removeFallen did: the combatants it took out, and whether that ended the encounter in a win
+    /// (the enemy side emptied while the player side stands) or a loss (the player side emptied).
+    struct SweepResult {
+        std::vector<std::string> removed;
+        bool victory = false;
+        bool defeat  = false;
+    };
+    /// Remove every combatant that `isAlive` says is gone -- killed by any path (combat damage, the health API,
+    /// kill_entity, a script) or no longer registered. Ends the encounter when a side empties (feedback
+    /// 2026-12-17: a real-time encounter whose enemies died through the health API never ended). Call each frame.
+    SweepResult removeFallen(const std::function<bool(const std::string& entityId)>& isAlive);
 
     bool inCombat() const { return m_inCombat; }
 

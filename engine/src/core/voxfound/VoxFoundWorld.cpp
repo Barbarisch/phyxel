@@ -1974,8 +1974,18 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells);
     const size_t clipped = r.value("clipped_outside_region", size_t(0));
     r["success"] = r.value("error", std::string()).empty() && clipped == 0;
-    if (clipped && r.value("error", std::string()).empty())
-        r["error"] = "template extends outside the editable region (" + std::to_string(clipped) + " cells clipped)";
+    if (clipped && r.value("error", std::string()).empty()) {
+        // Name the region (feedback 2026-12-17: authors had no way to learn the bounds). It is the world block's
+        // from/to chunks (32 m each, max corner exclusive here); widen world.from/to to place outside it.
+        const glm::vec3 rlo = glm::vec3(voxFoundEdit.voxelLo()) / float(kVoxelsPerM);
+        const glm::vec3 rhi = glm::vec3(voxFoundEdit.voxelHi() + glm::ivec3(1)) / float(kVoxelsPerM);
+        char buf[200];
+        std::snprintf(buf, sizeof(buf), "editable region x [%g, %g) y [%g, %g) z [%g, %g) m", rlo.x, rhi.x, rlo.y,
+                      rhi.y, rlo.z, rhi.z);
+        r["error"] = "template extends outside the editable region (" + std::to_string(clipped) + " cells clipped; " +
+                     buf + " - widen game.json world.from/to)";
+        r["editable_region"] = {{"min", {rlo.x, rlo.y, rlo.z}}, {"max", {rhi.x, rhi.y, rhi.z}}};
+    }
     if (r["success"].get<bool>() && chunkManager && !csm.flamingVoxels.empty()) {   // D4 follow-up: the fire VFX's embers
         std::vector<glm::vec3> pts;
         for (const auto& f : csm.flamingVoxels)
@@ -2288,6 +2298,9 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
         }
         if (!topOptOut && !g.contains("scenes") && (noWorld || !g["world"].contains("voxfound"))) {
             nlohmann::json w = defaultBootConfig(noWorld ? nlohmann::json() : g["world"]);
+            int clo[3], chi[3];   // a DB-only world also covers its authored content (BootConfig.h)
+            if (noWorld && Core::VoxFound::authoredContentChunkBox(g, clo, chi))
+                w["voxfound"]["content_box"] = {{"from", {clo[0], clo[1], clo[2]}}, {"to", {chi[0], chi[1], chi[2]}}};
             voxFoundBootConfig = w;
             voxFoundTodayKeep = false;   // D3b: no A/B -- today's world never loads
             voxFoundBootPending = true;
@@ -2368,6 +2381,17 @@ void VoxFoundWorld::voxFoundBoot() {
             lo = glm::ivec3(std::numeric_limits<int>::max());
             hi = glm::ivec3(std::numeric_limits<int>::min());
             for (const auto& c : stored) lo = glm::min(lo, c), hi = glm::max(hi, c);
+        }
+    }
+    // A DB-only world's region also covers what its game.json authors (fills, templates, player, NPCs): the saved
+    // chunks alone clipped content a live reload had placed (feedback 2026-12-17, skytest).
+    if (v.contains("content_box") && v["content_box"].is_object()) {
+        glm::ivec3 clo, chi;
+        const auto& cb = v["content_box"];
+        if (cb.contains("from") && cb.contains("to") && readCoord(cb["from"], clo) && readCoord(cb["to"], chi)) {
+            const bool hadBox = fromDb;
+            lo = hadBox ? glm::min(lo, clo) : clo;
+            hi = hadBox ? glm::max(hi, chi) : chi;
         }
     }
     const bool fromToday = v.value("source", std::string()) == "today" || !dbFallback.empty();

@@ -185,7 +185,8 @@ def test_generated_shell_wires_authored_doors_and_interaction():
         assert "DoorInteractionHandler" in source
         assert "return inventory_.hasItem(itemId)" in source
         assert 'type == "unlock_door"' in source
-        assert "resolveDoorId(sourceId)" in source
+        assert "HostActions::setDoorLock(a, doorManager_.get(), &err)" in source  # game.json id -> door, shared
+        assert "HostActions::moveDoor(a, doorManager_.get(), &err)" in source
         assert "setPlacedObjectManager(placedObjects_.get())" in source
         assert "doorManager_->update(dt)" in source
         assert "getActivePromptWorldPos()" in source

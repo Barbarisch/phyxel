@@ -266,3 +266,40 @@ TEST(SlidingDoorTest, LockUnlockByAuthoredIdEmitsEventsAndReportsMisses) {
     EXPECT_FALSE(rig.doors.setLocked("nope", true)) << "the manager reports a miss too";
     EXPECT_EQ(events.size(), 3u);
 }
+
+// Feedback 2026-12-17: "open_door" was an unknown trigger action in the editor host, so an unlock-then-open chain
+// unlocked the door and left it shut. The shared action opens/closes/toggles by the authored id, and a locked door
+// or an unknown id is a reported failure (never a silent success).
+TEST(SlidingDoorTest, MoveDoorActionOpensClosesTogglesAndRefusesLocked) {
+    SlideRig rig;
+    rig.placed.setMetadata(rig.id, "source_id", "end_door01");
+    std::string err;
+
+    rig.doors.setLocked(rig.id, true, "k");
+    EXPECT_FALSE(HostActions::moveDoor({{"type", "open_door"}, {"door", "end_door01"}}, &rig.doors, &err));
+    EXPECT_NE(err.find("locked"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::moveDoor({{"type", "toggle_door"}, {"door", "end_door01"}}, &rig.doors, &err));
+    EXPECT_FALSE(rig.door().targetProgress > 0.0f);
+
+    rig.doors.setLocked(rig.id, false);
+    ASSERT_TRUE(HostActions::moveDoor({{"type", "open_door"}, {"door", "end_door01"}}, &rig.doors, &err)) << err;
+    rig.run(1.0f);
+    EXPECT_TRUE(rig.doors.isOpen(rig.id));
+    ASSERT_TRUE(HostActions::moveDoor({{"type", "toggle_door"}, {"id", "end_door01"}}, &rig.doors, &err)) << err;
+    rig.run(1.0f);
+    EXPECT_FALSE(rig.doors.isOpen(rig.id)) << "toggle from open closes";
+    ASSERT_TRUE(HostActions::moveDoor({{"type", "toggle_door"}, {"door_id", "end_door01"}}, &rig.doors, &err)) << err;
+    rig.run(1.0f);
+    EXPECT_TRUE(rig.doors.isOpen(rig.id)) << "toggle from closed opens";
+    ASSERT_TRUE(HostActions::moveDoor({{"type", "close_door"}, {"door", rig.id}}, &rig.doors, &err)) << err;
+    rig.run(1.0f);
+    EXPECT_FALSE(rig.doors.isOpen(rig.id));
+    rig.doors.setLocked(rig.id, true);
+    EXPECT_TRUE(HostActions::moveDoor({{"type", "close_door"}, {"door", rig.id}}, &rig.doors, &err))
+        << "closing a locked (already shut) door is fine";
+
+    EXPECT_FALSE(HostActions::moveDoor({{"type", "open_door"}, {"door", "nope"}}, &rig.doors, &err));
+    EXPECT_NE(err.find("no door 'nope'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::moveDoor({{"type", "open_door"}}, &rig.doors, &err));
+    EXPECT_FALSE(HostActions::moveDoor({{"type", "open_door"}, {"door", "end_door01"}}, nullptr, &err));
+}

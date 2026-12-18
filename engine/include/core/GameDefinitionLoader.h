@@ -16,9 +16,11 @@ class ObjectTemplateManager;
 
 namespace Scene {
 class Entity;
+class NPCEntity;
 }
 
 namespace Core {
+enum class NPCBehaviorType;
 class NPCManager;
 class EntityRegistry;
 class GameEventLog;
@@ -248,6 +250,23 @@ public:
 
     /// "flat" -> "Flat": world types are case-insensitive, as in the switched-world boot.
     static std::string normalizeWorldType(std::string type);
+
+    /// game.json npc "behavior" string -> type. "aggressive" = "combat"; "combat" with a weapon whose item has a
+    /// ranged block becomes "ranged" (a pistol NPC fights at range instead of swinging it). False = unknown
+    /// (the type is left Idle).
+    static bool parseNpcBehavior(const std::string& behavior, const json& npcDef, NPCBehaviorType* out);
+
+    /// Faction + real-time combat loadout (weapon, ranges, cooldowns, spells, tactics) for an NPC whose behavior is
+    /// already `type`. The one implementation for game.json NPCs and live behavior switches.
+    static void applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType type, const json& npcDef,
+                                   GameSubsystems& sub);
+
+    /// Switch a live NPC's behavior: {"behavior":"idle|patrol|wander|follow|combat|aggressive|ranged|caster|
+    /// behavior_tree|scheduled", ...loadout/patrol fields}. Fields not given come from the NPC's game.json entry
+    /// (faction, weapon, ranges...). Fails, changing nothing, on an unknown behavior or a ranged NPC without a
+    /// ranged weapon. `report` gets {behavior, faction, weapon}.
+    static bool setNpcBehavior(Scene::NPCEntity* npc, const json& params, GameSubsystems& sub,
+                               std::string* error, json* report = nullptr);
 
     /// Read a top-level "dayNight" block into `out`. Returns false when absent. A MULTI-SCENE
     /// game never passes its top-level document through load() - only each scene's definition

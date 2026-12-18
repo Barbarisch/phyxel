@@ -2,6 +2,7 @@
 #include "core/GameDefinitionLoader.h"
 #include "core/ChunkManager.h"
 #include "core/NPCManager.h"
+#include "core/ItemRegistry.h"
 #include "graphics/Camera.h"
 #include "story/StoryEngine.h"
 #include <cstdint>
@@ -725,4 +726,22 @@ TEST(GameDefinitionTest, DoorsAcceptOriginOrPosition) {
     EXPECT_FALSE(clash.first);
     EXPECT_NE(clash.second.find("differ"), std::string::npos) << clash.second;
     EXPECT_FALSE(GameDefinitionLoader::validate({{"doors", json::array({{{"motion", "slide"}, {"leaves", leaves}}})}}).first);
+}
+
+// Feedback 2026-12-17: a "combat" NPC holding a pistol closed to melee and swung it; "aggressive" (documented as an
+// alias) silently fell back to idle. The one parser maps both, and a combat NPC whose weapon is a ranged item
+// fights at range.
+TEST(GameDefinitionNpcBehavior, CombatWithARangedWeaponBecomesRangedAndAggressiveIsCombat) {
+    ASSERT_GT(ItemRegistry::instance().loadFromFile("resources/items.json"), 0);
+    NPCBehaviorType t = NPCBehaviorType::Idle;
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("combat", {{"weapon", "energy_pistol"}}, &t));
+    EXPECT_EQ(t, NPCBehaviorType::RangedWeapon);
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("aggressive", {{"weapon", "energy_pistol"}}, &t));
+    EXPECT_EQ(t, NPCBehaviorType::RangedWeapon);
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("aggressive", nlohmann::json::object(), &t));
+    EXPECT_EQ(t, NPCBehaviorType::Combat);
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("combat", {{"weapon", "energy_blade_red"}}, &t));
+    EXPECT_EQ(t, NPCBehaviorType::Combat) << "a melee weapon stays melee";
+    EXPECT_FALSE(GameDefinitionLoader::parseNpcBehavior("berserk", nlohmann::json::object(), &t));
+    EXPECT_EQ(t, NPCBehaviorType::Idle);
 }

@@ -3,7 +3,9 @@
 // reads are pinned by tests (VoxFoundBootConfigTest) -- a project's world block is user data, and the boot must
 // read it the way main's GameDefinitionLoader does, never throw on a shape main accepts.
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -71,6 +73,54 @@ inline nlohmann::json defaultBootWorldConfig(const nlohmann::json& worldOrNull) 
                           {"stream", false}, {"default", true}};
     }
     return w;
+}
+
+// The chunk box a game definition's authored content needs (structures' fills and templates, the player, NPCs), or
+// false when it names none. A world that lives only in its DB (no "world" object) boots the box of the DB's saved
+// chunks; content placed outside it was clipped at a cold start while a live reload (which keeps the current region)
+// placed it -- feedback 2026-12-17 (skytest). The boot unions this box in. Positions are metres; a template's extent
+// is unknown here, so its box reaches 16 m past its origin on each axis (a template is placed from its min corner).
+inline bool authoredContentChunkBox(const nlohmann::json& def, int (&lo)[3], int (&hi)[3]) {
+    bool any = false;
+    auto add = [&](double x, double y, double z) {
+        const int c[3] = {int(std::floor(x / 32.0)), int(std::floor(y / 32.0)), int(std::floor(z / 32.0))};
+        for (int k = 0; k < 3; ++k) {
+            lo[k] = any ? std::min(lo[k], c[k]) : c[k];
+            hi[k] = any ? std::max(hi[k], c[k]) : c[k];
+        }
+        any = true;
+    };
+    auto point = [](const nlohmann::json& p, double out[3]) {
+        if (p.is_object() && p.contains("x") && p.contains("y") && p.contains("z") && p["x"].is_number() &&
+            p["y"].is_number() && p["z"].is_number()) {
+            out[0] = p["x"].get<double>(), out[1] = p["y"].get<double>(), out[2] = p["z"].get<double>();
+            return true;
+        }
+        if (p.is_array() && p.size() == 3 && p[0].is_number() && p[1].is_number() && p[2].is_number()) {
+            out[0] = p[0].get<double>(), out[1] = p[1].get<double>(), out[2] = p[2].get<double>();
+            return true;
+        }
+        return false;
+    };
+    double a[3], b[3];
+    if (def.contains("structures") && def["structures"].is_array())
+        for (const auto& s : def["structures"]) {
+            if (!s.is_object()) continue;
+            if (s.contains("from") && s.contains("to") && point(s["from"], a) && point(s["to"], b)) {
+                add(a[0], a[1], a[2]);
+                add(b[0], b[1], b[2]);
+            } else if (s.contains("position") && point(s["position"], a)) {
+                add(a[0], a[1], a[2]);
+                add(a[0] + 16.0, a[1] + 16.0, a[2] + 16.0);
+            }
+        }
+    if (def.contains("player") && def["player"].is_object() && def["player"].contains("position") &&
+        point(def["player"]["position"], a))
+        add(a[0], a[1], a[2]);
+    if (def.contains("npcs") && def["npcs"].is_array())
+        for (const auto& n : def["npcs"])
+            if (n.is_object() && n.contains("position") && point(n["position"], a)) add(a[0], a[1], a[2]);
+    return any;
 }
 
 }  // namespace Phyxel::Core::VoxFound

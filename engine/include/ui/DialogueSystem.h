@@ -7,6 +7,7 @@
 #include <functional>
 #include <glm/vec3.hpp>
 #include <mutex>
+#include <memory>
 
 namespace Phyxel {
 
@@ -50,6 +51,10 @@ public:
 
     /// Start a conversation with just a name and tree (no NPC entity needed).
     bool startConversation(const std::string& speakerName, const DialogueTree* tree);
+
+    /// Same, the system keeping its own copy of the tree for the conversation's life (radio, narrator, off-screen
+    /// speaker: no NPC holds it). Feedback 2026-12-17.
+    bool startConversation(const std::string& speakerName, DialogueTree tree);
 
     /// Advance dialogue: skip typewriter or go to next node (Enter key).
     void advanceDialogue();
@@ -195,6 +200,7 @@ private:
 
     DialogueState m_state = DialogueState::Inactive;
     const DialogueTree* m_tree = nullptr;
+    std::unique_ptr<DialogueTree> m_ownedTree;   ///< a speaker-only tree the system keeps alive
     Scene::NPCEntity* m_npc = nullptr;
     std::string m_npcName;
 

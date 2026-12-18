@@ -1951,12 +1951,17 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="set_npc_behavior",
-            description="Change an NPC's behavior (idle or patrol with waypoints).",
+            description="Change a live NPC's behavior. combat/aggressive (melee; a weapon with a ranged block makes it ranged), ranged, caster use the NPC's game.json loadout (faction, weapon, ranges) unless given here. Fails with a reason on an unknown behavior or a ranged NPC without a ranged weapon. The same change is the trigger action {type:set_npc_behavior, npc, behavior}.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "NPC name"},
-                    "behavior": {"type": "string", "description": "Behavior type: idle or patrol", "enum": ["idle", "patrol", "wander"]},
+                    "behavior": {"type": "string", "description": "Behavior type", "enum": ["idle", "patrol", "wander", "follow", "combat", "aggressive", "ranged", "caster", "behavior_tree", "scheduled"]},
+                    "faction": {"type": "string", "description": "Faction (default: the NPC's own)"},
+                    "weapon": {"type": "string", "description": "Weapon item id (default: the NPC's game.json weapon)"},
+                    "aggro_range": {"type": "number"},
+                    "preferred_range": {"type": "number", "description": "ranged/caster stand-off distance"},
+                    "fire_cooldown": {"type": "number", "description": "ranged seconds between shots"},
                     "waypoints": {"type": "array", "description": "Patrol waypoints (for patrol behavior)", "items": {
                         "type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}}
                     }},
@@ -5763,10 +5768,15 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             return {"results": [], "message": "No catalog found"}
         with open(catalog_path, "r", encoding="utf-8") as f:
             catalog = json.load(f)
-        query = args["query"].lower()
+        query = str(args.get("query") or "").lower()
         results = []
+        # Catalog fields can be null (feedback 2026-12-17: '"NoneType" object has no attribute lower' on every
+        # query); match the name and every text field that is present.
         for name_key, info in catalog.items():
-            if query in name_key.lower() or query in info.get("prompt", "").lower():
+            if not isinstance(info, dict):
+                continue
+            hay = [name_key] + [info.get(k) for k in ("display_name", "description", "prompt", "category", "file")]
+            if any(query in str(h).lower() for h in hay if h):
                 results.append({"name": name_key, **info})
         return {"results": results, "count": len(results)}
 
@@ -5832,12 +5842,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "set_npc_behavior":
         body = {"name": args["name"], "behavior": args["behavior"]}
-        if "waypoints" in args:
-            body["waypoints"] = args["waypoints"]
-        if "walkSpeed" in args:
-            body["walkSpeed"] = args["walkSpeed"]
-        if "waitTime" in args:
-            body["waitTime"] = args["waitTime"]
+        for k in ("waypoints", "walkSpeed", "waitTime", "faction", "weapon", "aggro_range",
+                  "preferred_range", "fire_cooldown"):
+            if k in args:
+                body[k] = args[k]
         return await api_post("/api/npc/behavior", body)
 
     elif name == "get_npc_appearance":

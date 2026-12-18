@@ -23,6 +23,7 @@
 
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
+#include <functional>
 
 namespace Phyxel::Core {
 
@@ -50,7 +51,14 @@ glm::mat4 decalTransform(const DecalDef& d);
 /// The kinematic object id prefix of a decal ("decal:<id>_N").
 std::string decalObjectPrefix(const std::string& id);
 
-/// Add (replacing a decal with the same id). False + error when the material is unknown.
+/// The host's "is world point p inside solid static geometry" read (the 1/8 m store). Set once by each host; unset =
+/// no placement check. addDecal refuses a decal whose quad would sit inside solid geometry (it can never be seen --
+/// feedback 2026-12-17: a decal half a voxel below a template's top face reported success and never showed).
+using DecalSolidQuery = std::function<bool(const glm::vec3& worldPoint)>;
+void setDecalSolidQuery(DecalSolidQuery query);
+
+/// Add (replacing a decal with the same id). False + error when the material is unknown, or when the quad's centre
+/// is inside solid geometry (the error names the surface point along the normal to move it to).
 bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error);
 /// Remove one decal by id; false when there is none.
 bool removeDecal(KinematicVoxelManager& kvm, const std::string& id);

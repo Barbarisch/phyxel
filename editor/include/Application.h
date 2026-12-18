@@ -93,6 +93,7 @@
 #include "core/ItemPropManager.h"
 #include "core/ItemEffectSystem.h"
 #include "core/NpcHeldItems.h"
+#include "core/RangedWeaponSystem.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
 #include "ui/SpeechBubbleManager.h"
@@ -523,12 +524,14 @@ private:
     std::unique_ptr<Core::LootContainerManager> lootContainers;
     std::unique_ptr<Core::GameEventLog> gameEventLog;
     std::unique_ptr<Core::TriggerSystem> triggerSystem;
+    std::string m_activeEncounterId;        // authored start_combat encounter_id, reported in combat_victory
     Core::GameSubsystems m_sceneSubsystems; // persistent â€” SceneManager keeps a pointer to it
     std::unique_ptr<Core::SnapshotManager> snapshotManager;
     std::unique_ptr<Core::PlacedObjectManager> placedObjectManager;
 
     // Combat
     std::unique_ptr<Core::CombatSystem> combatSystem;
+    std::unique_ptr<Core::RangedWeaponSystem> m_rangedWeapons;   // NPC firearms/bows (Core::RangedWeaponHost)
 
     // Axe tree-chopping â€” accumulates chop progress per tree (keyed by trunk
     // base) and fires onTreeFelled once. Changes no voxels; the destruction

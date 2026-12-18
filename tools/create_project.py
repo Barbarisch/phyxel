@@ -306,6 +306,8 @@ def create_project(
     extra_includes.append('#include "core/interactions/NPCInteractionHandler.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/ItemPropManager.h"')
+    extra_includes.append('#include "core/Decals.h"')
+    extra_includes.append('#include "core/voxfound/WorldReads.h"')
     extra_includes.append('#include "core/CharacterHeldItem.h"')
     extra_includes.append('#include "scene/behaviors/CombatBehavior.h"')
     extra_includes.append('#include "scene/CharacterAppearance.h"')
@@ -1272,6 +1274,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             placedObjects_ = std::make_unique<Phyxel::Core::PlacedObjectManager>(
                 engine.getChunkManager(), templates_.get(), nullptr);
             kinematicVoxelManager_ = std::make_unique<Phyxel::Core::KinematicVoxelManager>();
+            // Decals refuse a quad buried in solid geometry (the same read as the editor).
+            Phyxel::Core::setDecalSolidQuery([this](const glm::vec3& p) {{
+                auto* cm = engine_ ? engine_->getChunkManager() : nullptr;
+                const auto* reads = cm ? cm->voxFoundReads() : nullptr;
+                return reads && reads->voxel(glm::ivec3(glm::floor(p * 8.0f))) != 0;
+            }});
             kinematicVoxelManager_->setPhysicsWorld(engine.getPhysicsWorld());
             doorManager_ = std::make_unique<Phyxel::Core::DoorManager>();
             doorManager_->setEventSink([this](const std::string& event, const nlohmann::json& data) {{
@@ -2203,6 +2211,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
                     }}
+                }} else if (type == "set_npc_behavior") {{
+                    // Shared with the editor (GameDefinitionLoader::setNpcBehavior): a staged NPC turns hostile on cue,
+                    // with its game.json loadout. {{"type":"set_npc_behavior","npc":"Guard","behavior":"combat"}}
+                    std::string err;
+                    auto* npc = npcManager_ ? npcManager_->getNPC(a.value("npc", a.value("name", std::string()))) : nullptr;
+                    const bool ok = npc
+                        ? Phyxel::Core::GameDefinitionLoader::setNpcBehavior(npc, a, gameSubsystems_, &err)
+                        : (err = "set_npc_behavior: no NPC '" + a.value("npc", a.value("name", std::string())) + "'", false);
+                    if (!ok) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "spawn_effect") {{
                     // Shared with the editor (Core::HostActions): {{"type":"spawn_effect","effect":"explosion",
                     //   "position":{{x,y,z}}}} (+ optional "scale", "duration" seconds).
@@ -2311,25 +2331,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }} else if (type == "unlock_door" || type == "lock_door" ||
                            type == "open_door" || type == "close_door" ||
                            type == "toggle_door") {{
-                    // Door actions accept the stable authored game.json id;
-                    // DoorManager resolves it to the runtime placed-object id.
-                    const std::string sourceId = a.value("id", a.value("door_id", ""));
-                    const std::string doorId = doorManager_
-                        ? doorManager_->resolveDoorId(sourceId) : std::string();
-                    if (doorId.empty()) {{
-                        LOG_WARN("{class_name}", "{{}}: unknown door '{{}}' (trigger '{{}}')",
-                                 type, sourceId, tid);
-                    }} else if (type == "unlock_door") {{
-                        doorManager_->setLocked(doorId, false);
-                        if (a.value("open", false)) doorManager_->open(doorId);
-                    }} else if (type == "lock_door") {{
-                        doorManager_->setLocked(doorId, true, a.value("key_item_id", ""));
-                    }} else if (type == "open_door") {{
-                        doorManager_->open(doorId);
-                    }} else if (type == "close_door") {{
-                        doorManager_->close(doorId);
-                    }} else {{
-                        doorManager_->toggle(doorId);
+                    // Shared with the editor (Core::HostActions): the authored game.json door id
+                    // ("door", or "id"/"door_id"); unknown door or opening a locked door is a reported failure.
+                    std::string err;
+                    const bool ok = (type == "unlock_door" || type == "lock_door")
+                        ? Phyxel::Core::HostActions::setDoorLock(a, doorManager_.get(), &err)
+                        : Phyxel::Core::HostActions::moveDoor(a, doorManager_.get(), &err);
+                    if (ok && type == "unlock_door" && a.value("open", false)) {{
+                        nlohmann::json openAction = a;
+                        openAction["type"] = "open_door";
+                        Phyxel::Core::HostActions::moveDoor(openAction, doorManager_.get(), &err);
+                    }}
+                    if (!ok) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
                     }}
                 }} else if (type == "give_item") {{
                     // Authorable loot: {{"type":"give_item","id":"moonpetal_remedy","count":1}}
@@ -2399,7 +2414,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     setDetachedCamera(false);
                     LOG_INFO("{class_name}", "Authored camera released (trigger '{{}}')", tid);
                 }} else if (type == "set_player_position" || type == "seat_player" ||
-                           type == "set_npc_position" || type == "equip_npc_item" ||
+                           type == "set_npc_position" || type == "move_npc" || type == "equip_npc_item" ||
                            type == "unequip_npc_item") {{
                     // Shared with the editor (Core::HostActions): one implementation, one failure report.
                     //   set_player_position {{position, yaw?}} / seat_player {{position, floor_y?, yaw?}}
@@ -2411,7 +2426,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     const bool ok =
                         type == "set_player_position" ? Phyxel::Core::HostActions::setPlayerPosition(a, playerCharacter_, &err)
                         : type == "seat_player"       ? Phyxel::Core::HostActions::seatPlayer(a, playerCharacter_, &err)
-                        : type == "set_npc_position"  ? Phyxel::Core::HostActions::setNpcPosition(a, npcs, &err)
+                        : (type == "set_npc_position" || type == "move_npc") ? Phyxel::Core::HostActions::setNpcPosition(a, npcs, &err)
                         : type == "equip_npc_item"    ? Phyxel::Core::HostActions::equipNpcItem(a, npcs, &err)
                                                       : Phyxel::Core::HostActions::unequipNpcItem(a, npcs, &err);
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
@@ -4477,6 +4492,27 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     LOG_INFO("ClickToMove", "walk {{}} at ({{}}, {{}}, {{}}) after {{}} m",
                              Phyxel::Core::ClickToMove::resultName(lastWalkResult_), pp.x, pp.y, pp.z,
                              clickToMove_.walked());
+                }}
+            }}
+
+            // A combatant killed by ANY path (kill_entity, the health API, a script -- not only CombatSystem
+            // damage, which is handled in setOnDamage) leaves the encounter; a side emptying ends it
+            // (feedback 2026-12-17: it stayed in_combat and combat_victory never fired). Same sweep as the editor.
+            if (combatDirector_.inCombat()) {{
+                const auto sweep = combatDirector_.removeFallen([this](const std::string& id) {{
+                    auto* e = entityRegistry_ ? entityRegistry_->getEntity(id) : nullptr;
+                    if (!e && id == "player") e = playerCharacter_;
+                    if (!e) return false;
+                    const auto* hc = e->getHealthComponent();
+                    return !hc || hc->isAlive();
+                }});
+                if (sweep.victory && !victoryEmitted_) {{
+                    victoryEmitted_ = true;
+                    LOG_INFO("{class_name}", "Encounter won — the last enemy is down ('{{}}')", sweep.removed.back());
+                    nlohmann::json victory = {{{{"last_kill", sweep.removed.back()}}, {{"reason", "last_enemy_killed"}},
+                                               {{"encounter_id", activeEncounterId_}}}};
+                    triggers_.onEvent("combat_victory", victory);
+                    activeEncounterId_.clear();
                 }}
             }}
 

@@ -238,3 +238,34 @@ TEST(HostActionsTest, TriggerSystemRecordsActionFailures) {
     EXPECT_EQ(ts.actionFailuresSince(before).size(), 64u);
     EXPECT_EQ(ts.actionFailuresSince(ts.actionFailureCount()).size(), 0u);
 }
+
+// Feedback 2026-12-17: authors named the NPC with "npc" / "entity_id" and gave top-level x, y, z; only
+// name/id + position were read, so the action looked like it did nothing. Every spelling resolves the same NPC
+// (here: none exists, so each must reach the "no NPC named" lookup, not the missing-name or bad-position path).
+TEST(HostActionsTest, SetNpcPositionAcceptsEveryNpcKeyAndTopLevelCoordinates) {
+    NPCManager npcs;
+    std::string err;
+    for (const char* key : {"name", "npc", "id", "entity_id"}) {
+        err.clear();
+        EXPECT_FALSE(HostActions::setNpcPosition({{key, "npc_Trask"}, {"x", 1.0}, {"y", 2.0}, {"z", 3.0}}, &npcs, &err));
+        EXPECT_NE(err.find("no NPC named 'Trask'"), std::string::npos) << key << ": " << err;
+    }
+    err.clear();
+    EXPECT_FALSE(HostActions::setNpcPosition({{"npc", "Trask"}}, &npcs, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+}
+
+// Feedback 2026-12-17: spawn_npc reported success while ignoring maxHealth / interactable. A wrongly-typed field is
+// now refused before anything is created (no half-made actor).
+TEST(HostActionsTest, SpawnNpcRefusesBadlyTypedFieldsBeforeCreatingAnything) {
+    NPCManager npcs;
+    std::string err;
+    const nlohmann::json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "A"}, {"position", pos}, {"maxHealth", "twelve"}}, &npcs, &err));
+    EXPECT_NE(err.find("'maxHealth' must be a number"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "A"}, {"position", pos}, {"maxHealth", 0}}, &npcs, &err));
+    EXPECT_NE(err.find("must be > 0"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "A"}, {"position", pos}, {"interactable", "no"}}, &npcs, &err));
+    EXPECT_NE(err.find("'interactable' must be true or false"), std::string::npos) << err;
+    EXPECT_EQ(npcs.getNPC("A"), nullptr);
+}

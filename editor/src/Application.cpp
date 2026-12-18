@@ -20,6 +20,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/PerfCapture.h"
 #include "core/GameShell.h"
 #include "core/Decals.h"
+#include "core/RangedWeaponHost.h"
 #include "core/HostActions.h"
 #include "ui/LootContainerHud.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
@@ -455,6 +456,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
     // Initialize custom UI system (non-ImGui menus)
     renderCoordinator->initUISystem();
+    // G-147, as the standalone does: while the camera sits inside the player's body (first person, or a wall
+    // pushing the boom in) the body leaves the main pass and keeps its shadow. The editor never wired this, so a
+    // first_person game showed the inside of the player's torso (2026-12-17).
+    renderCoordinator->setCameraOwnerProvider([this]() -> Scene::RagdollCharacter* { return animatedCharacter; });
 
     LOG_INFO("Application", "RenderCoordinator initialized successfully!");
 
@@ -866,7 +871,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
-        } else if (type == "start_dialogue" || type == "play_sound" || type == "lock_door" || type == "unlock_door") {
+        } else if (type == "start_dialogue" || type == "play_sound" || type == "lock_door" || type == "unlock_door" ||
+                   type == "open_door" || type == "close_door" || type == "toggle_door") {
             // Shared with the standalone shell (Core::HostActions): one implementation, one failure report.
             std::string err;
             const bool ok = type == "start_dialogue"
@@ -874,27 +880,35 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 : type == "play_sound"
                 ? Core::HostActions::playSound(a, audioSystem,
                                                runtime ? runtime->getSoundRegistry() : nullptr, &err)
-                : Core::HostActions::setDoorLock(a, doorManager.get(), &err);
+                : (type == "lock_door" || type == "unlock_door")
+                ? Core::HostActions::setDoorLock(a, doorManager.get(), &err)
+                : Core::HostActions::moveDoor(a, doorManager.get(), &err);
             if (!ok) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
-        } else if (type == "set_npc_position" || type == "equip_npc_item" || type == "unequip_npc_item" ||
+        } else if (type == "set_npc_position" || type == "move_npc" || type == "equip_npc_item" || type == "unequip_npc_item" ||
                    type == "play_npc_animation" || type == "set_npc_dead" || type == "spawn_npc" ||
                    type == "remove_npc" || type == "set_player_position" || type == "seat_player" ||
                    type == "play_player_animation" || type == "set_camera_pose" || type == "release_camera" ||
                    type == "set_world_overlays_visible" || type == "set_nameplates_visible" ||
-                   type == "start_combat") {
+                   type == "start_combat" || type == "set_npc_behavior") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-16: these were standalone-only,
             // so a scripted encounter could not be playtested in the editor.
             std::string err;
             bool ok = true;
             auto* npcs = npcManager.get();
-            if (type == "set_npc_position") ok = Core::HostActions::setNpcPosition(a, npcs, &err);
+            if (type == "set_npc_position" || type == "move_npc") ok = Core::HostActions::setNpcPosition(a, npcs, &err);
             else if (type == "equip_npc_item") ok = Core::HostActions::equipNpcItem(a, npcs, &err);
             else if (type == "unequip_npc_item") ok = Core::HostActions::unequipNpcItem(a, npcs, &err);
             else if (type == "play_npc_animation") ok = Core::HostActions::playNpcAnimation(a, npcs, &err);
             else if (type == "set_npc_dead") ok = Core::HostActions::setNpcDead(a, npcs, &err);
+            else if (type == "set_npc_behavior") {
+                auto* npc = npcs ? npcs->getNPC(a.value("npc", a.value("name", std::string()))) : nullptr;
+                auto subsystems = buildGameSubsystems();
+                ok = npc ? Core::GameDefinitionLoader::setNpcBehavior(npc, a, subsystems, &err)
+                         : (err = "set_npc_behavior: no NPC '" + a.value("npc", a.value("name", std::string())) + "'", false);
+            }
             else if (type == "spawn_npc") ok = Core::HostActions::spawnNpc(a, npcs, &err);
             else if (type == "remove_npc") ok = Core::HostActions::removeNpc(a, npcs, &err);
             else if (type == "set_player_position") ok = Core::HostActions::setPlayerPosition(a, animatedCharacter, &err);
@@ -935,6 +949,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 } else if ((ok = Core::HostActions::buildEncounter(a, entityRegistry.get(), allies, &combatants, &err))) {
                     Core::DiceSystem dice;
                     m_combatDirector.beginEncounter(combatants, dice);
+                    m_activeEncounterId = a.value("encounter_id", tid);
                     if (gameEventLog)
                         gameEventLog->emit("combat_started", {{"trigger", tid}, {"combatants", combatants.size()},
                                                               {"encounter_id", a.value("encounter_id", tid)}});
@@ -2082,6 +2097,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Initialize Kinematic Voxel Manager (doors, rotating platforms, etc.)
     kinematicVoxelManager = std::make_unique<Core::KinematicVoxelManager>();
     kinematicVoxelManager->setPhysicsWorld(physicsWorld);
+    // Decals refuse a quad buried in solid geometry (read from the live 1/8 m store).
+    Core::setDecalSolidQuery([this](const glm::vec3& p) {
+        const auto* reads = chunkManager ? chunkManager->voxFoundReads() : nullptr;
+        return reads && reads->voxel(glm::ivec3(glm::floor(p * 8.0f))) != 0;
+    });
     if (renderCoordinator) {
         renderCoordinator->setKinematicVoxelManager(kinematicVoxelManager.get());
     }
@@ -2285,6 +2305,32 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     combatSystem->setSoundRegistry(runtime ? runtime->getSoundRegistry() : nullptr);
     // Real-time combat NPCs (CombatBehavior) deal damage through this system.
     if (npcManager) npcManager->setCombatSystem(combatSystem.get());
+    // Ranged NPCs ("ranged", or "combat" holding a ranged item): the same shots as the standalone shell
+    // (Core::RangedWeaponHost) -- feedback 2026-12-17, they logged "no fire hook" here and never fired.
+    m_rangedWeapons = std::make_unique<Core::RangedWeaponSystem>(entityRegistry.get(), combatSystem.get());
+    Core::RangedWeaponHost::wireLineOfSight(*m_rangedWeapons, [this] { return chunkManager; });
+    Core::RangedWeaponHost::wireLaunchVisual(*m_rangedWeapons,
+        [this]() -> VfxSystem* { return renderCoordinator ? renderCoordinator->getVfxSystem() : nullptr; },
+        entityRegistry.get());
+    if (npcManager) {
+        npcManager->setRangedWeaponFireHook([this](const std::string& sourceId, const std::string& weaponId,
+                                                   const std::string& targetId) {
+            if (!m_rangedWeapons || !entityRegistry) return false;
+            return Core::RangedWeaponHost::fire(
+                *m_rangedWeapons, *entityRegistry,
+                renderCoordinator ? renderCoordinator->getVfxSystem() : nullptr,
+                combatSystem ? combatSystem->getSoundRegistry() : nullptr, sourceId, weaponId, targetId,
+                [this, sourceId](const glm::vec3& anchor, glm::vec3& origin) {
+                    std::string npcName = sourceId;
+                    if (npcName.rfind("npc_", 0) == 0) npcName.erase(0, 4);
+                    return m_npcHeldItems && m_npcHeldItems->heldWorldPoint(npcName, anchor, origin);
+                });
+        });
+        npcManager->setRangedWeaponPoseHook([this](const std::string& sourceId, const std::string& weaponId,
+                                                   const std::string& targetId, const std::string& semantic) {
+            if (m_rangedWeapons) m_rangedWeapons->recordCue(sourceId, targetId, weaponId, semantic);
+        });
+    }
     // Turn-based enemy AI resolves its damage through the same system.
     m_combatAI.setCombatSystem(combatSystem.get());
     m_playerTurn.setCombatSystem(combatSystem.get());
@@ -4902,6 +4948,7 @@ void Application::update(float deltaTime) {
     if (combatSystem) {
         combatSystem->update(deltaTime);
     }
+    if (m_rangedWeapons) m_rangedWeapons->update(deltaTime);   // travelling shots (RangedWeaponHost)
 
     // Drive enemy turns in D&D initiative combat
     m_combatAI.tick(deltaTime);
@@ -5105,6 +5152,29 @@ void Application::update(float deltaTime) {
             }
         }
 
+        // Encounter lifecycle: a combatant killed by ANY path (combat, kill_entity, the health API, a script)
+        // leaves the encounter, and the encounter ends when a side empties (feedback 2026-12-17: it stayed
+        // in_combat forever and combat_victory never fired). Same sweep as the standalone shell.
+        if (m_combatDirector.inCombat()) {
+            const auto sweep = m_combatDirector.removeFallen([this](const std::string& id) {
+                Scene::Entity* e = entityRegistry ? entityRegistry->getEntity(id) : nullptr;
+                if (!e && id == "player") e = animatedCharacter;
+                if (!e) return false;
+                const auto* hc = e->getHealthComponent();
+                return !hc || hc->isAlive();
+            });
+            if (sweep.victory || sweep.defeat) {
+                const char* evt = sweep.victory ? "combat_victory" : "combat_defeat";
+                const nlohmann::json data = {{"encounter_id", m_activeEncounterId},
+                                             {"last_kill", sweep.removed.empty() ? std::string() : sweep.removed.back()},
+                                             {"reason", sweep.victory ? "last_enemy_killed" : "player_side_down"}};
+                LOG_INFO("Combat", "Encounter '{}' over: {}", m_activeEncounterId, evt);
+                if (gameEventLog) gameEventLog->emit(evt, data);
+                if (triggerSystem) triggerSystem->onEvent(evt, data);
+                m_activeEncounterId.clear();
+            }
+        }
+
         // Advance triggers (timers, region checks) and execute any fired actions
         // at this safe point in the frame.
         if (triggerSystem) {
@@ -5228,8 +5298,13 @@ void Application::update(float deltaTime) {
                             if (wantRig == "third_person")
                                 cameraCtl_.rig()->distance = camera->getDistanceFromTarget();
                         }
-                        if (!cameraCtl_.scheme())
-                            cameraCtl_.setSchemeByName("tank");
+                    }
+                    // game.json camera.controlScheme (fps / tank / ...) as the standalone uses it; "tank" when unset.
+                    {
+                        const std::string wantScheme = m_gameCameraDefinition.value("controlScheme", std::string("tank"));
+                        if (!cameraCtl_.scheme() || cameraCtl_.schemeName() != wantScheme)
+                            if (!cameraCtl_.setSchemeByName(wantScheme) && !cameraCtl_.scheme())
+                                cameraCtl_.setSchemeByName("tank");
                     }
                     // A new rig gets the game's authored camera tuning (game.json "camera", when its mode is this
                     // rig) and wall collision against the world -- the same two calls the standalone shell makes, so
@@ -7354,6 +7429,27 @@ void Application::applyFarTerrainConfig(const nlohmann::json& gameDef) {
                      ft->params().enabled ? "ENABLED" : "disabled", ft->params().maxDistance);
         }
     }
+}
+
+// The live world's subsystems for GameDefinitionLoader calls made after load (set_npc_behavior...). The pointers
+// only -- the load-time callbacks (entity spawner, AI registration) belong to a definition load, not to these.
+Core::GameSubsystems Application::buildGameSubsystems() {
+    Core::GameSubsystems subsystems;
+    subsystems.chunkManager          = chunkManager;
+    subsystems.npcManager            = npcManager.get();
+    subsystems.entityRegistry        = entityRegistry.get();
+    subsystems.templateManager       = objectTemplateManager.get();
+    subsystems.placedObjectManager   = placedObjectManager.get();
+    subsystems.doorManager           = doorManager.get();
+    subsystems.kinematicVoxelManager = kinematicVoxelManager.get();
+    subsystems.gameEventLog          = gameEventLog.get();
+    subsystems.triggerSystem         = triggerSystem.get();
+    subsystems.locationRegistry      = locationRegistry;
+    subsystems.camera                = camera;
+    subsystems.dialogueSystem        = dialogueSystem.get();
+    subsystems.storyEngine           = storyEngine.get();
+    subsystems.characterAgent        = m_characterAgent.get();
+    return subsystems;
 }
 
 void Application::setupGameHud(const nlohmann::json& gameDef) {
@@ -13228,9 +13324,17 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                 response = {{"success", false}, {"error", "No trigger with id '" + id + "'"}};
                 return true;
             }
-            nlohmann::json executed = nlohmann::json::array(), failed = nlohmann::json::array();
+            nlohmann::json executed = nlohmann::json::array(), failed = nlohmann::json::array(),
+                           scheduled = nlohmann::json::array();
             if (found->contains("then") && (*found)["then"].is_array()) {
                 for (const auto& a : (*found)["then"]) {
+                    // A delayed action has not run yet: report it as scheduled (its failure, if any, comes later as
+                    // a trigger_action_failed event), never as executed.
+                    if (a.is_object() && a.value("delay", 0.0) > 0.0) {
+                        triggerSystem->executeHostAction(a, id);
+                        scheduled.push_back({{"type", a.value("type", std::string("?"))}, {"delay", a.value("delay", 0.0)}});
+                        continue;
+                    }
                     const size_t before = triggerSystem->actionFailureCount();
                     triggerSystem->executeHostAction(a, id);
                     const auto f = triggerSystem->actionFailuresSince(before);
@@ -13240,8 +13344,9 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             }
             // feedback 2026-12-17: a failed action made the whole call report success
             response = {{"success", failed.empty()}, {"id", id}, {"mode", "direct"},
-                        {"executed", executed}, {"failed", failed},
-                        {"note", "ran the trigger's then-actions immediately via the host executor"}};
+                        {"executed", executed}, {"failed", failed}, {"scheduled", scheduled},
+                        {"note", "ran the trigger's then-actions via the host executor (delayed ones are scheduled; "
+                                 "their failures arrive as trigger_action_failed events)"}};
             return true;
         }
         if (!evt.empty()) {
@@ -16685,6 +16790,11 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
                                                                                           : nlohmann::json::object();
     m_configuredGameRig = nullptr;
+    // The input manager owns gameplay yaw/pitch (the rig reads them every frame); the loader only set the camera's,
+    // so an authored pitch was overwritten by the previous one on the next frame (feedback 2026-12-17).
+    if (inputManager && camera && (m_gameCameraDefinition.contains("yaw") || m_gameCameraDefinition.contains("pitch")))
+        inputManager->setYawPitch(m_gameCameraDefinition.value("yaw", camera->getYaw()),
+                                  m_gameCameraDefinition.value("pitch", camera->getPitch()));
 
     // game.json "lights": authored scene lights, replaced (never doubled) on every load / reload.
     if (renderCoordinator) {
@@ -19023,7 +19133,10 @@ void Application::processAPICommands() {
 
                             // Switch to third-person if player was spawned
                             if (loadResult.playerSpawned && camera) {
-                                camera->setMode(Graphics::CameraMode::ThirdPerson);
+                                // The authored camera.mode wins (feedback 2026-12-17: a first_person game reloaded
+                                // into third person); third person is only the default for a game without one.
+                                if (!loadResult.cameraModeSet)
+                                    camera->setMode(Graphics::CameraMode::ThirdPerson);
                                 if (animatedCharacter) {
                                     currentControlTarget = ControlTarget::AnimatedCharacter;
                                     camera->setDistanceFromTarget(4.0f);
@@ -19260,10 +19373,21 @@ void Application::processAPICommands() {
                             response = {{"error", "Entity has no health component: " + id}};
                         } else {
                             health->kill();
+                            // Fall like a combat killing blow does (it stood at 0 HP before); the encounter sweep
+                            // then removes it from any fight.
+                            Scene::AnimatedVoxelCharacter* body = nullptr;
+                            if (auto* npcE = dynamic_cast<Scene::NPCEntity*>(entity)) {
+                                npcE->setBehaviorSuspended(true);
+                                body = npcE->getAnimatedCharacter();
+                            } else {
+                                body = dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity);
+                            }
+                            if (body) body->die();
                             response = {{"success", true}, {"id", id}, {"health", health->toJson()}};
                             if (gameEventLog) {
                                 gameEventLog->emit("entity_killed", {{"id", id}});
                             }
+                            if (triggerSystem) triggerSystem->onEvent("entity_died", {{"id", id}});
                         }
                     }
                 }
@@ -19576,7 +19700,8 @@ void Application::processAPICommands() {
                 } else {
                     auto pixels = renderCoordinator->captureScreenshot();
                     if (pixels.empty()) {
-                        response = {{"error", "Screenshot capture failed"}};
+                        const std::string why = renderCoordinator->screenshotError();
+                        response = {{"error", "Screenshot capture failed" + (why.empty() ? std::string() : ": " + why)}};
                     } else {
                         auto extent = vulkanDevice->getSwapChainExtent();
                         uint32_t w = extent.width;
@@ -20250,43 +20375,17 @@ void Application::processAPICommands() {
                         if (!npc) {
                             response = {{"error", "NPC not found: " + name}};
                         } else {
-                            std::unique_ptr<Scene::NPCBehavior> behavior;
-                            if (behaviorStr == "idle") {
-                                behavior = std::make_unique<Scene::IdleBehavior>();
-                            } else if (behaviorStr == "patrol") {
-                                std::vector<glm::vec3> waypoints;
-                                if (cmd.params.contains("waypoints")) {
-                                    for (const auto& wp : cmd.params["waypoints"]) {
-                                        waypoints.emplace_back(
-                                            wp.value("x", 0.0f),
-                                            wp.value("y", 0.0f),
-                                            wp.value("z", 0.0f));
-                                    }
-                                }
-                                float walkSpeed = cmd.params.value("walkSpeed", 2.0f);
-                                float waitTime = cmd.params.value("waitTime", 2.0f);
-                                behavior = std::make_unique<Scene::PatrolBehavior>(
-                                    waypoints, walkSpeed, waitTime);
-                            } else if (behaviorStr == "wander") {
-                                float walkSpeed = cmd.params.value("walkSpeed", 2.0f);
-                                float radius = cmd.params.value("radius", 12.0f);
-                                auto patrol = std::make_unique<Scene::PatrolBehavior>(
-                                    std::vector<glm::vec3>{}, walkSpeed, 2.0f);
-                                patrol->setWanderMode(npc->getPosition(), radius);
-                                behavior = std::move(patrol);
-                            } else if (behaviorStr == "behavior_tree") {
-                                behavior = std::make_unique<Scene::BehaviorTreeBehavior>();
-                            } else if (behaviorStr == "scheduled") {
-                                std::string role = cmd.params.value("role", "");
-                                auto schedule = role.empty() ? AI::Schedule::defaultSchedule() : AI::Schedule::forRole(role);
-                                behavior = std::make_unique<Scene::ScheduledBehavior>(schedule);
+                            // One implementation with game.json and the trigger action (GameDefinitionLoader):
+                            // combat/aggressive/ranged/caster get the NPC's authored loadout (feedback 2026-12-17).
+                            auto subsystems = buildGameSubsystems();
+                            std::string err;
+                            nlohmann::json report;
+                            if (Core::GameDefinitionLoader::setNpcBehavior(npc, cmd.params, subsystems, &err, &report)) {
+                                response = {{"success", true}, {"name", name}};
+                                response.update(report);
                             } else {
-                                response = {{"error", "Unknown behavior: " + behaviorStr}};
-                                if (cmd.onComplete) cmd.onComplete(response);
-                                continue;
+                                response = {{"success", false}, {"error", err}};
                             }
-                            npc->setBehavior(std::move(behavior));
-                            response = {{"success", true}, {"name", name}, {"behavior", behaviorStr}};
                         }
                     }
                 }
