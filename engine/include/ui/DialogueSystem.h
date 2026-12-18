@@ -168,6 +168,17 @@ public:
     using SkillBonusResolver = std::function<int(const Core::DialogueSkillCheck& check)>;
     void setSkillBonusResolver(SkillBonusResolver resolver) { m_skillBonusResolver = std::move(resolver); }
 
+    /// The player's inventory, for choice costs ("cost") and item-count conditions ({"item":"x","gte":2}).
+    /// count(item) -> how many the player holds; consume(item, n) removes exactly n or nothing (returns success).
+    /// Without hooks a cost choice is never offered (fails closed) and an item condition reads 0.
+    using ItemCount = std::function<int(const std::string& item)>;
+    using ItemConsume = std::function<bool(const std::string& item, int count)>;
+    void setInventoryHooks(ItemCount count, ItemConsume consume) { m_itemCount = std::move(count); m_itemConsume = std::move(consume); }
+
+    /// A cost resolved now: the count it asks, what the player holds, and an error when it cannot be evaluated.
+    struct ChoiceCost { std::string item; int count = 0; int have = 0; bool affordable = false; std::string error; };
+    ChoiceCost evaluateCost(const nlohmann::json& cost) const;
+
     /// Optional local TTS for speaking NPC lines. Null = text-only (default).
     void setTTSService(AI::TTSService* tts) { m_tts = tts; }
 
@@ -248,6 +259,8 @@ private:
     ActionExecutor m_actionExecutor;
     VariableResolver m_variableResolver;
     SkillBonusResolver m_skillBonusResolver;
+    ItemCount m_itemCount;
+    ItemConsume m_itemConsume;
     Core::DiceSystem m_checkDice;   ///< d20 for dialogue skill checks
 };
 

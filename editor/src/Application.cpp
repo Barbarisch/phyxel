@@ -2447,6 +2447,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     dialogueSystem->setActionExecutor([this](const nlohmann::json& a) {
         if (triggerSystem) triggerSystem->executeHostAction(a, "dialogue");
     });
+    // Choice costs + item conditions read the player's inventory (standalone parity).
+    dialogueSystem->setInventoryHooks(
+        [this](const std::string& item) { return inventory ? inventory->countItem(item) : 0; },
+        [this](const std::string& item, int n) {
+            if (!inventory || inventory->countItem(item) < n) return false;
+            return inventory->removeItem(item, n) == n;
+        });
     dialogueSystem->setVariableResolver(
         [this](const std::string& name) -> std::optional<nlohmann::json> {
             if (!storyEngine) return std::nullopt;

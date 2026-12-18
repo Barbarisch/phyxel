@@ -7,6 +7,7 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
+#include <cmath>
 
 namespace Phyxel {
 namespace UI {
@@ -80,6 +81,25 @@ void DialogueSystem::selectChoice(int index) {
     if (index < 0 || index >= static_cast<int>(m_availableChoices.size())) return;
 
     const auto& choice = m_availableChoices[index];
+
+    // Item cost: re-evaluated now (the inventory may have changed since the node opened) and consumed
+    // atomically - all of it or none, and the conversation stays on this node when it cannot be paid.
+    if (choice.costJson.is_object()) {
+        const ChoiceCost c = evaluateCost(choice.costJson);
+        const bool paid = c.error.empty() && c.affordable && m_itemConsume && m_itemConsume(c.item, c.count);
+        const nlohmann::json ev = {{"tree", m_tree ? m_tree->id : ""}, {"node", m_currentNodeId},
+                                   {"speaker", m_npcName}, {"item", c.item}, {"count", c.count}, {"have", c.have},
+                                   {"error", c.error}};
+        if (!paid) {
+            LOG_INFO("DialogueSystem", "Choice cost refused: {} x{} (holds {}){}", c.item, c.count, c.have,
+                     c.error.empty() ? std::string() : " - " + c.error);
+            if (m_gameEventLog) m_gameEventLog->emit("dialogue_cost_refused", ev);
+            if (m_eventSink) m_eventSink("dialogue_cost_refused", ev);
+            return;
+        }
+        if (m_gameEventLog) m_gameEventLog->emit("dialogue_cost_paid", ev);
+        if (m_eventSink) m_eventSink("dialogue_cost_paid", ev);
+    }
 
     if (m_gameEventLog) {
         m_gameEventLog->emit("dialogue_choice", {
@@ -279,7 +299,22 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     for (const auto& choice : node->choices) {
         if (choice.condition && !choice.condition()) continue;
         if (!evaluateCondition(choice.conditionJson)) continue;
-        m_availableChoices.push_back(choice);
+        if (choice.costJson.is_object()) {   // item cost: offered while affordable; tokens show the live numbers
+            const ChoiceCost c = evaluateCost(choice.costJson);
+            if (!c.error.empty())
+                LOG_WARN("DialogueSystem", "choice '{}' cost not evaluated: {}", choice.text, c.error);
+            if (!c.affordable && !choice.costJson.value("show_unaffordable", false)) continue;
+            m_availableChoices.push_back(choice);
+            auto replaceAll = [](std::string& t, const std::string& k, const std::string& v) {
+                for (size_t p = t.find(k); p != std::string::npos; p = t.find(k, p + v.size())) t.replace(p, k.size(), v);
+            };
+            auto& shown = m_availableChoices.back();
+            replaceAll(shown.text, "{cost}", std::to_string(c.count));
+            replaceAll(shown.text, "{have}", std::to_string(c.have));
+            replaceAll(shown.text, "{item}", c.item);
+        } else {
+            m_availableChoices.push_back(choice);
+        }
         // A skill-check choice wears its gate on its sleeve: "[Persuasion DC 15] text".
         if (choice.skillCheckJson.is_object()) {
             const Core::DialogueSkillCheck check = Core::DialogueSkillCheck::fromJson(choice.skillCheckJson);
@@ -304,8 +339,56 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
 }
 
 bool DialogueSystem::evaluateCondition(const nlohmann::json& condition) const {
+    // {"item":"medpac","gte":2}: the player's held count, with the same operators as a story variable
+    if (condition.is_object() && condition.contains("item") && condition["item"].is_string()) {
+        const std::string item = condition["item"].get<std::string>();
+        const int have = m_itemCount ? m_itemCount(item) : 0;
+        nlohmann::json c = condition;
+        c.erase("item");
+        c["variable"] = "__item_count";
+        return Core::evaluateVariableCondition(c, [have](const std::string&) -> std::optional<nlohmann::json> {
+            return nlohmann::json(have);
+        });
+    }
     // The shared condition shape (core/VariableCondition.h) - fixtures use the same rules.
     return Core::evaluateVariableCondition(condition, m_variableResolver);
+}
+
+DialogueSystem::ChoiceCost DialogueSystem::evaluateCost(const nlohmann::json& cost) const {
+    ChoiceCost c;
+    c.item = cost.value("item", std::string());
+    if (c.item.empty()) { c.error = "cost needs an item"; return c; }
+    c.have = m_itemCount ? m_itemCount(c.item) : 0;
+    if (!m_itemCount || !m_itemConsume) c.error = "no inventory is wired on this host";
+    if (cost.contains("count")) {
+        if (!cost["count"].is_number_integer() || cost["count"].get<int>() < 0) { c.error = "count must be a whole number >= 0"; return c; }
+        c.count = cost["count"].get<int>();
+    } else if (cost.contains("dc")) {
+        const double dc = cost.value("dc", 0.0);
+        const double divisor = cost.value("divisor", 1.0);
+        if (!(divisor > 0)) { c.error = "divisor must be > 0"; return c; }
+        double skill = 0;
+        if (cost.contains("skill_variable")) {   // a story variable (a project-defined skill)
+            const std::string v = cost.value("skill_variable", std::string());
+            const auto val = m_variableResolver ? m_variableResolver(v) : std::nullopt;
+            if (!val || !val->is_number()) { c.error = "skill_variable '" + v + "' is not a number"; return c; }
+            skill = val->get<double>();
+        } else if (cost.contains("skill") || cost.contains("ability")) {   // the player's sheet, as a skill check
+            nlohmann::json chk = {{"dc", int(dc)}};
+            if (cost.contains("skill")) chk["skill"] = cost["skill"];
+            else { chk["type"] = "AbilityCheck"; chk["ability"] = cost["ability"]; }
+            skill = m_skillBonusResolver ? m_skillBonusResolver(Core::DialogueSkillCheck::fromJson(chk)) : 0;
+        }
+        int n = int(std::ceil((dc - skill) / divisor));
+        n = std::max(n, cost.value("minimum", 0));
+        if (cost.contains("maximum")) n = std::min(n, cost.value("maximum", n));
+        c.count = std::max(0, n);
+    } else {
+        c.error = "cost needs count, or dc (+ skill / skill_variable / ability, divisor, minimum)";
+        return c;
+    }
+    c.affordable = c.error.empty() && c.have >= c.count;
+    return c;
 }
 
 void DialogueSystem::finishTyping() {

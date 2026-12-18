@@ -1382,6 +1382,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // against the PLAYER's sheet: skill bonus (proficiency-aware) or raw ability
             // modifier. Reputation gates have no faction ledger in the shell yet -> 0.
             // (Ravenmere gap G-03: DialogueSkillCheck existed but nothing wired it.)
+            // Choice costs ("cost") + item conditions read the player's inventory (editor parity).
+            dialogueSystem_->setInventoryHooks(
+                [this](const std::string& item) {{ return inventory_.countItem(item); }},
+                [this](const std::string& item, int n) {{
+                    if (inventory_.countItem(item) < n) return false;
+                    return inventory_.removeItem(item, n) == n;
+                }});
             dialogueSystem_->setSkillBonusResolver([this](const Phyxel::Core::DialogueSkillCheck& c) -> int {{
                 switch (c.type) {{
                     case Phyxel::Core::DialogueCheckType::SkillCheck:   return playerSheet_.skillBonus(c.skill);
