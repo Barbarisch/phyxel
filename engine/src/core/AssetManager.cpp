@@ -78,6 +78,11 @@ std::string AssetManager::resolveDialogue(const std::string& filename) const {
         const std::string candidate = joinPath(joinPath(projRes, "dialogues"), filename);
         if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
     }
+    // A project-relative path ("resources/dialogues/x") names the project's file too, not "dialogues/resources/dialogues/x".
+    if (!filename.empty() && !std::filesystem::path(filename).is_absolute()) {
+        const std::string rel = resolveProjectRelative(filename);
+        if (std::filesystem::is_regular_file(rel, ec)) return rel;
+    }
     return joinPath(m_dialoguesDir, filename);
 }
 
@@ -92,6 +97,11 @@ std::string AssetManager::resolveSound(const std::string& filename) const {
     if (!projRes.empty() && !filename.empty()) {
         const std::string candidate = joinPath(joinPath(projRes, "sounds"), filename);
         if (std::filesystem::is_regular_file(candidate, ec)) return candidate;
+    }
+    // A project-relative path ("resources/sounds/x") names the project's file too, not "sounds/resources/sounds/x".
+    if (!filename.empty() && !std::filesystem::path(filename).is_absolute()) {
+        const std::string rel = resolveProjectRelative(filename);
+        if (std::filesystem::is_regular_file(rel, ec)) return rel;
     }
     return joinPath(m_soundsDir, filename);
 }

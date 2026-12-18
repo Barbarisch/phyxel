@@ -439,7 +439,10 @@ protected:
     std::string testDir;
 
     void SetUp() override {
-        testDir = "test_dialogues_tmp";
+        // Per-test folder under the (per-process) temp dir: a fixed cwd-relative folder collided across parallel batches.
+        testDir = (std::filesystem::temp_directory_path() /
+                   ("test_dialogues_tmp_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name())))
+                      .string();
         std::filesystem::create_directories(testDir);
     }
 

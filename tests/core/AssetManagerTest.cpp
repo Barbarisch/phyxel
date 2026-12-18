@@ -153,3 +153,21 @@ TEST_F(AssetManagerTest, ResolveSoundPrefersTheOpenProjectsSounds) {
     EXPECT_EQ(am.resolveSound("subdir/clip.wav"), "resources/sounds/subdir/clip.wav");
     fs::remove_all(proj);
 }
+
+// Feedback 2026-12-17 (EndarSpire2): load_dialogue_file {"filename": "resources/dialogues/x.json"} looked for
+// "<dialogues>/resources/dialogues/x.json". A project-relative path names the project's own file.
+TEST_F(AssetManagerTest, ProjectRelativeDialogueAndSoundPathsResolveToTheProjectsFile) {
+    namespace fs = std::filesystem;
+    auto& am = Core::AssetManager::instance();
+    const fs::path proj = fs::temp_directory_path() / "phyxel_asset_relpath_project";
+    fs::create_directories(proj / "resources" / "dialogues");
+    fs::create_directories(proj / "resources" / "sounds");
+    std::ofstream(proj / "resources" / "dialogues" / "talk.json") << "{}";
+    std::ofstream(proj / "resources" / "sounds" / "line.wav") << "RIFF";
+    am.setProjectDir(proj.string());
+    EXPECT_EQ(fs::path(am.resolveDialogue("talk.json")), proj / "resources" / "dialogues" / "talk.json");
+    EXPECT_EQ(fs::path(am.resolveDialogue("resources/dialogues/talk.json")), proj / "resources" / "dialogues" / "talk.json");
+    EXPECT_EQ(fs::path(am.resolveSound("resources/sounds/line.wav")), proj / "resources" / "sounds" / "line.wav");
+    am.setProjectDir("");
+    fs::remove_all(proj);
+}
