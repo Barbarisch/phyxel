@@ -214,6 +214,8 @@ def create_project(
     extra_includes.append('#include "core/Party.h"')
     extra_includes.append('#include "core/PartyCommandController.h"')
     extra_includes.append('#include "core/CinematicTimeline.h"')
+    extra_includes.append('#include "core/PathMotion.h"')
+    extra_includes.append('#include "core/Props.h"')
     extra_includes.append('#include "core/CinematicCameraSolver.h"')
     extra_includes.append('#include "core/SemanticAnimationResolver.h"')
     extra_includes.append('#include "core/DiceSystem.h"')
@@ -226,6 +228,7 @@ def create_project(
     extra_members.append("    Phyxel::Core::Party rpgParty_;")
     extra_members.append("    Phyxel::Core::PartyCommandController partyCommands_;  // KES-F01 selection + per-member typed queues")
     extra_members.append("    Phyxel::Core::CinematicTimeline cinematicTimeline_;  // KES-F02 data-driven waits + cancellable ownership")
+    extra_members.append("    Phyxel::Core::PathMotion pathMotion_;  // move_along_path: timed camera / prop / actor routes (shared with the editor)")
     extra_members.append("    Phyxel::Core::SemanticAnimationResolver semanticAnimations_;  // rig-independent authored pose names")
     extra_members.append("    std::unordered_map<std::string, Phyxel::Core::SemanticAnimationResolver::PoseHandle> semanticPoseHandles_;")
     extra_members.append("    std::unordered_map<std::string, bool> semanticPosePreviousSuspension_;")
@@ -475,6 +478,7 @@ def create_project(
         "    Phyxel::Core::RealTimePlayerCombat* apiRealTimePlayerCombat() override { return &realTimePlayerCombat_; }",
         "    Phyxel::Core::PartyCommandController* apiPartyCommands() override { return &partyCommands_; }",
         "    Phyxel::Core::CinematicTimeline* apiCinematicTimeline() override { return &cinematicTimeline_; }",
+        "    Phyxel::Core::PathMotion*        apiPathMotion() override        { return &pathMotion_; }",
         "    Phyxel::Core::ClickToMove*          apiClickToMove() override    { return &clickToMove_; }",
         "    Phyxel::Core::CharacterSheet*       apiPlayerSheet() override    { return &playerSheet_; }",
         "    Phyxel::Core::Party*                apiParty() override          { return &rpgParty_; }",
@@ -2557,10 +2561,47 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         beginEncounterWith(std::move(combatants), "trigger '" + tid + "'",
                                            a.value("encounter_id", tid));
                     }}
+                }} else if (type == "move_along_path" || type == "stop_path") {{
+                    // Timed routes (core/PathMotion.h), shared with the editor.
+                    std::string err;
+                    const std::string pid = a.value("id", a.value("path", std::string()));
+                    const bool ok = type == "move_along_path"
+                        ? pathMotion_.start(a, &err)
+                        : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
+                    if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
                     LOG_WARN("{class_name}", "Unhandled trigger action '{{}}' (trigger '{{}}')", type, tid);
                     triggers_.reportActionFailure(type, tid, "unknown action type");
                 }}
+            }});
+
+            // move_along_path: one pose -> one target, through the action each kind already has (as the editor).
+            pathMotion_.setApply([this](const Phyxel::Core::PathTarget& t, const Phyxel::Core::PathPose& p,
+                                        std::string* err) -> bool {{
+                const nlohmann::json pos = {{{{"x", p.position.x}}, {{"y", p.position.y}}, {{"z", p.position.z}}}};
+                if (t.kind == "camera") {{
+                    setDetachedCamera(true, p.position, p.yaw, p.pitch, true, -1.0f, -1.0f);
+                    return true;
+                }}
+                if (t.kind == "prop")
+                    return (kinematicVoxelManager_ &&
+                            Phyxel::Core::setPropPose(*kinematicVoxelManager_, t.name, p.position, p.yaw)) ||
+                           (*err = "no prop '" + t.name + "' in the game.json props", false);
+                if (t.kind == "npc")
+                    return Phyxel::Core::HostActions::setNpcPosition(
+                        {{{{"name", t.name}}, {{"position", pos}}, {{"yaw", p.yaw}}, {{"suspend_behavior", true}}}},
+                        npcManager_.get(), err);
+                if (t.kind == "player")
+                    return Phyxel::Core::HostActions::setPlayerPosition({{{{"position", pos}}, {{"yaw", p.yaw}}}},
+                                                                        playerCharacter_, err);
+                return (*err = "unknown target kind '" + t.kind + "'", false);
+            }});
+            pathMotion_.setRunActions([this](const nlohmann::json& actions, const std::string& source) {{
+                for (const auto& action : actions) triggers_.executeHostAction(action, source);
+            }});
+            pathMotion_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
+                triggers_.onEvent(type, data);
+                if (type == "path_failed") LOG_WARN("{class_name}", "{{}}", data.dump());
             }});
 
             triggers_.setEventObserver([this](const std::string& type,
@@ -4106,6 +4147,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             for (const auto& member : rpgParty_.getMembers())
                 partyCommands_.cancelMember(member.entityId, "New game");
             cinematicTimeline_.clear();
+            pathMotion_.clear();
             semanticPoseHandles_.clear();
             semanticPosePreviousSuspension_.clear();
             partyCombatants_.clear();
@@ -4662,6 +4704,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
             if (npcManager_) npcManager_->update(dt);
             cinematicTimeline_.tick(dt);
+            pathMotion_.tick(dt);
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within
             // EncounterInitiator::kSightRange, eye line clear through the voxels) starts
@@ -6109,6 +6152,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
         void {class_name}::onShutdown() {{
             LOG_INFO("{class_name}", "Shutting down...");
             cinematicTimeline_.clear();
+            pathMotion_.clear();
             semanticPoseHandles_.clear();
             semanticPosePreviousSuspension_.clear();
             // GPU debris first: the solver's buffers must go while the Vulkan device lives.

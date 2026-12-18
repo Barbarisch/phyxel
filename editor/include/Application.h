@@ -94,6 +94,7 @@
 #include "core/ItemEffectSystem.h"
 #include "core/NpcHeldItems.h"
 #include "core/RangedWeaponSystem.h"
+#include "core/PathMotion.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
 #include "ui/SpeechBubbleManager.h"
@@ -540,7 +541,9 @@ private:
 
     // D&D RPG Layer (Phase 8)
     Core::Party             m_rpgParty;
-    Core::CombatDirector    m_combatDirector;   // single source of truth: mode + initiative + lifecycle
+    Core::CombatDirector    m_combatDirector;
+    Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
+    void wirePathMotion();   // single source of truth: mode + initiative + lifecycle
     Core::CombatAISystem    m_combatAI;
     Core::PlayerTurnController m_playerTurn;     // player's turn execution (S5)
     // Persistent TurnActor body adapters (one per character), handed to the

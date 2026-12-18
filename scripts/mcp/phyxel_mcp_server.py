@@ -781,6 +781,11 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="list_paths",
+            description="List running timed paths (trigger action move_along_path: target, elapsed/duration, current position, riders, cues fired) and the game.json props (movable kinematic templates) with their current pose.",
+            inputSchema={"type": "object", "properties": {}, "required": []}
+        ),
+        Tool(
             name="list_doors",
             description="List all registered doors with their current state (open/closed, angle, locked, hinge position).",
             inputSchema={
@@ -5321,6 +5326,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "close_door":
         return await api_post("/api/door/close", {"placed_object_id": args["placed_object_id"]})
+
+    elif name == "list_paths":
+        return await api_get("/api/paths")
 
     elif name == "list_doors":
         return await api_get("/api/doors")

@@ -1,4 +1,5 @@
 #include "core/Decals.h"
+#include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
 #include <cctype>
 #include <set>
@@ -72,6 +73,7 @@ json GameDefinitionResult::toJson() const {
     j["structures_failed"] = structuresFailed;
     j["doors_placed"] = doorsPlaced;
     j["decals_placed"] = decalsPlaced;
+    j["props_placed"] = propsPlaced;
     j["npcs_spawned"] = npcsSpawned;
     j["npcs_skipped_slain"] = npcsSkippedSlain;
     j["locations_registered"] = locationsRegistered;
@@ -485,6 +487,19 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         }
     }
 
+    if (definition.contains("props")) {
+        if (!definition["props"].is_array()) return {false, "'props' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["props"].size(); ++i) {
+            PropDef d;
+            std::string why;
+            if (!parseProp(definition["props"][i], d, why))
+                return {false, "Prop at index " + std::to_string(i) + ": " + why};
+            if (!ids.insert(d.id).second)
+                return {false, "Prop at index " + std::to_string(i) + ": duplicate id '" + d.id + "'"};
+        }
+    }
+
     if (definition.contains("doors")) {
         if (!definition["doors"].is_array()) return {false, "'doors' must be an array"};
         for (size_t i = 0; i < definition["doors"].size(); ++i) {
@@ -773,6 +788,32 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
                 }
             }
             LOG_INFO("GameDefinitionLoader", "Decals: placed {} of {}", result.decalsPlaced, definition["decals"].size());
+        }
+    }
+
+    // Movable props (core/Props.h): kinematic, so like decals they need no world and are never deferred; a load
+    // replaces every prop an earlier load placed.
+    if (subsystems.kinematicVoxelManager) {
+        const size_t cleared = clearProps(*subsystems.kinematicVoxelManager);
+        if (cleared) LOG_INFO("GameDefinitionLoader", "Replaced {} prop(s) from an earlier load", cleared);
+    }
+    if (definition.contains("props")) {
+        if (!subsystems.kinematicVoxelManager || !subsystems.doorManager) {
+            result.warnings.push_back("'props' skipped: this host has no kinematic renderer / template loader");
+            appendUnique(result.skippedSections, "props");
+        } else {
+            for (const auto& pj : definition["props"]) {
+                PropDef d;
+                std::string why;
+                if (parseProp(pj, d, why) && addProp(*subsystems.kinematicVoxelManager, *subsystems.doorManager, d, why)) {
+                    ++result.propsPlaced;
+                } else {
+                    result.warnings.push_back("Prop not placed: " + why);
+                    LOG_WARN("GameDefinitionLoader", "Prop not placed: {}", why);
+                    appendUnique(result.skippedSections, "props");
+                }
+            }
+            LOG_INFO("GameDefinitionLoader", "Props: placed {} of {}", result.propsPlaced, definition["props"].size());
         }
     }
 

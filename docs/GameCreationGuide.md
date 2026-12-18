@@ -675,6 +675,49 @@ half-angles, `enabled: true`. Validation refuses a missing/duplicate id, a missi
 cone (0 < inner ≤ outer < 90) and `"castShadows": false` (there is no per-light shadow opt-out yet).
 Top-level definitions only: per-scene lights in a multi-scene game are not loaded yet.
 
+## Props and timed paths (`"props"`, `move_along_path`)
+
+A **prop** is a 1/8 m template drawn as one movable object (it is not baked into the world), so a trigger can move it:
+a cart, a lift, a barge.
+
+```json
+"props": [ { "id": "cart", "template": "vehicles/courier_cart", "position": {"x": 12, "y": 20.125, "z": 6},
+             "yaw": 0, "collide": true } ]
+```
+
+`template` is a project or engine `templates_g8` template (stem or `folder/stem`); `position` is its min corner in
+metres; `yaw` is facing degrees (0 = the template's +Z forward); `collide` (default true) blocks characters like a
+door leaf. A reload replaces every prop. A bad entry is a load warning naming the field.
+
+**`move_along_path`** (trigger / dialogue / cue action, both hosts, `core/PathMotion.h`) moves a target along timed
+points:
+
+```json
+{ "type": "move_along_path", "id": "opening_ride", "target": "prop:cart", "duration": 8, "face_motion": true,
+  "points": [ {"position": {"x": 12, "y": 20.125, "z": 6}}, {"position": {"x": 16, "y": 20.125, "z": 14}},
+              {"position": {"x": 28, "y": 20.125, "z": 26}} ],
+  "riders": [ {"target": "npc:Iona", "offset": {"x": 0.75, "y": 0.25, "z": 1.25}},
+              {"target": "camera", "offset": {"x": 0.75, "y": 2.4, "z": -3.5}, "pitch": -18} ],
+  "cues": [ {"t": 2, "actions": [ {"type": "start_dialogue", "npc": "Iona"} ]} ],
+  "on_complete": [ {"type": "release_camera"}, {"type": "set_story_variable", "name": "arrived", "value": true} ] }
+```
+
+- `target`: `"camera"`, `"player"`, `"prop:<id>"`, `"npc:<name>"`.
+- `points`: each `{position, t?, yaw?, pitch?}`. Give every point a `t` (seconds, first 0, increasing) or none and a
+  `duration` (spread by distance). `smooth` (default true) curves through the points; `false` = straight segments.
+  `face_motion: true` turns the target to its direction of travel. Yaw is the target's own convention (camera: 0
+  looks +X, 90 looks +Z; everything else: facing, 0 faces +Z); turns take the short way.
+- `riders`: other targets carried along; `offset` is in the target's frame (+Z = its forward), turned with it; `yaw`
+  is relative to the heading; `pitch` for a camera rider.
+- `cues`: actions run when the path reaches `t`. `on_complete`: actions run on arrival.
+- Events: `path_started`, `path_cue`, `path_complete {id}` (use it as a trigger `when`), `path_failed {id, error}` (a
+  target disappeared; the path stops).
+- A missing target refuses the action before anything moves (`trigger_action_failed`).
+- `stop_path {id}` stops a path where it is (no `on_complete`).
+- A camera stays where the path leaves it until `release_camera`; an NPC moved by a path has its behavior suspended
+  (`set_npc_behavior` to resume it); riders are placed every frame (they do not walk).
+- Status: `GET /api/paths` / MCP `list_paths` (running paths + props).
+
 ## Decals (`"decals"`)
 
 Render-only textured quads for scorch marks, dirt, damage and signage: one image across the whole quad (continuous UVs,

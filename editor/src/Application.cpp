@@ -21,6 +21,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/GameShell.h"
 #include "core/Decals.h"
 #include "core/RangedWeaponHost.h"
+#include "core/Props.h"
 #include "core/HostActions.h"
 #include "ui/LootContainerHud.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
@@ -830,6 +831,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     triggerSystem->setEventSink([this](const std::string& type, const nlohmann::json& data) {
         if (gameEventLog) gameEventLog->emit(type, data); // e.g. trigger_fired
     });
+    wirePathMotion();
     triggerSystem->setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {
         const std::string type = a.value("type", "");
         if (type == "complete_objective") {
@@ -883,6 +885,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 : (type == "lock_door" || type == "unlock_door")
                 ? Core::HostActions::setDoorLock(a, doorManager.get(), &err)
                 : Core::HostActions::moveDoor(a, doorManager.get(), &err);
+            if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "move_along_path" || type == "stop_path") {
+            // Timed routes (core/PathMotion.h), shared with the standalone shell.
+            std::string err;
+            const bool ok = type == "move_along_path"
+                ? m_paths.start(a, &err)
+                : (m_paths.stop(a.value("id", a.value("path", std::string())))
+                       ? true
+                       : (err = "stop_path: no running path '" + a.value("id", a.value("path", std::string())) + "'", false));
             if (!ok) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
@@ -5175,6 +5189,8 @@ void Application::update(float deltaTime) {
             }
         }
 
+        m_paths.tick(deltaTime);   // timed routes move their targets before triggers read positions
+
         // Advance triggers (timers, region checks) and execute any fired actions
         // at this safe point in the frame.
         if (triggerSystem) {
@@ -7433,6 +7449,48 @@ void Application::applyFarTerrainConfig(const nlohmann::json& gameDef) {
 
 // The live world's subsystems for GameDefinitionLoader calls made after load (set_npc_behavior...). The pointers
 // only -- the load-time callbacks (entity spawner, AI registration) belong to a definition load, not to these.
+void Application::wirePathMotion() {
+    // One pose -> one target. Each kind uses the action it already has, so a path moves things exactly as a
+    // set_camera_pose / set_npc_position / set_player_position would, every frame.
+    m_paths.setApply([this](const Core::PathTarget& t, const Core::PathPose& p, std::string* err) -> bool {
+        const nlohmann::json pos = {{"x", p.position.x}, {"y", p.position.y}, {"z", p.position.z}};
+        if (t.kind == "camera") {
+            if (!camera) return (*err = "no camera", false);
+            if (!m_authoredCameraActive) {
+                m_preAuthoredProjection = camera->getProjectionMode();
+                m_preAuthoredZoom = camera->getZoom();
+                m_preAuthoredOrthoHalfHeight = camera->getOrthoHalfHeight();
+            }
+            m_authoredCamera = Core::HostActions::CameraPose{};
+            m_authoredCamera.position = p.position;
+            m_authoredCamera.yaw = p.yaw;
+            m_authoredCamera.pitch = p.pitch;
+            m_authoredCameraActive = true;
+            return true;
+        }
+        if (t.kind == "prop") {
+            if (!kinematicVoxelManager) return (*err = "no kinematic renderer", false);
+            return Core::setPropPose(*kinematicVoxelManager, t.name, p.position, p.yaw) ||
+                   (*err = "no prop '" + t.name + "' (game.json \"props\")", false);
+        }
+        if (t.kind == "npc")
+            return Core::HostActions::setNpcPosition(
+                {{"name", t.name}, {"position", pos}, {"yaw", p.yaw}, {"suspend_behavior", true}}, npcManager.get(), err);
+        if (t.kind == "player")
+            return Core::HostActions::setPlayerPosition({{"position", pos}, {"yaw", p.yaw}}, animatedCharacter, err);
+        return (*err = "unknown target kind '" + t.kind + "'", false);
+    });
+    m_paths.setRunActions([this](const nlohmann::json& actions, const std::string& source) {
+        if (!triggerSystem) return;
+        for (const auto& a : actions) triggerSystem->executeHostAction(a, source);
+    });
+    m_paths.setEmit([this](const std::string& type, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(type, data);
+        if (triggerSystem) triggerSystem->onEvent(type, data);
+        if (type == "path_failed") LOG_WARN("PathMotion", "{}", data.dump());
+    });
+}
+
 Core::GameSubsystems Application::buildGameSubsystems() {
     Core::GameSubsystems subsystems;
     subsystems.chunkManager          = chunkManager;
@@ -16785,6 +16843,7 @@ void Application::releaseAuthoredCamera() {
 int Application::loadContainers(const nlohmann::json& gameDef) {
     // A (re)loaded game starts with no authored camera beat and its world overlays shown.
     releaseAuthoredCamera();
+    m_paths.clear();   // a (re)loaded game starts with no route running
     m_worldOverlaysVisible = true;
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
@@ -16959,6 +17018,10 @@ void Application::registerDoorCommands() {
         r = {{"success", true}, {"placed_object_id", poId}};
     });
 
+    reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
+        r = {{"success", true}, {"paths", m_paths.status()},
+             {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()}};
+    });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (shared with the standalone host)
         const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
         reg.on(name, [this, op = std::string(op)](const Core::APICommand& cmd, nlohmann::json& r) {

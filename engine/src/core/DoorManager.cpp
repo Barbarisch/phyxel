@@ -34,7 +34,8 @@ std::string resolveGridTemplateFile(const std::string& ref) {
     if (looksLikePath) {
         const std::string p = AssetManager::instance().resolveProjectRelative(ref);
         if (fs::is_regular_file(p, ec)) return p;
-        return fs::is_regular_file(ref, ec) ? ref : std::string();
+        if (fs::is_regular_file(ref, ec)) return ref;
+        // "test/cart": a folder inside templates_g8, as game.json structures name them -- searched below.
     }
     std::vector<fs::path> roots;
     const std::string proj = AssetManager::instance().projectResourcesDir();
@@ -42,6 +43,7 @@ std::string resolveGridTemplateFile(const std::string& ref) {
     roots.push_back(fs::path("resources") / "templates_g8");
     for (const auto& root : roots) {
         if (fs::is_regular_file(root / (ref + ".voxel"), ec)) return (root / (ref + ".voxel")).string();
+        if (fs::is_regular_file(root / ref, ec)) return (root / ref).string();
         if (!fs::is_directory(root, ec)) continue;
         for (const auto& e : fs::recursive_directory_iterator(root, ec))
             if (e.is_regular_file() && e.path().extension() == ".voxel" && e.path().stem().string() == ref)

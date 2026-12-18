@@ -3475,6 +3475,9 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // Render-only decals (core/Decals.h): GET /api/decals, POST /api/decals/add {decal}, POST /api/decals/remove {id}
     // ====================================================================
+    srv.Get("/api/paths", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("list_paths", json::object()).dump(), "application/json");
+    });
     srv.Get("/api/decals", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("list_decals", json::object()).dump(), "application/json");
     });

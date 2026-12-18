@@ -132,6 +132,7 @@ struct GameDefinitionResult {
     int structuresFailed = 0;
     int doorsPlaced = 0;
     int decalsPlaced = 0;
+    int propsPlaced = 0;
     int npcsSpawned = 0;
     /// G-171: authored NPCs NOT spawned because the host's slain ledger says the player killed
     /// them in this scene. Counted, never silent - a missing NPC with no number is a bug hunt.

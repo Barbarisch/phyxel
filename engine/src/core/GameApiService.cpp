@@ -29,6 +29,8 @@
 #include "core/HealthComponent.h"
 #include "core/CombatSystem.h"
 #include "core/CinematicTimeline.h"
+#include "core/PathMotion.h"
+#include "core/Props.h"
 #include "core/DamageTypes.h"
 #include "core/CombatLog.h"
 #include "core/AudioSystem.h"
@@ -216,6 +218,11 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"count", doors.size()}, {"doors", std::move(doors)}};
     };
     reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
+    reg.on("list_paths", [this](const APICommand&, json& r) {   // core/PathMotion.h + core/Props.h (as the editor)
+        r = {{"success", true},
+             {"paths", pathMotion ? pathMotion->status() : json::array()},
+             {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()}};
+    });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (same command as the editor)
         const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
         reg.on(name, [this, op = std::string(op)](const APICommand& cmd, json& r) {
