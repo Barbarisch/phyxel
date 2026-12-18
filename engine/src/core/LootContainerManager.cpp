@@ -1,7 +1,9 @@
+#include "core/ItemRegistry.h"
 #include "core/LootContainerManager.h"
 
 #include "core/LootTable.h"
 #include "core/PlacedObjectManager.h"
+#include "utils/Logger.h"
 
 #include <algorithm>
 #include <cmath>
@@ -94,11 +96,24 @@ int LootContainerManager::loadDefinitions(const nlohmann::json& definitions,
                 const std::string itemId = item.value("item", item.value("id", std::string()));
                 const int count = item.value("count", 1);
                 if (itemId.empty() || count <= 0) continue;
-                ItemStack stack{itemId, count, item.value("max_stack",
-                    Inventory::stackSizeFor(itemId))};
-                stack.durability = item.value("durability", -1);
-                stack.instanceUuid = item.value("uuid", std::string());
-                def.contents.push_back(std::move(stack));
+                // The item's own stack size is the limit: an authored "max_stack" can lower it but never
+                // raise it, and a count above the limit becomes several stacks (feedback 2026-12-17: 7
+                // repair_parts sat in ONE slot that reported max_stack 1).
+                const int itemMax = Inventory::stackSizeFor(itemId);
+                const int limit = std::max(1, std::min(itemMax, item.value("max_stack", itemMax)));
+                if (count > limit)
+                    LOG_WARN("LootContainer", "Container '{}': {} x '{}' exceeds its stack size {} - split into {} stacks{}",
+                             def.id, count, itemId, limit, (count + limit - 1) / limit,
+                             ItemRegistry::instance().hasItem(itemId) ? std::string()
+                                 : std::string(" (unknown item: define it in game.json \"items\" to set its stack size)"));
+                for (int left = count, k = 0; left > 0; ++k) {
+                    const int n = std::min(left, limit);
+                    ItemStack stack{itemId, n, limit};
+                    stack.durability = item.value("durability", -1);
+                    if (k == 0) stack.instanceUuid = item.value("uuid", std::string());
+                    def.contents.push_back(std::move(stack));
+                    left -= n;
+                }
             }
         }
         const auto& p = entry["position"];

@@ -50,12 +50,24 @@ public:
     /// Call this after MaterialRegistry is initialized.
     void registerMaterialItems();
 
+    /// A game's own item definitions (game.json "items": [ItemDefinition JSON, e.g.
+    /// {"id","name","stackable","maxStack",...}]). A project item may override an engine item of
+    /// the same id. Each call REPLACES the previous call's items (a reload never doubles them, and
+    /// overridden engine items come back when a project stops defining them). Returns the number
+    /// registered; malformed entries are skipped with a reason in `warnings`.
+    int applyProjectItems(const nlohmann::json& items, std::vector<std::string>* warnings = nullptr);
+
+    /// Ids registered by the last applyProjectItems call.
+    const std::vector<std::string>& projectItemIds() const { return m_projectIds; }
+
 private:
     ItemRegistry() = default;
     ItemRegistry(const ItemRegistry&) = delete;
     ItemRegistry& operator=(const ItemRegistry&) = delete;
 
     std::unordered_map<std::string, ItemDefinition> m_items;
+    std::vector<std::string> m_projectIds;                          // ids the project layer owns
+    std::unordered_map<std::string, ItemDefinition> m_shadowed;     // engine items a project overrode
 };
 
 } // namespace Core

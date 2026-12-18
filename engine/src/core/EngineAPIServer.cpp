@@ -6,6 +6,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <algorithm>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
@@ -911,46 +912,91 @@ void EngineAPIServer::setupRoutes() {
                 for (auto& v : params["views"]) requested.insert(v.get<std::string>());
             }
 
-            // Warm-up: position camera at the first active view and wait 2 frames so
-            // chunk render buffers have been uploaded to the GPU before capture starts.
-            for (const auto& v : allViews) {
-                if (!requested.empty() && requested.find(v.name) == requested.end()) continue;
-                json warmup = {
-                    {"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}},
-                    {"yaw", v.yaw}, {"pitch", v.pitch}
-                };
-                queueAndWait("set_camera", warmup); // tick 1 — camera moved
-                queueAndWait("set_camera", warmup); // tick 2 — chunks uploaded, ready to capture
-                break;
+            // Bounded (feedback 2026-12-18: four views on a stalled frame loop ran ~70 s with no overall limit -
+            // two 5 s warm-ups + 4 x (5 s move + 10 s capture) - and left the camera wherever it stopped).
+            // One deadline covers the whole call ("timeout_ms", default 20 s, max 60 s); the first step that
+            // misses it stops the orbit with the step named, and the camera always goes back to where it was.
+            const int budgetMs = std::clamp(params.value("timeout_ms", 20000), 1000, 60000);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(budgetMs);
+            auto msLeft = [&]() {
+                return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now()).count());
+            };
+            json original = m_cameraHandler ? m_cameraHandler() : json();
+            std::string failedStep, failedDetail;
+            auto step = [&](const std::string& what, const std::string& action, const json& p, int capMs) -> json {
+                const int left = msLeft();
+                if (left < 200) { failedStep = what; failedDetail = "orbit deadline reached"; return json(); }
+                json r = queueAndWait(action, p, std::min(capMs, left));
+                if (r.contains("error")) { failedStep = what; failedDetail = r.value("error", std::string("error")); }
+                return r;
+            };
+            auto camFor = [](const View& v) {
+                return json{{"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}}, {"yaw", v.yaw}, {"pitch", v.pitch}};
+            };
+
+            std::vector<View> views;
+            std::vector<std::string> unknown;
+            for (const auto& v : allViews)
+                if (requested.empty() || requested.count(v.name)) views.push_back(v);
+            for (const auto& n : requested) {
+                bool known = false;
+                for (const auto& v : allViews) known = known || v.name == n;
+                if (!known) unknown.push_back(n);
+            }
+            if (!unknown.empty()) {
+                res.status = 400;
+                res.set_content(json{{"error", "unknown view(s)"}, {"unknown", unknown},
+                                     {"valid", {"north", "south", "east", "west", "top", "iso"}}}.dump(),
+                                "application/json");
+                return;
             }
 
+            // Warm-up: two ticks at the first view so chunk buffers are uploaded before capture.
+            if (!views.empty()) {
+                step("warm-up 1", "set_camera", camFor(views[0]), 5000);
+                if (failedStep.empty()) step("warm-up 2", "set_camera", camFor(views[0]), 5000);
+            }
             json screenshots = json::array();
-            for (const auto& v : allViews) {
-                if (!requested.empty() && requested.find(v.name) == requested.end()) continue;
-
-                json camParams = {
-                    {"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}},
-                    {"yaw",   v.yaw},
-                    {"pitch", v.pitch}
-                };
-                queueAndWait("set_camera", camParams);
-
-                json cap = queueAndWait("capture_screenshot", json::object(), 10000);
-                if (!cap.contains("error")) {
-                    screenshots.push_back({
-                        {"view",   v.name},
-                        {"path",   cap.value("path", "")},
-                        {"width",  cap.value("width", 0)},
-                        {"height", cap.value("height", 0)}
-                    });
-                }
+            for (const auto& v : views) {
+                if (!failedStep.empty()) break;
+                step("move to " + v.name, "set_camera", camFor(v), 5000);
+                if (!failedStep.empty()) break;
+                json cap = step("capture " + v.name, "capture_screenshot", json::object(), 10000);
+                if (!failedStep.empty()) break;
+                screenshots.push_back({
+                    {"view",   v.name},
+                    {"path",   cap.value("path", "")},
+                    {"width",  cap.value("width", 0)},
+                    {"height", cap.value("height", 0)}
+                });
             }
 
+            // Put the camera back (its own short wait, outside the orbit budget).
+            bool restored = false;
+            if (original.is_object() && original.contains("position")) {
+                json back = {{"position", original["position"]}};
+                if (original.contains("yaw")) back["yaw"] = original["yaw"];
+                if (original.contains("pitch")) back["pitch"] = original["pitch"];
+                restored = !queueAndWait("set_camera", back, 3000).contains("error");
+            }
+
+            if (!failedStep.empty()) {
+                // 200 with success:false so clients that raise on 5xx still get the partial result + reason.
+                res.set_content(json{{"success", false},
+                                     {"error", "orbit stopped at '" + failedStep + "': " + failedDetail},
+                                     {"screenshots", screenshots},
+                                     {"captured", screenshots.size()}, {"requested", views.size()},
+                                     {"timeout_ms", budgetMs}, {"camera_restored", restored}}.dump(),
+                                "application/json");
+                return;
+            }
             json result = {
                 {"success",     true},
                 {"screenshots", screenshots},
                 {"target",      {{"x", ax}, {"y", ay}, {"z", az}}},
-                {"radius",      r}
+                {"radius",      r},
+                {"camera_restored", restored}
             };
             res.set_content(result.dump(), "application/json");
 

@@ -16867,6 +16867,9 @@ void Application::releaseAuthoredCamera() {
 }
 
 int Application::loadContainers(const nlohmann::json& gameDef) {
+    // game.json "items": the project's own item definitions (stack sizes, types...), registered before the
+    // player's inventory and the containers are filled; replaced on every load / reload.
+    Core::ItemRegistry::instance().applyProjectItems(gameDef.value("items", nlohmann::json()));
     // A (re)loaded game starts with no authored camera beat and its world overlays shown.
     releaseAuthoredCamera();
     m_paths.clear();   // a (re)loaded game starts with no route running

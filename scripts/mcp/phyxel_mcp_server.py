@@ -34,6 +34,7 @@ import os
 import re
 import logging
 import subprocess
+import shutil
 import asyncio
 import random
 import httpx
@@ -1073,7 +1074,9 @@ def _all_tools() -> list[Tool]:
                 "All images are embedded so Claude can see them directly. "
                 "Pass the asset's world-space center (x, y, z) and its approximate radius in voxels. "
                 "The camera is automatically positioned at each angle and the scene is rendered before capture. "
-                "Optionally restrict to a subset of views with the 'views' parameter."
+                "Optionally restrict to a subset of views with the 'views' parameter. "
+                "Bounded: the whole orbit stops at timeout_ms (default 20000, max 60000) with success:false, "
+                "the step that missed the deadline in 'error', any shots already taken, and the camera put back."
             ),
             inputSchema={
                 "type": "object",
@@ -1087,7 +1090,8 @@ def _all_tools() -> list[Tool]:
                         "items": {"type": "string", "enum": ["north", "south", "east", "west", "top", "iso"]},
                         "description": "Subset of views to capture (default: all 6)"
                     },
-                    "port":   {"type": "integer", "description": "Engine API port (default: 8090 for game, 8091 for asset editor)"}
+                    "timeout_ms": {"type": "integer", "description": "Deadline for the whole orbit in ms (default 20000, max 60000)"},
+                    "port":   {"type": "integer", "description": "Engine API port (default: this session's engine; 8091 for the asset editor)"}
                 },
                 "required": ["x", "y", "z"]
             }
@@ -7168,6 +7172,18 @@ async def _build_status(args: dict) -> dict:
 
 
 _LEVEL_ORDER = {"trace": 0, "debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5}
+_LEVEL_ALIASES = {"warning": "warn", "err": "error", "critical": "fatal", "crit": "fatal"}
+_LOG_LEVEL_RE = re.compile(r"^\[[^\]]*\]\s*\[([A-Za-z]+)\]")
+
+
+def _log_line_level(line: str) -> int:
+    """The level of a log record, read from its own level field (the second bracket:
+    "[time] [LEVEL] [Module] ..."), never from text elsewhere in the line. -1 = no level."""
+    m = _LOG_LEVEL_RE.match(line)
+    if not m:
+        return -1
+    tok = m.group(1).lower()
+    return _LEVEL_ORDER.get(_LEVEL_ALIASES.get(tok, tok), -1)
 
 
 def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | None = None) -> dict:
@@ -7176,24 +7192,24 @@ def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | N
     if not log_path.exists():
         return {"error": "phyxel.log not found", "searched": str(log_path)}
 
+    lvl = (level or "").strip().lower()
+    lvl = _LEVEL_ALIASES.get(lvl, lvl)
+    if lvl and lvl not in _LEVEL_ORDER:
+        return {"error": f"unknown level '{level}'",
+                "valid_levels": list(_LEVEL_ORDER) + list(_LEVEL_ALIASES)}
+    min_level = _LEVEL_ORDER.get(lvl, -1)
+
     try:
         content = log_path.read_text(encoding="utf-8", errors="replace")
         all_lines = content.splitlines()
         total = len(all_lines)
 
-        min_level = _LEVEL_ORDER.get((level or "").lower(), -1)
-
         filtered = []
         for line in all_lines:
             if module and module.lower() not in line.lower():
                 continue
-            if min_level >= 0:
-                matched_level = next(
-                    (v for k, v in _LEVEL_ORDER.items() if f"[{k.upper()}]" in line.upper()),
-                    -1
-                )
-                if matched_level < min_level:
-                    continue
+            if min_level >= 0 and _log_line_level(line) < min_level:
+                continue
             filtered.append(line)
 
         result_lines = filtered[-lines:]
@@ -7202,7 +7218,7 @@ def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | N
             "total_lines":   total,
             "matched_lines": len(filtered),
             "returned":      len(result_lines),
-            "filters":       {"module": module, "level": level},
+            "filters":       {"module": module, "level": lvl or None},
             "content":       "\n".join(result_lines)
         }
     except Exception as e:
@@ -7235,8 +7251,16 @@ async def _orbit_screenshots(args: dict) -> dict:
     if "views" in args:
         payload["views"] = args["views"]
 
-    port = int(args.get("port", 8090))
-    result = await _api_post_port("/api/orbit-screenshots", payload, port, timeout=120.0)
+    if "timeout_ms" in args:
+        payload["timeout_ms"] = int(args["timeout_ms"])
+    # The engine bounds the whole orbit (default 20 s, max 60 s); wait a little longer than that.
+    wait_s = min(60.0, payload.get("timeout_ms", 20000) / 1000.0) + 10.0
+    if "port" in args:
+        result = await _api_post_port("/api/orbit-screenshots", payload, int(args["port"]), timeout=wait_s)
+    else:
+        # This session's engine (PHYXEL_API_PORT / PHYXEL_API_URL), never a hard-coded 8090: a game session on
+        # another port used to orbit whatever engine happened to be on 8090 (feedback 2026-12-18).
+        result = await api_post("/api/orbit-screenshots", payload, timeout=wait_s)
 
     if "error" in result:
         return result
@@ -7247,6 +7271,7 @@ async def _orbit_screenshots(args: dict) -> dict:
         "radius":      result.get("radius", 4),
         "screenshots": result.get("screenshots", []),
         "count":       len(result.get("screenshots", [])),
+        "camera_restored": result.get("camera_restored"),
     }
 
 
@@ -8232,6 +8257,52 @@ def _promoted_binary() -> Path | None:
         return None
 
 
+_SHADOW_SUFFIXES = (".exe", ".dll", "._pth")
+
+
+def _shadow_copy(exe_path: Path) -> Path:
+    """Run a build output from a COPY, never in place.
+
+    Windows locks a running exe, so an engine launched from build/editor/<cfg>/ made every later
+    link of the editor fail with LNK1104 until that engine exited - including other sessions'
+    engines (feedback / 2026-12-17: three renames in one evening). The copy lives in
+    .phyxel-runtime/shadow/<cfg>-<exe mtime>/ (exe + DLLs + the Python ._pth), is reused while the
+    build output is unchanged, and old copies are pruned when nothing runs them. The working
+    directory stays the repo root, so shaders and resources are read exactly as before."""
+    src_dir = exe_path.parent
+    try:
+        stamp = int(exe_path.stat().st_mtime)
+    except OSError:
+        return exe_path
+    root = PROJECT_ROOT / ".phyxel-runtime" / "shadow"
+    dest = root / f"{src_dir.name}-{stamp}"
+    target = dest / exe_path.name
+    if not target.is_file():
+        try:
+            tmp = root / f".tmp-{src_dir.name}-{stamp}-{os.getpid()}"
+            if tmp.exists():
+                shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            for f in src_dir.iterdir():
+                if f.is_file() and f.suffix.lower() in _SHADOW_SUFFIXES and ".inuse" not in f.name:
+                    shutil.copy2(f, tmp / f.name)
+            try:
+                tmp.rename(dest)
+            except OSError:
+                shutil.rmtree(tmp, ignore_errors=True)  # another session made it first
+        except OSError as e:
+            logger.warning(f"shadow copy failed ({e}); launching the build output in place")
+            return exe_path
+    # Prune other copies of this config that nothing runs (a running exe's dir cannot be deleted).
+    try:
+        for d in root.iterdir():
+            if d.is_dir() and d != dest and d.name.startswith(src_dir.name + "-"):
+                shutil.rmtree(d, ignore_errors=True)
+    except OSError:
+        pass
+    return target if target.is_file() else exe_path
+
+
 async def _launch_engine(args: dict) -> dict:
     """Launch the engine executable as a background process.
 
@@ -8261,6 +8332,8 @@ async def _launch_engine(args: dict) -> dict:
         exe_path = PROJECT_ROOT / "phyxel.exe"
     if not exe_path.exists():
         return {"error": f"Engine executable not found. Build the project first."}
+    if exe_path.parent.parent == PROJECT_ROOT / "build" / "editor":
+        exe_path = _shadow_copy(exe_path)
 
     warnings = []
     if EXPECTED_PROJECT and "--project" not in extra_args and not any(

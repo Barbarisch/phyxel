@@ -65,7 +65,23 @@ bool Inventory::addItemStack(const ItemStack& stack) {
     // A stack is an individual if the item is unique OR it already carries an instance uuid
     // (e.g. one restored on pickup) — either way it must keep its own slot and its identity.
     if (s.isUnique() || !s.instanceUuid.empty()) {
-        // Unique items each occupy their own slot and carry a stable instance uuid.
+        // Unique items each occupy their own slot and carry a stable instance uuid. A uuid-less "stack" whose
+        // count is above its max (an old save) is several individuals: one slot each, all or nothing.
+        if (s.instanceUuid.empty() && s.count > std::max(1, s.maxStack)) {
+            const int per = std::max(1, s.maxStack);
+            const int need = (s.count + per - 1) / per;
+            int freeSlots = 0;
+            for (const auto& slot : m_slots) if (!slot) ++freeSlots;
+            if (freeSlots < need) return false;  // inventory full - nothing moved
+            for (int left = s.count; left > 0;) {
+                ItemStack one = s;
+                one.count = std::min(left, per);
+                one.instanceUuid = Uuid::generate();
+                for (auto& slot : m_slots) if (!slot) { slot = one; break; }
+                left -= one.count;
+            }
+            return true;
+        }
         if (s.instanceUuid.empty()) s.instanceUuid = Uuid::generate();
         for (auto& slot : m_slots) {
             if (!slot) { slot = s; return true; }

@@ -2801,6 +2801,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                 npc.value("aiPolicy", "manual")));
                     }}
                 }}
+                // game.json "items": the project's own item definitions, registered before the containers
+                // use their stack sizes (shared with the editor).
+                Phyxel::Core::ItemRegistry::instance().applyProjectItems(
+                    gameDef.value("items", nlohmann::json()));
                 if (gameDef.contains("containers") && gameDef["containers"].is_array()) {{
                     const int loaded = lootContainers_.loadDefinitions(
                         gameDef["containers"], *placedObjects_);
