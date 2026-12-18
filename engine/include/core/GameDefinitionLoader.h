@@ -130,6 +130,10 @@ struct GameDefinitionResult {
     /// Structures the definition asked for that were NOT placed (unknown template, bad path,
     /// placer refusal). Counted, never silent.
     int structuresFailed = 0;
+    /// Structures a saved world already held (the definition ledger) - not placed again, counted in structuresPlaced.
+    int structuresAlreadyPresent = 0;
+    /// Structures the saved world held that game.json no longer has - their cells went back to the generated world.
+    int structuresRemoved = 0;
     int doorsPlaced = 0;
     int decalsPlaced = 0;
     int propsPlaced = 0;

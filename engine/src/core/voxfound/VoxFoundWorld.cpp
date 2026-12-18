@@ -931,10 +931,23 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
             DamageSystem::setDestructionOverride(nullptr);       // F7.5
             nlohmann::json loadReport;
             if (on) voxFoundSwitchLoadSaved = cmd.params.value("load_saved", true);   // F7.9b: a shift reuses it
+            if (on && !voxFoundStreamSwapping) voxFoundDefLedger = nlohmann::json::object();   // a fresh world holds none
             if (on && (voxFoundSwitchLoadSaved || !voxFoundStreamCache.empty())) {   // F7.6a / F7.9b
                 const auto t0 = std::chrono::steady_clock::now();
                 loadReport = loadVoxFoundSaved(voxFoundSwitchLoadSaved);   // false: the stream cache only
                 if (voxFoundSwitchLoadSaved) voxFoundStructuresLoad();   // F8.4
+                if (voxFoundSwitchLoadSaved && !voxFoundStreamSwapping) {   // the definition ledger, saved with the voxels
+                    voxFoundDefLedger = nlohmann::json::object();
+                    auto* lws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+                    if (lws && lws->hasMeta("definition_ledger")) {
+                        try {
+                            nlohmann::json l = nlohmann::json::parse(lws->getMeta("definition_ledger"));
+                            if (l.is_object()) voxFoundDefLedger = std::move(l);
+                        } catch (const std::exception& e) {
+                            LOG_WARN("VoxFound", std::string("definition_ledger not read: ") + e.what());
+                        }
+                    }
+                }
                 voxFoundSpansLoadPending = voxFoundSwitchLoadSaved && !voxFoundSpansRestored;   // F7.19: once per switch-on (not per stream shift)
                 loadReport["wall_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             }
@@ -1525,6 +1538,7 @@ void VoxFoundWorld::handleVoxFoundSave(nlohmann::json& response) {
                         {"store_bytes", c.store.memoryBytes()}, {"encode_ms", ms(t0, t1)}});
     }
     ws->setMeta("voxfound_structures", voxFoundStructuresJson().dump());   // F8.4: the structure registry
+    ws->setMeta("definition_ledger", voxFoundDefLedger.dump());   // the game.json structures these voxels hold
     voxFoundFloraSave(ws);   // §3.3 / §3.4: G, the changed records, the recipe's flora fields -- with the voxels
     if (chunkManager && chunkManager->voxFoundSpansOn()) {   // F7.19: the store's edited water spans
         nlohmann::json sp = nlohmann::json::array();
@@ -2033,6 +2047,11 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     std::vector<std::pair<glm::ivec3, uint8_t>> cells;
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
+    if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
+        voxFoundDryCells = std::move(cells);
+        return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},
+                {"template", path.empty() ? legacyPath : path}};
+    }
     nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells);
     const size_t clipped = r.value("clipped_outside_region", size_t(0));
     r["success"] = r.value("error", std::string()).empty() && clipped == 0;
@@ -2792,6 +2811,85 @@ nlohmann::json VoxFoundWorld::voxFoundOverlayStored(const std::vector<glm::ivec3
     if (overlaid) voxFoundAssemble(voxFoundLeafTex);
     voxFoundOverlaidTotal += overlaid;
     return {{"overlaid", overlaid}, {"errors", errors}, {"retired_materials_as_default", unknownMapped}};
+}
+
+std::string VoxFoundWorld::voxFoundFileSig(const std::string& path) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(path, ec)) return {};
+    const auto size = std::filesystem::file_size(path, ec);
+    const auto t = std::filesystem::last_write_time(path, ec).time_since_epoch().count();
+    return std::to_string(size) + ":" + std::to_string(static_cast<long long>(t));
+}
+
+// The definition ledger's removal: every entry not in `keep` (or whose template file changed since it was placed)
+// leaves the world. Its cells that still hold what it placed go back to the GENERATED value (air in an Empty world,
+// the terrain in a generated one); cells something else has since changed are left alone.
+nlohmann::json VoxFoundWorld::voxFoundDefinitionPrune(const nlohmann::json& keep) {
+    std::unordered_set<std::string> keepSet;
+    if (keep.is_array())
+        for (const auto& k : keep) if (k.is_string()) keepSet.insert(k.get<std::string>());
+    nlohmann::json removed = nlohmann::json::array();
+    std::vector<std::string> drop;
+    for (auto it = voxFoundDefLedger.begin(); it != voxFoundDefLedger.end(); ++it) {
+        const auto& e = it.value();
+        const bool kept = keepSet.count(it.key()) > 0;
+        const bool changed = e.value("kind", std::string()) == "template" &&
+                             voxFoundFileSig(e.value("path", std::string())) != e.value("sig", std::string());
+        if (kept && !changed) continue;
+        drop.push_back(it.key());
+    }
+    std::vector<std::pair<glm::ivec3, uint8_t>> restore;
+    for (const auto& key : drop) {
+        const nlohmann::json e = voxFoundDefLedger[key];
+        size_t matched = 0;
+        std::string note;
+        if (e.value("kind", std::string()) == "template") {
+            const auto& o = e["origin"];
+            const nlohmann::json dry = {
+                {"name", e.value("name", std::string())}, {"path", e.value("path", std::string())},
+                {"rotation", e.value("rotation", 0)}, {"snap", false}, {"dry_run", true},
+                {"position", {{"x", o[0].get<int>() / float(Core::VoxFound::kVoxelsPerM)}, {"y", o[1].get<int>() / float(Core::VoxFound::kVoxelsPerM)},
+                              {"z", o[2].get<int>() / float(Core::VoxFound::kVoxelsPerM)}}}};
+            voxFoundDryCells.clear();
+            nlohmann::json r;
+            try { r = voxFoundSpawnTemplate(dry); } catch (const std::exception& ex) { r = {{"error", ex.what()}}; }
+            if (!r.value("dry_run", false)) {
+                note = "template no longer loads (" + r.value("error", std::string("?")) + "): its cells stay";
+            } else {
+                for (const auto& [p, m] : voxFoundDryCells)
+                    if (voxFoundEdit.voxelAt(p) == m) { restore.push_back({p, voxFoundEdit.baseAt(p)}); ++matched; }
+                if (voxFoundFileSig(e.value("path", std::string())) != e.value("sig", std::string()))
+                    note = "template file changed since placement: cells matching the new file were cleared";
+            }
+        } else if (e.value("kind", std::string()) == "fill") {
+            std::string err;
+            const int m = voxFoundMaterial(e.value("material", std::string("Stone")), &err);
+            const glm::ivec3 lo(e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>());
+            const glm::ivec3 hi(e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>());
+            if (m >= 0)
+                for (int x = lo.x; x <= hi.x; ++x)
+                    for (int y = lo.y; y <= hi.y; ++y)
+                        for (int z = lo.z; z <= hi.z; ++z)
+                            if (voxFoundEdit.voxelAt({x, y, z}) == m) {
+                                restore.push_back({{x, y, z}, voxFoundEdit.baseAt({x, y, z})});
+                                ++matched;
+                            }
+        }
+        removed.push_back({{"key", key}, {"kind", e.value("kind", std::string())},
+                           {"name", e.value("name", e.value("material", std::string()))}, {"cells_restored", matched}});
+        if (!note.empty()) removed.back()["note"] = note;
+        voxFoundDefLedger.erase(key);
+    }
+    nlohmann::json out = {{"success", true}, {"removed", removed}, {"kept", voxFoundDefLedger.size()}};
+    if (!restore.empty()) {
+        const nlohmann::json r = voxFoundPaintCells("definition_prune", restore);
+        out["cells_restored"] = restore.size();
+        if (!r.value("error", std::string()).empty()) out["paint_error"] = r["error"];
+    }
+    if (!removed.empty())
+        LOG_INFO("VoxFound", "Definition ledger: removed {} structure(s) no longer in game.json or whose template file "
+                 "changed ({} cells back to the generated world)", removed.size(), restore.size());
+    return out;
 }
 
 // F8.4: the structure registry as JSON (world_meta "voxfound_structures") and back
@@ -3721,10 +3819,31 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
             response = {{"success", false}, {"world", "voxfound"}, {"error", e.what()}};
         }
         if (!response.contains("success")) response["success"] = !response.contains("error");
+        const std::string key = p.value("ledger_key", std::string());
+        if (!key.empty() && response.value("success", false) && !p.value("dry_run", false)) {
+            const auto& o = response["origin"];
+            std::error_code aec;   // absolute: a relative path would resolve against the project on removal
+            std::string path = response.value("template", std::string());
+            if (!path.empty()) path = std::filesystem::absolute(path, aec).string();
+            voxFoundDefLedger[key] = {{"kind", "template"}, {"name", p.value("name", std::string())}, {"path", path},
+                                      {"sig", voxFoundFileSig(path)}, {"rotation", p.value("rotation", 0)},
+                                      {"origin", o}, {"cells", response.value("template_cells", size_t(0))}};
+        }
+        return true;
+    }
+    if (action == "definition_ledger") {
+        nlohmann::json keys = nlohmann::json::array();
+        for (auto it = voxFoundDefLedger.begin(); it != voxFoundDefLedger.end(); ++it) keys.push_back(it.key());
+        response = {{"success", true}, {"keys", keys}, {"count", keys.size()}};
+        return true;
+    }
+    if (action == "definition_prune") {
+        response = voxFoundDefinitionPrune(p.value("keep", nlohmann::json::array()));
         return true;
     }
     const bool vu = p.value("units", std::string("cube")) == "voxel";
     const glm::ivec3 at(p.value("x", 0), p.value("y", 0), p.value("z", 0));
+    glm::ivec3 fillLo(0), fillHi(-1);   // the fill box in voxels (the definition ledger records it)
     const std::string material = p.value("material", std::string("Default"));
     nlohmann::json ej;
     if (action == "place_voxel" || action == "remove_voxel") {
@@ -3741,6 +3860,7 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         const glm::ivec3 b(p.value("x2", 0), p.value("y2", 0), p.value("z2", 0));
         glm::ivec3 lo = glm::min(a, b), hi = glm::max(a, b);
         if (!vu) lo *= 8, hi = hi * 8 + 7;
+        fillLo = lo, fillHi = hi;
         ej = {{"lo", {lo.x, lo.y, lo.z}}, {"hi", {hi.x, hi.y, hi.z}},
               {"material", action == "clear_region" ? std::string("air") : material}};
         if (action == "fill_region") {
@@ -3767,6 +3887,10 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
                 {"wall_ms", r.value("rebuild_ms", 0.0) + r.value("assemble_ms", 0.0)}};
     if (action == "fill_region") response["placed"] = changed;
     if (action == "clear_region") response["removed"] = changed;
+    if (action == "fill_region" && !p.value("ledger_key", std::string()).empty())
+        voxFoundDefLedger[p["ledger_key"].get<std::string>()] = {
+            {"kind", "fill"}, {"material", material}, {"lo", {fillLo.x, fillLo.y, fillLo.z}},
+            {"hi", {fillHi.x, fillHi.y, fillHi.z}}, {"hollow", p.value("hollow", false)}};
     if (changed && npcManager && action != "fill_region" && action != "clear_region") {
         auto fd = [](int c) { return c >= 0 ? c / 8 : -((-c + 7) / 8); };
         npcManager->onVoxelChanged(vu ? glm::ivec3(fd(at.x), fd(at.y), fd(at.z)) : at);

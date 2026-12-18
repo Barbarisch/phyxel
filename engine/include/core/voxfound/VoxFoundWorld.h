@@ -323,6 +323,13 @@ public:
     /// F7.10: one undoable edit of listed cells (world voxels, palette ids) on the region -- what placers write through
     nlohmann::json voxFoundPaintCells(const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells);
     nlohmann::json voxFoundSpawnTemplate(const nlohmann::json& params);
+    // The definition ledger (world_meta "definition_ledger", saved with the voxels): every game.json structure this
+    // world holds, by the loader's key -> {kind, how it was placed}. A load over a saved world skips the entries it
+    // already holds and clears the cells of entries game.json no longer has (back to the generated world).
+    nlohmann::json voxFoundDefLedger = nlohmann::json::object();
+    std::vector<std::pair<glm::ivec3, uint8_t>> voxFoundDryCells;   // spawn_template dry_run output
+    nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
+    static std::string voxFoundFileSig(const std::string& path);
     // F7.9c: background shifts -- the entering chunks generated off-thread, prepared one per frame, swapped in one
     struct VoxFoundStreamJob {
         glm::ivec3 lo{0}, hi{0};

@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include "core/Decals.h"
 #include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
@@ -71,6 +72,8 @@ json GameDefinitionResult::toJson() const {
     j["chunks_generated"] = chunksGenerated;
     j["structures_placed"] = structuresPlaced;
     j["structures_failed"] = structuresFailed;
+    j["structures_already_present"] = structuresAlreadyPresent;
+    j["structures_removed"] = structuresRemoved;
     j["doors_placed"] = doorsPlaced;
     j["decals_placed"] = decalsPlaced;
     j["props_placed"] = propsPlaced;
@@ -695,7 +698,8 @@ json GameDefinitionLoader::applyDeferred() {
                  restaged);
     if (d.sub.triggerSystem) d.sub.triggerSystem->onEvent("game_started", {{"deferred", true}});
     const std::string deferredSummary = "Deferred world content applied on the switched world: " +
-        std::to_string(r.structuresPlaced) + " structures, " +
+        std::to_string(r.structuresPlaced) + " structures (" + std::to_string(r.structuresAlreadyPresent) +
+        " already in the saved world, " + std::to_string(r.structuresRemoved) + " removed), " +
         std::to_string(r.structuresFailed) + " failed, " +
         std::to_string(r.doorsPlaced) + " doors";
     if (r.skippedSections.empty() && r.structuresFailed == 0)
@@ -705,6 +709,7 @@ json GameDefinitionLoader::applyDeferred() {
                  json(r.skippedSections).dump() + ")");
     return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"characters_restaged", restaged},
             {"structures_failed", r.structuresFailed},
+            {"structures_already_present", r.structuresAlreadyPresent}, {"structures_removed", r.structuresRemoved},
             {"doors_placed", r.doorsPlaced}, {"error", r.error},
             {"partial", !r.skippedSections.empty() || r.structuresFailed > 0}, {"warnings", r.warnings},
             {"skipped_sections", r.skippedSections}};
@@ -1209,7 +1214,38 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         return;
     }
 
+    // The definition ledger (switched world): each entry's key is its JSON (plus its occurrence, for identical
+    // entries). Entries the saved world holds that game.json no longer has are removed first; the rest that it already
+    // holds are not placed again (a restart over a saved world used to re-stamp every fill and template, and kept the
+    // ones game.json had dropped - feedback 2026-12-17/18 skytest). If anything was removed, everything is placed
+    // again (an overlapping survivor may have lost cells to the removal).
+    std::vector<std::string> ledgerKeys;
+    std::unordered_set<std::string> ledgerPresent;
+    if (ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn) {
+        std::unordered_map<std::string, int> seen;
+        json keep = json::array();
+        for (const auto& s : structures) {
+            uint64_t hsh = 1469598103934665603ull;
+            for (unsigned char ch : s.dump()) hsh = (hsh ^ ch) * 1099511628211ull;
+            const std::string base = std::to_string(hsh);
+            ledgerKeys.push_back(base + "#" + std::to_string(seen[base]++));
+            keep.push_back(ledgerKeys.back());
+        }
+        json pr;
+        if (s_switchedEditFn("definition_prune", {{"keep", keep}}, pr) && pr.value("success", false)) {
+            result.structuresRemoved = static_cast<int>(pr.value("removed", json::array()).size());
+            if (result.structuresRemoved > 0)
+                LOG_INFO("GameDefinitionLoader", "Removed {} structure(s) game.json no longer has ({} cells restored)",
+                         result.structuresRemoved, pr.value("cells_restored", size_t(0)));
+        }
+        json lr;
+        if (result.structuresRemoved == 0 && s_switchedEditFn("definition_ledger", json::object(), lr))
+            for (const auto& k : lr.value("keys", json::array())) ledgerPresent.insert(k.get<std::string>());
+    }
+    size_t structureIndex = 0;
     for (const auto& s : structures) {
+        const std::string ledgerKey = structureIndex < ledgerKeys.size() ? ledgerKeys[structureIndex] : std::string();
+        ++structureIndex;
         std::string stype = s["type"].get<std::string>();
 
         if (stype == "fill") {
@@ -1246,10 +1282,17 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             }
 
             if (ChunkStreamingManager::todayWorldDisabled()) {   // D3c-1: the switched world's fill (cube units)
+                if (!ledgerKey.empty() && ledgerPresent.count(ledgerKey)) {   // the saved world already holds it
+                    result.structuresPlaced++;
+                    result.structuresAlreadyPresent++;
+                    registerStructureNavigation(s, sub, &navLo, &navHi);
+                    continue;
+                }
                 json r;
-                const json p = {{"x1", minX}, {"y1", minY}, {"z1", minZ}, {"x2", maxX}, {"y2", maxY}, {"z2", maxZ},
-                                {"material", material.empty() ? std::string("Stone") : material},
-                                {"hollow", hollow}, {"replace", replace}};
+                json p = {{"x1", minX}, {"y1", minY}, {"z1", minZ}, {"x2", maxX}, {"y2", maxY}, {"z2", maxZ},
+                          {"material", material.empty() ? std::string("Stone") : material},
+                          {"hollow", hollow}, {"replace", replace}};
+                if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 const bool ok = s_switchedEditFn && s_switchedEditFn("fill_region", p, r) && r.value("success", false);
                 if (ok) {
                     result.structuresPlaced++;
@@ -1290,6 +1333,13 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // of placing an imported room with snap:false at an exact authored
             // elevation. `rotation` remains the loader's public degrees value;
             // the switched command consumes quarter turns.
+            if (ChunkStreamingManager::todayWorldDisabled() && isStatic && !ledgerKey.empty() &&
+                ledgerPresent.count(ledgerKey)) {   // the saved world already holds it (same entry, same template file)
+                result.structuresPlaced++;
+                result.structuresAlreadyPresent++;
+                registerStructureNavigation(s, sub);
+                continue;
+            }
             if (ChunkStreamingManager::todayWorldDisabled() && isStatic) {
                 const int degrees = s.value("rotation", 0);
                 const int quarterTurns = (((degrees % 360) + 360) % 360) / 90;
@@ -1303,6 +1353,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     // never on top of it (core/voxfound/TemplateSnap.h).
                     {"reuse_existing", true},
                 };
+                if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
                 if (!resolvedPath.empty()) p["path"] = resolvedPath;
                 const bool ok = s_switchedEditFn &&

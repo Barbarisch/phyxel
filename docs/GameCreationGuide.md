@@ -551,6 +551,14 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
 ### Step 9: Save
 
 - `save_world` persists to `worlds/default.db`
+- **game.json stays the source of truth for its structures.** The saved world records which `structures` entries
+  it holds (the definition ledger, saved with the voxels). On the next load over that save: an entry it already
+  holds - same JSON, same template file - is not placed again (so damage the player did to it stays); an entry
+  game.json no longer has, or whose template file changed, is removed first (its cells that still hold what it
+  placed go back to the generated world - air in an `Empty` world); and if anything was removed, every entry is
+  placed again so an overlapping neighbour is whole. The load result reports `structures_already_present` and
+  `structures_removed`. A world saved before this ledger existed has none: its first load re-places everything
+  and the next `save_world` records it. To start over from game.json alone, delete `worlds/default.db`.
 - `save_player` persists player state (camera, health, spawn point, inventory) to SQLite
 - `export_game_definition` exports as reusable JSON
 - `save_template` saves structures as reusable templates
