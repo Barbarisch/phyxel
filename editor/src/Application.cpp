@@ -24,6 +24,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/Props.h"
 #include "core/HostActions.h"
 #include "ui/LootContainerHud.h"
+#include "ui/SubtitleHud.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
 #include "core/water/WaterSpanWriteBack.h"   // Phase D: span clip/assemble/merge
 #include "core/water/WaterSpanEdit.h"        // Phase D2: edits never create water
@@ -887,6 +888,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 ? Core::HostActions::setDoorLock(a, doorManager.get(), &err)
                 : Core::HostActions::moveDoor(a, doorManager.get(), &err);
             if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "show_subtitle" || type == "clear_subtitle") {
+            // Timed captions (core/Subtitles.h), shared with the standalone shell.
+            std::string err;
+            if (type == "clear_subtitle") m_subtitles.clear();
+            else if (!m_subtitles.show(a, &err)) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
@@ -3697,7 +3706,7 @@ void Application::run() {
                             true,
                             promptWorldPos,
                             cachedViewMatrix, cachedProjectionMatrix, sw, sh,
-                            ("[E] " + promptLabel).c_str());
+                            (interactKeyLabel() + promptLabel).c_str());
                     } else {
                         // Unified HUD prompt for seats, doors, and other interaction points
                         ImGui::SetNextWindowPos(ImVec2(sw * 0.5f, sh * 0.75f),
@@ -3706,7 +3715,7 @@ void Application::run() {
                         ImGui::Begin("##interaction_prompt", nullptr,
                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                             ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav);
-                        ImGui::Text("[E] %s", promptLabel.c_str());
+                        ImGui::Text("%s%s", interactKeyLabel().c_str(), promptLabel.c_str());
                         ImGui::End();
                     }
                 }
@@ -5191,6 +5200,7 @@ void Application::update(float deltaTime) {
         }
 
         m_paths.tick(deltaTime);   // timed routes move their targets before triggers read positions
+        m_subtitles.tick(deltaTime);
 
         // Advance triggers (timers, region checks) and execute any fired actions
         // at this safe point in the frame.
@@ -5322,6 +5332,16 @@ void Application::update(float deltaTime) {
                         if (!cameraCtl_.scheme() || cameraCtl_.schemeName() != wantScheme)
                             if (!cameraCtl_.setSchemeByName(wantScheme) && !cameraCtl_.scheme())
                                 cameraCtl_.setSchemeByName("tank");
+                        // The WoW scheme strafes on Q/E, so Interact moves to F -- what the standalone does
+                        // (GameShell::applyMmoBindings). Feedback 2026-12-17: E both strafed and was the editor's
+                        // hard-wired interact key; the strafe won. The interact handler follows this binding.
+                        const bool mmo = dynamic_cast<Input::MmoScheme*>(cameraCtl_.scheme()) != nullptr;
+                        if (mmo != m_mmoInteractBinding) {
+                            inputManager->bindAction("Interact", mmo ? GLFW_KEY_F : GLFW_KEY_E);
+                            m_mmoInteractBinding = mmo;
+                            LOG_INFO("Application", "control scheme '{}': Interact = {}", cameraCtl_.schemeName(),
+                                     mmo ? "F" : "E");
+                        }
                     }
                     // A new rig gets the game's authored camera tuning (game.json "camera", when its mode is this
                     // rig) and wall collision against the world -- the same two calls the standalone shell makes, so
@@ -7485,6 +7505,10 @@ void Application::wirePathMotion() {
         if (!triggerSystem) return;
         for (const auto& a : actions) triggerSystem->executeHostAction(a, source);
     });
+    m_subtitles.setEmit([this](const std::string& type, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(type, data);
+        if (triggerSystem) triggerSystem->onEvent(type, data);
+    });
     m_paths.setEmit([this](const std::string& type, const nlohmann::json& data) {
         if (gameEventLog) gameEventLog->emit(type, data);
         if (triggerSystem) triggerSystem->onEvent(type, data);
@@ -7621,6 +7645,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     hud.setFloat("hotbar.any", [this] { return (inventory && inventory->size() > 0) ? 1.0f : 0.0f; });
     // World-container screen (game.json "containers") on the UISystem, shared with the standalone shell.
     UI::registerLootContainerHud(hud, lootContainers.get(), inventory.get());
+    UI::registerSubtitleHud(hud, &m_subtitles);
 
     hud.setList("hotbar", [this]() {
         std::vector<UI::HudRecord> rows;
@@ -16845,6 +16870,7 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     // A (re)loaded game starts with no authored camera beat and its world overlays shown.
     releaseAuthoredCamera();
     m_paths.clear();   // a (re)loaded game starts with no route running
+    m_subtitles.reset();
     m_worldOverlaysVisible = true;
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
@@ -17019,6 +17045,10 @@ void Application::registerDoorCommands() {
         r = {{"success", true}, {"placed_object_id", poId}};
     });
 
+    reg.on("subtitle_state", [this](const Core::APICommand&, nlohmann::json& r) {   // core/Subtitles.h
+        r = m_subtitles.status();
+        r["success"] = true;
+    });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
         r = {{"success", true}, {"paths", m_paths.status()},
              {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()}};

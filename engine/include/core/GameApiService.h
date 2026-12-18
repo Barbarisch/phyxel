@@ -33,6 +33,7 @@ class RealTimePlayerCombat;
 class PartyCommandController;
 class CinematicTimeline;
 class PathMotion;
+class SubtitleQueue;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Inventory;
@@ -118,6 +119,7 @@ public:
     PartyCommandController* partyCommands = nullptr;
     CinematicTimeline* cinematicTimeline = nullptr;
     PathMotion* pathMotion = nullptr;   ///< move_along_path routes (core/PathMotion.h)
+    SubtitleQueue* subtitles = nullptr; ///< show_subtitle captions (core/Subtitles.h)
     /// Click-to-move walker (walk_to / walk_status) - the harness's steering
     /// replacement: the SAME NavGraph walk a mouse click makes (G-75).
     ClickToMove*          clickToMove = nullptr;

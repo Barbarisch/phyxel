@@ -236,6 +236,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.partyCommands   = apiPartyCommands();
     gameApi_.cinematicTimeline = apiCinematicTimeline();
     gameApi_.pathMotion = apiPathMotion();
+    gameApi_.subtitles = apiSubtitles();
     gameApi_.clickToMove      = apiClickToMove();
     gameApi_.pointerClickProvider = [this](float x, float y, const std::string& b) { return apiPointerClick(x, y, b); };
     gameApi_.playerSheet      = apiPlayerSheet();

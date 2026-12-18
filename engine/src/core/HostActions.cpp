@@ -374,6 +374,13 @@ bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharact
     glm::vec3 pos;
     if (!readPosition(action, "position", &pos)) return fail(error, "set_player_position: 'position' needs numeric x, y, z");
     if (!player) return fail(error, "set_player_position: no player character");
+    // Feedback 2026-12-17 (EndarSpire2): a destination 1 cm inside an interior floor started the capsule IN the solid
+    // and it fell through the world. A collision floor within 0.5 m of the destination is where the feet go
+    // ("snap_to_floor": false keeps the exact point, e.g. a deliberate jump-off).
+    if (action.value("snap_to_floor", true)) {
+        float top = 0.0f;
+        if (player->floorTopNear(pos, 0.5f, 0.5f, &top)) pos.y = top;
+    }
     stopMoving(*player);
     player->setPosition(pos);
     if (action.contains("yaw") && action["yaw"].is_number()) player->setFacingYaw(glm::radians(action["yaw"].get<float>()));

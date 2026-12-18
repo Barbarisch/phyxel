@@ -8098,6 +8098,12 @@ async def _stop_port_engine() -> dict | None:
     if owner is None:
         return None
     if not owner["is_engine"]:
+        # A just-stopped engine can still hold the port for a moment while it exits, under no readable image name
+        # (feedback 2026-12-17: restart_engine called it "an unknown process" and refused). Give it time to go.
+        if await _wait_port_free(port, 6.0):
+            return None
+        owner = engine_port.port_owner(port) or owner
+    if not owner["is_engine"]:
         return {"success": False, "error": f"port {port} is held by {owner['image'] or 'an unknown process'} "
                                            f"(pid {owner['pid']}), not a Phyxel engine; not stopping it"}
     if not engine_port.stop_pid(owner["pid"]):

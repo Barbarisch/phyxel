@@ -463,8 +463,9 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   for `first_person`) | `"tank"` (A/D turn the body, W/S forward/back, RMB
   orbits the camera — the editor's classic feel). `"mode": "chase"` is the plain
   third-person orbit without collision. Under `"wow"` the keyboard Interact moves
-  from E (now strafe-right) to **F** and the inventory to **B**; a right click on
-  an NPC walks to it and talks, a left click selects it.
+  from E (now strafe-right) to **F** and the inventory to **B** -- in the editor's
+  game view as in a packaged game, and the "[F] ..." prompt names the key; a right
+  click on an NPC walks to it and talks, a left click selects it.
 - A top-level `"controls": {"clickToMove": true}` makes a left click on the ground
   walk there along the NPCs' NavGraph (BG3-style). Off by default, as in WoW.
   With the `wow` scheme, the third-person view follows the body's path direction;
@@ -506,6 +507,18 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   pose also accepts `projection` (`perspective` or `orthographic`), `fov`, and
   `ortho_scale`; releasing it reapplies the authored gameplay rig, including
   its FOV.
+
+**Scene start (`game_started`):**
+- A trigger on `{"event": "game_started"}` runs once the definition's world content is in place: at the end of the
+  load, or -- on a switched (1/8 m) world whose structures arrive a few frames later -- when they have been placed.
+  Use it instead of a short timer for anything that must hold from the first frame (a cinematic camera pose, a ride
+  that starts at t = 0, an opening caption), so the unposed rig is never on screen:
+  ```json
+  { "id": "opening", "when": {"event": "game_started"},
+    "then": [{"type": "move_along_path", "id": "ride", "target": "prop:cart", "points": [...]},
+             {"type": "show_subtitle", "speaker": "Narrator", "text": "The pass is closed beyond the river.", "duration": 4}] }
+  ```
+- It fires on every load and reload (and a one-shot trigger then fires once per load).
 
 **Timer Countdown HUD:**
 - Add `"hud": true` (and optional `"hudLabel"`) to a timer trigger to show a large
@@ -1076,13 +1089,14 @@ executes only the subset noted.
 | `set_npc_dead` `{name|id, backward?}` | both hosts (`Core::HostActions`) | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. A rig with neither `death_front` nor `death_back` is refused (nothing changes; `trigger_action_failed` names the clips it has) -- it would otherwise enter Death standing up. |
 | `set_camera_pose` `{position, yaw?, pitch?, projection?, fov?, ortho_scale?}` / `release_camera` | both hosts (`Core::HostActions`) | Parks the gameplay camera at a fixed authored world pose for a short story shot, using perspective by default. `release_camera` hands control back to the active gameplay rig and reapplies its authored projection/tuning. Fixed poses are not collision corrected, so validate them against representative world geometry. |
 | `set_world_overlays_visible` `{visible}` | both hosts (`Core::HostActions`) | Shows or suppresses world-anchored nameplates, speech bubbles, and interaction prompts for authored camera beats without hiding mission HUD or compass feedback. New Game restores visibility; explicitly restore it when releasing a cinematic camera. |
-| `set_player_position` `{position, yaw?}` | both hosts (`Core::HostActions`) | Stages the animated player at numeric `{x,y,z}` world coordinates for authored scene beats. It cancels click-to-move, clears retained movement input, and uses the character's synchronized position path so its controller and visual spring move together. Optional `yaw` is an absolute heading in degrees (+Z is zero), useful for deterministic seated or anchored poses. |
+| `set_player_position` `{position, yaw?}` | both hosts (`Core::HostActions`) | Stages the animated player at numeric `{x,y,z}` world coordinates for authored scene beats. It cancels click-to-move, clears retained movement input, and uses the character's synchronized position path so its controller and visual spring move together. Optional `yaw` is an absolute heading in degrees (+Z is zero), useful for deterministic seated or anchored poses. A floor top within 0.5 m above or below the destination is snapped to (a point just inside or just under an authored floor lands ON it instead of falling through); `"snap_to_floor": false` keeps the exact `y`. |
 | `seat_player` `{position, floor_y?, yaw?}` | both hosts (`Core::HostActions`) | Seats the player through the character seat solver at the world-space seat-surface `position`, with an absolute heading in degrees. `floor_y` is the approach floor beneath the seat and defaults to the seat height. The action cancels movement and enters `SittingIdle` directly; unlike previewing `sitting_idle`, it anchors the pelvis and suppresses gravity/root-motion drift. |
 | `set_npc_position` (alias `move_npc`) `{name|npc|id|entity_id, position | x,y,z, yaw?, suspend_behavior?}` | both hosts (`Core::HostActions`) | The NPC is named by `name` (its game.json name) or `npc` / `id` / `entity_id` (`npc_<name>` also works); the target is `position: {x,y,z}` or top-level `x, y, z`. An unknown NPC or a missing position is a reported failure (`trigger_action_failed`, and `fire_trigger`'s `failed` list). Stages an existing NPC at numeric `{x,y,z}` world coordinates through `NPCEntity::setPosition`, keeping its entity and animated controller synchronized. Optional yaw is in degrees. Retained movement input is cleared; set `suspend_behavior: true` when a subsequent authored animation should own the actor until the scene beat ends. |
 | `equip_npc_item` `{name|id, item|item_id, instance_uuid?}` / `unequip_npc_item` `{name|id}` | both hosts (`Core::HostActions`) | Equips or clears a registry-defined main-hand item on an existing NPC. The item must be holdable and reference a voxel template; the shared `NpcHeldItems` path then attaches it to the authored grip bone, follows animation, applies grip composition, and owns any item effects/lights. |
 | `play_player_animation` `{clip}` | both hosts (`Core::HostActions`) | Holds a case-insensitively resolved player clip in `Preview` for a scripted pose. It cancels click-to-move and clears retained velocity/input first; later player locomotion may take ownership normally. |
 | `spawn_npc` `{name|id, position, anim_file?, appearance?, yaw?, maxHealth?, health?, invulnerable?, interactable?, faction?}` | both hosts (`Core::HostActions`) | The health / interactable / faction fields mean what they do on a game.json NPC; a wrongly typed field (or `maxHealth` <= 0) is refused before anything is created. `yaw` is degrees (0 = identity rotation). Creates an idle runtime NPC through `NPCManager` for story entrances and short-lived staging. Names must be unique and position must contain numeric `x/y/z`; `anim_file` defaults to `humanoid.anim`. Appearance uses the normal declarative character schema, and subsequent delayed `play_npc_animation` / `remove_npc` actions can stage and clean up the character. |
 | `remove_npc` `{name|id}` | both hosts (`Core::HostActions`) | Removes an authored NPC through `NPCManager`, including its entity-registry entry and associated runtime state. Prefer a delayed removal after a readable exit gesture instead of making a story character disappear in the same trigger tick. |
+| `show_subtitle` `{text, speaker?, duration?}` / `clear_subtitle` | both hosts (`Core::SubtitleQueue`) | A timed, non-interactive caption over the game (the `hud_subtitle` UISystem module): it never takes input, never pauses the game and never blocks later cues, so it can run on `move_along_path` cues in step with `play_sound` voice lines. `duration` in seconds; without one it is `min(8, 2 + 0.06 x characters)`. A new line replaces the current one; it is hidden while the dialogue box is open. Fires `subtitle_finished {text, speaker, replaced}`; `GET /api/subtitle` reports the current line. Empty text, a non-positive duration or a non-string speaker is a reported failure. Use `start_dialogue` instead when the player must read and advance the line. |
 | `show_narrative` `{title, text, button?, after?}` | standalone executor | Shows the blocking data-driven narrative card from a trigger or dialogue action. `text` may be a string or paragraph array; acknowledgement uses the button, Enter, or Space. `after` is `resume` (default), `victory`, `credits`, or `main_menu`. |
 | `player.inventory` `[{"item": "torch", "count": 2}]` | editor | What the player carries when the game loads (and on every reload). Without it a game's player starts with an empty inventory; the editor's material palette fills the inventory only when no game with a player is loaded. |
 | `lose.auto_game_over` (top level, default `true`) | standalone | Player death ends the encounter and shows game-over. Set `false` to script your own `player_died` trigger. A dead player never takes a turn. |

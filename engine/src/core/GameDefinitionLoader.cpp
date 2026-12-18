@@ -693,6 +693,7 @@ json GameDefinitionLoader::applyDeferred() {
     if (restaged)
         LOG_INFO("GameDefinitionLoader", "Restaged {} character(s) at their authored positions now the world is in",
                  restaged);
+    if (d.sub.triggerSystem) d.sub.triggerSystem->onEvent("game_started", {{"deferred", true}});
     const std::string deferredSummary = "Deferred world content applied on the switched world: " +
         std::to_string(r.structuresPlaced) + " structures, " +
         std::to_string(r.structuresFailed) + " failed, " +
@@ -929,6 +930,11 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     }
 
     result.success = true;
+    // "game_started" (trigger event): the world content is in place. With nothing deferred that is now; a switched
+    // boot still placing structures fires it from applyDeferred instead. Feedback 2026-12-17 (skytest): a scene-start
+    // cinematic (camera pose, ride) waited on a 1 s timer, so the first frames showed the unposed rig.
+    if (!s_deferred.has && subsystems.triggerSystem)
+        subsystems.triggerSystem->onEvent("game_started", {{"game", gameName}, {"deferred", false}});
     const std::string summary = "Game definition loaded: " + gameName +
         " (chunks=" + std::to_string(result.chunksGenerated) +
         ", structures=" + std::to_string(result.structuresPlaced) +

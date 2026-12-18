@@ -132,6 +132,16 @@ static constexpr float kControllerHeadClearance = 0.05f;
         return groundY > worldPosition.y - 0.45f;
     }
 
+    bool AnimatedVoxelCharacter::floorTopNear(const glm::vec3& feet, float above, float below, float* topY) const {
+        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (!voxelWorld) return false;
+        const glm::vec3 probe(feet.x, feet.y + above, feet.z);
+        const float g = voxelWorld->groundHeight(probe, m_originalHalfWidth, above + below);
+        if (!(g > feet.y - below) || g > feet.y + above) return false;
+        if (topY) *topY = g;
+        return true;
+    }
+
     void AnimatedVoxelCharacter::resolveKinematicMovementImpl(float dt) {
         if (m_groundHoldLeft > 0.0f) {   // holdUntilGround: frozen until the floor under the feet exists
             m_groundHoldLeft -= std::max(dt, 0.0f);

@@ -30,6 +30,7 @@
 #include "core/CombatSystem.h"
 #include "core/CinematicTimeline.h"
 #include "core/PathMotion.h"
+#include "core/Subtitles.h"
 #include "core/Props.h"
 #include "core/DamageTypes.h"
 #include "core/CombatLog.h"
@@ -218,6 +219,10 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"count", doors.size()}, {"doors", std::move(doors)}};
     };
     reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
+    reg.on("subtitle_state", [this](const APICommand&, json& r) {   // core/Subtitles.h (as the editor)
+        r = subtitles ? subtitles->status() : json{{"active", false}};
+        r["success"] = true;
+    });
     reg.on("list_paths", [this](const APICommand&, json& r) {   // core/PathMotion.h + core/Props.h (as the editor)
         r = {{"success", true},
              {"paths", pathMotion ? pathMotion->status() : json::array()},

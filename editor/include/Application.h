@@ -95,6 +95,7 @@
 #include "core/NpcHeldItems.h"
 #include "core/RangedWeaponSystem.h"
 #include "core/PathMotion.h"
+#include "core/Subtitles.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
 #include "ui/SpeechBubbleManager.h"
@@ -543,6 +544,7 @@ private:
     Core::Party             m_rpgParty;
     Core::CombatDirector    m_combatDirector;
     Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
+    Core::SubtitleQueue     m_subtitles;        // show_subtitle (core/Subtitles.h): timed non-interactive captions
     void wirePathMotion();   // single source of truth: mode + initiative + lifecycle
     Core::CombatAISystem    m_combatAI;
     Core::PlayerTurnController m_playerTurn;     // player's turn execution (S5)
@@ -671,6 +673,13 @@ private:
     // game.json "camera" (mode + rig knobs) and the rig it was last applied to (see the Camera Sync block).
     nlohmann::json m_gameCameraDefinition = nlohmann::json::object();
     const Graphics::CameraRig* m_configuredGameRig = nullptr;
+    bool m_mmoInteractBinding = false;   // Interact moved E -> F for the WoW scheme (its Q/E strafe)
+public:
+    /// "[E] " / "[F] ": the key Interact is bound to, for prompts.
+    std::string interactKeyLabel() const {
+        return inputManager && inputManager->getActionKey("Interact") == GLFW_KEY_F ? "[F] " : "[E] ";
+    }
+private:
     std::string gameplayRigOverride_;
 
     // Player health & respawn

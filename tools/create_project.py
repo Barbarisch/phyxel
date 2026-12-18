@@ -215,6 +215,8 @@ def create_project(
     extra_includes.append('#include "core/PartyCommandController.h"')
     extra_includes.append('#include "core/CinematicTimeline.h"')
     extra_includes.append('#include "core/PathMotion.h"')
+    extra_includes.append('#include "core/Subtitles.h"')
+    extra_includes.append('#include "ui/SubtitleHud.h"')
     extra_includes.append('#include "core/Props.h"')
     extra_includes.append('#include "core/CinematicCameraSolver.h"')
     extra_includes.append('#include "core/SemanticAnimationResolver.h"')
@@ -229,6 +231,7 @@ def create_project(
     extra_members.append("    Phyxel::Core::PartyCommandController partyCommands_;  // KES-F01 selection + per-member typed queues")
     extra_members.append("    Phyxel::Core::CinematicTimeline cinematicTimeline_;  // KES-F02 data-driven waits + cancellable ownership")
     extra_members.append("    Phyxel::Core::PathMotion pathMotion_;  // move_along_path: timed camera / prop / actor routes (shared with the editor)")
+    extra_members.append("    Phyxel::Core::SubtitleQueue subtitles_;  // show_subtitle: timed non-interactive captions (shared with the editor)")
     extra_members.append("    Phyxel::Core::SemanticAnimationResolver semanticAnimations_;  // rig-independent authored pose names")
     extra_members.append("    std::unordered_map<std::string, Phyxel::Core::SemanticAnimationResolver::PoseHandle> semanticPoseHandles_;")
     extra_members.append("    std::unordered_map<std::string, bool> semanticPosePreviousSuspension_;")
@@ -479,6 +482,7 @@ def create_project(
         "    Phyxel::Core::PartyCommandController* apiPartyCommands() override { return &partyCommands_; }",
         "    Phyxel::Core::CinematicTimeline* apiCinematicTimeline() override { return &cinematicTimeline_; }",
         "    Phyxel::Core::PathMotion*        apiPathMotion() override        { return &pathMotion_; }",
+        "    Phyxel::Core::SubtitleQueue*     apiSubtitles() override         { return &subtitles_; }",
         "    Phyxel::Core::ClickToMove*          apiClickToMove() override    { return &clickToMove_; }",
         "    Phyxel::Core::CharacterSheet*       apiPlayerSheet() override    { return &playerSheet_; }",
         "    Phyxel::Core::Party*                apiParty() override          { return &rpgParty_; }",
@@ -1083,6 +1087,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // World-container screen on the UISystem (shared with the editor). Close also leaves the
                 // Inventory screen state the container opened, and hands the cursor back to the game.
                 Phyxel::UI::registerLootContainerHud(hud, &lootContainers_, &inventory_);
+                Phyxel::UI::registerSubtitleHud(hud, &subtitles_);
                 hud.setAction("loot.button", [this](const Phyxel::UI::HudRecord& r) {
                     auto it = r.texts.find("action");
                     const std::string action = it == r.texts.end() ? std::string() : it->second;
@@ -2561,6 +2566,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         beginEncounterWith(std::move(combatants), "trigger '" + tid + "'",
                                            a.value("encounter_id", tid));
                     }}
+                }} else if (type == "show_subtitle" || type == "clear_subtitle") {{
+                    // Timed captions (core/Subtitles.h), shared with the editor.
+                    std::string err;
+                    if (type == "clear_subtitle") subtitles_.clear();
+                    else if (!subtitles_.show(a, &err)) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "move_along_path" || type == "stop_path") {{
                     // Timed routes (core/PathMotion.h), shared with the editor.
                     std::string err;
@@ -2598,6 +2608,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }});
             pathMotion_.setRunActions([this](const nlohmann::json& actions, const std::string& source) {{
                 for (const auto& action : actions) triggers_.executeHostAction(action, source);
+            }});
+            subtitles_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
+                triggers_.onEvent(type, data);
             }});
             pathMotion_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
                 triggers_.onEvent(type, data);
@@ -4148,6 +4161,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 partyCommands_.cancelMember(member.entityId, "New game");
             cinematicTimeline_.clear();
             pathMotion_.clear();
+            subtitles_.reset();
             semanticPoseHandles_.clear();
             semanticPosePreviousSuspension_.clear();
             partyCombatants_.clear();
@@ -4705,6 +4719,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (npcManager_) npcManager_->update(dt);
             cinematicTimeline_.tick(dt);
             pathMotion_.tick(dt);
+            subtitles_.tick(dt);
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within
             // EncounterInitiator::kSightRange, eye line clear through the voxels) starts
@@ -6153,6 +6168,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             LOG_INFO("{class_name}", "Shutting down...");
             cinematicTimeline_.clear();
             pathMotion_.clear();
+            subtitles_.reset();
             semanticPoseHandles_.clear();
             semanticPosePreviousSuspension_.clear();
             // GPU debris first: the solver's buffers must go while the Vulkan device lives.

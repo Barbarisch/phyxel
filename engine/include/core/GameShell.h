@@ -34,6 +34,7 @@ class RealTimePlayerCombat;
 class PartyCommandController;
 class CinematicTimeline;
 class PathMotion;
+class SubtitleQueue;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Party;
@@ -214,6 +215,7 @@ protected:
     virtual PartyCommandController* apiPartyCommands() { return nullptr; }
     virtual CinematicTimeline*      apiCinematicTimeline() { return nullptr; }
     virtual PathMotion*             apiPathMotion() { return nullptr; }
+    virtual SubtitleQueue*          apiSubtitles() { return nullptr; }
     virtual ClickToMove*          apiClickToMove()    { return nullptr; }  // walk_to (G-75)
     /// The host's left click at viewport pixels (pointer_click). Default: not available.
     virtual nlohmann::json        apiPointerClick(float, float, const std::string&) { return nlohmann::json{{"error", "no pointer click handler"}}; }

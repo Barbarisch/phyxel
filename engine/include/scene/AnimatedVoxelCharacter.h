@@ -534,6 +534,10 @@ namespace Scene {
         bool isHoldingForGround() const { return m_groundHoldLeft > 0.0f; }
         /// True when the physics occupancy (what movement stands on) has ground within 0.25 m under the feet.
         bool groundUnderFeet() const;
+        /// The top of the collision floor (physics occupancy, what movement stands on) under `feet`, searched from
+        /// `above` metres over it down to `below` metres under it, for this body's width. False when there is none in
+        /// that band (or no physics world). Used to put a teleported body ON a floor it was placed a little inside.
+        bool floorTopNear(const glm::vec3& feet, float above, float below, float* topY) const;
         void setPlaybackSpeed(float s) { m_playbackSpeed = std::max(0.01f, s); }
         float getPlaybackSpeed() const { return m_playbackSpeed; }
         glm::vec3 getSeatSurfacePos() const { return m_seatSurfacePos; }
