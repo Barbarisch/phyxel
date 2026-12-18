@@ -427,6 +427,8 @@ public:
     /// 4.7 CHUNK-SWAP: per resident chunk, the snapshot the worker rebuilds it from, and the rebuilt result.
     struct VoxFoundRegenJob {
         uint64_t key = 0;
+        std::vector<std::string> missingMaterials;   // names the worker met outside the region palette
+        int paletteRetried = 0;                      // how many palette-add retries came before this run (max 3)
         double g = 0;                                                     // the state it applies
         std::vector<WorldRecipe::FloraStandAgeOverride> stand;
         std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records;
@@ -472,6 +474,9 @@ public:
         double genMs = 0;
         ~VoxFoundRegenJob() { if (worker.joinable()) worker.join(); }   // never destroyed with a running worker
     };
+    int voxFoundRegenPaletteTries = 0;
+    std::string voxFoundRegionSource = "generator";   // where the resident region came from (generator | today | world_db)
+    bool voxFoundRegenPaletteRetry = false;   // the next re-stamp is the retry after a palette add
     std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
     /// phase 4 budget (2026-12-08): a re-stamp whose snapshot is still being copied (~2.5 ms of chunk copies a frame;
     /// a 32-chunk forest snapshot was one 18 ms frame). Each chunk's revision is taken when it is copied, so the swap's

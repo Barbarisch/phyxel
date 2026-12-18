@@ -4013,6 +4013,20 @@ nlohmann::json VoxFoundWorld::voxFoundFloraChopRecord(const glm::vec3& contact, 
 nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nlohmann::json& params) {
     using namespace Core::VoxFound;
     if (!voxFoundRegionGen) return {{"error", "flora api: no streaming VoxFound world (load a region with editable:true)"}};
+    // Feedback 2026-12-18 (skytest): a region converted from saved or authored chunks (source today / world_db) is not
+    // what the generator makes there, and a plant lands only through a re-stamp that rebuilds chunks FROM the
+    // generator -- it waited forever (or would have rewritten the authored ground). Plant edits are refused up front.
+    const bool edits = action == "place_plant" || action == "plant" || action == "damage" || action == "clear_lot" ||
+                       action == "stand_age" || (action == "growth" && params.is_object() && !params.empty());
+    if (edits && voxFoundRegionSource != "generator")
+        return {{"error", "flora " + action + ": this world's region was converted from " +
+                              (voxFoundRegionSource == "today" ? std::string("authored content (no generated terrain)")
+                                                               : std::string("the saved world.db chunks")) +
+                              ", not generated, so plants cannot be stamped into it (a plant lands by re-generating its "
+                              "chunks from the world generator). Place trees as templates (spawn_template / game.json "
+                              "\"structures\" with resources/templates_g8/nature/*), or give game.json a generated world "
+                              "(\"world\": {\"type\", \"from\", \"to\"}) so its region comes from the generator."},
+                {"region_source", voxFoundRegionSource}};
     auto* ws = chunkManager ? chunkManager->getWorldStorage() : nullptr;
     FloraApiContext c;
     c.gen = voxFoundRegionGen.get();
@@ -4049,6 +4063,15 @@ nlohmann::json VoxFoundWorld::handleFloraApi(const std::string& action, const nl
         out["restamp_held"] = voxFoundHeld.size();
         out["restamp_waiting"] = voxFoundRegenJob && voxFoundRegenJob->waiting;   // blocked by a character (§3.4)
         out["restamp_last"] = voxFoundRegenLast;
+        // feedback 2026-12-18 (skytest): a re-stamp that never starts said only "pending" -- name what blocks it
+        std::string blocked;
+        if (!voxFoundGrowthLoaded) blocked = "the world's flora state is not loaded (no region built with a recipe)";
+        else if (!voxFoundRegionGen) blocked = "the region is not editable (no generator kept)";
+        else if (voxFoundEdit.empty()) blocked = "no region is resident";
+        else if (voxFoundStreamJob) blocked = "a region shift is in flight";
+        else if (voxFoundRegionSource != "generator") blocked = "the region was converted from " + voxFoundRegionSource +
+                                                           ", not generated (plants are not stamped into it)";
+        if (!blocked.empty()) out["restamp_blocked"] = blocked;
     }
     return out;
 }
@@ -4133,10 +4156,29 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 voxFoundAppliedG = job.g;
                 voxFoundAppliedRecords = job.records;
                 voxFoundAppliedStand = job.stand;
+            } else if (!job.missingMaterials.empty() && job.paletteRetried < 3) {
+                // feedback 2026-12-18 (skytest): the re-generated margin of a region holds terrain materials the region
+                // itself never had (Dirt under a region that starts at the surface). Add them and run it once more.
+                std::sort(job.missingMaterials.begin(), job.missingMaterials.end());
+                job.missingMaterials.erase(std::unique(job.missingMaterials.begin(), job.missingMaterials.end()),
+                                           job.missingMaterials.end());
+                std::string added, err;
+                for (const auto& nm : job.missingMaterials) {
+                    if (voxFoundMaterial(nm, &err) > 0) added += (added.empty() ? "" : ", ") + nm;
+                    else LOG_ERROR("VoxFound", "flora re-stamp: cannot add " + nm + " to the region palette: " + err);
+                }
+                LOG_INFO("VoxFound", "flora re-stamp: added to the region palette (" + added + "); re-stamping again");
+                voxFoundRegenPaletteRetry = true;
             } else {
                 LOG_ERROR("VoxFound", "flora re-stamp failed: " + job.error);
             }
-            voxFoundFloraAppliedKey = job.key;   // audit 4 #4: a failed key is not retried
+            if (voxFoundRegenPaletteRetry && !job.error.empty() && job.paletteRetried < 3) {
+                voxFoundFloraAppliedKey = 0;   // not applied: the next tick starts it again (once)
+            } else {
+                voxFoundRegenPaletteRetry = false;
+                voxFoundFloraAppliedKey = job.key;   // audit 4 #4: a failed key is not retried
+            }
+
             if (job.error.empty()) voxFoundHeld = std::move(job.heldOut);   // audit 6 B2: what held plants show
             if (job.error.empty() && job.heldPlants > 0) {   // 4.9: held plants land on a later try
                 voxFoundRegenHeld = true;
@@ -4301,6 +4343,7 @@ void VoxFoundWorld::voxFoundRegenTick() {
         newGen = job->gen;
     } else {
     if (!voxFoundGrowthLoaded || !voxFoundRegionGen || voxFoundEdit.empty() || voxFoundStreamJob) return;
+    if (voxFoundRegionSource != "generator") return;   // a converted region is never re-generated (feedback 2026-12-18)
     const uint64_t key = voxFoundFloraKey();
     // 4.9: plants held by a character are retried after a backoff even at the same key
     const bool retryHeld = voxFoundRegenHeld && std::chrono::steady_clock::now() >= voxFoundRegenRetryAt;
@@ -4318,6 +4361,8 @@ void VoxFoundWorld::voxFoundRegenTick() {
     const double genCopyMs = msSince(tGen);
     job = std::make_unique<VoxFoundRegenJob>();
     job->snapGenMs = genCopyMs;
+    job->paletteRetried = voxFoundRegenPaletteRetry ? voxFoundRegenPaletteTries + 1 : 0;
+    voxFoundRegenPaletteTries = job->paletteRetried;
     job->key = key;
     job->g = voxFoundGrowth.G();
     job->records = voxFoundFloraRecordsSnapshot;
@@ -4430,11 +4475,17 @@ void VoxFoundWorld::voxFoundRegenTick() {
                 if (placedOut) *placedOut = std::move(st.placed);
             }
             std::vector<uint8_t> map(an.palette.size(), 0);
+            std::string missing;   // every name this area has outside the region palette (the main thread adds them)
             for (size_t m = 1; m < an.palette.size(); ++m) {
                 auto it = raw->nameToId.find(an.palette[m]);
-                if (it == raw->nameToId.end()) throw std::runtime_error("re-stamp: material not in the region palette: " + an.palette[m]);
+                if (it == raw->nameToId.end()) {
+                    { std::lock_guard<std::mutex> lk(errMu); raw->missingMaterials.push_back(an.palette[m]); }
+                    missing += (missing.empty() ? "" : ", ") + an.palette[m];
+                    continue;
+                }
                 map[m] = it->second;
             }
+            if (!missing.empty()) throw std::runtime_error("re-stamp: material not in the region palette: " + missing);
             for (uint8_t& v : an.grid.mat) v = map[v];
             const glm::ivec3 o = an.originVoxel, d = an.grid.dim;
             for (int dx = -1; dx <= 1; ++dx)
@@ -5285,8 +5336,16 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     // TreeSystemPlan phase 6 (audit #3): with no world recipe (none stored, or "recipe":"none") the generator gets a
     // fresh one (a new world's) -- forge-v2 plants only through a recipe; a world recipe that turned flora OFF stays off
     if (recipeUsed == "biomes.json") {
-        gen.applyRecipe(WorldRecipe::fromJson(gen.makeRecipe().toJson()));
+        const WorldRecipe fresh = WorldRecipe::fromJson(gen.makeRecipe().toJson());
+        gen.applyRecipe(fresh);
         recipeUsed = "biomes.json + a fresh forge-v2 flora recipe";
+        // Feedback 2026-12-18 (skytest): an authored world (no stored recipe) never loaded its flora state, so the
+        // re-stamp never started and a placed plant stayed "restamp_pending" forever. The flora state (G, the plant
+        // records saved in this world.db) loads from the fresh recipe the region is built with.
+        voxFoundGrowthLoad(&fresh);
+        if (!voxFoundFloraRecipeLoaded) voxFoundFloraRecipe = fresh;
+        else gen.setFloraStandAgeOverrides(voxFoundFloraRecipe);
+        voxFoundFloraRecipeLoaded = true;
     }
     voxFoundRegenCancel();   // audit 4 #3: the region is rebuilt whole at today's state -- a running re-stamp is moot
     voxFoundHeld.clear();    // audit 7 #6: the rebuilt region shows every plant at today's state
@@ -5691,6 +5750,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     // F7.27: {"source":"today"} -- each region chunk is TODAY's resident chunk encoded (ChunkBlobCodec) and converted
     // (VoxFound::convertPxb2): the region is today's world as it stands, hand-built content included
     const bool fromToday = cmd.params.value("source", std::string("generator")) == "today";
+    if (editable) voxFoundRegionSource = fromWorldDb ? "world_db" : fromToday ? "today" : "generator";
     StoredRegionStats stored;
     RegionBuild rb;
     if (!fromToday && !fromWorldDb && gen.isEmpty() && !flora) {
