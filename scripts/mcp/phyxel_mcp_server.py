@@ -2984,7 +2984,9 @@ def _all_tools() -> list[Tool]:
                 "with metadata (facing direction, bounding box, interaction points). "
                 "Accepts an optional reference image for higher accuracy. "
                 "Saves round snapshots and automatically promotes the best result. "
-                "Use this as the single command to go from a description to a verified asset."
+                "Use this as the single command to go from a description to a verified asset. "
+                "It takes minutes, longer than a tool call may wait: by default (background=true) it returns "
+                "a job_id at once -- poll generate_asset_status with it for progress and the result."
             ),
             inputSchema={
                 "type": "object",
@@ -2997,9 +2999,24 @@ def _all_tools() -> list[Tool]:
                     "generation_model": {"type": "string", "description": "LLM for generation (default: anthropic/claude-sonnet-4-20250514)"},
                     "critique_model": {"type": "string", "description": "Vision LLM for critique (default: anthropic/claude-sonnet-4-6)"},
                     "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Engine build config (default: Debug)"},
-                    "port": {"type": "integer", "description": "Asset editor port (default: 8091)"}
+                    "port": {"type": "integer", "description": "Asset editor port (default: 8091)"},
+                    "background": {"type": "boolean", "description": "Run as a background job and return a job_id at once (default: true). false waits in the call, which the client may time out."}
                 },
                 "required": ["name", "prompt"]
+            }
+        ),
+        Tool(
+            name="generate_asset_status",
+            description=(
+                "Progress and result of a background generate_asset job: state (running / done / failed), "
+                "elapsed seconds, every progress line so far, and on completion the full report. "
+                "Without job_id, lists the jobs this MCP server has run."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "string", "description": "The job_id generate_asset returned"}
+                }
             }
         ),
         Tool(
@@ -4976,7 +4993,7 @@ def _all_tools() -> list[Tool]:
 _VISUAL_TOOLS   = {"screenshot", "get_visual_diagnostic"}
 _ORBIT_TOOLS    = {"orbit_screenshots"}
 # Tools that build and return list[TextContent] directly (skip json.dumps wrapping)
-_CONTENT_TOOLS  = {"inspect_template", "critique_template", "refine_template", "generate_asset"}
+_CONTENT_TOOLS  = {"inspect_template", "critique_template", "refine_template", "generate_asset", "generate_asset_status"}
 
 
 @server.call_tool()
@@ -6146,7 +6163,12 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await _refine_template(args)
 
     elif name == "generate_asset":
+        if args.get("background", True):
+            return _start_generate_asset_job(args)
         return await _generate_asset(args)
+
+    elif name == "generate_asset_status":
+        return _generate_asset_status(args.get("job_id"))
 
     elif name == "engine_running":
         return await _check_engine_running()
@@ -7940,7 +7962,48 @@ async def _refine_template(args: dict) -> list:
     return all_content
 
 
-async def _generate_asset(args: dict) -> list:
+_GENERATE_ASSET_JOBS: dict = {}
+
+
+def _start_generate_asset_job(args: dict) -> list:
+    """Run _generate_asset as an asyncio task; the call returns at once (feedback 2026-12-17: a 2-round
+    job outlived the client's 300 s tool timeout and left nothing to recover)."""
+    import time as _time, uuid as _uuid
+    job_id = "asset_" + _uuid.uuid4().hex[:8]
+    job = {"name": args.get("name", ""), "state": "running", "started": _time.time(), "lines": [], "error": None}
+
+    async def _run():
+        try:
+            await _generate_asset(args, sink=job["lines"])
+            job["state"] = "done"
+        except Exception as e:  # report, never lose the progress so far
+            job["state"], job["error"] = "failed", f"{type(e).__name__}: {e}"
+        job["finished"] = _time.time()
+
+    job["task"] = asyncio.get_event_loop().create_task(_run())
+    _GENERATE_ASSET_JOBS[job_id] = job
+    return [TextContent(type="text", text=json.dumps({
+        "job_id": job_id, "state": "running", "name": job["name"],
+        "note": "poll generate_asset_status {job_id} for progress and the result"}))]
+
+
+def _generate_asset_status(job_id) -> list:
+    import time as _time
+    if not job_id:
+        return [TextContent(type="text", text=json.dumps({"jobs": [
+            {"job_id": k, "name": j["name"], "state": j["state"]} for k, j in _GENERATE_ASSET_JOBS.items()]}))]
+    job = _GENERATE_ASSET_JOBS.get(job_id)
+    if not job:
+        return [TextContent(type="text", text=json.dumps({"error": f"no generate_asset job '{job_id}' in this MCP server "
+                                                                   "(jobs do not survive an MCP server restart)"}))]
+    end = job.get("finished", _time.time())
+    out = {"job_id": job_id, "name": job["name"], "state": job["state"],
+           "elapsed_s": round(end - job["started"], 1), "error": job["error"],
+           "progress": [getattr(c, "text", "") for c in job["lines"]]}
+    return [TextContent(type="text", text=json.dumps(out, indent=1))]
+
+
+async def _generate_asset(args: dict, sink: list = None) -> list:
     """Full pipeline: enhance → generate → refine loop → final orbit verification."""
     import json as _json, shutil
 
@@ -7955,7 +8018,7 @@ async def _generate_asset(args: dict) -> list:
     port              = int(args.get("port", 8091))
 
     templates_dir = PROJECT_ROOT / "resources" / "templates"
-    all_content: list = []
+    all_content: list = sink if sink is not None else []
 
     # Close any lingering asset editor from a previous session before starting
     await _kill_process_on_port(port)

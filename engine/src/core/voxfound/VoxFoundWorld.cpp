@@ -5183,6 +5183,43 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     const bool leafCards = cmd.params.value("leaves", std::string("cards")) != "voxels";
     const double sprigsPerM2 = cmd.params.value("sprigs_per_m2", kSprigsPerM2);
     if (cmd.params.value("editable", false)) voxFoundRegionGen = std::make_shared<WorldGenerator>(gen);   // F7.9c
+    // The generated terrain surface against the region's vertical span (feedback 2026-12-17, skytest): height-based
+    // terrain sits far above sea level, so a region of chunk row y=0 is solid ground to its ceiling -- a flat plane at
+    // y 31 with nothing to see from above -- and nothing said so. Sample the surface over the region and say where it is.
+    nlohmann::json terrainSurface = nullptr;
+    if (!gen.isEmpty() && cmd.params.value("source", std::string("generator")) == "generator") {
+        const int x0 = lo.x * kChunkM, x1 = (hi.x + 1) * kChunkM, z0 = lo.z * kChunkM, z1 = (hi.z + 1) * kChunkM;
+        const int floorY = lo.y * kChunkM, ceilY = (hi.y + 1) * kChunkM - 1;
+        const int step = std::max(4, std::max(x1 - x0, z1 - z0) / 16);
+        int n = 0, above = 0, below = 0, sMin = std::numeric_limits<int>::max(), sMax = std::numeric_limits<int>::min();
+        for (int x = x0 + step / 2; x < x1; x += step)
+            for (int z = z0 + step / 2; z < z1; z += step) {
+                const int sy = gen.sampleSurface(x, z).surfaceY;
+                ++n, sMin = std::min(sMin, sy), sMax = std::max(sMax, sy);
+                above += sy >= ceilY;   // at or over the ceiling: the region is solid to its top there
+                below += sy < floorY;   // under the floor: the region is empty air there
+            }
+        // The chunk row holding a world y (floor division: rows go negative).
+        auto floorDiv = [&](int y) { return std::to_string(y >= 0 ? y / kChunkM : -((-y + kChunkM - 1) / kChunkM)); };
+        std::string advice;
+        if (n && above * 2 > n)
+            advice = "the terrain surface (y " + std::to_string(sMin) + ".." + std::to_string(sMax) +
+                     ") is at or above the region's ceiling (y " + std::to_string(ceilY) + ") in " +
+                     std::to_string(above) + " of " + std::to_string(n) + " sampled columns: the region is solid "
+                     "ground to its top. Set world.from.y/to.y to chunk rows " + floorDiv(sMin) + ".." + floorDiv(sMax) +
+                     " (1 chunk = " + std::to_string(kChunkM) + " m; a region holds at most 64 chunks), or use "
+                     "world.streaming:true.";
+        else if (n && below * 2 > n)
+            advice = "the terrain surface (y " + std::to_string(sMin) + ".." + std::to_string(sMax) +
+                     ") is below the region's floor (y " + std::to_string(floorY) + ") in " + std::to_string(below) +
+                     " of " + std::to_string(n) + " sampled columns: the region is empty air there. Set world.from.y/"
+                     "to.y to chunk rows " + floorDiv(sMin) + ".." + floorDiv(sMax) + ".";
+        if (n)
+            terrainSurface = {{"min_y", sMin}, {"max_y", sMax}, {"region_floor_y", floorY}, {"region_ceiling_y", ceilY},
+                              {"columns_sampled", n}, {"columns_at_or_above_ceiling", above},
+                              {"columns_below_floor", below}, {"warning", advice}};
+        if (!advice.empty()) LOG_WARN("VoxFound", "Region terrain: {}", advice);
+    }
 
     std::vector<PackedFace> sprigRecs;
     std::vector<PreviewChunk> chunks;
@@ -5738,6 +5775,7 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
                      ? gen.planFlora(lo.x * kChunkM, lo.z * kChunkM, (hi.x + 1) * kChunkM - 1, (hi.z + 1) * kChunkM - 1).size()
                      : size_t(0)},
                 {"editable", editable}, {"edit_store_bytes", voxFoundEdit.bytes()},   // F2.16
+                {"terrain_surface", terrainSurface},
                 {"load_saved", loadSaved},   // F3.3
                 {"source", fromToday ? "today (resident chunks through VoxFound::convertPxb2)"
                                      : fromWorldDb ? "world_db (PXB2 through VoxFound::convertPxb2)" : "generator"},

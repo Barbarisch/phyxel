@@ -71,10 +71,19 @@ Choose a world type and chunk range:
 | Caves | Dungeons, underground adventures |
 | City | Urban environments, dystopian settings |
 
-Chunk range determines world size. Each chunk is 32×32×32 blocks:
+Chunk range determines world size. Each chunk is 32×32×32 m (a region holds at most 64 chunks):
 - `from: {-1,0,-1}` to `{1,0,1}` = 3×1×3 = 9 chunks (small world)
 - `from: {-2,0,-2}` to `{2,0,2}` = 5×1×5 = 25 chunks (medium world)
 - `from: {-3,0,-3}` to `{3,0,3}` = 7×1×7 = 49 chunks (large world)
+
+**Pick the `y` rows that hold the terrain's surface.** The rows above are right for `Empty` and
+`Flat` (ground at y 16). Generated `Perlin` / `Mountains` / `Caves` terrain sits well above sea
+level -- typically y 40-90 and far higher in mountains -- so a region on chunk row `y: 0` is solid
+ground up to its ceiling: a flat plane at y 31 with nothing to see from above (feedback
+2026-12-17). Use rows that hold the surface, e.g. `from: {-2,1,-2}` to `{1,2,1}` (4×2×4 = 32
+chunks), or `"streaming": true`. The engine checks this at boot: when the sampled surface lies
+above the region's ceiling or below its floor it logs `Region terrain: ...` with the rows to use,
+and the world's boot report carries `terrain_surface {min_y, max_y, warning}`.
 
 **The range is the PLAY AREA, not the visible world (since 2026-09-23).** For Flat / Perlin /
 Mountains / Caves the world streams by default: your `from`/`to` region is generated (or loaded
@@ -815,19 +824,19 @@ warnings. At runtime: `register_door` with `"motion": "slide"`, `open_door` / `c
 
 ```json
 {
-  "name": "Mountain Village",
-  "world": {"type": "Mountains", "seed": 42, "from": {"x":-1,"y":0,"z":-1}, "to": {"x":1,"y":0,"z":1}},
+  "name": "Village",
+  "world": {"type": "Flat", "seed": 42, "from": {"x":-1,"y":0,"z":-1}, "to": {"x":1,"y":0,"z":1}},
   "structures": [
-    {"type": "fill", "from": {"x":10,"y":20,"z":10}, "to": {"x":22,"y":20,"z":22}, "material": "Stone"},
-    {"type": "fill", "from": {"x":12,"y":21,"z":12}, "to": {"x":20,"y":25,"z":20}, "material": "Wood", "hollow": true},
-    {"type": "template", "name": "tree.voxel", "position": {"x":25,"y":21,"z":15}}
+    {"type": "fill", "from": {"x":10,"y":16,"z":10}, "to": {"x":22,"y":16,"z":22}, "material": "Stone"},
+    {"type": "fill", "from": {"x":12,"y":17,"z":12}, "to": {"x":20,"y":21,"z":20}, "material": "Wood", "hollow": true},
+    {"type": "template", "name": "tree.voxel", "position": {"x":25,"y":17,"z":15}}
   ],
-  "player": {"type": "animated", "position": {"x":16,"y":28,"z":16}},
-  "camera": {"position": {"x":50,"y":50,"z":50}, "yaw": -135, "pitch": -30},
+  "player": {"type": "animated", "position": {"x":16,"y":24,"z":16}},
+  "camera": {"position": {"x":50,"y":46,"z":50}, "yaw": -135, "pitch": -30},
   "npcs": [
     {
       "name": "Elder",
-      "position": {"x":16,"y":22,"z":16},
+      "position": {"x":16,"y":18,"z":16},
       "behavior": "idle",
       "dialogue": {
         "id": "elder_talk", "startNodeId": "greet",
