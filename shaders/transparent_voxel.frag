@@ -149,7 +149,10 @@ void main() {
     // again -- the cutout behaviour this fix removes.
 
     float matAlpha = float((flags >> 2u) & 0xFFu) / 255.0;
-    float alpha = max(textureColor.a, max(matAlpha, 0.01));
+    // Default: the texture can only ADD coverage (engine Glass's smudges). "alphaSource": "material" makes the material
+    // alpha the coverage, so a near-clear pane (alpha 0.02) is near-clear even over a smudged texture (feedback 2026-12-16).
+    float alpha = phxAlphaFromMaterial(textureIndex) ? max(matAlpha, 0.01)
+                                                     : max(textureColor.a, max(matAlpha, 0.01));
 
     // Lighting (same as voxel.frag)
     vec3 normal   = normalize(inNormal);

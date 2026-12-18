@@ -595,7 +595,9 @@ void AtlasManager::updateUVSSBO(Vulkan::VulkanDevice* device) {
                 // to the same 2.5 the break model uses for them (DamageSystem::responseFor).
                 const float s1 = (md && md->breakProfile.hasProfile) ? md->breakProfile.brittleS1
                                                                      : 2.5f;
-                props[gi * kPropStride + 1] = glm::vec4(Core::crackStyleFor(s1), 0.0f, 0.0f, 0.0f);
+                // .y: 1 = coverage is the material's alpha alone ("alphaSource": "material", transparent_voxel.frag).
+                props[gi * kPropStride + 1] =
+                    glm::vec4(Core::crackStyleFor(s1), (md && md->alphaFromMaterial) ? 1.0f : 0.0f, 0.0f, 0.0f);
             }
         }
     }

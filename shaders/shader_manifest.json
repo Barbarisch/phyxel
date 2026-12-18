@@ -348,7 +348,7 @@
     },
     "transparent_voxel.frag": {
       "built": true,
-      "sources": "ef1e338cf14942fdfcadcd6f2e69ff1e24ea8e4abdb2a9fe5280816e98155f25",
+      "sources": "795c4f45bf0c2b7bfa8e9c6d10c160d1fea306ec34236e576cde16cde278027c",
       "spv_present": true
     },
     "ui.frag": {
@@ -373,12 +373,12 @@
     },
     "voxel.frag": {
       "built": true,
-      "sources": "574c1d1a42cef8dccd01fef77af65052db2c4ebdb7e10d7ddf4300f2ca8abfbe",
+      "sources": "a1d2af380c1a6896af15d32cacfa5df651c67fe9fe0980dddafae2d246396d77",
       "spv_present": true
     },
     "voxel_depth.frag": {
       "built": true,
-      "sources": "ee83da1d79ec4b74747e6ff3caae749314709d2d0314ae673a223b83f1472c83",
+      "sources": "d2e39b5bf9ac5951cad0d21c16c01b74918ed5e422e39db60873aebefc988ad7",
       "spv_present": true
     },
     "voxfound_bodies.comp": {

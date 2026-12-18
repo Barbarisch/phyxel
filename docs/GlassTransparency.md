@@ -187,7 +187,8 @@ adds exactly its two broad faces (+60 = 2 × 30 micros). Reviewer visual sign-of
 | **LOD chunks draw glass opaque** | `LodChunkMesh::emitFaces` writes `reserved = 0` and culls against any solid neighbour. Latent: distance-driven chunk LOD is default-OFF. Logged in `StructurePipelineGaps.md` (2026-09-24) |
 | **Tinted / coloured glass** | not supported: the OIT shader ignores `vTint`, and no API sets per-voxel tint. Two different transparent materials touching would also need a rule decision (§5) |
 | **T vs alpha model** | T ≈ 0.86 (1 − a)^3.4, not (1 − a)²; the ~14% extra loss is unexplained. Calibrated empirically in the meantime |
-| **Smudge texture repeats every voxel** | visible as a regular dot grid on large panes |
+| **Smudge texture repeats every voxel** | visible as a regular dot grid on large panes. A material can opt out: `"alphaSource": "material"` (2026-12-17) makes its coverage the material `alpha` alone, so the smudges add no opacity; engine Glass does not set it |
+| **Near-clear glass still reads grey under a light** | measured 2026-12-17 (lamp, space sky): a 0.02 pane with the smudges removed is the SAME median grey (43/255) as engine Glass -- the texture alpha is 0 over 99% of the pane, so both are at 2% coverage. The grey is 2% of the full diffuse+specular lit colour after exposure x8. Clearer glass needs a lighting change (glass mostly reflects specularly and transmits rather than diffusely scattering) -- a look change for reviewer sign-off |
 | **Far-origin parity** | the far-from-origin L4 test was deferred; parity rests on the shared `phxWorldPosAbs` helper |
 | **Intermittent crash** | one crash during `clear_region` over damaged glass; not reproduced in six attempts |
 | **Five pre-existing Vulkan validation errors** | fire with or without OIT; logged in `StructurePipelineGaps.md` (2026-09-23) |

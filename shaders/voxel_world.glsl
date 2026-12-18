@@ -59,6 +59,12 @@ float phxCrackStyleOf(uint texIndex) {
     return max(atlasUVs.textureUVs[gi * 2u + 1u].x, 0.15);
 }
 
+// "alphaSource": "material" (props [gi*2+1].y): a transparent face's coverage is the material alpha alone.
+bool phxAlphaFromMaterial(uint texIndex) {
+    uint gi = phxAtlasGlobalIndex(texIndex);
+    return atlasUVs.textureUVs[gi * 2u + 1u].y > 0.5;
+}
+
 // Albedo through the class-aware path — the only correct way to sample a voxel's own texture.
 vec4 phxSampleAlbedo(uint texIndex, vec2 uv) {
     uint cls; float layer;

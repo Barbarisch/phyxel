@@ -149,6 +149,13 @@ static bool parseMaterialDef(const json& matJson, MaterialDef& def) {
         def.emissive  = matJson.value("emissive", false);
         def.varied    = matJson.value("varied", false);
         def.alpha     = matJson.value("alpha", 1.0f);
+        {
+            const std::string src = matJson.value("alphaSource", std::string("texture"));
+            if (src != "texture" && src != "material")
+                LOG_WARN("MaterialRegistry", "Material '{}': alphaSource '{}' is not \"texture\" or \"material\"; using \"texture\"",
+                         def.name, src);
+            def.alphaFromMaterial = src == "material";
+        }
         def.isMirror  = matJson.value("isMirror", false);
         def.billboarded = matJson.value("billboarded", false);
         def.resolution = matJson.value("resolution", 512);
@@ -240,6 +247,9 @@ bool MaterialRegistry::saveToJson(const std::string& path) const {
         if (mat.emissive) matJson["emissive"] = true;
         if (mat.varied) matJson["varied"] = true;
         if (mat.billboarded) matJson["billboarded"] = true;
+        if (mat.alpha < 1.0f) matJson["alpha"] = mat.alpha;   // was never written: a save turned glass opaque
+        if (mat.alphaFromMaterial) matJson["alphaSource"] = "material";
+        if (mat.isMirror) matJson["isMirror"] = true;
         if (mat.emissiveStrength > 0.0f) {
             matJson["emissiveStrength"] = mat.emissiveStrength;
             matJson["emissiveThreshold"] = mat.emissiveThreshold;

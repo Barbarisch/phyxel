@@ -240,6 +240,7 @@ Application::~Application() {
 // so a game session can tell "the material is not transparent" from "the world did not pick it up".
 void Application::addMaterialRenderInfo(nlohmann::json& entry, const Core::MaterialDef& mat) const {
     entry["alpha"] = mat.alpha;
+    entry["alpha_source"] = mat.alphaFromMaterial ? "material" : "texture";
     entry["transparent"] = !mat.billboarded && mat.alpha < 0.99f;
     entry["render_class"] = mat.billboarded ? "card" : (mat.alpha < 0.99f ? "transparent" : "opaque");
     if (vfw && vfw->voxFoundWorldReads) entry["world"] = vfw->voxFoundMaterialRenderInfo(mat.name);

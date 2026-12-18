@@ -675,6 +675,18 @@ half-angles, `enabled: true`. Validation refuses a missing/duplicate id, a missi
 cone (0 < inner ≤ outer < 90) and `"castShadows": false` (there is no per-light shadow opt-out yet).
 Top-level definitions only: per-scene lights in a multi-scene game are not loaded yet.
 
+## Project materials (`resources/materials.json`)
+
+A project's `resources/materials.json` (same format as the engine's) is merged over the engine's at load: new names are
+added, a same-name entry (e.g. `Glass`) replaces the engine's for this project only. Its textures are looked up in the
+project's `resources/textures` first. `GET /api/materials` reports each material's `alpha`, `alpha_source`,
+`transparent` and what the live world drew from it (`world`).
+
+- `alpha` < 0.99 makes a material transparent (blended, see-through).
+- `"alphaSource": "material"` makes a transparent face's coverage exactly `alpha`. By default (`"texture"`) the
+  texture's own alpha can only ADD coverage - engine Glass's smudge marks. Note: even at `alpha` 0.02 a pane under a
+  strong light reads as a faint grey (2% of its lit colour); `docs/GlassTransparency.md` section 10.
+
 ## Props and timed paths (`"props"`, `move_along_path`)
 
 A **prop** is a 1/8 m template drawn as one movable object (it is not baked into the world), so a trigger can move it:

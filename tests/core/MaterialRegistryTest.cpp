@@ -352,6 +352,8 @@ TEST_F(MaterialRegistryTest, SaveAndReload_Roundtrip) {
         EXPECT_EQ(orig->name, copy->name);
         EXPECT_EQ(orig->category, copy->category);
         EXPECT_FLOAT_EQ(orig->physics.mass, copy->physics.mass);
+        EXPECT_FLOAT_EQ(orig->alpha, copy->alpha) << orig->name;   // a save used to drop alpha (glass came back opaque)
+        EXPECT_EQ(orig->isMirror, copy->isMirror) << orig->name;
     }
 
     std::filesystem::remove(tmpPath);
@@ -405,4 +407,24 @@ TEST_F(MaterialRegistryTest, MergeFromJson_BadFileLeavesRegistryAlone) {
     const int engineCount = registry_->getMaterialCount();
     EXPECT_EQ(registry_->mergeFromJson("no/such/materials.json"), -1);
     EXPECT_EQ(registry_->getMaterialCount(), engineCount);
+}
+
+// Feedback 2026-12-16 (EndarSpire2): a project Glass with alpha 0.02 stayed visibly grey because the pane's coverage is
+// max(texture alpha, material alpha). "alphaSource": "material" makes the material alpha the coverage; it round-trips.
+TEST_F(MaterialRegistryTest, AlphaSourceMaterialIsParsedMergedAndSaved) {
+    ASSERT_TRUE(loaded_);
+    ASSERT_NE(registry_->getMaterial("Glass"), nullptr);
+    EXPECT_FALSE(registry_->getMaterial("Glass")->alphaFromMaterial);   // engine Glass keeps its signed-off look
+    const auto path = (std::filesystem::temp_directory_path() / "phyxel_alpha_source_test.json").string();
+    std::ofstream(path) << nlohmann::json{{"materials", nlohmann::json::array({
+        {{"name", "Glass"}, {"alpha", 0.02}, {"alphaSource", "material"}}})}}.dump();
+    EXPECT_EQ(registry_->mergeFromJson(path), 1);
+    EXPECT_TRUE(registry_->getMaterial("Glass")->alphaFromMaterial);
+    EXPECT_FLOAT_EQ(registry_->getMaterial("Glass")->alpha, 0.02f);
+    ASSERT_TRUE(registry_->saveToJson(path));
+    MaterialRegistry reloaded;
+    ASSERT_TRUE(reloaded.loadFromJson(path));
+    EXPECT_TRUE(reloaded.getMaterial("Glass")->alphaFromMaterial);
+    EXPECT_FLOAT_EQ(reloaded.getMaterial("Glass")->alpha, 0.02f);
+    std::filesystem::remove(path);
 }

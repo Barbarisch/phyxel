@@ -71,6 +71,9 @@ struct MaterialDef {
     std::string category;       // "material", "system" (system = editor-only like hover/placeholder)
     bool emissive = false;
     float alpha = 1.0f;     ///< 1.0 = fully opaque, <1.0 = transparent (OIT)
+    /// "alphaSource": "material" -> a transparent face's coverage IS `alpha` (its texture's alpha is ignored). Default
+    /// ("texture"): coverage = max(texture alpha, alpha), so a smudged texture can only add opacity -- engine Glass.
+    bool alphaFromMaterial = false;
     bool isMirror = false;  ///< True = reflective surface (mirror pass)
     /// Procedural tiling variation: hash-rotate each tile in the fragment shader to
     /// break the per-cube grid repeat (docs/VoxelOrientation.md, Phase A). Static cube
