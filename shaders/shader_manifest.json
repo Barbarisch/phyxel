@@ -348,7 +348,7 @@
     },
     "transparent_voxel.frag": {
       "built": true,
-      "sources": "795c4f45bf0c2b7bfa8e9c6d10c160d1fea306ec34236e576cde16cde278027c",
+      "sources": "828bfff1b3db2822db98ad4143d7070d266c737e94ec228a0eb8cfb502d76d52",
       "spv_present": true
     },
     "ui.frag": {

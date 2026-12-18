@@ -151,8 +151,10 @@ void main() {
     float matAlpha = float((flags >> 2u) & 0xFFu) / 255.0;
     // Default: the texture can only ADD coverage (engine Glass's smudges). "alphaSource": "material" makes the material
     // alpha the coverage, so a near-clear pane (alpha 0.02) is near-clear even over a smudged texture (feedback 2026-12-16).
-    float alpha = phxAlphaFromMaterial(textureIndex) ? max(matAlpha, 0.01)
-                                                     : max(textureColor.a, max(matAlpha, 0.01));
+    // An opt-in pane may go below the 0.01 floor (to one alpha step): its highlights carry it, see below.
+    bool clearModel = phxAlphaFromMaterial(textureIndex);
+    float alpha = clearModel ? max(matAlpha, 1.0 / 255.0)
+                             : max(textureColor.a, max(matAlpha, 0.01));
 
     // Lighting (same as voxel.frag)
     vec3 normal   = normalize(inNormal);
@@ -187,6 +189,12 @@ void main() {
     vec3 sunContrib = (diff * ubo.sunColor + sunSpec * ubo.sunColor)
                     * shadowFactor * phxSunGate(skyAcc, shadowCoord);   // G-135
     vec3 finalLight = ambient + sunContrib;
+    // Clear model's highlights: a POLISHED lobe (exponent 512), so a lamp reflects as a small bright spot, not the
+    // broad frosted glow of the shared exponent-32/64 terms. The default path keeps its terms inside finalLight.
+    vec3 polished = normalize(lightDir + viewDir);
+    vec3 specLight = (diff > 0.0 ? pow(max(dot(normal, polished), 0.0), 512.0) : 0.0) * ubo.sunColor
+                   * shadowFactor * phxSunGate(skyAcc, shadowCoord);
+    vec3 sharedSpec = sunSpec * ubo.sunColor * shadowFactor * phxSunGate(skyAcc, shadowCoord);
 
     // Point lights
     for (uint i = 0u; i < lights.numPointLights && i < 32u; i++) {
@@ -215,11 +223,21 @@ void main() {
                 vec3 h = normalize(ldir + viewDir);
                 float pSpec = pow(max(dot(normal, h), 0.0), 32.0) * 0.3;
                 finalLight += lightColor * intensity * (ndotl + pSpec) * atten;
+                sharedSpec += lightColor * intensity * pSpec * atten;
+                specLight  += lightColor * intensity * pow(max(dot(normal, h), 0.0), 512.0) * atten;
             }
         }
     }
 
     vec3 litColor = textureColor.rgb * finalLight;
+    if (clearModel) {
+        // CLEAR MODEL ("alphaSource": "material", 2026-12-17): the pane's alpha is the fraction it SCATTERS (dust,
+        // tint) - only that fraction shows the diffusely lit colour. Its reflections do not depend on it: a clean pane
+        // reflects highlights whatever its alpha. WBOIT shows a layer as (litColor * alpha), so the highlight is put in
+        // premultiplied: diffuse * alpha + highlight, divided back by alpha. Engine Glass does not take this path.
+        vec3 diffuseLight = max(finalLight - sharedSpec, vec3(0.0));
+        litColor = (textureColor.rgb * diffuseLight * alpha + specLight) / alpha;
+    }
 
     // CRACKS ON GLASS (GlassTransparency.md §4: reviewer's decision, bright FROSTED lines). Same field as stone -- same
     // crackField, same world-position seed via the shared helper, this material's crackStyle -- but

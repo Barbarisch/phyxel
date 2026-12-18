@@ -684,8 +684,10 @@ project's `resources/textures` first. `GET /api/materials` reports each material
 
 - `alpha` < 0.99 makes a material transparent (blended, see-through).
 - `"alphaSource": "material"` makes a transparent face's coverage exactly `alpha`. By default (`"texture"`) the
-  texture's own alpha can only ADD coverage - engine Glass's smudge marks. Note: even at `alpha` 0.02 a pane under a
-  strong light reads as a faint grey (2% of its lit colour); `docs/GlassTransparency.md` section 10.
+  texture's own alpha can only ADD coverage - engine Glass's smudge marks. Such a material is also lit as CLEAR
+  glass: only its `alpha` fraction shows the lit colour (a lamp-lit 0.02 pane is a faint 2% haze; use ~0.004 for clean
+  glass, down to one alpha step), and it reflects lights as a sharp highlight whatever its alpha.
+  `docs/GlassTransparency.md` section 10.
 
 ## Props and timed paths (`"props"`, `move_along_path`)
 

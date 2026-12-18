@@ -612,6 +612,14 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-17 - **glass: opt-in clear model (`"alphaSource": "material"`), `transparent_voxel.frag` only.** A material
+  that sets it gets coverage = its own alpha (floor one alpha step, 1/255, instead of 0.01; the texture alpha adds nothing),
+  shows its diffusely lit colour only in that fraction, and reflects lights with a polished highlight (exponent 512, sun +
+  point lights, same shadow / sun gate / light visibility) that does NOT scale with alpha (premultiplied into the WBOIT
+  layer). Engine Glass does not set it: its path is the unchanged expression, measured equal before/after (lamp, space sky,
+  same pose: median 43, max 180). Opt-in pane at alpha 0.004: median 6 (open sky 0) with a tight lamp reflection.
+  GlassTransparency.md section 10.
+
 - 2026-12-14 - **merge (feat/tree-unification <- main): the flora fast occupancy read on main's native 8^3 cells.** No lighting math changes. `lightOccupancyOf` keeps main's layout (one bit per 1/8 m voxel, `microPerAxis` 8) and reads a mixed block's 512 materials directly through a fixed table instead of one store lookup per voxel (TreeSystemPlan phase 4 re-stamp budget); `FloraRuntime.LightOccupancyOfAForestChunkIsFastAndEqualsTheReference` compares it bit for bit with main's per-voxel loop (equal; 1.23 vs 10.45 ms on a forest chunk). `packOccupancyPool` keeps main's density check and the flora branch's single reserve. `foliage.frag` (the sprig depth pre-pass) regenerated on the merged sources.
 
 - 2026-12-13 - **merge: native 8 cells/m occupancy on the direct-address pool layout.** The Endar Spire branch's
