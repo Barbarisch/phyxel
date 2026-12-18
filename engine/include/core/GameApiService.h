@@ -14,6 +14,7 @@ namespace UI { class GameScreen; class DialogueSystem; }
 namespace Core {
 
 class EngineRuntime;
+class AmbientEmitters;
 class NPCManager;
 class NpcHeldItems;
 class CharacterHeldItem;
@@ -131,6 +132,7 @@ public:
     Inventory*            inventory = nullptr;     // loot: /api/rpg/inventory command
     LootContainerManager* lootContainers = nullptr; // authored persistent containers
     WorldFixtures* worldFixtures = nullptr;         // game.json "fixtures" (WorldFixtures::api)
+    std::function<AmbientEmitters*()> ambientEmittersProvider;   // game.json "ambient_emitters"
     std::function<void()> saveProfileProvider;      // explicit persistence proof hook
     ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
     DoorManager*          doorManager = nullptr;      // authored door observability/control

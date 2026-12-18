@@ -263,6 +263,7 @@ def create_project(
     extra_includes.append('#include "core/LootContainerManager.h"')
     extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
     extra_includes.append('#include "core/WorldFixtures.h"')
+    extra_includes.append('#include "core/AmbientEmitters.h"')
     extra_includes.append('#include "core/interactions/FixtureInteractionHandler.h"')
     extra_members.append("    Phyxel::Core::Inventory inventory_;  // player inventory (loot; persisted via PlayerProfile)")
     extra_members.append("    Phyxel::Core::LootContainerManager lootContainers_;  // authored persistent world containers")
@@ -493,6 +494,7 @@ def create_project(
         "    Phyxel::Core::Inventory*            apiInventory() override      { return &inventory_; }",
         "    Phyxel::Core::LootContainerManager* apiLootContainers() override { return &lootContainers_; }",
         "    Phyxel::Core::WorldFixtures*        apiWorldFixtures() override  { return &worldFixtures_; }",
+        "    Phyxel::Core::AmbientEmitters*      apiAmbientEmitters() override { return engine_ ? engine_->getAmbientEmitters() : nullptr; }",
         "    void apiSaveProfile() override { savePlayerProfile(); }",
         "    Phyxel::UI::DialogueSystem*         apiDialogueSystem() override { return dialogueSystem_.get(); }",
         "    Phyxel::Core::InteractionManager*   apiInteractionManager() override { return interactionManager_.get(); }",
@@ -2200,6 +2202,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // authored + tested in the editor must not change behavior when packaged.
             triggers_.setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {{
                 const std::string type = a.value("type", "");
+                if (type == "set_ambient_emitter") {{
+                    // {{"type":"set_ambient_emitter","id":"alarm","active":true}} (editor parity)
+                    const std::string eid = a.value("id", std::string());
+                    auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr;
+                    if (!a.contains("active") || !a["active"].is_boolean())
+                        triggers_.reportActionFailure(type, tid, "set_ambient_emitter needs a boolean 'active'");
+                    else if (!em || !em->setActive(eid, a["active"].get<bool>()))
+                        triggers_.reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
+                    return;
+                }}
                 if (type == "set_fixture_enabled") {{
                     // {{"type":"set_fixture_enabled","id":"bridge_terminal","enabled":true}} (editor parity)
                     const std::string fid = a.value("id", std::string());
@@ -2835,6 +2847,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 Phyxel::Core::ItemRegistry::instance().applyProjectItems(
                     gameDef.value("items", nlohmann::json()));
                 worldFixtures_.load(gameDef.value("fixtures", nlohmann::json()), *placedObjects_);
+                if (auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr) {{   // game.json "ambient_emitters" (editor parity)
+                    const std::string err = em->load(gameDef.value("ambient_emitters", nlohmann::json()));
+                    if (!err.empty()) LOG_ERROR("Game", "game.json ambient_emitters not loaded: {{}}", err);
+                }}
                 if (gameDef.contains("containers") && gameDef["containers"].is_array()) {{
                     const int loaded = lootContainers_.loadDefinitions(
                         gameDef["containers"], *placedObjects_);

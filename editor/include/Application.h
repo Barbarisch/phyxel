@@ -60,6 +60,7 @@
 #include "core/Inventory.h"
 #include "core/LootContainerManager.h"
 #include "core/WorldFixtures.h"
+#include "core/AmbientEmitters.h"
 #include "core/HealthComponent.h"
 #include "core/RespawnSystem.h"
 #include "core/MusicPlaylist.h"

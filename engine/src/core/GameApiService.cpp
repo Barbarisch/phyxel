@@ -1,5 +1,6 @@
 #include "core/Decals.h"
 #include "core/GameApiService.h"
+#include "core/AmbientEmitters.h"
 #include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
 #include "ui/DialogueSystem.h"
@@ -561,6 +562,15 @@ void GameApiService::registerCommands() {
         reg.on(action, [this, action](const APICommand& cmd, json& r) {
             if (!worldFixtures) { r = {{"error", "fixtures not available"}}; return; }
             r = worldFixtures->api(action, cmd.params);
+        });
+    }
+    // game.json "ambient_emitters": the same actions as the editor's /api/rpg/ambient_emitters[/set_active|/reset].
+    for (const char* act : {"ambient_emitters", "ambient_emitters/set_active", "ambient_emitters/reset"}) {
+        const std::string action = act;
+        reg.on(action, [this, action](const APICommand& cmd, json& r) {
+            AmbientEmitters* em = ambientEmittersProvider ? ambientEmittersProvider() : nullptr;
+            if (!em) { r = {{"error", "ambient emitters not available"}}; return; }
+            r = em->api(action, cmd.params);
         });
     }
     reg.on("loot_containers", [this](const APICommand&, json& r) {

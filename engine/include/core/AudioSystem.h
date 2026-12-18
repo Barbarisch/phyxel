@@ -84,7 +84,8 @@ public:
     void playSound3D(const std::string& filePath, const glm::vec3& position,
                      AudioChannel channel = AudioChannel::SFX, float volume = 1.0f,
                      const glm::vec3& velocity = glm::vec3(0.0f), float pitch = 1.0f,
-                     float minDistance = 1.0f, const std::string& eventId = {});
+                     float minDistance = 1.0f, const std::string& eventId = {},
+                     float maxDistance = 0.0f);   ///< > minDistance: linear rolloff, silent at maxDistance
 
     // Background music (looping, one track at a time). fadeMs > 0 crossfades:
     // the outgoing track fades out while the new one fades in (equal duration).
@@ -112,7 +113,7 @@ public:
     int  playLoop(const std::string& filePath, AudioChannel channel = AudioChannel::Ambience,
                   float volume = 1.0f, unsigned fadeInMs = 0,
                   const glm::vec3* position = nullptr, const std::string& eventId = {},
-                  bool loop = true);
+                  bool loop = true, float minDistance = 1.0f, float maxDistance = 0.0f, float pitch = 1.0f);
 
     /// Fade out (fadeOutMs = 0 → hard stop) and release a loop. Unknown ids no-op.
     void stopLoop(int id, unsigned fadeOutMs = 0);

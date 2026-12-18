@@ -837,6 +837,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     wirePathMotion();
     triggerSystem->setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {
         const std::string type = a.value("type", "");
+        if (type == "set_ambient_emitter") {
+            // {"type":"set_ambient_emitter","id":"alarm","active":true} (standalone parity)
+            const std::string eid = a.value("id", std::string());
+            auto* em = runtime ? runtime->getAmbientEmitters() : nullptr;
+            if (!a.contains("active") || !a["active"].is_boolean())
+                triggerSystem->reportActionFailure(type, tid, "set_ambient_emitter needs a boolean 'active'");
+            else if (!em || !em->setActive(eid, a["active"].get<bool>()))
+                triggerSystem->reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
+            return;
+        }
         if (type == "set_fixture_enabled") {
             // {"type":"set_fixture_enabled","id":"bridge_terminal","enabled":true} (standalone parity)
             const std::string fid = a.value("id", std::string());
@@ -1722,6 +1732,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             return json{{"ok", true}};
         }
 
+        // ---- Ambient emitters (game.json "ambient_emitters"; AmbientEmitters::api, the same in the standalone) ----
+        if (action == "ambient_emitters" || action.rfind("ambient_emitters/", 0) == 0) {
+            auto* em = runtime ? runtime->getAmbientEmitters() : nullptr;
+            if (!em) return json{{"error", "ambient emitters not available"}};
+            return em->api(action, params);
+        }
         // ---- World fixtures (game.json "fixtures"; WorldFixtures::api, the same in the standalone) ----
         if (action == "fixtures" || action.rfind("fixtures/", 0) == 0) {
             if (!worldFixtures) return json{{"error", "fixtures not available"}};
@@ -5683,6 +5699,8 @@ void Application::update(float deltaTime) {
         // EngineRuntime::endFrame â€” standalone games get this there).
         if (auto* amb = runtime ? runtime->getAmbienceDirector() : nullptr)
             amb->update(deltaTime, cameraPos);
+        if (auto* em = runtime ? runtime->getAmbientEmitters() : nullptr)   // game.json "ambient_emitters"
+            em->update(deltaTime, cameraPos);
     }
     lastCameraPos = cameraPos;
 
@@ -16954,6 +16972,11 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     }
     if (worldFixtures && placedObjectManager)
         worldFixtures->load(gameDef.value("fixtures", nlohmann::json()), *placedObjectManager);
+    if (auto* em = runtime ? runtime->getAmbientEmitters() : nullptr) {   // replaced, never doubled, on reload
+        const std::string err = em->load(gameDef.value("ambient_emitters", nlohmann::json()));
+        if (!err.empty()) LOG_ERROR("Application", "game.json ambient_emitters not loaded: {}", err);
+        else if (em->size()) LOG_INFO("Application", "Ambient emitters loaded: {}", em->size());
+    }
     if (!lootContainers || !placedObjectManager) return 0;
     // A reload replaces the containers: drop the old ones' interaction fixtures (they hold no voxels) first.
     for (const auto& id : lootContainers->containerIds())

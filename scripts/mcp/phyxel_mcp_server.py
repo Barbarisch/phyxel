@@ -769,6 +769,19 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="ambient_emitters",
+            description="Authored positional sound emitters from game.json \"ambient_emitters\" (humming consoles, drips, a distant alarm). action=list (default) reports each emitter's definition and live state: shots, played, skipped_out_of_range, next_in, last {sound, position, volume, pitch, time, played}, loop_playing (continuous), listener_distance. set_active {id, active} turns one on/off (trigger action set_ambient_emitter does the same). reset restarts every schedule and random sequence from its seed - after a reset the same definition plays the same sounds at the same positions, for cold-load verification.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "set_active", "reset"], "default": "list"},
+                    "id": {"type": "string", "description": "set_active: the emitter id"},
+                    "active": {"type": "boolean", "description": "set_active: on or off"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
             name="decals",
             description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). Alpha-MASKED only (texels under the cutout threshold are not drawn). A game.json load/reload replaces every decal.",
             inputSchema={
@@ -5367,6 +5380,13 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         if op == "remove":
             return await api_post("/api/decals/remove", {"id": args.get("id", "")})
         return {"success": False, "error": "op must be list, add or remove"}
+
+    elif name == "ambient_emitters":
+        action = args.get("action", "list")
+        if action == "list":
+            return await api_post("/api/rpg/ambient_emitters", {})
+        body = {k: args[k] for k in ("id", "active") if k in args}
+        return await api_post(f"/api/rpg/ambient_emitters/{action}", body)
 
     elif name == "loot_containers":
         action = args.get("action", "list")

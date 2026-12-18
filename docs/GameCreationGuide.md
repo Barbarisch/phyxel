@@ -711,6 +711,43 @@ drew unless a clearly better one comes into range, so rooms light up as you walk
 the boundary. `list_lights` marks each light `uploaded` (drawn this frame) and reports `upload_budget_point`. A room
 with more than 32 lights within view loses the least relevant ones.
 
+## Ambient sound emitters (`"ambient_emitters"`)
+
+Authored positional sound sources fixed in the world - a humming console, dripping pipes, a distant alarm. (The
+biome soundscape around the listener is separate: `resources/sounds/ambience.json`.) Loaded with the level,
+**replaced, never doubled, on reload**, the same in the editor and a packaged game.
+
+```json
+"ambient_emitters": [
+  {"id": "drips", "sounds": ["sfx/cave_drip.wav", "click.wav"], "position": {"x": 10, "y": 21, "z": 10},
+   "spread": {"x": 2, "y": 0, "z": 2}, "interval": 1.5, "interval_variation": 0.5,
+   "volume": 0.8, "volume_variation": 0.2, "pitch_variation": 0.1,
+   "min_distance": 2, "max_distance": 25, "seed": 42},
+  {"id": "engine_hum", "continuous": true, "sounds": ["ambience/cave_bed.wav"],
+   "position": {"x": 50, "y": 21, "z": 50}, "min_distance": 3, "max_distance": 15},
+  {"id": "alarm", "active": false, "sounds": ["whoosh.wav"], "position": {"x": 30, "y": 22, "z": 30}, "interval": 2}
+]
+```
+
+- **Interval** emitters (default) play one sound every `interval` +/- `interval_variation` seconds, picked from
+  `sounds`, at `position` + a random offset inside `spread` (half-extent per axis), with `volume` +/-
+  `volume_variation` and pitch 1 +/- `pitch_variation`. A shot due while the listener is beyond `max_distance` is
+  counted (`skipped_out_of_range`) but not played; the schedule keeps running either way.
+- **Continuous** emitters loop their sound at `position` while the listener is inside `max_distance` (1 s fade in),
+  and fade out when it leaves (5 % past the edge, so hovering there does not restart it).
+- **Attenuation:** full volume inside `min_distance`, fading linearly to silence at `max_distance` (default 1 / 30).
+- `channel`: `ambience` (default) or `sfx`. Sounds resolve like `play_sound` (the project's `resources/sounds` first).
+- **Deterministic:** every random draw comes from the emitter's own generator, seeded from `seed` (default 1) and
+  its `id`. The sequence is a pure function of the definition.
+- Control: trigger action `{"type": "set_ambient_emitter", "id": "alarm", "active": true}` (an unknown id fails as
+  `trigger_action_failed`); API `/api/rpg/ambient_emitters` (list), `/ambient_emitters/set_active {id, active}`,
+  `/ambient_emitters/reset`; MCP tool `ambient_emitters`.
+- **Verify a cold load:** `ambient_emitters` lists each emitter's live state (`shots`, `played`,
+  `skipped_out_of_range`, `next_in`, `loop_playing`, `listener_distance`, `last`) and `first_shots` - the first 16
+  shots since load or reset (sound, position, volume, pitch, time). After `reset`, `first_shots` repeats exactly.
+- Validation refuses (and loads nothing, naming the entry): a missing id / position / sounds, a duplicate id, a sound
+  file that does not exist, `interval <= 0`, `interval_variation >= interval`, `min_distance >= max_distance`.
+
 ## Project materials (`resources/materials.json`)
 
 A project's `resources/materials.json` (same format as the engine's) is merged over the engine's at load: new names are

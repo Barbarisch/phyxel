@@ -328,7 +328,7 @@ void AudioSystem::playSound(const std::string& filePath, AudioChannel channel, f
 void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& position,
                               AudioChannel channel, float volume,
                               const glm::vec3& velocity, float pitch, float minDistance,
-                              const std::string& eventId) {
+                              const std::string& eventId, float maxDistance) {
     if (!impl->isInitialized) return;
 
     // Audibility cull. With the inverse attenuation model (gain =
@@ -347,7 +347,8 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
         float dist = glm::length(toSource);
         constexpr float kInaudibleGain = 0.001f;  // -60 dB
         // Effective inverse-model gain: volume * minDistance / dist.
-        if (dist > minDistance && (volume * minDistance / dist) < kInaudibleGain) {
+        if (maxDistance > minDistance && dist >= maxDistance) return;   // linear rolloff: silent there
+        if (maxDistance <= minDistance && dist > minDistance && (volume * minDistance / dist) < kInaudibleGain) {
             return;  // would be inaudible — don't burn a voice on it
         }
     }
@@ -388,6 +389,15 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
     ma_sound_set_volume(&soundPtr->sound, volume);
     ma_sound_set_pitch(&soundPtr->sound, pitch);
     ma_sound_set_min_distance(&soundPtr->sound, minDistance);  // set ALWAYS: pooled sounds carry the last value
+    // max distance: linear rolloff from full volume at minDistance to silence at maxDistance (authored ambient
+    // emitters); otherwise the inverse model with no limit (pooled sounds carry the last value: set both always)
+    if (maxDistance > minDistance) {
+        ma_sound_set_attenuation_model(&soundPtr->sound, ma_attenuation_model_linear);
+        ma_sound_set_max_distance(&soundPtr->sound, maxDistance);
+    } else {
+        ma_sound_set_attenuation_model(&soundPtr->sound, ma_attenuation_model_inverse);
+        ma_sound_set_max_distance(&soundPtr->sound, 3.402823466e+38f);
+    }
     ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_TRUE);
     
     ma_sound_start(&soundPtr->sound);
@@ -397,7 +407,8 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
 
 int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, float volume,
                           unsigned fadeInMs, const glm::vec3* position,
-                          const std::string& eventId, bool loop) {
+                          const std::string& eventId, bool loop, float minDistance, float maxDistance,
+                          float pitch) {
     if (!impl->isInitialized) return -1;
 
     auto soundPtr = std::make_shared<Impl::PooledSound>();
@@ -415,9 +426,15 @@ int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, flo
     ma_sound_set_looping(&soundPtr->sound, loop ? MA_TRUE : MA_FALSE);
     soundPtr->oneShot = !loop;
     ma_sound_set_volume(&soundPtr->sound, volume);
+    ma_sound_set_pitch(&soundPtr->sound, pitch);
     if (position) {
         ma_sound_set_position(&soundPtr->sound, position->x, position->y, position->z);
         ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_TRUE);
+        ma_sound_set_min_distance(&soundPtr->sound, minDistance);
+        if (maxDistance > minDistance) {   // linear rolloff to silence at maxDistance (authored emitters)
+            ma_sound_set_attenuation_model(&soundPtr->sound, ma_attenuation_model_linear);
+            ma_sound_set_max_distance(&soundPtr->sound, maxDistance);
+        }
     } else {
         ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_FALSE);
     }

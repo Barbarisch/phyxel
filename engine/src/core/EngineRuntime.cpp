@@ -8,6 +8,8 @@
 #include "core/AudioSystem.h"
 #include "core/SoundRegistry.h"
 #include "core/AmbienceDirector.h"
+#include "core/AmbientEmitters.h"
+#include <filesystem>
 #include "core/WorldGenerator.h"
 #include "ai/TTSService.h"
 #include "core/LocationRegistry.h"
@@ -97,6 +99,30 @@ bool EngineRuntime::initialize(const EngineConfig& config) {
     // Non-critical (missing config = no ambience); the biome sampler goes
     // through the streaming generator, so non-streaming worlds simply hold
     // silence (sampler returns false).
+    // Authored positional emitters (game.json "ambient_emitters"): loaded by the host with the level, ticked with
+    // the listener in both hosts (feedback 2026-12-18 EndarSpire2).
+    ambientEmitters_ = std::make_unique<AmbientEmitters>();
+    {
+        auto chan = [](const std::string& c) { return c == "sfx" ? AudioChannel::SFX : AudioChannel::Ambience; };
+        ambientEmitters_->setPlayer(
+            [this, chan](const std::string& f, const glm::vec3& p, const std::string& c, float v, float pi, float mn,
+                         float mx) {
+                if (!audioSystem_) return false;
+                audioSystem_->playSound3D(f, p, chan(c), v, glm::vec3(0.0f), pi, mn, "ambient_emitter", mx);
+                return true;
+            },
+            [this, chan](const std::string& f, const glm::vec3& p, const std::string& c, float v, float pi, float mn,
+                         float mx) {
+                return audioSystem_ ? audioSystem_->playLoop(f, chan(c), v, 1000, &p, "ambient_emitter", true, mn, mx, pi)
+                                    : -1;
+            },
+            [this](int id) { if (audioSystem_) audioSystem_->stopLoop(id, 1000); });
+        ambientEmitters_->setResolver([](const std::string& name) -> std::string {
+            const std::string r = AssetManager::instance().resolveSound(name);
+            std::error_code ec;
+            return std::filesystem::is_regular_file(r, ec) ? r : std::string();
+        });
+    }
     ambienceDirector_ = std::make_unique<AmbienceDirector>();
     ambienceDirector_->setAudioSystem(audioSystem_.get());
     ambienceDirector_->setSoundRegistry(soundRegistry_.get());
@@ -371,6 +397,7 @@ void EngineRuntime::endFrame() {
 
         // Biome soundscape follows the same listener.
         if (ambienceDirector_) ambienceDirector_->update(lastDeltaTime_, pos);
+        if (ambientEmitters_) ambientEmitters_->update(lastDeltaTime_, pos);
     }
 
     ++frameCount_;
@@ -396,6 +423,7 @@ ChunkManager*               EngineRuntime::getChunkManager()           const { r
 AudioSystem*                EngineRuntime::getAudioSystem()            const { return audioSystem_.get(); }
 SoundRegistry*              EngineRuntime::getSoundRegistry()          const { return soundRegistry_.get(); }
 AmbienceDirector*           EngineRuntime::getAmbienceDirector()       const { return ambienceDirector_.get(); }
+AmbientEmitters*            EngineRuntime::getAmbientEmitters()        const { return ambientEmitters_.get(); }
 AI::TTSService*             EngineRuntime::getTTSService()             const { return ttsService_.get(); }
 Input::InputManager*        EngineRuntime::getInputManager()           const { return inputManager_.get(); }
 UI::ImGuiRenderer*          EngineRuntime::getImGuiRenderer()          const { return imguiRenderer_.get(); }

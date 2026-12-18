@@ -39,6 +39,7 @@ class GameCallbacks;
 class AudioSystem;
 class SoundRegistry;
 class AmbienceDirector;
+class AmbientEmitters;
 class SceneManager;
 
 /**
@@ -121,6 +122,7 @@ public:
     AudioSystem*                getAudioSystem()            const;
     SoundRegistry*              getSoundRegistry()          const;
     AmbienceDirector*           getAmbienceDirector()       const;
+    AmbientEmitters*            getAmbientEmitters()        const;   ///< game.json "ambient_emitters"
     AI::TTSService*             getTTSService()             const;
     Input::InputManager*        getInputManager()           const;
     UI::ImGuiRenderer*          getImGuiRenderer()          const;
@@ -192,6 +194,7 @@ private:
     std::unique_ptr<AudioSystem>             audioSystem_;
     std::unique_ptr<SoundRegistry>           soundRegistry_;
     std::unique_ptr<AmbienceDirector>        ambienceDirector_;
+    std::unique_ptr<AmbientEmitters>         ambientEmitters_;
     std::unique_ptr<AI::TTSService>          ttsService_;
 
     // Camera
