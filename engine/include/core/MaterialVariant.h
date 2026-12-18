@@ -97,4 +97,35 @@ inline MaterialVariant parseMaterialVariant(const std::string& name) {
     return v;
 }
 
+// The one palette spelling of a variant, its hidden faces limited to `exposedFaces` (bit f = face f can be seen:
+// its neighbour is not an opaque solid). A hidden bit on a covered face changes nothing on screen, and "Stone#show=+x"
+// / "Stone#hide=-x,-y,+y,-z,+z" are the same variant, yet each distinct name took one of the switched world's 256
+// palette slots (feedback 2026-12-17: an authored one-sided interior hit "palette full (256)"). Normalizing before the
+// palette lookup gives one slot per mask that matters; a variant left hiding nothing is the plain base material.
+// A face that becomes exposed later (its neighbour broken) is drawn, as an ordinary voxel's would be.
+// Malformed names are returned unchanged (the palette lookup reports them).
+inline std::string normalizeMaterialVariant(const std::string& name, uint8_t exposedFaces = 0x3F) {
+    if (name.find('#') == std::string::npos) return name;
+    const MaterialVariant v = parseMaterialVariant(name);
+    if (!v.error.empty()) return name;
+    // hide=all (an invisible collision shell) stays whole: its inside must not appear when a break exposes it.
+    const uint8_t hidden = v.hiddenFaces == 0x3F ? uint8_t(0x3F) : uint8_t(v.hiddenFaces & exposedFaces & 0x3F);
+    std::string out = v.base;
+    if (hidden == 0x3F) {
+        out += "#hide=all";
+    } else if (hidden) {
+        static const char* kFace[6] = {"+z", "-z", "+x", "-x", "+y", "-y"};
+        out += "#hide=";
+        bool first = true;
+        for (int f = 0; f < 6; ++f)
+            if (hidden & (1u << f)) {
+                if (!first) out += ',';
+                out += kFace[f];
+                first = false;
+            }
+    }
+    if (v.noCollide) out += "#nocollide";
+    return out;
+}
+
 }  // namespace Phyxel

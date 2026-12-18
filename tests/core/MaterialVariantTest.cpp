@@ -6,6 +6,7 @@
 #include "core/voxfound/MaterialFaceFlags.h"
 
 #include <gtest/gtest.h>
+#include <set>
 
 using namespace Phyxel;
 
@@ -69,4 +70,54 @@ TEST(MaterialVariant, NoCollideIsRenderOnlyAndHiddenFacesStillCollide) {
     EXPECT_EQ(t[2], 0) << "#nocollide must let bodies through";
     EXPECT_EQ(t[3], 1) << "an invisible collision shell still collides";
     EXPECT_EQ(t[4], 1);
+}
+
+// Feedback 2026-12-17: an authored one-sided interior hit "palette full (256)". Variant names are normalized before
+// they take a palette slot: one spelling per mask, and bits on faces that can never be seen dropped.
+TEST(MaterialVariantNormalize, OneSpellingPerMask) {
+    using Phyxel::normalizeMaterialVariant;
+    EXPECT_EQ(normalizeMaterialVariant("Stone#show=+x"), "Stone#hide=+z,-z,-x,+y,-y");
+    EXPECT_EQ(normalizeMaterialVariant("Stone#hide=-y,+y,-x,-z,+z"), "Stone#hide=+z,-z,-x,+y,-y");
+    EXPECT_EQ(normalizeMaterialVariant("Stone#nocollide#hide=+x"), "Stone#hide=+x#nocollide");
+    EXPECT_EQ(normalizeMaterialVariant("Stone"), "Stone");
+    EXPECT_EQ(normalizeMaterialVariant("Stone#hide=up"), "Stone#hide=up");   // malformed: left for the lookup to report
+}
+
+TEST(MaterialVariantNormalize, CoveredFacesAreDroppedAndAFullyCoveredVariantIsThePlainMaterial) {
+    using Phyxel::normalizeMaterialVariant;
+    // A wall cell showing only +x, whose only exposed faces are +x and -x: it needs to hide just -x.
+    const uint8_t plusMinusX = (1u << 2) | (1u << 3);
+    EXPECT_EQ(normalizeMaterialVariant("Stone#show=+x", plusMinusX), "Stone#hide=-x");
+    // A buried cell (nothing exposed) needs no variant at all.
+    EXPECT_EQ(normalizeMaterialVariant("Stone#show=+y", 0), "Stone");
+    EXPECT_EQ(normalizeMaterialVariant("Stone#show=+y#nocollide", 0), "Stone#nocollide");
+    // An invisible collision shell stays invisible even where a break could expose it.
+    EXPECT_EQ(normalizeMaterialVariant("Stone#hide=all", 0), "Stone#hide=all");
+}
+
+// Stress: a slab 64 x 4 x 64 cells authored the way an importer writes it -- EVERY cell "#show=+y" (the source's
+// surface faces up). Raw, that is one name; the point is what the 4 buried layers become. Normalized, the buried cells
+// are plain and only the top layer (and the slab's rim) keeps a mask: the distinct names stay small at any size.
+TEST(MaterialVariantNormalize, ASlabOfShowUpCellsNeedsOnlyItsRimAndTopMasks) {
+    using Phyxel::normalizeMaterialVariant;
+    const int W = 64, H = 4, D = 64;
+    std::set<std::string> names;
+    size_t plain = 0;
+    for (int x = 0; x < W; ++x)
+        for (int y = 0; y < H; ++y)
+            for (int z = 0; z < D; ++z) {
+                uint8_t exposed = 0;
+                if (z == D - 1) exposed |= 1u << 0;
+                if (z == 0) exposed |= 1u << 1;
+                if (x == W - 1) exposed |= 1u << 2;
+                if (x == 0) exposed |= 1u << 3;
+                if (y == H - 1) exposed |= 1u << 4;
+                if (y == 0) exposed |= 1u << 5;
+                const std::string n = normalizeMaterialVariant("Stone#show=+y", exposed);
+                names.insert(n);
+                if (n == "Stone") ++plain;
+            }
+    // top/bottom x (interior, edge, corner) combinations: at most 2 * 9 masks + the plain material.
+    EXPECT_LE(names.size(), 19u);
+    EXPECT_GE(plain, size_t((W - 2) * (H - 2) * (D - 2)));   // every buried cell
 }

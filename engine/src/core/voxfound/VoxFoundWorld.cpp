@@ -1446,7 +1446,13 @@ int VoxFoundWorld::voxFoundMaterial(const std::string& name, std::string* err) {
     while (m < voxFoundPalette.size() && voxFoundPalette[m] != name) ++m;
     if (m == voxFoundPalette.size()) {
         if (m >= 256) {
-            if (err) *err = "palette full (256)";
+            if (err) {
+                size_t variants = 0;
+                for (const auto& n : voxFoundPalette) variants += n.find('#') != std::string::npos;
+                *err = "palette full (256): " + std::to_string(voxFoundPalette.size() - 1 - variants) +
+                       " materials + " + std::to_string(variants) + " face/collision variants are in use; '" + name +
+                       "' needs one more";
+            }
             return -1;
         }
         voxFoundPalette.push_back(name);
@@ -1951,13 +1957,69 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
         return p;
     };
     std::vector<std::pair<glm::ivec3, uint8_t>> local;
-    for (const auto& b : t.boxes) {
-        std::string err;
-        const int m = voxFoundMaterial(b.material, &err);
-        if (m < 0) return {{"success", false}, {"world", "voxfound"}, {"error", err}};
-        for (int x = 0; x < b.size.x; ++x)
-            for (int y = 0; y < b.size.y; ++y)
-                for (int z = 0; z < b.size.z; ++z) local.push_back({rotate(b.pos + glm::ivec3(x, y, z)), uint8_t(m)});
+    // Face-variant boxes (material#hide=/#show=) take a palette slot per distinct name. Normalize each cell's name
+    // first (Core::normalizeMaterialVariant): one spelling per mask, and mask bits on faces covered by an opaque solid
+    // cell of this template dropped -- they never draw. Plain templates skip all of this.
+    bool anyVariant = false;
+    for (const auto& b : t.boxes) anyVariant = anyVariant || b.material.find('#') != std::string::npos;
+    if (!anyVariant) {
+        for (const auto& b : t.boxes) {
+            std::string err;
+            const int m = voxFoundMaterial(b.material, &err);
+            if (m < 0) return {{"success", false}, {"world", "voxfound"}, {"error", err}};
+            for (int x = 0; x < b.size.x; ++x)
+                for (int y = 0; y < b.size.y; ++y)
+                    for (int z = 0; z < b.size.z; ++z) local.push_back({rotate(b.pos + glm::ivec3(x, y, z)), uint8_t(m)});
+        }
+    } else {
+        auto key = [](glm::ivec3 p) {
+            return (uint64_t(uint32_t(p.x) & 0x1FFFFF) << 42) | (uint64_t(uint32_t(p.y) & 0x1FFFFF) << 21) |
+                   uint64_t(uint32_t(p.z) & 0x1FFFFF);
+        };
+        auto opaqueSolid = [](const std::string& name) {   // does this cell hide the faces that touch it?
+            const auto* md = Core::MaterialRegistry::instance().getMaterial(name);
+            if (!md || md->billboarded || md->alpha < 0.99f) return false;
+            const auto v = parseMaterialVariant(name);
+            const auto* bd = v.error.empty() ? Core::MaterialRegistry::instance().getMaterial(v.base) : nullptr;
+            return bd && !bd->passable();
+        };
+        std::vector<std::pair<glm::ivec3, const std::string*>> named;
+        std::unordered_set<uint64_t> covers;
+        for (const auto& b : t.boxes) {
+            const bool opaque = opaqueSolid(b.material);
+            for (int x = 0; x < b.size.x; ++x)
+                for (int y = 0; y < b.size.y; ++y)
+                    for (int z = 0; z < b.size.z; ++z) {
+                        const glm::ivec3 p = rotate(b.pos + glm::ivec3(x, y, z));
+                        named.push_back({p, &b.material});
+                        if (opaque) covers.insert(key(p));
+                    }
+        }
+        static const glm::ivec3 kFaceDir[6] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+        std::unordered_map<std::string, int> resolved;
+        local.reserve(named.size());
+        for (const auto& [p, name] : named) {
+            std::string use = *name;
+            if (use.find('#') != std::string::npos) {
+                uint8_t exposed = 0;
+                for (int f = 0; f < 6; ++f)
+                    if (!covers.count(key(p + kFaceDir[f]))) exposed |= uint8_t(1u << f);
+                use = normalizeMaterialVariant(use, exposed);
+            }
+            auto it = resolved.find(use);
+            if (it == resolved.end()) {
+                std::string err;
+                const int m = voxFoundMaterial(use, &err);
+                if (m < 0)
+                    return {{"success", false}, {"world", "voxfound"},
+                            {"error", err + (err.rfind("palette full", 0) == 0
+                                                 ? " - after normalizing face variants this template still needs more "
+                                                   "distinct material/mask pairs than the world has slots"
+                                                 : std::string())}};
+                it = resolved.emplace(use, m).first;
+            }
+            local.push_back({p, uint8_t(it->second)});
+        }
     }
     glm::vec3 pos(0.0f);
     if (params.contains("position"))
