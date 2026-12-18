@@ -59,6 +59,7 @@
 #include "core/MainThreadJobs.h"
 #include "core/Inventory.h"
 #include "core/LootContainerManager.h"
+#include "core/WorldFixtures.h"
 #include "core/HealthComponent.h"
 #include "core/RespawnSystem.h"
 #include "core/MusicPlaylist.h"
@@ -524,6 +525,7 @@ private:
     std::unique_ptr<Core::Inventory> inventory;
     // Authored world containers (game.json "containers"), the same manager + UI the standalone shell uses.
     std::unique_ptr<Core::LootContainerManager> lootContainers;
+    std::unique_ptr<Core::WorldFixtures> worldFixtures;   // game.json "fixtures" (shared with the standalone)
     std::unique_ptr<Core::GameEventLog> gameEventLog;
     std::unique_ptr<Core::TriggerSystem> triggerSystem;
     std::string m_activeEncounterId;        // authored start_combat encounter_id, reported in combat_victory

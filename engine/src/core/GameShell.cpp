@@ -242,6 +242,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.playerSheet      = apiPlayerSheet();
     gameApi_.inventory        = apiInventory();
     gameApi_.lootContainers   = apiLootContainers();
+    gameApi_.worldFixtures    = apiWorldFixtures();
     gameApi_.saveProfileProvider = [this]() { apiSaveProfile(); };
     gameApi_.objectiveTracker = apiObjectiveTracker();
     gameApi_.dialogueSystem   = apiDialogueSystem();

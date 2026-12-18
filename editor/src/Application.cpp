@@ -26,6 +26,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/LootContainerHud.h"
 #include "ui/SubtitleHud.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
+#include "core/interactions/FixtureInteractionHandler.h"
 #include "core/water/WaterSpanWriteBack.h"   // Phase D: span clip/assemble/merge
 #include "core/water/WaterSpanEdit.h"        // Phase D2: edits never create water
 #include "core/water/WaterCoreGpu.h"         // 26.9: the still-water guess A/B switch
@@ -836,6 +837,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     wirePathMotion();
     triggerSystem->setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {
         const std::string type = a.value("type", "");
+        if (type == "set_fixture_enabled") {
+            // {"type":"set_fixture_enabled","id":"bridge_terminal","enabled":true} (standalone parity)
+            const std::string fid = a.value("id", std::string());
+            if (!a.contains("enabled") || !a["enabled"].is_boolean())
+                triggerSystem->reportActionFailure(type, tid, "set_fixture_enabled needs a boolean 'enabled'");
+            else if (!worldFixtures || !worldFixtures->setEnabled(fid, a["enabled"].get<bool>()))
+                triggerSystem->reportActionFailure(type, tid, "no fixture '" + fid + "'");
+            return;
+        }
         if (type == "complete_objective") {
             objectiveTracker.completeObjective(a.value("id", ""));
         } else if (type == "fail_objective") {
@@ -1712,6 +1722,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             return json{{"ok", true}};
         }
 
+        // ---- World fixtures (game.json "fixtures"; WorldFixtures::api, the same in the standalone) ----
+        if (action == "fixtures" || action.rfind("fixtures/", 0) == 0) {
+            if (!worldFixtures) return json{{"error", "fixtures not available"}};
+            return worldFixtures->api(action, params);
+        }
         // ---- World containers (game.json "containers"; same shape as the standalone /api/rpg/loot_containers) ----
         if (action == "loot_containers") {
             if (!lootContainers) return json{{"error", "loot containers not available"}};
@@ -1983,6 +1998,22 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         const std::string sound = data.value("sound", std::string());
         if (!sound.empty())
             if (auto* registry = runtime ? runtime->getSoundRegistry() : nullptr) registry->playEvent(sound);
+    });
+    // World fixtures (game.json "fixtures"): a use runs its actions through the shared trigger action vocabulary and
+    // emits fixture_used to triggers and the event log - the same in the standalone shell.
+    worldFixtures = std::make_unique<Core::WorldFixtures>();
+    worldFixtures->setActionRunner([this](const nlohmann::json& a, const std::string& src) {
+        if (triggerSystem) triggerSystem->executeHostAction(a, src);
+    });
+    worldFixtures->setEventSink([this](const std::string& event, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(event, data);
+        if (triggerSystem) triggerSystem->onEvent(event, data);
+    });
+    worldFixtures->setVariableResolver([this](const std::string& name) -> std::optional<nlohmann::json> {
+        if (!storyEngine) return std::nullopt;
+        const auto* var = storyEngine->getWorldState().getVariable(name);
+        if (!var) return std::nullopt;
+        return std::visit([](const auto& v) { return nlohmann::json(v); }, var->value);
     });
     // Populate inventory with all registered materials (hotbar = first HOTBAR_SIZE, rest fill inventory)
     {
@@ -2277,6 +2308,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         });
         interactionHandlerRegistry->registerHandler("loot_container", std::move(lootHandler));
     }
+    interactionHandlerRegistry->registerHandler("fixture",
+        std::make_unique<Core::FixtureInteractionHandler>(worldFixtures.get()));
     {
         auto pickupHandler = std::make_unique<Core::PickupInteractionHandler>();
         pickupHandler->setPickupCallback([this](const std::string& objectId) {
@@ -8046,6 +8079,7 @@ struct GameStateContext {
     Core::Inventory* inventory;
     ChunkManager* chunkManager;
     Core::LootContainerManager* lootContainers = nullptr;
+    Core::WorldFixtures* worldFixtures = nullptr;
 };
 
 static nlohmann::json handleGameStateCommand(
@@ -8159,6 +8193,7 @@ static nlohmann::json handleGameStateCommand(
             ctx.playerProfile.inventoryData = ctx.inventory->toJson();
         }
         if (ctx.lootContainers) ctx.playerProfile.containerData = ctx.lootContainers->toJson();
+        if (ctx.worldFixtures) ctx.playerProfile.fixtureData = ctx.worldFixtures->stateJson();
         auto* worldStorage = ctx.chunkManager->m_streamingManager.getWorldStorage();
         if (worldStorage && worldStorage->getDb()) {
             bool ok = ctx.playerProfile.saveToDb(worldStorage->getDb());
@@ -8182,6 +8217,7 @@ static nlohmann::json handleGameStateCommand(
                 }
                 if (ctx.lootContainers && !ctx.playerProfile.containerData.empty())
                     ctx.lootContainers->fromJson(ctx.playerProfile.containerData);
+                if (ctx.worldFixtures) ctx.worldFixtures->applyState(ctx.playerProfile.fixtureData);
                 return {{"loaded", true}, {"profile", ctx.playerProfile.toJson()}};
             }
             return {{"loaded", false}, {"reason", "No saved profile found"}};
@@ -16911,6 +16947,8 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
         LOG_INFO("Application", "Player inventory set from game.json: {} item(s){}", given,
                  refused ? " (" + std::to_string(refused) + " entr(ies) malformed or did not fit)" : std::string());
     }
+    if (worldFixtures && placedObjectManager)
+        worldFixtures->load(gameDef.value("fixtures", nlohmann::json()), *placedObjectManager);
     if (!lootContainers || !placedObjectManager) return 0;
     // A reload replaces the containers: drop the old ones' interaction fixtures (they hold no voxels) first.
     for (const auto& id : lootContainers->containerIds())
@@ -18889,7 +18927,7 @@ void Application::processAPICommands() {
                         [this](bool p) { setPaused(p); },
                         playerHealth, respawnSystem, musicPlaylist,
                         playerProfile, objectiveTracker,
-                        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get()
+                        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get()
                     };
                     response = handleGameStateCommand(cmd.action, cmd.params, gsCtx);
                 }

@@ -1,4 +1,5 @@
 #include "ui/DialogueSystem.h"
+#include "core/VariableCondition.h"
 #include "scene/NPCEntity.h"
 #include "core/GameEventLog.h"
 #include "ai/TTSService.h"
@@ -303,39 +304,8 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
 }
 
 bool DialogueSystem::evaluateCondition(const nlohmann::json& condition) const {
-    if (!condition.is_object() || condition.empty()) return true;  // no condition
-
-    const std::string varName = condition.value("variable", "");
-    if (varName.empty()) return true;  // malformed — don't hide the choice
-
-    std::optional<nlohmann::json> value;
-    if (m_variableResolver) value = m_variableResolver(varName);
-
-    // "exists" works without a value comparison (and is the only operator that
-    // can pass for a missing variable).
-    if (condition.contains("exists")) {
-        const bool wantExists = condition["exists"].is_boolean() ? condition["exists"].get<bool>() : true;
-        return value.has_value() == wantExists;
-    }
-
-    // All comparisons fail CLOSED when the variable is missing: an unearned
-    // story flag must hide the gated choice, not reveal it.
-    if (!value.has_value()) return false;
-    const nlohmann::json& v = *value;
-
-    if (condition.contains("equals"))     return v == condition["equals"];
-    if (condition.contains("not_equals")) return v != condition["not_equals"];
-    if (condition.contains("gte")) {
-        if (!v.is_number() || !condition["gte"].is_number()) return false;
-        return v.get<double>() >= condition["gte"].get<double>();
-    }
-    if (condition.contains("lte")) {
-        if (!v.is_number() || !condition["lte"].is_number()) return false;
-        return v.get<double>() <= condition["lte"].get<double>();
-    }
-    // Condition object with a variable but no recognized operator: treat as
-    // "exists" so {"variable":"x"} reads naturally as "x has been set".
-    return true;
+    // The shared condition shape (core/VariableCondition.h) - fixtures use the same rules.
+    return Core::evaluateVariableCondition(condition, m_variableResolver);
 }
 
 void DialogueSystem::finishTyping() {

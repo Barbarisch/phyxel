@@ -180,6 +180,7 @@ void InteractionManager::update(float dt, const glm::vec3& playerPos,
                 promptContext.facingYaw = point->facingYaw;
                 promptContext.objectRotation = point->objectRotation;
                 promptContext.playerArchetype = m_playerArchetype;
+                if (!handler->isAvailable(promptContext)) continue;
                 candidate.name = point->promptText.empty()
                     ? handler->getPrompt(promptContext) : point->promptText;
                 candidate.promptText = candidate.name;

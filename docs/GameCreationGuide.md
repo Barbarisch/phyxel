@@ -778,6 +778,58 @@ not restarted per metre), no voxels and no collision. They are lit and shadowed 
 - Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the
   editor and standalone `--test` builds alike.
 
+## Items, containers and fixtures (`"items"`, `"containers"`, `"fixtures"`)
+
+All three work the same in the editor and in a packaged game, and a reload replaces them (never doubles them).
+
+**Items** - the game's own item definitions, registered before the player's inventory and the containers fill:
+
+```json
+"items": [ {"id": "repair_parts", "name": "Repair Parts", "stackable": true, "maxStack": 10} ]
+```
+
+An item no definition covers stacks to 1. A container never holds a stack above the item's stack size: an authored
+`count` above it becomes several stacks, and the log names the item ("define it in game.json items" when it has no
+definition). A project item may override an engine item of the same id; the engine's comes back when the project
+stops defining it.
+
+**Containers** - a lootable chest, crate or locker at a position (an interaction point; the visible box is ordinary
+world geometry or a placed template):
+
+```json
+"containers": [ {"id": "crew_locker", "name": "Locker", "position": {"x": 4, "y": 20.6, "z": 3.5},
+                 "capacity": 18, "locked": true, "key_item": "locker_key", "consume_key": false,
+                 "contents": [ {"item": "repair_parts", "count": 7} ],
+                 "open_event": "container_opened", "empty_event": "container_emptied"} ]
+```
+
+`loot_table`, `interaction_radius` (2), `view_angle_half` (90), `open_sound` / `close_sound` are optional. The open and
+empty events (`{container, ...}`) reach triggers once each. State (contents, lock, open) is saved with the player
+profile. API: `GET /api/rpg/loot_containers`, `POST .../open | take_all | close {id}` (MCP `loot_containers`).
+
+**Fixtures** - something the player uses that is not a character: a terminal, lever, sign, shrine or console. It is an
+interaction point at a position whose use runs actions from the trigger vocabulary (below). No NPC, visible or hidden:
+
+```json
+"fixtures": [ {"id": "bridge_terminal", "name": "Terminal", "prompt": "Use terminal",
+               "position": {"x": 6, "y": 21, "z": 3}, "radius": 1.8,
+               "dialogue": "terminal_log.json", "speaker": "Terminal",
+               "enabled_if": {"variable": "power_on", "equals": true}, "once": false,
+               "actions": [ {"type": "set_story_variable", "name": "log_read", "value": true} ]} ]
+```
+
+- `dialogue` (a `resources/dialogues` file or an inline tree) is shorthand for a first `start_dialogue {file|tree,
+  speaker}`; `actions` run after it, in order. A fixture with neither is refused.
+- It is offered (prompt shown, usable) only while `enabled` (default true), its `enabled_if` holds (the dialogue-choice
+  condition shape; an unset variable fails closed) and, if `once`, it has not been used.
+- A use emits `fixture_used {fixture, uses}`; a trigger with `"when": {"event": "fixture_used", "fixture": "<id>"}`
+  reacts to one fixture. The `set_fixture_enabled {id, enabled}` action turns one on or off.
+- `enabled` and `uses` are saved with the player profile.
+- API: `GET /api/rpg/fixtures`, `POST /api/rpg/fixtures/use {id}`, `POST /api/rpg/fixtures/set_enabled {id, enabled}`.
+  A refused use returns `success: false` with the reason (disabled / condition / single-use / unknown id).
+- A bad entry (no id, no position, no dialogue or actions, an action without a `type`, a duplicate id) is skipped with
+  a warning naming it.
+
 ## Doors (`"doors"`)
 
 A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and
@@ -1089,6 +1141,7 @@ executes only the subset noted.
 | `show_game_over` | standalone executor | The fail twin of `show_victory` — `ScreenState::GameOver`, `resources/ui/game_over_screen.json` (Main Menu / Quit). |
 | `play_sound` `{event | file, channel?, volume?, position?}` | both hosts (`Core::HostActions`) | Plays a named `resources/sounds/sounds.json` event, or a sound file (`"file": "voices/line_01.wav"`, looked up in the project's `resources/sounds` first, then the engine's; `channel` Master/SFX/Music/Voice/Ambience). Supply `{x,y,z}` for spatial playback or omit `position` for 2D. A missing file emits `trigger_action_failed`. |
 | `spawn_effect` `{effect, position, scale?, duration?}` | both hosts (`Core::HostActions`) | A one-shot voxel particle burst at a world position: `explosion` (spray + hot flash light), `smoke` (slow grey rising cubes), `flash` (a blink of white light), `spark`/`sparks`, and the spell presets `fireball` `magic_missile` `eldritch_blast` `shield` `heal`. `scale` (default 1) multiplies speed, size and light radius, and the particle count by scale^2; `duration` (seconds) sets the particles' lifetime. An unknown effect, bad position or non-positive scale/duration spawns nothing and emits `trigger_action_failed` with the known list. |
+| `set_fixture_enabled` `{id, enabled}` | both hosts | Turns a game.json fixture on or off (an off fixture shows no prompt and cannot be used). An unknown id or a non-boolean `enabled` emits `trigger_action_failed`. |
 | `lock_door` / `unlock_door` `{door, key_item_id?}` | both hosts (`Core::HostActions`) | Locks or unlocks a door by its game.json `id` (the runtime placed-object id also works). `lock_door` may set the key item; without one the door keeps its key. The state is saved with the door, and `door_locked` / `door_unlocked` `{door, placed_object_id, key_item_id}` events fire on a change (also from the `set_door_lock` API/MCP tool, which takes `door_id`), so a later trigger can react. An unknown door emits `trigger_action_failed`. |
 | `open_door` / `close_door` / `toggle_door` `{door}` | both hosts (`Core::HostActions`) | Moves a door by its game.json `id` (also `id` / `door_id`, or the runtime placed-object id); `delay` works as for any action. Opening a locked door, or a toggle that would open it, is refused (unlock first) -- an unknown or locked door emits `trigger_action_failed`, never a silent success. A typical gate: `[{"type":"unlock_door","door":"d1"},{"type":"open_door","door":"d1","delay":0.2}]`. |
 | `start_dialogue` `{npc}` / `{tree | file, speaker?}` | both hosts (`Core::HostActions`) | `{npc}` starts the NPC's attached tree. With an inline `tree` (the dialogue JSON) or a `file` in `resources/dialogues`, it runs WITHOUT a world NPC -- a communicator, radio, narrator or off-screen speaker -- under the `speaker` label; nodes, `audio`, choices, actions and `conversation_started` / node / end events work as for an NPC. A missing file or start node is a reported failure. |

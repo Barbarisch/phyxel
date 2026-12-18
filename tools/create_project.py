@@ -262,8 +262,11 @@ def create_project(
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/LootContainerManager.h"')
     extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
+    extra_includes.append('#include "core/WorldFixtures.h"')
+    extra_includes.append('#include "core/interactions/FixtureInteractionHandler.h"')
     extra_members.append("    Phyxel::Core::Inventory inventory_;  // player inventory (loot; persisted via PlayerProfile)")
     extra_members.append("    Phyxel::Core::LootContainerManager lootContainers_;  // authored persistent world containers")
+    extra_members.append("    Phyxel::Core::WorldFixtures worldFixtures_;  // game.json fixtures (shared with the editor)")
     extra_members.append("    bool lootTakeAllKeyDown_ = false;  // Space in an open container")
     extra_members.append("    bool lootEquipKeyDown_ = false;    // R equips the first carried weapon")
     extra_members.append("    bool endTurnKeyDown_ = false;  // Space = End Turn edge detector (turn-based combat)")
@@ -489,6 +492,7 @@ def create_project(
         "    Phyxel::Core::ObjectiveTracker*     apiObjectiveTracker() override { return &objectiveTracker_; }",
         "    Phyxel::Core::Inventory*            apiInventory() override      { return &inventory_; }",
         "    Phyxel::Core::LootContainerManager* apiLootContainers() override { return &lootContainers_; }",
+        "    Phyxel::Core::WorldFixtures*        apiWorldFixtures() override  { return &worldFixtures_; }",
         "    void apiSaveProfile() override { savePlayerProfile(); }",
         "    Phyxel::UI::DialogueSystem*         apiDialogueSystem() override { return dialogueSystem_.get(); }",
         "    Phyxel::Core::InteractionManager*   apiInteractionManager() override { return interactionManager_.get(); }",
@@ -1406,6 +1410,22 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }}
             }});
             interactionHandlers_.registerHandler("loot_container", std::move(lootHandler));
+            // game.json "fixtures": a use runs its actions through the trigger vocabulary (editor parity).
+            interactionHandlers_.registerHandler("fixture",
+                std::make_unique<Phyxel::Core::FixtureInteractionHandler>(&worldFixtures_));
+            worldFixtures_.setActionRunner([this](const nlohmann::json& a, const std::string& src) {{
+                triggers_.executeHostAction(a, src);
+            }});
+            worldFixtures_.setEventSink([this](const std::string& event, const nlohmann::json& data) {{
+                triggers_.onEvent(event, data);
+            }});
+            worldFixtures_.setVariableResolver(
+                [this](const std::string& name) -> std::optional<nlohmann::json> {{
+                    if (!storyEngine_) return std::nullopt;
+                    const auto* var = storyEngine_->getWorldState().getVariable(name);
+                    if (!var) return std::nullopt;
+                    return std::visit([](const auto& v) {{ return nlohmann::json(v); }}, var->value);
+                }});
             lootContainers_.setEventSink([this](const std::string& event,
                                                  const nlohmann::json& data) {{
                 triggers_.onEvent(event, data);
@@ -2180,6 +2200,15 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // authored + tested in the editor must not change behavior when packaged.
             triggers_.setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {{
                 const std::string type = a.value("type", "");
+                if (type == "set_fixture_enabled") {{
+                    // {{"type":"set_fixture_enabled","id":"bridge_terminal","enabled":true}} (editor parity)
+                    const std::string fid = a.value("id", std::string());
+                    if (!a.contains("enabled") || !a["enabled"].is_boolean())
+                        triggers_.reportActionFailure(type, tid, "set_fixture_enabled needs a boolean 'enabled'");
+                    else if (!worldFixtures_.setEnabled(fid, a["enabled"].get<bool>()))
+                        triggers_.reportActionFailure(type, tid, "no fixture '" + fid + "'");
+                    return;
+                }}
                 if (type == "transition_scene") {{
                     auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
                     const std::string target = a.value("target", a.value("scene_id", ""));
@@ -2805,6 +2834,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // use their stack sizes (shared with the editor).
                 Phyxel::Core::ItemRegistry::instance().applyProjectItems(
                     gameDef.value("items", nlohmann::json()));
+                worldFixtures_.load(gameDef.value("fixtures", nlohmann::json()), *placedObjects_);
                 if (gameDef.contains("containers") && gameDef["containers"].is_array()) {{
                     const int loaded = lootContainers_.loadDefinitions(
                         gameDef["containers"], *placedObjects_);
@@ -6047,6 +6077,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             playerProfile_.inventoryData = inventory_.toJson();
             playerProfile_.containerData = lootContainers_.toJson();
+            playerProfile_.fixtureData = worldFixtures_.stateJson();
             playerProfile_.equippedMainHand = playerWeaponId_;
             playerProfile_.currencyData = {{{{"cp", wallet_.copper}}, {{"sp", wallet_.silver}}, {{"ep", wallet_.electrum}}, {{"gp", wallet_.gold}}, {{"pp", wallet_.platinum}}}};
             if (playerProfile_.saveToDb(ws->getDb())) {{
@@ -6074,6 +6105,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 inventory_.fromJson(playerProfile_.inventoryData);
             if (!playerProfile_.containerData.is_null() && !playerProfile_.containerData.empty())
                 lootContainers_.fromJson(playerProfile_.containerData);
+            worldFixtures_.applyState(playerProfile_.fixtureData);
             if (!playerProfile_.equippedMainHand.empty() &&
                 inventory_.hasItem(playerProfile_.equippedMainHand))
                 playerWeaponId_ = playerProfile_.equippedMainHand;

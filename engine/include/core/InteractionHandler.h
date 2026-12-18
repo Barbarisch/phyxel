@@ -65,6 +65,10 @@ public:
         return getDefaultPrompt();
     }
 
+    /// Can the player use this exact target now? An unavailable target is not offered (no prompt,
+    /// not selectable). Default: always.
+    virtual bool isAvailable(const InteractionContext&) const { return true; }
+
     /// Execute the interaction. Called when the player presses E and this handler wins priority.
     virtual void execute(const InteractionContext& ctx) = 0;
 };

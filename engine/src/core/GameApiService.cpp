@@ -42,6 +42,7 @@
 #include <array>
 #include "core/Inventory.h"
 #include "core/LootContainerManager.h"
+#include "core/WorldFixtures.h"
 #include "core/SceneManager.h"
 #include "core/SceneDefinition.h"
 #include "graphics/RenderCoordinator.h"
@@ -554,6 +555,14 @@ void GameApiService::registerCommands() {
              {"locked", interactionManager->isTargetLocked()},
              {"position", {position.x, position.y, position.z}}};
     });
+    // game.json "fixtures": the same actions as the editor's /api/rpg/fixtures[/use|/set_enabled].
+    for (const char* act : {"fixtures", "fixtures/use", "fixtures/set_enabled"}) {
+        const std::string action = act;
+        reg.on(action, [this, action](const APICommand& cmd, json& r) {
+            if (!worldFixtures) { r = {{"error", "fixtures not available"}}; return; }
+            r = worldFixtures->api(action, cmd.params);
+        });
+    }
     reg.on("loot_containers", [this](const APICommand&, json& r) {
         if (!lootContainers) { r = {{"error", "loot containers not available"}}; return; }
         json containers = json::array();

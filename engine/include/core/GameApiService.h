@@ -38,6 +38,7 @@ class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Inventory;
 class LootContainerManager;
+class WorldFixtures;
 class ObjectiveTracker;
 class DoorManager;
 class KinematicVoxelManager;
@@ -129,6 +130,7 @@ public:
     CharacterSheet*       playerSheet = nullptr;   // progression: /api/rpg/sheet command
     Inventory*            inventory = nullptr;     // loot: /api/rpg/inventory command
     LootContainerManager* lootContainers = nullptr; // authored persistent containers
+    WorldFixtures* worldFixtures = nullptr;         // game.json "fixtures" (WorldFixtures::api)
     std::function<void()> saveProfileProvider;      // explicit persistence proof hook
     ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
     DoorManager*          doorManager = nullptr;      // authored door observability/control
