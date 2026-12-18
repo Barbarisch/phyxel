@@ -705,6 +705,12 @@ half-angles, `enabled: true`. Validation refuses a missing/duplicate id, a missi
 cone (0 < inner ≤ outer < 90) and `"castShadows": false` (there is no per-light shadow opt-out yet).
 Top-level definitions only: per-scene lights in a multi-scene game are not loaded yet.
 
+**How many lights.** There is no cap on how many lights a level holds - author every lamp of every room. Each
+frame the renderer draws the 32 point lights (and 32 spots) most relevant to the camera, keeping lights it already
+drew unless a clearly better one comes into range, so rooms light up as you walk into them and nothing flickers at
+the boundary. `list_lights` marks each light `uploaded` (drawn this frame) and reports `upload_budget_point`. A room
+with more than 32 lights within view loses the least relevant ones.
+
 ## Project materials (`resources/materials.json`)
 
 A project's `resources/materials.json` (same format as the engine's) is merged over the engine's at load: new names are

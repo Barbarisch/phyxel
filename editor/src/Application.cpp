@@ -1923,11 +1923,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     {"area_half_extent", {{"x", pl.areaHalfExtent.x}, {"y", pl.areaHalfExtent.y},
                                            {"z", pl.areaHalfExtent.z}}},
                     {"lobe_count", pl.lobeCount},
-                    {"enabled", pl.enabled}
+                    {"enabled", pl.enabled},
+                    {"uploaded", lm.pointUploaded(pl.id)}   // drawn this frame (the viewer's most relevant lights)
                 });
             }
             result["point_lights"] = pointArr;
             result["point_light_count"] = lm.getPointLightCount();
+            // Storage is unbounded; each frame uploads the MAX_POINT_LIGHTS most relevant to the viewer
+            // (feedback 2026-12-18 EndarSpire2: the tool text still said "max 32 point lights").
+            result["upload_budget_point"] = Graphics::MAX_POINT_LIGHTS;
 
             nlohmann::json spotArr = nlohmann::json::array();
             for (const auto& sl : lm.getSpotLights()) {
@@ -1941,7 +1945,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     {"radius", sl.radius},
                     {"inner_cone", sl.innerCone},
                     {"outer_cone", sl.outerCone},
-                    {"enabled", sl.enabled}
+                    {"enabled", sl.enabled},
+                    {"uploaded", lm.spotUploaded(sl.id)}
                 });
             }
             result["spot_lights"] = spotArr;

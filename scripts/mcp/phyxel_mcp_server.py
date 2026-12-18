@@ -3707,13 +3707,17 @@ def _all_tools() -> list[Tool]:
             name="list_lights",
             description=(
                 "List all lights in the scene (point lights, spot lights) and the ambient light strength. "
-                "Returns light IDs, positions, colors, intensities, radii, and enabled state."
+                "Returns light IDs, positions, colors, intensities, radii, enabled state, and uploaded (drawn this "
+                "frame: the 32 point lights most relevant to the camera; storage is unbounded)."
             ),
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
             name="add_point_light",
-            description="Add a point light to the scene. Returns the light ID. Max 32 point lights.",
+            description=("Add a point light to the scene. Returns the light ID. There is no cap on how many lights a scene "
+                         "holds: each frame the renderer draws the 32 most relevant to the camera (with hysteresis), so a "
+                         "many-room interior keeps every light. list_lights shows which are drawn (uploaded). For persistent "
+                         "lights author them in game.json \"lights\"."),
             inputSchema={
                 "type": "object",
                 "properties": {
