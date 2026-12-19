@@ -73,6 +73,8 @@ public:
     // Behavior management
     void setBehavior(std::unique_ptr<NPCBehavior> behavior);
     NPCBehavior* getBehavior() const { return m_behavior.get(); }
+    /// Hand the behaviour back (leaving none) - a finite move order keeps it to restore later.
+    std::unique_ptr<NPCBehavior> takeBehavior() { return std::move(m_behavior); }
 
     /// Suspend the behavior while a turn-based encounter owns this body — the
     /// CharacterTurnBody drives it through the same velocity/control inputs the

@@ -34,6 +34,7 @@ class RealTimePlayerCombat;
 class PartyCommandController;
 class CinematicTimeline;
 class PathMotion;
+class NpcMoveOrders;
 class SubtitleQueue;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
@@ -217,6 +218,7 @@ protected:
     virtual PartyCommandController* apiPartyCommands() { return nullptr; }
     virtual CinematicTimeline*      apiCinematicTimeline() { return nullptr; }
     virtual PathMotion*             apiPathMotion() { return nullptr; }
+    virtual NpcMoveOrders*          apiNpcMoves() { return nullptr; }
     virtual SubtitleQueue*          apiSubtitles() { return nullptr; }
     virtual ClickToMove*          apiClickToMove()    { return nullptr; }  // walk_to (G-75)
     /// The host's left click at viewport pixels (pointer_click). Default: not available.

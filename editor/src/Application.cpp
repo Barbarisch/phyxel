@@ -919,6 +919,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "walk_npc_to" || type == "stop_npc_walk") {
+            // Finite NPC move orders (core/NpcMoveOrders.h), shared with the standalone shell.
+            std::string err;
+            const std::string key = a.value("id", a.value("npc", std::string()));
+            const bool ok = type == "walk_npc_to"
+                ? m_npcMoves.start(a, npcManager.get(), entityRegistry.get(), &err)
+                : (m_npcMoves.stop(key, npcManager.get()) ? true
+                                                         : (err = "stop_npc_walk: no move order '" + key + "'", false));
+            if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "move_along_path" || type == "stop_path") {
             // Timed routes (core/PathMotion.h), shared with the standalone shell.
             std::string err;
@@ -5261,6 +5273,7 @@ void Application::update(float deltaTime) {
         }
 
         m_paths.tick(deltaTime);   // timed routes move their targets before triggers read positions
+        m_npcMoves.tick(deltaTime, npcManager.get());   // walk_npc_to arrivals / failures (after the NPCs moved)
         m_subtitles.tick(deltaTime);
 
         // Advance triggers (timers, region checks) and execute any fired actions
@@ -7567,6 +7580,15 @@ void Application::wirePathMotion() {
     m_paths.setRunActions([this](const nlohmann::json& actions, const std::string& source) {
         if (!triggerSystem) return;
         for (const auto& a : actions) triggerSystem->executeHostAction(a, source);
+    });
+    m_npcMoves.setRunActions([this](const nlohmann::json& actions, const std::string& source) {
+        if (!triggerSystem) return;
+        for (const auto& a : actions) triggerSystem->executeHostAction(a, source);
+    });
+    m_npcMoves.setEmit([this](const std::string& type, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(type, data);
+        if (triggerSystem) triggerSystem->onEvent(type, data);
+        if (type == "npc_move_failed") LOG_WARN("NpcMoveOrders", "{}", data.dump());
     });
     m_subtitles.setEmit([this](const std::string& type, const nlohmann::json& data) {
         if (gameEventLog) gameEventLog->emit(type, data);
@@ -16939,6 +16961,7 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     // A (re)loaded game starts with no authored camera beat and its world overlays shown.
     releaseAuthoredCamera();
     m_paths.clear();   // a (re)loaded game starts with no route running
+    m_npcMoves.clear();
     m_subtitles.reset();
     m_worldOverlaysVisible = true;
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
@@ -17123,6 +17146,10 @@ void Application::registerDoorCommands() {
 
     reg.on("subtitle_state", [this](const Core::APICommand&, nlohmann::json& r) {   // core/Subtitles.h
         r = m_subtitles.status();
+        r["success"] = true;
+    });
+    reg.on("npc_moves", [this](const Core::APICommand&, nlohmann::json& r) {   // core/NpcMoveOrders.h
+        r = m_npcMoves.status(npcManager.get());
         r["success"] = true;
     });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h

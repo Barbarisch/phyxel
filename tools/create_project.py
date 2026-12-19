@@ -215,6 +215,7 @@ def create_project(
     extra_includes.append('#include "core/PartyCommandController.h"')
     extra_includes.append('#include "core/CinematicTimeline.h"')
     extra_includes.append('#include "core/PathMotion.h"')
+    extra_includes.append('#include "core/NpcMoveOrders.h"')
     extra_includes.append('#include "core/Subtitles.h"')
     extra_includes.append('#include "ui/SubtitleHud.h"')
     extra_includes.append('#include "core/Props.h"')
@@ -231,6 +232,7 @@ def create_project(
     extra_members.append("    Phyxel::Core::PartyCommandController partyCommands_;  // KES-F01 selection + per-member typed queues")
     extra_members.append("    Phyxel::Core::CinematicTimeline cinematicTimeline_;  // KES-F02 data-driven waits + cancellable ownership")
     extra_members.append("    Phyxel::Core::PathMotion pathMotion_;  // move_along_path: timed camera / prop / actor routes (shared with the editor)")
+    extra_members.append("    Phyxel::Core::NpcMoveOrders npcMoves_;  // walk_npc_to: finite NPC move orders (shared with the editor)")
     extra_members.append("    Phyxel::Core::SubtitleQueue subtitles_;  // show_subtitle: timed non-interactive captions (shared with the editor)")
     extra_members.append("    Phyxel::Core::SemanticAnimationResolver semanticAnimations_;  // rig-independent authored pose names")
     extra_members.append("    std::unordered_map<std::string, Phyxel::Core::SemanticAnimationResolver::PoseHandle> semanticPoseHandles_;")
@@ -486,6 +488,7 @@ def create_project(
         "    Phyxel::Core::PartyCommandController* apiPartyCommands() override { return &partyCommands_; }",
         "    Phyxel::Core::CinematicTimeline* apiCinematicTimeline() override { return &cinematicTimeline_; }",
         "    Phyxel::Core::PathMotion*        apiPathMotion() override        { return &pathMotion_; }",
+        "    Phyxel::Core::NpcMoveOrders*     apiNpcMoves() override          { return &npcMoves_; }",
         "    Phyxel::Core::SubtitleQueue*     apiSubtitles() override         { return &subtitles_; }",
         "    Phyxel::Core::ClickToMove*          apiClickToMove() override    { return &clickToMove_; }",
         "    Phyxel::Core::CharacterSheet*       apiPlayerSheet() override    { return &playerSheet_; }",
@@ -2619,6 +2622,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     std::string err;
                     if (type == "clear_subtitle") subtitles_.clear();
                     else if (!subtitles_.show(a, &err)) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
+                }} else if (type == "walk_npc_to" || type == "stop_npc_walk") {{
+                    // Finite NPC move orders (core/NpcMoveOrders.h), shared with the editor.
+                    std::string err;
+                    const std::string key = a.value("id", a.value("npc", std::string()));
+                    const bool ok = type == "walk_npc_to"
+                        ? npcMoves_.start(a, npcManager_.get(), entityRegistry_.get(), &err)
+                        : (npcMoves_.stop(key, npcManager_.get()) ? true : (err = "stop_npc_walk: no move order '" + key + "'", false));
+                    if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "move_along_path" || type == "stop_path") {{
                     // Timed routes (core/PathMotion.h), shared with the editor.
                     std::string err;
@@ -2656,6 +2667,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }});
             pathMotion_.setRunActions([this](const nlohmann::json& actions, const std::string& source) {{
                 for (const auto& action : actions) triggers_.executeHostAction(action, source);
+            }});
+            npcMoves_.setRunActions([this](const nlohmann::json& actions, const std::string& source) {{
+                for (const auto& action : actions) triggers_.executeHostAction(action, source);
+            }});
+            npcMoves_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
+                triggers_.onEvent(type, data);
+                if (type == "npc_move_failed") LOG_WARN("{class_name}", "{{}}", data.dump());
             }});
             subtitles_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
                 triggers_.onEvent(type, data);
@@ -4776,6 +4794,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (npcManager_) npcManager_->update(dt);
             cinematicTimeline_.tick(dt);
             pathMotion_.tick(dt);
+            npcMoves_.tick(dt, npcManager_.get());
             subtitles_.tick(dt);
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within

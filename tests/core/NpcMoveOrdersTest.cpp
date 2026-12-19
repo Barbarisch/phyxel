@@ -1,0 +1,176 @@
+// NpcMoveOrders (trigger action walk_npc_to, feedback 2026-12-18 EndarSpire2): a finite move order walks an existing
+// NPC to a point or a live entity on the normal nav stack, reports arrival / failure, and runs follow-up actions.
+// Headless: real NPCManager + humanoid rig on a flat 32 x 32 floor.
+#include <gtest/gtest.h>
+
+#include "CubeWorldReads.h"
+#include "core/ChunkManager.h"
+#include "core/EntityRegistry.h"
+#include "core/NPCManager.h"
+#include "core/NpcMoveOrders.h"
+#include "physics/PhysicsWorld.h"
+#include "scene/NPCEntity.h"
+
+#include <chrono>
+#include <thread>
+#include <vector>
+
+using namespace Phyxel;
+using namespace Phyxel::Core;
+using nlohmann::json;
+
+namespace {
+struct Rig {
+    Phyxel::Testing::CubeWorldReads terrain;
+    ChunkManager cm;
+    Phyxel::Physics::PhysicsWorld physics;
+    EntityRegistry registry;
+    NPCManager npcs;
+    NpcMoveOrders orders;
+    std::vector<std::pair<std::string, json>> events;
+    std::vector<std::pair<json, std::string>> ran;
+
+    Rig() {
+        cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        for (int x = 0; x < 32; ++x)
+            for (int z = 0; z < 32; ++z) terrain.addCube(glm::ivec3(x, 15, z));
+        terrain.install(cm);
+        physics.initialize();
+        npcs.setChunkManager(&cm);
+        npcs.setPhysicsWorld(&physics);
+        npcs.setEntityRegistry(&registry);
+        orders.setEmit([this](const std::string& t, const json& d) { events.push_back({t, d}); });
+        orders.setRunActions([this](const json& a, const std::string& s) { ran.push_back({a, s}); });
+    }
+    Scene::NPCEntity* spawn(const std::string& name, glm::vec3 at) {
+        return npcs.spawnNPC(name, "resources/animated_characters/humanoid.anim", at, NPCBehaviorType::Idle);
+    }
+    void run(float seconds) {
+        for (float t = 0; t < seconds; t += 1.0f / 30.0f) {
+            npcs.update(1.0f / 30.0f);
+            orders.tick(1.0f / 30.0f, &npcs);
+        }
+    }
+    // Path searches run on a worker thread: under load the route can arrive after many simulated frames, so an
+    // arrival test waits for the event (sim frames with a short sleep), capped by wall time, not a fixed frame count.
+    bool runUntil(const std::string& event, int n, double wallSeconds = 30.0) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (count(event) < n) {
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > wallSeconds) return false;
+            run(1.0f / 30.0f);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
+    }
+    int count(const std::string& type) const {
+        int n = 0;
+        for (const auto& e : events) n += e.first == type;
+        return n;
+    }
+};
+float distXZ(glm::vec3 a, glm::vec3 b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
+}  // namespace
+
+TEST(NpcMoveOrders, WalksToAPointThenReportsAndRunsOnArriveOnce) {
+    Rig r;
+    auto* trask = r.spawn("Trask", {4.5f, 16.0f, 4.5f});
+    ASSERT_NE(trask, nullptr);
+    r.npcs.buildNavGrid();
+    std::string err;
+    ASSERT_TRUE(r.orders.start({{"npc", "Trask"}, {"to", {{"x", 14.5}, {"y", 16}, {"z", 4.5}}}, {"speed", "run"},
+                                {"id", "beat1"}, {"timeout", 600}, {"on_arrive", {{{"type", "play_npc_animation"}, {"npc", "Trask"}}}}},
+                               &r.npcs, &r.registry, &err)) << err;
+    EXPECT_EQ(r.count("npc_move_started"), 1);
+    ASSERT_TRUE(r.runUntil("npc_arrived", 1)) << "events: " << r.events.size();
+    EXPECT_EQ(r.count("npc_arrived"), 1);
+    EXPECT_EQ(r.count("npc_move_failed"), 0);
+    EXPECT_LE(distXZ(trask->getPosition(), {14.5f, 16.0f, 4.5f}), 0.65f);
+    ASSERT_EQ(r.ran.size(), 1u);   // on_arrive ran once, tagged with the order id
+    EXPECT_EQ(r.ran[0].second, "walk_npc_to:beat1");
+    EXPECT_EQ(r.orders.size(), 0u);
+    // "hold" (default): it stays put afterwards
+    const glm::vec3 at = trask->getPosition();
+    r.run(2.0f);
+    EXPECT_LT(distXZ(trask->getPosition(), at), 0.05f);
+}
+
+TEST(NpcMoveOrders, WalksToALiveEntityAndRestoresItsBehaviour) {
+    Rig r;
+    auto* a = r.spawn("Carth", {4.5f, 16.0f, 4.5f});
+    auto* b = r.spawn("Bastila", {4.5f, 16.0f, 16.5f});
+    ASSERT_TRUE(a && b);
+    r.npcs.buildNavGrid();
+    const std::string before = a->getBehavior()->getBehaviorName();
+    std::string err;
+    ASSERT_TRUE(r.orders.start({{"npc", "Carth"}, {"entity", "Bastila"}, {"radius", 1.5}, {"after", "restore"}, {"timeout", 600}},
+                               &r.npcs, &r.registry, &err)) << err;   // a bare NPC name resolves to npc_Bastila
+    EXPECT_EQ(a->getBehavior()->getBehaviorName(), "GoTo");
+    ASSERT_TRUE(r.runUntil("npc_arrived", 1));
+    EXPECT_LE(distXZ(a->getPosition(), b->getPosition()), 1.55f);
+    EXPECT_EQ(a->getBehavior()->getBehaviorName(), before);   // its own behaviour is back
+}
+
+TEST(NpcMoveOrders, RefusalsChangeNothing) {
+    Rig r;
+    auto* a = r.spawn("Carth", {4.5f, 16.0f, 4.5f});
+    ASSERT_NE(a, nullptr);
+    const auto* beh = a->getBehavior();
+    std::string err;
+    auto refuse = [&](json j, const std::string& want) {
+        err.clear();
+        EXPECT_FALSE(r.orders.start(j, &r.npcs, &r.registry, &err));
+        EXPECT_NE(err.find(want), std::string::npos) << err;
+        EXPECT_EQ(a->getBehavior(), beh);
+    };
+    const json to = {{"x", 9}, {"y", 16}, {"z", 9}};
+    refuse({{"npc", "Nobody"}, {"to", to}}, "no NPC 'Nobody'");
+    refuse({{"npc", "Carth"}}, "exactly one of");
+    refuse({{"npc", "Carth"}, {"to", to}, {"entity", "player"}}, "exactly one of");
+    refuse({{"npc", "Carth"}, {"entity", "ghost"}}, "no entity 'ghost'");
+    refuse({{"npc", "Carth"}, {"entity", "npc_Carth"}}, "cannot walk to itself");
+    refuse({{"npc", "Carth"}, {"to", to}, {"speed", "sprint"}}, "\"speed\"");
+    refuse({{"npc", "Carth"}, {"to", to}, {"radius", 0}}, "\"radius\"");
+    refuse({{"npc", "Carth"}, {"to", to}, {"timeout", -1}}, "\"timeout\"");
+    refuse({{"npc", "Carth"}, {"to", to}, {"after", "wander"}}, "\"after\"");
+    refuse({{"npc", "Carth"}, {"to", {{"x", 1}}}}, "{x, y, z}");
+    EXPECT_TRUE(r.events.empty());
+}
+
+TEST(NpcMoveOrders, TimeoutFailsRunsOnFailAndStopsTheWalk) {
+    Rig r;
+    auto* a = r.spawn("Carth", {4.5f, 16.0f, 4.5f});
+    r.npcs.buildNavGrid();
+    std::string err;
+    ASSERT_TRUE(r.orders.start({{"npc", "Carth"}, {"to", {{"x", 28.5}, {"y", 16}, {"z", 28.5}}}, {"timeout", 0.5},
+                                {"on_fail", {{{"type", "show_subtitle"}, {"text", "lost"}}}}},
+                               &r.npcs, &r.registry, &err)) << err;
+    r.run(1.0f);
+    ASSERT_EQ(r.count("npc_move_failed"), 1);
+    const auto& f = *std::find_if(r.events.begin(), r.events.end(),
+                                  [](const auto& e) { return e.first == "npc_move_failed"; });
+    EXPECT_NE(f.second.value("reason", std::string()).find("timed out"), std::string::npos) << f.second.dump();
+    ASSERT_EQ(r.ran.size(), 1u);
+    const glm::vec3 at = a->getPosition();
+    r.run(1.0f);
+    EXPECT_LT(distXZ(a->getPosition(), at), 0.1f);   // it stopped
+}
+
+TEST(NpcMoveOrders, ANewOrderReplacesTheOldAndStopCancels) {
+    Rig r;
+    auto* a = r.spawn("Carth", {4.5f, 16.0f, 4.5f});
+    r.npcs.buildNavGrid();
+    std::string err;
+    ASSERT_TRUE(r.orders.start({{"npc", "Carth"}, {"id", "first"}, {"to", {{"x", 20.5}, {"y", 16}, {"z", 4.5}}},
+                                {"after", "restore"}},
+                               &r.npcs, &r.registry, &err));
+    ASSERT_TRUE(r.orders.start({{"npc", "Carth"}, {"id", "second"}, {"to", {{"x", 4.5}, {"y", 16}, {"z", 20.5}}},
+                                {"after", "restore"}},
+                               &r.npcs, &r.registry, &err));
+    EXPECT_EQ(r.count("npc_move_cancelled"), 1);
+    EXPECT_EQ(r.orders.size(), 1u);
+    EXPECT_EQ(r.orders.status(&r.npcs)["orders"][0].value("id", std::string()), "second");
+    ASSERT_TRUE(r.orders.stop("second", &r.npcs));
+    EXPECT_EQ(r.count("npc_move_cancelled"), 2);
+    EXPECT_EQ(a->getBehavior()->getBehaviorName(), "Idle");   // the ORIGINAL behaviour, kept across the replacement
+    EXPECT_FALSE(r.orders.stop("second", &r.npcs));
+}

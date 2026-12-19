@@ -30,6 +30,7 @@
 #include "core/HealthComponent.h"
 #include "core/CombatSystem.h"
 #include "core/CinematicTimeline.h"
+#include "core/NpcMoveOrders.h"
 #include "core/PathMotion.h"
 #include "core/Subtitles.h"
 #include "core/Props.h"
@@ -223,6 +224,10 @@ void GameApiService::registerCommands() {
     reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
     reg.on("subtitle_state", [this](const APICommand&, json& r) {   // core/Subtitles.h (as the editor)
         r = subtitles ? subtitles->status() : json{{"active", false}};
+        r["success"] = true;
+    });
+    reg.on("npc_moves", [this](const APICommand&, json& r) {   // core/NpcMoveOrders.h (as the editor)
+        r = npcMoves ? npcMoves->status(npcManager) : json{{"orders", json::array()}, {"count", 0}};
         r["success"] = true;
     });
     reg.on("list_paths", [this](const APICommand&, json& r) {   // core/PathMotion.h + core/Props.h (as the editor)

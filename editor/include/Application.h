@@ -97,6 +97,7 @@
 #include "core/NpcHeldItems.h"
 #include "core/RangedWeaponSystem.h"
 #include "core/PathMotion.h"
+#include "core/NpcMoveOrders.h"
 #include "core/Subtitles.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
@@ -547,6 +548,7 @@ private:
     Core::Party             m_rpgParty;
     Core::CombatDirector    m_combatDirector;
     Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
+    Core::NpcMoveOrders     m_npcMoves;         // walk_npc_to (core/NpcMoveOrders.h): finite NPC move orders
     Core::SubtitleQueue     m_subtitles;        // show_subtitle (core/Subtitles.h): timed non-interactive captions
     void wirePathMotion();   // single source of truth: mode + initiative + lifecycle
     Core::CombatAISystem    m_combatAI;

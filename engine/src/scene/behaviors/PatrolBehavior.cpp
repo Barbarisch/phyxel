@@ -35,6 +35,61 @@ void PatrolBehavior::setFollowMode(const std::string& targetId, float followDist
     m_waypoints.clear();    // seeded from the live target each frame
 }
 
+void PatrolBehavior::setGoToMode(const glm::vec3& point, const std::string& targetEntityId, float radius) {
+    m_goTo = true;
+    m_follow = false;
+    m_wander = false;
+    m_goToEntity = targetEntityId;
+    m_goToRadius = std::max(ARRIVAL_THRESHOLD, radius);   // the path itself ends within ARRIVAL_THRESHOLD
+    m_goToState = GoToState::Moving;
+    m_goToFailure.clear();
+    m_waitTime = 0.0f;
+    m_waiting = false;
+    m_waypoints = {point};
+    m_currentWaypoint = 0;
+    m_lastFollowGoal = point;
+    invalidatePath();
+}
+
+bool PatrolBehavior::updateGoTo(NPCContext& ctx, const glm::vec3& pos) {
+    if (m_goToState != GoToState::Moving) {
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return true;
+    }
+    if (!m_goToEntity.empty()) {
+        Entity* target = ctx.entityRegistry ? ctx.entityRegistry->getEntity(m_goToEntity) : nullptr;
+        if (!target) {
+            m_goToState = GoToState::Failed;
+            m_goToFailure = "target entity '" + m_goToEntity + "' is gone";
+            ctx.self->setMoveVelocity(glm::vec3(0.0f));
+            return true;
+        }
+        const glm::vec3 goal = target->getPosition();
+        if (glm::length(glm::vec2(goal.x - m_lastFollowGoal.x, goal.z - m_lastFollowGoal.z)) > 1.0f) {
+            m_waypoints = {goal};   // it moved: repath (not every frame - A* is not free)
+            m_lastFollowGoal = goal;
+            invalidatePath();
+        } else {
+            m_waypoints = {goal};
+        }
+    }
+    const glm::vec3 goal = m_waypoints.front();
+    if (glm::length(glm::vec2(goal.x - pos.x, goal.z - pos.z)) <= m_goToRadius) {
+        m_goToState = GoToState::Arrived;
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        invalidatePath();
+        return true;
+    }
+    if (m_consecutiveFailedPaths >= kGoToMaxFailedPaths) {
+        m_goToState = GoToState::Failed;
+        m_goToFailure = "no route to the goal (" + std::to_string(m_consecutiveFailedPaths) + " path searches failed)";
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return true;
+    }
+    m_waiting = false;   // a go-to never lingers at an intermediate stop
+    return false;
+}
+
 bool PatrolBehavior::updateFollowTarget(NPCContext& ctx, const glm::vec3& pos) {
     // Registry lookup (NOT ctx.getEntityPosition — that helper returns origin
     // for a missing entity, which would send the follower sprinting to 0,0,0).
@@ -110,6 +165,7 @@ bool PatrolBehavior::updateFollowTarget(NPCContext& ctx, const glm::vec3& pos) {
 void PatrolBehavior::update(float dt, NPCContext& ctx) {
     if (!ctx.self) return;
     if (m_follow && updateFollowTarget(ctx, ctx.self->getPosition())) return;
+    if (m_goTo && updateGoTo(ctx, ctx.self->getPosition())) return;
     if (m_waypoints.empty()) return;
 
     // The NavGraph (when the host built one) is the router; remember it for wander picks.
