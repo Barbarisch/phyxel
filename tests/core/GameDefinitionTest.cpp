@@ -745,3 +745,37 @@ TEST(GameDefinitionNpcBehavior, CombatWithARangedWeaponBecomesRangedAndAggressiv
     EXPECT_FALSE(GameDefinitionLoader::parseNpcBehavior("berserk", nlohmann::json::object(), &t));
     EXPECT_EQ(t, NPCBehaviorType::Idle);
 }
+
+// Feedback 2026-12-18 (EndarSpire2): deaths respawned at the engine default (45,55,45), outside the level, and
+// game.json player.spawnPoint was ignored. The loader now reports the respawn point: the authored spawnPoint, else
+// the player's start; a malformed spawnPoint is refused at validation.
+TEST(GameDefinitionTest, PlayerSpawnPointIsAuthoredOrThePlayersStart) {
+    Phyxel::Core::EntityRegistry registry;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    Phyxel::Core::GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string&) -> Phyxel::Scene::Entity* {
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    nlohmann::json def = {{"name", "Spawn"},
+                          {"player", {{"type", "stub"}, {"position", {{"x", 1.0}, {"y", 2.0}, {"z", 3.0}}}}}};
+    auto start = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(start.playerSpawnPointSet);
+    EXPECT_FALSE(start.playerSpawnPointAuthored);
+    EXPECT_EQ(start.playerSpawnPoint, glm::vec3(1.0f, 2.0f, 3.0f));
+
+    def["player"]["spawnPoint"] = {{"x", 15.4248}, {"y", 30.75}, {"z", 20.1215}};
+    auto authored = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(authored.playerSpawnPointSet);
+    EXPECT_TRUE(authored.playerSpawnPointAuthored);
+    EXPECT_NEAR(authored.playerSpawnPoint.x, 15.4248f, 1e-4f);
+    EXPECT_NEAR(authored.playerSpawnPoint.y, 30.75f, 1e-4f);
+    EXPECT_TRUE(authored.toJson().contains("spawn_point"));
+
+    def["player"]["spawnPoint"] = {{"x", 1.0}, {"y", "up"}};
+    auto bad = Phyxel::Core::GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(bad.first);
+    EXPECT_NE(bad.second.find("player.spawnPoint"), std::string::npos) << bad.second;
+}

@@ -370,6 +370,28 @@ bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* erro
     return true;
 }
 
+bool parseSpawnPoint(const nlohmann::json& a, glm::vec3& out, std::string* error) {
+    const nlohmann::json& p = a.contains("position") ? a["position"] : a;
+    if (!p.is_object() || !p.contains("x") || !p.contains("y") || !p.contains("z") || !p["x"].is_number() ||
+        !p["y"].is_number() || !p["z"].is_number()) {
+        if (error) *error = "needs a position: {x, y, z} or \"position\": {x, y, z} in metres";
+        return false;
+    }
+    out = glm::vec3(p["x"].get<float>(), p["y"].get<float>(), p["z"].get<float>());
+    return true;
+}
+
+bool revivePlayerAt(Scene::AnimatedVoxelCharacter* player, const glm::vec3& at, std::string* error) {
+    if (!player) {
+        if (error) *error = "respawn_player: the game has no player";
+        return false;
+    }
+    if (auto* hc = player->getHealthComponent()) hc->revive(1.0f);
+    player->reviveToIdle();
+    player->setPosition(at);
+    return true;
+}
+
 bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error) {
     glm::vec3 pos;
     if (!readPosition(action, "position", &pos)) return fail(error, "set_player_position: 'position' needs numeric x, y, z");

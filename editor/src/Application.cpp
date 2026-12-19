@@ -919,6 +919,27 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "set_spawn_point" || type == "respawn_player") {
+            // Where a dead player comes back (feedback 2026-12-18); respawn_player brings them back now, optionally
+            // at a new point. Shared parsing with the standalone shell (Core::HostActions::parseSpawnPoint).
+            std::string err;
+            glm::vec3 p(0.0f);
+            const bool hasPoint = a.contains("position") || a.contains("x");
+            bool ok = true;
+            if (type == "set_spawn_point" || hasPoint) ok = Core::HostActions::parseSpawnPoint(a, p, &err);
+            if (ok && (type == "set_spawn_point" || hasPoint)) {
+                respawnSystem.setSpawnPoint(p);
+                playerProfile.spawnPoint = p;
+            }
+            if (ok && type == "respawn_player") {
+                if (!animatedCharacter) ok = false, err = "respawn_player: the game has no player";
+                else respawnSystem.respawn();
+            }
+            if (!ok) {
+                err = err.rfind(type, 0) == 0 ? err : type + ": " + err;
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "walk_npc_to" || type == "stop_npc_walk") {
             // Finite NPC move orders (core/NpcMoveOrders.h), shared with the standalone shell.
             std::string err;
@@ -7948,6 +7969,10 @@ void Application::autoLoadGameDefinition() {
         };
 
         auto result = Core::GameDefinitionLoader::load(gameDef, subsystems);
+        if (result.playerSpawnPointSet) {   // game.json player.spawnPoint, else the player's start
+            respawnSystem.setSpawnPoint(result.playerSpawnPoint);
+            playerProfile.spawnPoint = result.playerSpawnPoint;
+        }
         loadContainers(gameDef);   // game.json "containers" (replaces any previous)
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
@@ -19315,6 +19340,10 @@ void Application::processAPICommands() {
                             };
 
                             auto loadResult = Core::GameDefinitionLoader::load(defJson, subsystems);
+                            if (loadResult.playerSpawnPointSet) {
+                                respawnSystem.setSpawnPoint(loadResult.playerSpawnPoint);
+                                playerProfile.spawnPoint = loadResult.playerSpawnPoint;
+                            }
                             loadContainers(defJson);   // game.json "containers" (replaces any previous)
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
@@ -20900,6 +20929,10 @@ void Application::processAPICommands() {
                 };
 
                 auto loadResult = Core::GameDefinitionLoader::load(cmd.params, subsystems);
+                if (loadResult.playerSpawnPointSet) {
+                    respawnSystem.setSpawnPoint(loadResult.playerSpawnPoint);
+                    playerProfile.spawnPoint = loadResult.playerSpawnPoint;
+                }
                 loadContainers(cmd.params);   // game.json "containers" (replaces any previous)
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's

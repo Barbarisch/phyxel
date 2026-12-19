@@ -289,6 +289,7 @@ def create_project(
     extra_members.append("    bool spellbookOpen_ = false;   // G-150: the abilities panel you drag from")
     extra_members.append("    bool victoryEmitted_ = false;  // combat_victory fired once per encounter (kill path OR escape path)")
     extra_members.append("    bool loseAutoGameOver_ = true; // player death -> game-over screen (game.json lose.auto_game_over)")
+    extra_members.append("    glm::vec3 spawnPoint_{16.0f, 25.0f, 16.0f};  // respawn_player target: game.json player.spawnPoint / start, set_spawn_point")
     # Optional tactical camera: combat.camera opts a game into an encounter rig.
     # Real-time games without that field keep their ordinary attached camera.
     extra_members.append('    std::string combatCameraRig_;  // optional rig while in combat (game.json combat.camera)')
@@ -2622,6 +2623,27 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     std::string err;
                     if (type == "clear_subtitle") subtitles_.clear();
                     else if (!subtitles_.show(a, &err)) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
+                }} else if (type == "set_spawn_point" || type == "respawn_player") {{
+                    // Where a dead player comes back (shared parsing with the editor). respawn_player revives the
+                    // player at the point and leaves the game-over screen.
+                    std::string err;
+                    glm::vec3 p = spawnPoint_;
+                    const bool hasPoint = a.contains("position") || a.contains("x");
+                    bool ok = true;
+                    if (type == "set_spawn_point" || hasPoint) ok = Phyxel::Core::HostActions::parseSpawnPoint(a, p, &err);
+                    if (ok) spawnPoint_ = p;
+                    if (ok && type == "respawn_player") {{
+                        ok = Phyxel::Core::HostActions::revivePlayerAt(playerCharacter_, spawnPoint_, &err);
+                        if (ok && screen_.getState() == Phyxel::UI::ScreenState::GameOver) {{
+                            screen_.setState(Phyxel::UI::ScreenState::Playing);
+                            if (engine_) updateCursorMode(*engine_);
+                        }}
+                    }}
+                    if (!ok) {{
+                        if (err.rfind(type, 0) != 0) err = type + ": " + err;
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "walk_npc_to" || type == "stop_npc_walk") {{
                     // Finite NPC move orders (core/NpcMoveOrders.h), shared with the editor.
                     std::string err;
@@ -3513,6 +3535,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // The world section always stays: the switched world boots from it (generator + the DB overlay,
             // or the DB alone) -- the pre-D4 "pre-baked chunks are resident" skip has no Chunk store to test.
                     auto result = Phyxel::Core::GameDefinitionLoader::load(gameDef, subsystems);
+                    if (result.playerSpawnPointSet) spawnPoint_ = result.playerSpawnPoint;
                     if (result.success) {{
                         LOG_INFO("{class_name}", "Loaded game: {{}} chunks, {{}} NPCs",
                                  result.chunksGenerated, result.npcsSpawned);

@@ -269,3 +269,20 @@ TEST(HostActionsTest, SpawnNpcRefusesBadlyTypedFieldsBeforeCreatingAnything) {
     EXPECT_NE(err.find("'interactable' must be true or false"), std::string::npos) << err;
     EXPECT_EQ(npcs.getNPC("A"), nullptr);
 }
+
+// Feedback 2026-12-18: set_spawn_point / respawn_player take {x,y,z} or {"position": {x,y,z}}; anything else is
+// refused with a reason, and respawn_player with no player is refused.
+TEST(HostActionsTest, SpawnPointParsingAndRespawnWithoutAPlayer) {
+    glm::vec3 p(0.0f);
+    std::string err;
+    EXPECT_TRUE(Phyxel::Core::HostActions::parseSpawnPoint({{"x", 1}, {"y", 2}, {"z", 3}}, p, &err));
+    EXPECT_EQ(p, glm::vec3(1, 2, 3));
+    EXPECT_TRUE(Phyxel::Core::HostActions::parseSpawnPoint({{"position", {{"x", 4}, {"y", 5}, {"z", 6}}}}, p, &err));
+    EXPECT_EQ(p, glm::vec3(4, 5, 6));
+    EXPECT_FALSE(Phyxel::Core::HostActions::parseSpawnPoint({{"x", 1}, {"z", 3}}, p, &err));
+    EXPECT_NE(err.find("{x, y, z}"), std::string::npos) << err;
+    EXPECT_FALSE(Phyxel::Core::HostActions::parseSpawnPoint({{"position", "home"}}, p, &err));
+    err.clear();
+    EXPECT_FALSE(Phyxel::Core::HostActions::revivePlayerAt(nullptr, p, &err));
+    EXPECT_NE(err.find("no player"), std::string::npos) << err;
+}

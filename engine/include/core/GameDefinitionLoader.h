@@ -143,6 +143,11 @@ struct GameDefinitionResult {
     int npcsSkippedSlain = 0;
     int locationsRegistered = 0;
     bool playerSpawned = false;
+    /// Where a dead player comes back: game.json player.spawnPoint, else the player's authored position (feedback
+    /// 2026-12-18: deaths respawned at the engine default, outside the level). Set whenever a player block loaded.
+    bool playerSpawnPointSet = false;
+    bool playerSpawnPointAuthored = false;   ///< true: from player.spawnPoint; false: the player's position
+    glm::vec3 playerSpawnPoint{0.0f};
     bool cameraSet = false;
     bool cameraModeSet = false;  ///< definition's camera block carried an explicit "mode"
     std::string cameraRig;       ///< authored camera.mode name (incl overhead/isometric); resolve via Graphics::makeCameraRig

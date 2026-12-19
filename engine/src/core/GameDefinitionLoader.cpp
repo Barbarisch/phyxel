@@ -82,6 +82,9 @@ json GameDefinitionResult::toJson() const {
     j["npcs_skipped_slain"] = npcsSkippedSlain;
     j["locations_registered"] = locationsRegistered;
     j["player_spawned"] = playerSpawned;
+    if (playerSpawnPointSet)
+        j["spawn_point"] = {{"x", playerSpawnPoint.x}, {"y", playerSpawnPoint.y}, {"z", playerSpawnPoint.z},
+                            {"authored", playerSpawnPointAuthored}};
     j["camera_set"] = cameraSet;
     j["story_loaded"] = storyLoaded;
     j["day_night_loaded"] = dayNightLoaded;
@@ -369,6 +372,13 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
     // Validate player
     if (definition.contains("player")) {
         if (!definition["player"].is_object()) return {false, "'player' must be an object"};
+        for (const char* k : {"spawnPoint", "spawn_point"})
+            if (definition["player"].contains(k)) {
+                const auto& sp = definition["player"][k];
+                if (!sp.is_object() || !sp.contains("x") || !sp.contains("y") || !sp.contains("z") ||
+                    !sp["x"].is_number() || !sp["y"].is_number() || !sp["z"].is_number())
+                    return {false, std::string("'player.") + k + "' must be {x, y, z} in metres"};
+            }
     }
 
     if (definition.contains("camera")) {
@@ -1723,6 +1733,15 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
         y = playerDef["position"].value("y", 20.0f);
         z = playerDef["position"].value("z", 16.0f);
     }
+    // The respawn point: player.spawnPoint (validated as {x,y,z}), else where the player starts.
+    result.playerSpawnPointSet = true;
+    result.playerSpawnPoint = glm::vec3(x, y, z);
+    for (const char* k : {"spawnPoint", "spawn_point"})
+        if (playerDef.contains(k) && playerDef[k].is_object()) {
+            const auto& sp = playerDef[k];
+            result.playerSpawnPoint = glm::vec3(sp.value("x", x), sp.value("y", y), sp.value("z", z));
+            result.playerSpawnPointAuthored = true;
+        }
     // Race/appearance-aware players resolve through the shared visual path;
     // plain players keep the legacy default appearance + recolor.
     const bool hasVisualDef = playerDef.contains("race") || playerDef.contains("raceId") ||

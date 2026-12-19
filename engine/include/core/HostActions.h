@@ -84,6 +84,11 @@ bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error
 bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"set_player_position","position":{x,y,z},"yaw":90}
 bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+/// set_spawn_point / respawn_player: a position as {x,y,z} at the top level or under "position". False + error
+/// when absent or not numbers (feedback 2026-12-18).
+bool parseSpawnPoint(const nlohmann::json& action, glm::vec3& out, std::string* error);
+/// Bring a dead (or living) player back: full health, out of the Death state, at `at`.
+bool revivePlayerAt(Scene::AnimatedVoxelCharacter* player, const glm::vec3& at, std::string* error);
 /// {"type":"seat_player","position":{x,y,z},"floor_y":1.25,"yaw":90} -- through the character's seat solver.
 bool seatPlayer(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
 /// {"type":"play_player_animation","clip":"sitting_idle"}

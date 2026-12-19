@@ -2541,7 +2541,7 @@ def _all_tools() -> list[Tool]:
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
                         "duration}, clear_subtitle; "
-                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
+                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
                         "set_npc_behavior, play_npc_animation, equip_npc_item, unequip_npc_item, set_npc_dead, "
                         "start_combat; "
                         "player - set_player_position, seat_player, play_player_animation; "
