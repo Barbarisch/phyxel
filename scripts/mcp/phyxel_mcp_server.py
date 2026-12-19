@@ -2528,16 +2528,32 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="add_trigger",
-            description="Add a declarative when/then gameplay trigger (data-driven win condition). "
+            description="Add a declarative when/then gameplay trigger. "
                         "Example: {when: {event: 'player_jumped'}, then: [{type: 'transition_scene', "
-                        "target: 'credits'}]}. Events: player_jumped, player_landed, "
-                        "objective_complete (optional when.id to match a specific objective), "
-                        "timer (when.seconds), entity_reached_region (when.entity + when.region "
-                        "{from,to}). Actions: complete_objective {id}, fail_objective {id}, "
-                        "transition_scene {target}, quit_game; standalone games additionally "
-                        "support show_victory and show_credits (built-in shell screens). 'once' "
-                        "defaults true. Triggers can also be authored in game.json via a "
-                        "top-level 'triggers' array (or inside a scene's definition).",
+                        "target: 'credits'}]}. Events: game_started, player_jumped, player_landed, "
+                        "objective_complete (optional when.id), timer (when.seconds), "
+                        "entity_reached_region (when.entity + when.region {from,to}), or any engine event "
+                        "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
+                        "Actions (the same in the editor and standalone games unless noted): "
+                        "objectives - complete_objective {id}, fail_objective {id}; "
+                        "flow - transition_scene {target}, quit_game, show_victory and show_credits (standalone shell screens; the editor logs and skips them); "
+                        "story - set_story_variable {name, value}; "
+                        "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
+                        "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
+                        "duration}, clear_subtitle; "
+                        "NPCs - spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
+                        "set_npc_behavior, play_npc_animation, equip_npc_item, unequip_npc_item, set_npc_dead, "
+                        "start_combat; "
+                        "player - set_player_position, seat_player, play_player_animation; "
+                        "camera - set_camera_pose, release_camera, set_world_overlays_visible "
+                        "(alias set_nameplates_visible); "
+                        "world - open_door / close_door / toggle_door / lock_door / unlock_door {door}, "
+                        "set_fixture_enabled, set_ambient_emitter {id, active}, move_along_path, stop_path, "
+                        "spawn_effect {effect, position, scale?, duration?}, play_sound {event | file, channel?, volume?, position?}. "
+                        "Any action may carry delay (seconds). A failed action is reported in fire_trigger's "
+                        "'failed' list and as a trigger_action_failed event. Field details: "
+                        "docs/GameCreationGuide.md. 'once' defaults true. Triggers can also be authored in "
+                        "game.json via a top-level 'triggers' array (or inside a scene's definition).",
             inputSchema={
                 "type": "object",
                 "properties": {
