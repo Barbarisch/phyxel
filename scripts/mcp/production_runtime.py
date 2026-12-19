@@ -370,18 +370,8 @@ def run(project_dir, base_url, milestone=None) -> dict:
         v = fn(base_url)
         v["milestone"] = name
         results.append(v)
-        if not v["ok"]:
-            continue
-        m = ms[name]
-        if pt._lvl(v["reached"]) > pt._lvl(m.get("validated", "L0")):
-            m["validated"] = v["reached"]
-        m["evidence"] = v["evidence"]
-        req = m.get("required", "L1")
-        if pt._lvl(m.get("validated")) >= pt._lvl(req) and pt._feel_ok(m):
-            if m.get("status") in ("todo", "in_progress"):
-                m["status"] = "done"
-        pt._stamp(project_dir, m, name)
-        upgraded.append(name)
+        if pt.apply_validation(project_dir, ms[name], name, v):
+            upgraded.append(name)
     pt.save(project_dir, prod)
     return {"ran": True, "engine": base_url, "target": "standalone" if on_standalone else "editor",
             "upgraded": upgraded, "results": results}
