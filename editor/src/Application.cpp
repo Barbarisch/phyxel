@@ -952,11 +952,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
-        } else if (type == "move_along_path" || type == "stop_path") {
-            // Timed routes (core/PathMotion.h), shared with the standalone shell.
+        } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {
+            // Timed routes and seats (core/PathMotion.h), shared with the standalone shell.
             std::string err;
-            const bool ok = type == "move_along_path"
-                ? m_paths.start(a, &err)
+            const bool ok = type == "move_along_path" ? m_paths.start(a, &err)
+                : type == "take_seat"                 ? m_paths.takeSeat(a, &err)
+                : type == "leave_seat"                ? m_paths.leaveSeat(a, &err)
                 : (m_paths.stop(a.value("id", a.value("path", std::string())))
                        ? true
                        : (err = "stop_path: no running path '" + a.value("id", a.value("path", std::string())) + "'", false));
@@ -7600,6 +7601,9 @@ void Application::wirePathMotion() {
         if (t.kind == "player")
             return Core::HostActions::setPlayerPosition({{"position", pos}, {"yaw", p.yaw}}, animatedCharacter, err);
         return (*err = "unknown target kind '" + t.kind + "'", false);
+    });
+    m_paths.setPropPose([this](const std::string& prop, glm::vec3* pos, float* yaw) {
+        return kinematicVoxelManager && Core::getPropPose(*kinematicVoxelManager, prop, pos, yaw);
     });
     m_paths.setRunActions([this](const nlohmann::json& actions, const std::string& source) {
         if (!triggerSystem) return;
@@ -17189,7 +17193,7 @@ void Application::registerDoorCommands() {
         r["success"] = true;
     });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
-        r = {{"success", true}, {"paths", m_paths.status()},
+        r = {{"success", true}, {"paths", m_paths.status()}, {"seated", m_paths.seatedStatus()},
              {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()}};
     });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (shared with the standalone host)

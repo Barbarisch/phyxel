@@ -33,6 +33,11 @@ struct PathRider {
     glm::vec3 offset{0.0f};   ///< in the path target's frame: the offset at heading 0 (+Z = forward), turned with the heading
     float yaw = 0.0f;         ///< facing degrees relative to the path's heading
     float pitch = 0.0f;       ///< camera riders
+    std::string seat;         ///< a seat of the path's PROP target (core/Props.h): its offset, yaw and clip (resolved at start)
+    std::string clip;         ///< npc riders: the clip played when the path starts (a seat's clip by default)
+    std::string endClip;      ///< npc riders: the clip when the path ends or is stopped ("" = keep; lead riders: idle)
+    bool lead = false;        ///< a draft animal / follower: rides the PATH itself, leadDistance metres ahead along it
+    float leadDistance = 0.0f;   ///< negative = behind; past either end the path is extended straight
 };
 
 struct PathCue {
@@ -57,7 +62,10 @@ struct PathDef {
 /// "camera" | "player" | "prop:<id>" | "npc:<name>", or {"camera":true} / {"player":true} / {"prop":id} / {"npc":name}.
 bool parsePathTarget(const nlohmann::json& j, PathTarget* out, std::string* error);
 /// The move_along_path action: {id?, target, points:[{t?, position, yaw?, pitch?}], duration?, smooth?, face_motion?,
-/// riders?:[{target, offset?, yaw?, pitch?}], cues?:[{t, actions}], on_complete?}. Points without "t" are spread over
+/// riders?:[{target, offset?, yaw?, pitch?, seat?, lead?, clip?, end_clip?}], cues?:[{t, actions}], on_complete?}.
+/// seat: a seat of the prop the path moves (rides there, holds the seat's clip). lead: metres ahead along the path
+/// (a horse pulling a cart walks the road around a corner; offset then shifts it sideways / up in the road's frame).
+/// clip / end_clip: npc riders play a clip at the start / at the end or stop. Points without "t" are spread over
 /// "duration" by distance. False with the reason; nothing is half-parsed into *out.
 bool parsePath(const nlohmann::json& action, PathDef* out, std::string* error);
 /// The pose at `time` seconds (clamped to the path).
@@ -72,17 +80,31 @@ public:
     using Apply = std::function<bool(const PathTarget&, const PathPose&, std::string* error)>;
     using RunActions = std::function<void(const nlohmann::json& actions, const std::string& source)>;
     using Emit = std::function<void(const std::string& type, const nlohmann::json& data)>;
+    /// A placed prop's current pose (origin + yaw degrees); false when there is no such prop. Seats read it.
+    using PropPose = std::function<bool(const std::string& prop, glm::vec3* position, float* yawDegrees)>;
 
     void setApply(Apply f) { apply_ = std::move(f); }
     void setRunActions(RunActions f) { runActions_ = std::move(f); }
     void setEmit(Emit f) { emit_ = std::move(f); }
+    void setPropPose(PropPose f) { propPose_ = std::move(f); }
 
     /// Start a path (a running path with the same id is replaced). The first pose is applied NOW to the target and
     /// every rider; if any is missing the path does not start and *error names it.
     bool start(const nlohmann::json& action, std::string* error);
     /// Stop a path where it is (no on_complete). False when it is not running.
     bool stop(const std::string& id);
-    void clear() { active_.clear(); }
+    void clear() {
+        active_.clear();
+        seated_.clear();
+    }
+    /// take_seat {name, prop, seat, clip?}: seat an NPC on a prop's seat (core/Props.h) and HOLD it there every tick,
+    /// following the prop through any later path, until leave_seat. A path rider with a "seat" is seated the same way
+    /// (it stays seated when the path ends). Refused: unknown prop / seat, or a seat another NPC holds.
+    bool takeSeat(const nlohmann::json& action, std::string* error);
+    /// leave_seat {name, position?, yaw?, clip? ("idle")}: release the NPC (placed at `position` when given).
+    bool leaveSeat(const nlohmann::json& action, std::string* error);
+    /// [{npc, prop, seat}] for status routes.
+    nlohmann::json seatedStatus() const;
     /// Advance every path; cues whose time is reached fire in order; a finished path applies its last pose, runs
     /// on_complete and emits path_complete {id}. A target that disappears mid-path stops it with path_failed {id, error}.
     void tick(float dt);
@@ -95,12 +117,25 @@ private:
         PathDef def;
         float elapsed = 0.0f;
         size_t nextCue = 0;
+        std::vector<float> arcT, arcD;       ///< distance along the path at sample times (lead riders)
+        std::vector<glm::vec3> arcP;
+    };
+    struct Seated {
+        std::string npc, prop, seat;
+        PathRider rider;   ///< the seat's offset / yaw in the prop's frame
     };
     std::vector<Active> active_;
+    std::vector<Seated> seated_;
+    PropPose propPose_;
     Apply apply_;
     RunActions runActions_;
     Emit emit_;
     bool applyAll(const Active& a, float time, std::string* error);
+    PathPose leadPose(const Active& a, float time, const PathPose& base, float heading, const PathRider& r) const;
+    void runRiderClips(const Active& a, bool atEnd);
+    void erase(const std::string& id);
+    const Seated* seatHolder(const std::string& prop, const std::string& seat) const;
+    void holdSeated(std::vector<std::pair<std::string, nlohmann::json>>* events);
 };
 
 }  // namespace Phyxel::Core

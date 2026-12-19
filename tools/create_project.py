@@ -2655,12 +2655,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         ? npcMoves_.start(a, npcManager_.get(), entityRegistry_.get(), &err)
                         : (npcMoves_.stop(key, npcManager_.get()) ? true : (err = "stop_npc_walk: no move order '" + key + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
-                }} else if (type == "move_along_path" || type == "stop_path") {{
-                    // Timed routes (core/PathMotion.h), shared with the editor.
+                }} else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {{
+                    // Timed routes and seats (core/PathMotion.h), shared with the editor.
                     std::string err;
                     const std::string pid = a.value("id", a.value("path", std::string()));
-                    const bool ok = type == "move_along_path"
-                        ? pathMotion_.start(a, &err)
+                    const bool ok = type == "move_along_path" ? pathMotion_.start(a, &err)
+                        : type == "take_seat"                 ? pathMotion_.takeSeat(a, &err)
+                        : type == "leave_seat"                ? pathMotion_.leaveSeat(a, &err)
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
@@ -2689,6 +2690,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     return Phyxel::Core::HostActions::setPlayerPosition({{{{"position", pos}}, {{"yaw", p.yaw}}}},
                                                                         playerCharacter_, err);
                 return (*err = "unknown target kind '" + t.kind + "'", false);
+            }});
+            pathMotion_.setPropPose([this](const std::string& prop, glm::vec3* pos, float* yaw) {{
+                return kinematicVoxelManager_ && Phyxel::Core::getPropPose(*kinematicVoxelManager_, prop, pos, yaw);
             }});
             pathMotion_.setRunActions([this](const nlohmann::json& actions, const std::string& source) {{
                 for (const auto& action : actions) triggers_.executeHostAction(action, source);

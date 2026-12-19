@@ -233,6 +233,7 @@ void GameApiService::registerCommands() {
     reg.on("list_paths", [this](const APICommand&, json& r) {   // core/PathMotion.h + core/Props.h (as the editor)
         r = {{"success", true},
              {"paths", pathMotion ? pathMotion->status() : json::array()},
+             {"seated", pathMotion ? pathMotion->seatedStatus() : json::array()},
              {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()}};
     });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (same command as the editor)

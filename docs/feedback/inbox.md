@@ -34,11 +34,6 @@ Frostline Crossing now has a deterministic terrain recipe with 408 generated ter
 
 > Engine note 2026-12-18: built - a load over a saved world now skips game.json structures the save already holds (the definition ledger; see the archived 2026-12-18 skytest gotcha). On a 302-entry test the placement phase was only 0.1 s, so the 32 s you saw was likely spent elsewhere (your world was reset at 07:42, so it could not be re-measured). After updating: load once, save_world, then restart_engine and report the time to the first responsive call and the "Deferred world content applied" line from the log.
 
-## 2026-12-17 — skytest — feature-request
-Need a horse-drawn cart capability for the Skyrim intro comparison: an animated horse actor, harness/cart attachment, path-follow synchronization, and named passenger/driver seat anchors so characters do not clip into the cart. The current game definition can move one prop with move_along_path and independently place animated NPCs, but exposes no mount/vehicle constraint or seat attachment for moving props. Current scene has prop courier_cart plus NPC Cart Driver, and the independent transforms visibly overlap during motion.
-
-> Engine note 2026-12-17: what exists today -- move_along_path `riders` carry NPCs/the camera at fixed offsets from the prop and turn with it, so a driver authored as a rider at a seat offset does not drift from the cart. Not built: seat anchors declared on a prop, sitting poses held on a moving prop, a harness/draft-animal constraint. Building it as a general vehicle/seat feature, not to match a specific existing game.
-
 ## 2026-12-18 — skytest — bug
 Needed to cold-load an extended authored valley after deterministic audit. Expanding game.json from 993 terrain fill structures / 61,311 fill voxels to 2,079 compact fill structures / 134,507 fill voxels caused launch_engine to return `{ "success": true, "pid": 47072 }`, but `engine_running {}` remained `{ "process_alive": true, "api_responsive": false, "pid": 47072 }` for more than 150 seconds; Windows reported Responding=True, CPU~6s, working set~1.38GB. The prior 993-structure world reached API readiness in about 30-60s. Please add progress/limits or optimize authored game.json structure loading so a modest 65x191m valley cannot silently stall startup.
 

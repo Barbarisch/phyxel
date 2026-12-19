@@ -6,12 +6,17 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <map>
 #include <vector>
 
 namespace Phyxel::Core {
 
 namespace {
 const char* kPrefix = "prop:";
+std::map<std::string, std::vector<PropSeat>>& seatTable() {
+    static std::map<std::string, std::vector<PropSeat>> t;
+    return t;
+}
 
 std::string objectIdOf(const KinematicVoxelManager& kvm, const std::string& id) {
     const std::string want = std::string(kPrefix) + id + "_";
@@ -50,6 +55,34 @@ bool parseProp(const nlohmann::json& j, PropDef& d, std::string& error) {
         if (!j["collide"].is_boolean()) return fail("'collide' must be true or false");
         d.collide = j["collide"].get<bool>();
     }
+    if (j.contains("seats")) {
+        if (!j["seats"].is_array()) return fail("'seats' must be an array of {id, offset, yaw?, clip?}");
+        for (size_t i = 0; i < j["seats"].size(); ++i) {
+            const auto& s = j["seats"][i];
+            const std::string at = "seat " + std::to_string(i) + ": ";
+            PropSeat seat;
+            if (!s.is_object() || !s.contains("id") || !s["id"].is_string() || s["id"].get<std::string>().empty())
+                return fail(at + "needs an 'id'");
+            seat.id = s["id"].get<std::string>();
+            for (const auto& other : d.seats)
+                if (other.id == seat.id) return fail(at + "id '" + seat.id + "' is used twice");
+            if (!s.contains("offset")) return fail(at + "needs an 'offset' {x, y, z} (metres in the prop's frame)");
+            const auto& o = s["offset"];
+            if (!o.is_object() || !o.contains("x") || !o.contains("y") || !o.contains("z") || !o["x"].is_number() ||
+                !o["y"].is_number() || !o["z"].is_number())
+                return fail(at + "'offset' must be {x, y, z} numbers");
+            seat.offset = {o["x"].get<float>(), o["y"].get<float>(), o["z"].get<float>()};
+            if (s.contains("yaw")) {
+                if (!s["yaw"].is_number()) return fail(at + "'yaw' must be a number (degrees)");
+                seat.yaw = s["yaw"].get<float>();
+            }
+            if (s.contains("clip")) {
+                if (!s["clip"].is_string()) return fail(at + "'clip' must be a clip name");
+                seat.clip = s["clip"].get<std::string>();
+            }
+            d.seats.push_back(std::move(seat));
+        }
+    }
     return true;
 }
 
@@ -62,10 +95,12 @@ bool addProp(KinematicVoxelManager& kvm, const DoorManager& templates, const Pro
     if (oid.empty()) return error = "prop '" + d.id + "': the kinematic renderer refused it", false;
     kvm.setBlocksCharacters(oid, d.collide);
     kvm.setPushesDebris(oid, d.collide);
+    setPropSeats(d.id, d.seats);
     return true;
 }
 
 bool removeProp(KinematicVoxelManager& kvm, const std::string& id) {
+    seatTable().erase(id);
     const std::string oid = objectIdOf(kvm, id);
     if (oid.empty()) return false;
     kvm.remove(oid);
@@ -77,7 +112,29 @@ size_t clearProps(KinematicVoxelManager& kvm) {
     for (const auto& [oid, obj] : kvm.getObjects())
         if (oid.rfind(kPrefix, 0) == 0) doomed.push_back(oid);
     for (const auto& oid : doomed) kvm.remove(oid);
+    clearPropSeats();
     return doomed.size();
+}
+
+void setPropSeats(const std::string& prop, std::vector<PropSeat> seats) {
+    if (seats.empty()) seatTable().erase(prop);
+    else seatTable()[prop] = std::move(seats);
+}
+
+void clearPropSeats() { seatTable().clear(); }
+
+bool findPropSeat(const std::string& prop, const std::string& seat, PropSeat* out, std::string* known) {
+    if (known) known->clear();
+    const auto it = seatTable().find(prop);
+    if (it == seatTable().end()) return false;
+    for (const auto& s : it->second) {
+        if (s.id == seat) {
+            if (out) *out = s;
+            return true;
+        }
+        if (known) *known += (known->empty() ? "" : ", ") + s.id;
+    }
+    return false;
 }
 
 bool setPropPose(KinematicVoxelManager& kvm, const std::string& id, const glm::vec3& position, float yawDegrees) {
@@ -109,6 +166,16 @@ nlohmann::json listProps(const KinematicVoxelManager& kvm) {
                        {"yaw", glm::degrees(std::atan2(m[2].x, m[2].z))},
                        {"collide", obj.blocksCharacters},
                        {"pieces", obj.voxels.size()}});
+        const auto st = seatTable().find(id);
+        if (st != seatTable().end()) {
+            nlohmann::json seats = nlohmann::json::array();
+            for (const auto& s : st->second)
+                seats.push_back({{"id", s.id},
+                                 {"offset", {{"x", s.offset.x}, {"y", s.offset.y}, {"z", s.offset.z}}},
+                                 {"yaw", s.yaw},
+                                 {"clip", s.clip}});
+            out.back()["seats"] = seats;
+        }
     }
     return out;
 }

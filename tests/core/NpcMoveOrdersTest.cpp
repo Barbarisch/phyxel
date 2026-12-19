@@ -7,6 +7,7 @@
 #include "core/ChunkManager.h"
 #include "core/EntityRegistry.h"
 #include "core/NPCManager.h"
+#include "core/HostActions.h"
 #include "core/NpcMoveOrders.h"
 #include "physics/PhysicsWorld.h"
 #include "scene/NPCEntity.h"
@@ -173,4 +174,21 @@ TEST(NpcMoveOrders, ANewOrderReplacesTheOldAndStopCancels) {
     EXPECT_EQ(r.count("npc_move_cancelled"), 2);
     EXPECT_EQ(a->getBehavior()->getBehaviorName(), "Idle");   // the ORIGINAL behaviour, kept across the replacement
     EXPECT_FALSE(r.orders.stop("second", &r.npcs));
+}
+
+// Feedback 2026-12-17 (skytest cart): set_npc_position's "yaw" -- and so every NPC path rider -- only set the
+// NPCEntity's own rotation field, never the body's facing, so a horse led along a road kept facing its spawn
+// direction. The body turns now, and stays turned through updates.
+TEST(NpcMoveOrders, SetNpcPositionYawTurnsTheBody) {
+    Rig r;
+    auto* npc = r.spawn("Horse", {10.5f, 16.0f, 10.5f});
+    ASSERT_TRUE(npc && npc->getAnimatedCharacter());
+    std::string err;
+    ASSERT_TRUE(HostActions::setNpcPosition(
+        {{"name", "Horse"}, {"position", {{"x", 12.5}, {"y", 16.0}, {"z", 10.5}}}, {"yaw", 90.0}, {"suspend_behavior", true}},
+        &r.npcs, &err)) << err;
+    r.run(0.5f);
+    const glm::vec3 fwd = npc->getAnimatedCharacter()->getForwardDirection();
+    EXPECT_NEAR(fwd.x, 1.0f, 1e-3f) << "yaw 90 faces +X";
+    EXPECT_NEAR(fwd.z, 0.0f, 1e-3f);
 }

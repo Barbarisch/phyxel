@@ -1,5 +1,7 @@
 #include "core/PathMotion.h"
 
+#include "core/Props.h"
+
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
@@ -159,6 +161,24 @@ bool parsePath(const nlohmann::json& a, PathDef* out, std::string* error) {
                 return fail(error, where + "rider " + std::to_string(i) + ": 'offset' must be {x, y, z}");
             rider.yaw = r.value("yaw", 0.0f);
             rider.pitch = r.value("pitch", 0.0f);
+            const std::string at = where + "rider " + std::to_string(i) + ": ";
+            for (const char* key : {"seat", "clip", "end_clip"})
+                if (r.contains(key) && !r[key].is_string()) return fail(error, at + "'" + key + "' must be a name");
+            rider.seat = r.value("seat", std::string());
+            rider.clip = r.value("clip", std::string());
+            rider.endClip = r.value("end_clip", std::string());
+            if (r.contains("lead")) {
+                if (!r["lead"].is_number()) return fail(error, at + "'lead' must be metres along the path");
+                rider.lead = true;
+                rider.leadDistance = r["lead"].get<float>();
+            }
+            if (rider.lead && !rider.seat.empty())
+                return fail(error, at + "give either a 'seat' or a 'lead', not both");
+            if (!rider.seat.empty() && p.target.kind != "prop")
+                return fail(error, at + "a 'seat' needs a path that moves a prop (target prop:<id>)");
+            if ((!rider.clip.empty() || !rider.endClip.empty()) && rider.target.kind != "npc")
+                return fail(error, at + "'clip' / 'end_clip': only an npc rider plays clips");
+            if (rider.lead && rider.endClip.empty() && rider.target.kind == "npc") rider.endClip = "idle";
             p.riders.push_back(rider);
         }
     }
@@ -236,6 +256,53 @@ PathPose riderPose(const PathPose& base, float headingDeg, const PathRider& r) {
     return out;
 }
 
+PathPose PathMotion::leadPose(const Active& a, float time, const PathPose& base, float heading,
+                              const PathRider& r) const {
+    const auto& T = a.arcT;
+    const auto& D = a.arcD;
+    const auto& P = a.arcP;
+    if (T.size() < 2) return riderPose(base, heading, r);
+    // distance travelled at `time`, then the point leadDistance further along the road
+    size_t k = size_t(std::upper_bound(T.begin(), T.end(), time) - T.begin());
+    k = std::clamp<size_t>(k, 1, T.size() - 1);
+    const float ft = T[k] > T[k - 1] ? std::clamp((time - T[k - 1]) / (T[k] - T[k - 1]), 0.0f, 1.0f) : 1.0f;
+    const float d = D[k - 1] + (D[k] - D[k - 1]) * ft + r.leadDistance;
+    auto flatDir = [&](size_t i, size_t j) {
+        glm::vec3 v = P[j] - P[i];
+        v.y = 0.0f;
+        return v;
+    };
+    auto endDir = [&](bool atStart) {   // the first / last non-zero horizontal step
+        if (atStart) {
+            for (size_t i = 1; i < P.size(); ++i)
+                if (glm::length(flatDir(0, i)) > 1e-4f) return glm::normalize(flatDir(0, i));
+        } else {
+            for (size_t i = P.size() - 1; i-- > 0;)
+                if (glm::length(flatDir(i, P.size() - 1)) > 1e-4f) return glm::normalize(flatDir(i, P.size() - 1));
+        }
+        const float h = glm::radians(heading);
+        return glm::vec3(std::sin(h), 0.0f, std::cos(h));
+    };
+    glm::vec3 pos, dir;
+    if (d <= 0.0f) {
+        dir = endDir(true);
+        pos = P.front() + dir * d;
+    } else if (d >= D.back()) {
+        dir = endDir(false);
+        pos = P.back() + dir * (d - D.back());
+    } else {
+        size_t j = size_t(std::upper_bound(D.begin(), D.end(), d) - D.begin());
+        j = std::clamp<size_t>(j, 1, D.size() - 1);
+        const float fd = D[j] > D[j - 1] ? (d - D[j - 1]) / (D[j] - D[j - 1]) : 0.0f;
+        pos = glm::mix(P[j - 1], P[j], fd);
+        dir = flatDir(j - 1, j);
+        dir = glm::length(dir) > 1e-6f ? glm::normalize(dir) : endDir(false);
+    }
+    PathPose at;
+    at.position = pos;
+    return riderPose(at, glm::degrees(std::atan2(dir.x, dir.z)), r);
+}
+
 bool PathMotion::applyAll(const Active& a, float time, std::string* error) {
     if (!apply_) return fail(error, "this host cannot move path targets");
     const PathPose pose = samplePath(a.def, time);
@@ -243,17 +310,63 @@ bool PathMotion::applyAll(const Active& a, float time, std::string* error) {
     if (!apply_(a.def.target, pose, &e))
         return fail(error, "move_along_path '" + a.def.id + "': target " + targetName(a.def.target) + ": " + e);
     const float heading = pathHeading(a.def, pose);
-    for (const auto& r : a.def.riders)
-        if (!apply_(r.target, riderPose(pose, heading, r), &e))
+    for (const auto& r : a.def.riders) {
+        const PathPose rp = r.lead ? leadPose(a, time, pose, heading, r) : riderPose(pose, heading, r);
+        if (!apply_(r.target, rp, &e))
             return fail(error, "move_along_path '" + a.def.id + "': rider " + targetName(r.target) + ": " + e);
+    }
     return true;
+}
+
+void PathMotion::runRiderClips(const Active& a, bool atEnd) {
+    if (!runActions_) return;
+    nlohmann::json actions = nlohmann::json::array();
+    for (const auto& r : a.def.riders) {
+        const std::string& clip = atEnd ? r.endClip : r.clip;
+        if (r.target.kind == "npc" && !clip.empty())
+            actions.push_back({{"type", "play_npc_animation"}, {"name", r.target.name}, {"clip", clip}});
+    }
+    if (!actions.empty()) runActions_(actions, "path:" + a.def.id);
 }
 
 bool PathMotion::start(const nlohmann::json& action, std::string* error) {
     Active a;
     if (!parsePath(action, &a.def, error)) return false;
+    for (auto& r : a.def.riders) {   // seats are the prop's, known only now
+        if (r.seat.empty()) continue;
+        PropSeat seat;
+        std::string known;
+        if (!findPropSeat(a.def.target.name, r.seat, &seat, &known))
+            return fail(error, "move_along_path '" + a.def.id + "': prop '" + a.def.target.name + "' has no seat '" +
+                                   r.seat + "' (" + (known.empty() ? "it declares no seats" : "seats: " + known) + ")");
+        r.offset += seat.offset;
+        r.yaw += seat.yaw;
+        if (r.clip.empty()) r.clip = seat.clip;
+    }
+    if (std::any_of(a.def.riders.begin(), a.def.riders.end(), [](const PathRider& r) { return r.lead; })) {
+        const int n = std::clamp(int(a.def.duration() * 60.0f), 64, 4000);
+        for (int i = 0; i <= n; ++i) {
+            const float t = a.def.duration() * float(i) / float(n);
+            const glm::vec3 p = samplePath(a.def, t).position;
+            a.arcD.push_back(a.arcP.empty() ? 0.0f : a.arcD.back() + glm::length(p - a.arcP.back()));
+            a.arcT.push_back(t);
+            a.arcP.push_back(p);
+        }
+    }
+    for (const auto& r : a.def.riders)
+        if (!r.seat.empty())
+            if (const Seated* h = seatHolder(a.def.target.name, r.seat); h && h->npc != r.target.name)
+                return fail(error, "move_along_path '" + a.def.id + "': seat '" + r.seat + "' of '" + a.def.target.name +
+                                       "' is taken by '" + h->npc + "'");
     stop(a.def.id);
     if (!applyAll(a, 0.0f, error)) return false;
+    for (const auto& r : a.def.riders) {   // seated riders stay seated after the path (held every tick)
+        if (r.seat.empty()) continue;
+        seated_.erase(std::remove_if(seated_.begin(), seated_.end(), [&](const Seated& s) { return s.npc == r.target.name; }),
+                      seated_.end());
+        seated_.push_back({r.target.name, a.def.target.name, r.seat, r});
+    }
+    runRiderClips(a, false);
     if (emit_) emit_("path_started", {{"id", a.def.id}, {"target", targetName(a.def.target)}, {"duration", a.def.duration()}});
     active_.push_back(std::move(a));
     return true;
@@ -262,8 +375,106 @@ bool PathMotion::start(const nlohmann::json& action, std::string* error) {
 bool PathMotion::stop(const std::string& id) {
     const auto it = std::find_if(active_.begin(), active_.end(), [&](const Active& a) { return a.def.id == id; });
     if (it == active_.end()) return false;
+    const Active a = *it;
     active_.erase(it);
+    runRiderClips(a, true);
     return true;
+}
+
+const PathMotion::Seated* PathMotion::seatHolder(const std::string& prop, const std::string& seat) const {
+    for (const auto& s : seated_)
+        if (s.prop == prop && s.seat == seat) return &s;
+    return nullptr;
+}
+
+bool PathMotion::takeSeat(const nlohmann::json& a, std::string* error) {
+    const std::string name = a.value("name", a.value("npc", std::string()));
+    const std::string prop = a.value("prop", std::string()), seatId = a.value("seat", std::string());
+    if (name.empty() || prop.empty() || seatId.empty()) return fail(error, "take_seat: needs 'name', 'prop' and 'seat'");
+    PropSeat seat;
+    std::string known;
+    if (!findPropSeat(prop, seatId, &seat, &known))
+        return fail(error, "take_seat: prop '" + prop + "' has no seat '" + seatId + "' (" +
+                               (known.empty() ? "it declares no seats" : "seats: " + known) + ")");
+    if (const Seated* h = seatHolder(prop, seatId); h && h->npc != name)
+        return fail(error, "take_seat: seat '" + seatId + "' of '" + prop + "' is taken by '" + h->npc + "'");
+    if (!propPose_ || !apply_) return fail(error, "take_seat: this host cannot seat characters");
+    glm::vec3 pos;
+    float yaw = 0.0f;
+    if (!propPose_(prop, &pos, &yaw)) return fail(error, "take_seat: no prop '" + prop + "'");
+    PathRider r;
+    r.target = {"npc", name};
+    r.offset = seat.offset;
+    r.yaw = seat.yaw;
+    PathPose base;
+    base.position = pos;
+    std::string e;
+    if (!apply_(r.target, riderPose(base, yaw, r), &e)) return fail(error, "take_seat: " + e);
+    seated_.erase(std::remove_if(seated_.begin(), seated_.end(), [&](const Seated& s) { return s.npc == name; }),
+                  seated_.end());
+    seated_.push_back({name, prop, seatId, r});
+    const std::string clip = a.value("clip", seat.clip);
+    if (!clip.empty() && runActions_)
+        runActions_(nlohmann::json::array({{{"type", "play_npc_animation"}, {"name", name}, {"clip", clip}}}),
+                    "take_seat");
+    return true;
+}
+
+bool PathMotion::leaveSeat(const nlohmann::json& a, std::string* error) {
+    const std::string name = a.value("name", a.value("npc", std::string()));
+    const auto it = std::find_if(seated_.begin(), seated_.end(), [&](const Seated& s) { return s.npc == name; });
+    if (it == seated_.end()) return fail(error, "leave_seat: '" + name + "' is not seated");
+    float yaw = it->rider.yaw;
+    glm::vec3 pp;
+    float py = 0.0f;
+    if (propPose_ && propPose_(it->prop, &pp, &py)) yaw += py;
+    const PathTarget target = it->rider.target;
+    seated_.erase(it);
+    if (a.contains("position")) {
+        PathPose pose;
+        if (!readVec3(a["position"], &pose.position)) return fail(error, "leave_seat: 'position' must be {x, y, z}");
+        pose.yaw = a.contains("yaw") && a["yaw"].is_number() ? a["yaw"].get<float>() : yaw;
+        std::string e;
+        if (apply_ && !apply_(target, pose, &e)) return fail(error, "leave_seat: " + e);
+    }
+    const std::string clip = a.value("clip", std::string("idle"));
+    if (!clip.empty() && runActions_)
+        runActions_(nlohmann::json::array({{{"type", "play_npc_animation"}, {"name", name}, {"clip", clip}}}),
+                    "leave_seat");
+    return true;
+}
+
+void PathMotion::holdSeated(std::vector<std::pair<std::string, nlohmann::json>>* events) {
+    if (!propPose_ || !apply_) return;
+    std::vector<std::string> lost;
+    for (const auto& s : seated_) {
+        glm::vec3 pos;
+        float yaw = 0.0f;
+        std::string e;
+        PathPose base;
+        if (propPose_(s.prop, &pos, &yaw)) {
+            base.position = pos;
+            if (apply_(s.rider.target, riderPose(base, yaw, s.rider), &e)) continue;
+        } else {
+            e = "no prop '" + s.prop + "'";
+        }
+        events->push_back({"seat_lost", {{"npc", s.npc}, {"prop", s.prop}, {"seat", s.seat}, {"error", e}}});
+        lost.push_back(s.npc);
+    }
+    for (const auto& n : lost)
+        seated_.erase(std::remove_if(seated_.begin(), seated_.end(), [&](const Seated& s) { return s.npc == n; }),
+                      seated_.end());
+}
+
+nlohmann::json PathMotion::seatedStatus() const {
+    nlohmann::json out = nlohmann::json::array();
+    for (const auto& s : seated_) out.push_back({{"npc", s.npc}, {"prop", s.prop}, {"seat", s.seat}});
+    return out;
+}
+
+void PathMotion::erase(const std::string& id) {
+    const auto it = std::find_if(active_.begin(), active_.end(), [&](const Active& a) { return a.def.id == id; });
+    if (it != active_.end()) active_.erase(it);
 }
 
 bool PathMotion::running(const std::string& id) const {
@@ -274,14 +485,14 @@ void PathMotion::tick(float dt) {
     // Actions and events run AFTER the sweep: an action may start or stop paths.
     std::vector<std::pair<nlohmann::json, std::string>> runs;
     std::vector<std::pair<std::string, nlohmann::json>> events;
-    std::vector<std::string> done;
+    std::vector<std::string> done, failed;
     for (auto& a : active_) {
         a.elapsed += std::max(0.0f, dt);
         const float t = std::min(a.elapsed, a.def.duration());
         std::string e;
         if (!applyAll(a, t, &e)) {
             events.push_back({"path_failed", {{"id", a.def.id}, {"error", e}}});
-            done.push_back(a.def.id);
+            failed.push_back(a.def.id);
             continue;
         }
         while (a.nextCue < a.def.cues.size() && a.def.cues[a.nextCue].time <= a.elapsed + 1e-6f) {
@@ -290,12 +501,19 @@ void PathMotion::tick(float dt) {
             ++a.nextCue;
         }
         if (a.elapsed >= a.def.duration()) {
+            nlohmann::json ends = nlohmann::json::array();
+            for (const auto& r : a.def.riders)
+                if (r.target.kind == "npc" && !r.endClip.empty())
+                    ends.push_back({{"type", "play_npc_animation"}, {"name", r.target.name}, {"clip", r.endClip}});
+            if (!ends.empty()) runs.push_back({ends, "path:" + a.def.id});
             if (!a.def.onComplete.empty()) runs.push_back({a.def.onComplete, "path:" + a.def.id});
             events.push_back({"path_complete", {{"id", a.def.id}, {"target", targetName(a.def.target)}}});
             done.push_back(a.def.id);
         }
     }
-    for (const auto& id : done) stop(id);
+    for (const auto& id : done) erase(id);
+    for (const auto& id : failed) erase(id);
+    holdSeated(&events);   // seated NPCs follow their prop (moved above or standing still)
     for (const auto& [type, data] : events)
         if (emit_) emit_(type, data);
     for (const auto& [actions, source] : runs)

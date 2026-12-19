@@ -842,6 +842,18 @@ a cart, a lift, a barge.
 metres; `yaw` is facing degrees (0 = the template's +Z forward); `collide` (default true) blocks characters like a
 door leaf. A reload replaces every prop. A bad entry is a load warning naming the field.
 
+**Seats.** A prop can name the places a character rides: `"seats": [{"id": "driver", "offset": {"x": 0.5, "y": 1.0,
+"z": 1.25}, "yaw": 0, "clip": "sitting_idle"}]`. `offset` is in the prop's frame (+Z = its forward), turned with it;
+`yaw` is the rider's facing relative to the prop; `clip` is what a rider in that seat holds. Seats are listed by
+`GET /api/paths` with their prop.
+
+A seated NPC STAYS seated: it is held on its seat every frame, follows the prop through every later
+`move_along_path` (listed as a rider or not), until it leaves. Board with a path rider's `"seat"` or with the
+action `{"type": "take_seat", "name": "Guest", "prop": "cart", "seat": "rear", "clip"?: ...}`; get off with
+`{"type": "leave_seat", "name": "Guest", "position"?: {x, y, z}, "yaw"?: deg, "clip"?: "idle"}`. A seat another NPC
+holds, an unknown seat or prop is refused with the reason. If the prop disappears the NPC is released with a
+`seat_lost {npc, prop, seat}` event. `GET /api/paths` lists `seated`.
+
 **`move_along_path`** (trigger / dialogue / cue action, both hosts, `core/PathMotion.h`) moves a target along timed
 points:
 
@@ -861,12 +873,23 @@ points:
   `face_motion: true` turns the target to its direction of travel. Yaw is the target's own convention (camera: 0
   looks +X, 90 looks +Z; everything else: facing, 0 faces +Z); turns take the short way.
 - `riders`: other targets carried along; `offset` is in the target's frame (+Z = its forward), turned with it; `yaw`
-  is relative to the heading; `pitch` for a camera rider.
+  is relative to the heading; `pitch` for a camera rider. Vehicle options:
+  - `seat`: a seat of the prop the path moves; the rider takes its offset, yaw and clip (`offset` / `yaw` add to it).
+  - `lead`: metres AHEAD ALONG THE PATH (negative = behind) for a draft animal or a follower: a horse pulling a cart
+    walks the road and turns the corner before the cart does, where a fixed `offset` would swing it off the road.
+    `offset` then shifts it sideways / up in the road's frame (a pair of horses = two lead riders at `x` +-0.6). Past
+    the ends the road is extended straight. A lead NPC plays `idle` when the path ends or is stopped.
+  - `clip` / `end_clip` (NPC riders): a clip played when the path starts, and when it ends or is stopped.
+  ```json
+  "riders": [ {"target": "npc:Horse", "lead": 3.2, "clip": "walk"},
+              {"target": "npc:Driver", "seat": "driver"},
+              {"target": "npc:Guest", "seat": "rear", "end_clip": "idle"} ]
+  ```
 - `cues`: actions run when the path reaches `t`. `on_complete`: actions run on arrival.
 - Events: `path_started`, `path_cue`, `path_complete {id}` (use it as a trigger `when`), `path_failed {id, error}` (a
   target disappeared; the path stops).
 - A missing target refuses the action before anything moves (`trigger_action_failed`).
-- `stop_path {id}` stops a path where it is (no `on_complete`).
+- `stop_path {id}` stops a path where it is (no `on_complete`; lead riders and `end_clip`s still play their end clip).
 - A camera stays where the path leaves it until `release_camera`; an NPC moved by a path has its behavior suspended
   (`set_npc_behavior` to resume it); riders are placed every frame (they do not walk).
 - Status: `GET /api/paths` / MCP `list_paths` (running paths + props).

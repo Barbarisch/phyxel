@@ -245,8 +245,11 @@ bool setNpcPosition(const nlohmann::json& action, NPCManager* npcs, std::string*
     if (action.contains("suspend_behavior")) b.npc->setBehaviorSuspended(action.value("suspend_behavior", false));
     stopMoving(*b.ch);
     b.npc->setPosition(pos);
-    if (action.contains("yaw") && action["yaw"].is_number())
-        b.npc->setRotation(glm::angleAxis(glm::radians(action["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
+    if (action.contains("yaw") && action["yaw"].is_number()) {
+        const float yaw = glm::radians(action["yaw"].get<float>());
+        b.npc->setRotation(glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+        b.ch->setFacingYaw(yaw);   // the body: NPCEntity::rotation alone never reached it (feedback 2026-12-17)
+    }
     return true;
 }
 
