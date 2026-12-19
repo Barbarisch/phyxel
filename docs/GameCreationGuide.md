@@ -148,6 +148,49 @@ piece broken off one draws every face. Each distinct variant used in a world tak
 slots. A malformed modifier is refused with the reason (`unknown face 'up'`). Far LOD levels (distant chunks) are
 not verified one-sided yet. Design: `engine/include/core/MaterialVariant.h`.
 
+**1/8 m fills.** Add `"units": "voxel"` to a fill and its `from`/`to` are 1/8 m voxels (the world's real grid, 8 per
+metre) instead of metres: `{"type":"fill","units":"voxel","from":{"x":20,"y":64,"z":20},"to":{"x":21,"y":120,"z":21},
+"material":"Metal","replace":true}` is a 25 cm-square post 7 m tall. A fill that fails is counted and named in the
+load result's warnings.
+
+**Heightfields: authored 1/8 m terrain and graded roads (`"type": "heightfield"`).** For terrain converted from
+another tool, a road graded into a slope, or any ground that must rebuild exactly from source files. Every coordinate
+is a 1/8 m voxel, and the entry must say so (`"units": "voxel"`; anything else is refused, so a metre-valued file cannot
+land 8x too small).
+
+```json
+{"type": "heightfield", "id": "valley", "units": "voxel",
+ "origin": {"x": 32, "z": 32}, "size": [192, 192], "cell": 1, "base_y": 64,
+ "heights_file": "terrain/valley.r16", "height_scale": 1, "height_offset": 0,
+ "layers": [{"material": "Grass", "depth": 2}, {"material": "Dirt", "depth": 10}], "fill": "Stone",
+ "material_palette": ["Cobblestone", "Gravel"], "material_map_file": "terrain/valley.r8",
+ "clear_above": 0}
+```
+
+| Field | Meaning |
+|---|---|
+| `origin {x, z}` | voxel x / z of sample (0, 0)'s corner |
+| `size [w, d]` | samples along x and z; sample index = `z * w + x` (x fastest). At most 4096 x 4096 |
+| `cell` | voxels per sample along x and z (default 1, up to 64): a coarse source covers cell x cell columns per sample |
+| `base_y` | the lowest solid voxel of every column (inclusive) |
+| `heights` / `heights_file` | each column's TOP: voxels `base_y .. top-1` are solid. Inline ints (`null` = no column), or a file: `.json` (the same array) or `.r16`/`.raw` (little-endian uint16, w*d values; `no_data`, default 65535, = no column). `top = height_offset + value * height_scale` |
+| `layers` | `[{material, depth}]` from the surface down, depths in voxels; below them `fill` (default the last layer's material) |
+| `material_palette` + `material_map` / `material_map_file` | per-sample repaving of the TOP layer: 0 = the layers, k = `material_palette[k-1]`. Inline ints, or `.json` / `.r8` (one byte per sample). This is how roads, paths and plazas are drawn |
+| `clear_above` | voxels of air written above every column top: grades a road DOWN through ground the world generator put there |
+
+Files resolve against the project folder, then `resources/`. The cells are a pure function of the entry and its
+files, and the world's definition ledger tracks each heightfield: a restart over a saved world does not stamp it again,
+removing it from `game.json` returns its cells to the generated world, and **editing its source file rebuilds it from
+the file on the next load** (every cell of the box it covered goes back to the generated world first, so runtime edits inside that box are lost), so the tooling's output stays the source of truth rather than opaque edits in `world.db`.
+A heightfield must fit the editable region (`world.from`/`to`); one that does not is refused whole, nothing placed, with both boxes in the reason.
+One entry writes at most 33,554,432 cells: over generated terrain only the surface needs to be solid (raise `base_y`),
+and a large map splits into several entries. Unknown materials, a wrong sample count or a map index outside the
+palette are refused with the reason. Design: `engine/include/core/voxfound/Heightfield.h`.
+
+At runtime the same grid is reachable over the API: `place_voxel`, `remove_voxel`, `fill_region`, `clear_region` and
+`place_voxels_batch` take `"units": "voxel"` (place/remove also take `size`, the brush edge in voxels). Those edits
+live only in the saved world; anything that must be rebuilt from source belongs in a heightfield.
+
 Browse the catalog with `search_templates` / `list_templates` (e.g. the tavern set:
 `tavern_bar`, `tavern_table`, `chair_wood`, `stool`, `bench_wood`, `barrel`, `crate_wood`,
 `fireplace`, `candle_holder`, `lantern`, `torch_wall`).

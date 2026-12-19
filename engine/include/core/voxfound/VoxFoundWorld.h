@@ -329,6 +329,9 @@ public:
     nlohmann::json voxFoundDefLedger = nlohmann::json::object();
     std::vector<std::pair<glm::ivec3, uint8_t>> voxFoundDryCells;   // spawn_template dry_run output
     nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
+    /// A game.json "heightfield" structure (core/voxfound/Heightfield.h): params {def, base_dirs, ledger_key, dry_run}.
+    /// dry_run fills voxFoundDryCells instead of painting.
+    nlohmann::json voxFoundPaintHeightfield(const nlohmann::json& params);
     static std::string voxFoundFileSig(const std::string& path);
     // F7.9c: background shifts -- the entering chunks generated off-thread, prepared one per frame, swapped in one
     struct VoxFoundStreamJob {

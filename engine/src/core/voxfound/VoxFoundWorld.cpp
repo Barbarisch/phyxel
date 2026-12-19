@@ -3,6 +3,7 @@
 #endif
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
+#include "core/voxfound/Heightfield.h"
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/MaterialFaceFlags.h"
 #include "core/voxfound/BootConfig.h"
@@ -1920,6 +1921,86 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
 // F7.10 (docs/VoxelFoundationPlan.md F7's "other placers"): a static template on the switched world -- its 1/8 m version
 // (resources/templates_g8, by stem or relative path), min corner at floor(position * 8), rotation = quarter turns about
 // +Y, snap (default) = its lowest layer on the region's ground (the highest solid voxel under its footprint + 1).
+nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& params) {
+    using namespace Core::VoxFound;
+    const nlohmann::json def = params.value("def", nlohmann::json::object());
+    std::vector<std::filesystem::path> dirs;
+    for (const auto& d : params.value("base_dirs", nlohmann::json::array()))
+        if (d.is_string()) dirs.emplace_back(d.get<std::string>());
+    HeightfieldSpec spec;
+    if (std::string e = parseHeightfield(def, dirs, spec); !e.empty())
+        return {{"success", false}, {"world", "voxfound"}, {"error", e}};
+    const bool dry = params.value("dry_run", false);
+    if (!dry) {   // refuse the whole entry before painting: a partly placed field is not in the ledger, so never removed
+        int32_t topMax = HeightfieldSpec::kNoColumn;
+        for (int32_t t : spec.tops) if (t != HeightfieldSpec::kNoColumn) topMax = std::max(topMax, t);
+        if (topMax != HeightfieldSpec::kNoColumn) {
+            const glm::ivec3 lo(spec.origin.x, spec.baseY, spec.origin.y);
+            const glm::ivec3 hi(spec.origin.x + spec.w * spec.cell - 1, std::max(spec.baseY, topMax + spec.clearAbove) - 1,
+                                spec.origin.y + spec.d * spec.cell - 1);
+            const glm::ivec3 rlo = voxFoundEdit.voxelLo(), rhi = voxFoundEdit.voxelHi();
+            if (glm::any(glm::lessThan(lo, rlo)) || glm::any(glm::greaterThan(hi, rhi))) {
+                char buf[320];
+                std::snprintf(buf, sizeof(buf),
+                              "heightfield spans voxels x [%d, %d] y [%d, %d] z [%d, %d], outside the editable region "
+                              "x [%d, %d] y [%d, %d] z [%d, %d] - widen game.json world.from/to; nothing was placed",
+                              lo.x, hi.x, lo.y, hi.y, lo.z, hi.z, rlo.x, rhi.x, rlo.y, rhi.y, rlo.z, rhi.z);
+                return {{"success", false}, {"world", "voxfound"}, {"error", std::string(buf)}};
+            }
+        }
+    }
+    constexpr size_t kBatch = size_t(4) << 20;   // cells per paint call: bounds memory on a large field
+    std::vector<std::pair<glm::ivec3, uint8_t>> batch;
+    size_t changed = 0, clipped = 0, emitted = 0;
+    glm::ivec3 bLo(std::numeric_limits<int>::max()), bHi(std::numeric_limits<int>::min());
+    std::string paintError;
+    if (dry) voxFoundDryCells.clear();
+    auto flush = [&]() {
+        if (batch.empty()) return;
+        const nlohmann::json r = voxFoundPaintCells("heightfield", batch);
+        changed += r.value("voxels_changed", size_t(0));
+        clipped += r.value("clipped_outside_region", size_t(0));
+        if (paintError.empty() && !r.value("error", std::string()).empty()) paintError = r["error"];
+        batch.clear();
+    };
+    const std::string e = heightfieldCells(
+        spec, [this](const std::string& n, std::string* err) { return voxFoundMaterial(n, err); },
+        [&](glm::ivec3 p, uint8_t m) {
+            ++emitted;
+            bLo = glm::min(bLo, p), bHi = glm::max(bHi, p);
+            if (dry) { voxFoundDryCells.push_back({p, m}); return; }
+            batch.push_back({p, m});
+            if (batch.size() >= kBatch) flush();
+        });
+    if (!e.empty()) return {{"success", false}, {"world", "voxfound"}, {"error", e}};
+    if (dry) return {{"success", true}, {"dry_run", true}, {"cells", emitted}, {"world", "voxfound"}};
+    flush();
+    nlohmann::json r = {{"world", "voxfound"}, {"cells", emitted}, {"voxels_changed", changed},
+                        {"samples", {spec.w, spec.d}}, {"cell", spec.cell}};
+    if (!paintError.empty()) r["error"] = paintError;
+    if (clipped) {
+        const glm::vec3 rlo = glm::vec3(voxFoundEdit.voxelLo());
+        const glm::vec3 rhi = glm::vec3(voxFoundEdit.voxelHi() + glm::ivec3(1));
+        char buf[200];
+        std::snprintf(buf, sizeof(buf), "editable region in voxels x [%g, %g) y [%g, %g) z [%g, %g)", rlo.x, rhi.x,
+                      rlo.y, rhi.y, rlo.z, rhi.z);
+        r["clipped_outside_region"] = clipped;
+        if (paintError.empty())
+            r["error"] = "heightfield extends outside the editable region (" + std::to_string(clipped) +
+                         " cells clipped; " + buf + " - widen game.json world.from/to)";
+    }
+    r["success"] = !r.contains("error");
+    const std::string key = params.value("ledger_key", std::string());
+    if (!key.empty() && r["success"].get<bool>()) {
+        std::string sig;
+        for (const auto& src : spec.sources) sig += voxFoundFileSig(src) + ";";
+        voxFoundDefLedger[key] = {{"kind", "heightfield"}, {"def", def}, {"base_dirs", params["base_dirs"]},
+                                  {"sources", spec.sources}, {"sig", sig}, {"cells", emitted}};
+        if (emitted) voxFoundDefLedger[key]["box"] = {bLo.x, bLo.y, bLo.z, bHi.x, bHi.y, bHi.z};
+    }
+    return r;
+}
+
 nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params) {
     using namespace Core::VoxFound;
     namespace fs = std::filesystem;
@@ -2833,8 +2914,13 @@ nlohmann::json VoxFoundWorld::voxFoundDefinitionPrune(const nlohmann::json& keep
     for (auto it = voxFoundDefLedger.begin(); it != voxFoundDefLedger.end(); ++it) {
         const auto& e = it.value();
         const bool kept = keepSet.count(it.key()) > 0;
-        const bool changed = e.value("kind", std::string()) == "template" &&
-                             voxFoundFileSig(e.value("path", std::string())) != e.value("sig", std::string());
+        bool changed = e.value("kind", std::string()) == "template" &&
+                       voxFoundFileSig(e.value("path", std::string())) != e.value("sig", std::string());
+        if (e.value("kind", std::string()) == "heightfield") {   // a source file changed: rebuild it from the file
+            std::string sig;
+            for (const auto& src : e.value("sources", nlohmann::json::array())) sig += voxFoundFileSig(src) + ";";
+            changed = sig != e.value("sig", std::string());
+        }
         if (kept && !changed) continue;
         drop.push_back(it.key());
     }
@@ -2860,6 +2946,46 @@ nlohmann::json VoxFoundWorld::voxFoundDefinitionPrune(const nlohmann::json& keep
                     if (voxFoundEdit.voxelAt(p) == m) { restore.push_back({p, voxFoundEdit.baseAt(p)}); ++matched; }
                 if (voxFoundFileSig(e.value("path", std::string())) != e.value("sig", std::string()))
                     note = "template file changed since placement: cells matching the new file were cleared";
+            }
+        } else if (e.value("kind", std::string()) == "heightfield") {
+            // Rebuild its cells from the entry as it was placed; a source file that changed or went away means the
+            // cells come from the file as it is now (those matching are cleared, the rest stay - stated in the note).
+            std::string sig;
+            for (const auto& src : e.value("sources", nlohmann::json::array())) sig += voxFoundFileSig(src) + ";";
+            const auto& bx = e.value("box", nlohmann::json::array());
+            const bool fileChanged = sig != e.value("sig", std::string());
+            uint64_t boxVolume = 0;
+            if (bx.size() == 6)
+                boxVolume = uint64_t(bx[3].get<int>() - bx[0].get<int>() + 1) * uint64_t(bx[4].get<int>() - bx[1].get<int>() + 1) *
+                            uint64_t(bx[5].get<int>() - bx[2].get<int>() + 1);
+            nlohmann::json r;
+            if (fileChanged && bx.size() == 6 && boxVolume <= 4 * Core::VoxFound::kHeightfieldMaxCells) {
+                // Its source changed: the OLD cells are not recoverable from the new file, so every cell of the box it
+                // covered goes back to the generated world (the loader then places everything again).
+                for (int x = bx[0].get<int>(); x <= bx[3].get<int>(); ++x)
+                    for (int y = bx[1].get<int>(); y <= bx[4].get<int>(); ++y)
+                        for (int z = bx[2].get<int>(); z <= bx[5].get<int>(); ++z) {
+                            const uint8_t b = voxFoundEdit.baseAt({x, y, z});
+                            if (voxFoundEdit.voxelAt({x, y, z}) != b) { restore.push_back({{x, y, z}, b}); ++matched; }
+                        }
+                note = "source file changed: its box went back to the generated world before it is placed again";
+                r = {{"dry_run", true}, {"box", true}};
+                voxFoundDryCells.clear();
+            } else {
+                try {
+                    r = voxFoundPaintHeightfield({{"def", e["def"]},
+                                                  {"base_dirs", e.value("base_dirs", nlohmann::json::array())},
+                                                  {"dry_run", true}});
+                } catch (const std::exception& ex) { r = {{"error", ex.what()}}; }
+                if (fileChanged) note = "source file changed and its box is too large to clear: cells matching the new "
+                                        "file were cleared, the rest stay";
+            }
+            if (!r.value("dry_run", false)) {
+                note = "heightfield no longer parses (" + r.value("error", std::string("?")) + "): its cells stay";
+            } else {
+                for (const auto& [p, m] : voxFoundDryCells)
+                    if (voxFoundEdit.voxelAt(p) == m) { restore.push_back({p, voxFoundEdit.baseAt(p)}); ++matched; }
+                voxFoundDryCells.clear();
             }
         } else if (e.value("kind", std::string()) == "fill") {
             std::string err;
@@ -3828,6 +3954,14 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
             voxFoundDefLedger[key] = {{"kind", "template"}, {"name", p.value("name", std::string())}, {"path", path},
                                       {"sig", voxFoundFileSig(path)}, {"rotation", p.value("rotation", 0)},
                                       {"origin", o}, {"cells", response.value("template_cells", size_t(0))}};
+        }
+        return true;
+    }
+    if (action == "paint_heightfield") {
+        try {
+            response = voxFoundPaintHeightfield(p);
+        } catch (const std::exception& e) {
+            response = {{"success", false}, {"world", "voxfound"}, {"error", e.what()}};
         }
         return true;
     }

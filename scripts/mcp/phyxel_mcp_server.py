@@ -460,27 +460,31 @@ def _all_tools() -> list[Tool]:
         # ================================================================
         Tool(
             name="place_voxel",
-            description="Place a single voxel (cube) at world coordinates. Optionally specify a material.",
+            description="Place a single voxel (cube) at world coordinates. Optionally specify a material. units=\"voxel\" places on the 1/8 m grid (size = brush edge in voxels).",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "x": {"type": "integer", "description": "X coordinate"},
                     "y": {"type": "integer", "description": "Y coordinate"},
                     "z": {"type": "integer", "description": "Z coordinate"},
-                    "material": {"type": "string", "description": "Material name (e.g., 'stone', 'wood', 'dirt')"}
+                    "material": {"type": "string", "description": "Material name (e.g., 'stone', 'wood', 'dirt')"},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"},
+                    "size": {"type": "integer", "description": "With units=voxel: brush edge in voxels (default 1)"}
                 },
                 "required": ["x", "y", "z"]
             }
         ),
         Tool(
             name="remove_voxel",
-            description="Remove a voxel (cube) at world coordinates.",
+            description="Remove a voxel (cube) at world coordinates. units=\"voxel\" removes on the 1/8 m grid.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "x": {"type": "integer", "description": "X coordinate"},
                     "y": {"type": "integer", "description": "Y coordinate"},
-                    "z": {"type": "integer", "description": "Z coordinate"}
+                    "z": {"type": "integer", "description": "Z coordinate"},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"},
+                    "size": {"type": "integer", "description": "With units=voxel: brush edge in voxels (default 1)"}
                 },
                 "required": ["x", "y", "z"]
             }
@@ -512,7 +516,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="place_voxels_batch",
-            description="Place multiple voxels at once. More efficient than calling place_voxel repeatedly. Pass an array of voxel positions with optional materials.",
+            description="Place multiple voxels at once. More efficient than calling place_voxel repeatedly. Pass an array of voxel positions with optional materials. units=\"voxel\" = every position is on the 1/8 m grid (one undo entry). For authored terrain/roads that must rebuild from source, use a game.json \"heightfield\" structure instead (docs/GameCreationGuide.md).",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -529,7 +533,8 @@ def _all_tools() -> list[Tool]:
                             },
                             "required": ["x", "y", "z"]
                         }
-                    }
+                    },
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"}
                 },
                 "required": ["voxels"]
             }
@@ -921,7 +926,8 @@ def _all_tools() -> list[Tool]:
                     "z2": {"type": "integer", "description": "Opposite corner Z"},
                     "material": {"type": "string", "description": "Material name (e.g. 'Stone', 'Wood', 'Metal', 'Glass', 'glow'). Use list_materials to see all."},
                     "hollow": {"type": "boolean", "description": "If true, only fill the outer shell (walls/floor/ceiling)", "default": False},
-                    "replace": {"type": "boolean", "description": "If true, overwrite voxels that are already occupied (default: skip them, counted as failed)", "default": False}
+                    "replace": {"type": "boolean", "description": "If true, overwrite voxels that are already occupied (default: skip them, counted as failed)", "default": False},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"}
                 },
                 "required": ["x1", "y1", "z1", "x2", "y2", "z2"]
             }
@@ -1221,7 +1227,8 @@ def _all_tools() -> list[Tool]:
                     "z1": {"type": "integer", "description": "First corner Z"},
                     "x2": {"type": "integer", "description": "Opposite corner X"},
                     "y2": {"type": "integer", "description": "Opposite corner Y"},
-                    "z2": {"type": "integer", "description": "Opposite corner Z"}
+                    "z2": {"type": "integer", "description": "Opposite corner Z"},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"}
                 },
                 "required": ["x1", "y1", "z1", "x2", "y2", "z2"]
             }
@@ -5271,14 +5278,17 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- Voxel World ---
     elif name == "place_voxel":
         body = {"x": args["x"], "y": args["y"], "z": args["z"]}
-        if "material" in args:
-            body["material"] = args["material"]
+        for k in ("material", "units", "size"):
+            if k in args:
+                body[k] = args[k]
         return await api_post("/api/world/voxel", body)
 
     elif name == "remove_voxel":
-        return await api_post("/api/world/voxel/remove", {
-            "x": args["x"], "y": args["y"], "z": args["z"]
-        })
+        body = {"x": args["x"], "y": args["y"], "z": args["z"]}
+        for k in ("units", "size"):
+            if k in args:
+                body[k] = args[k]
+        return await api_post("/api/world/voxel/remove", body)
 
     elif name == "query_voxel":
         return await api_get("/api/world/voxel", {
@@ -5286,7 +5296,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         })
 
     elif name == "place_voxels_batch":
-        return await api_post("/api/world/voxel/batch", {"voxels": args["voxels"]})
+        body = {"voxels": args["voxels"]}
+        if "units" in args:
+            body["units"] = args["units"]
+        return await api_post("/api/world/voxel/batch", body)
 
     # --- Templates ---
     elif name == "list_templates":
@@ -5458,6 +5471,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             body["hollow"] = args["hollow"]
         if "replace" in args:
             body["replace"] = args["replace"]
+        if "units" in args:
+            body["units"] = args["units"]
         # Route through the JobSystem worker thread so the engine keeps rendering.
         return await submit_job_and_wait("fill_region", body)
 
@@ -5556,10 +5571,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- Region Clear ---
     elif name == "clear_region":
         # Route through the JobSystem worker thread so the engine keeps rendering.
-        return await submit_job_and_wait("clear_region", {
-            "x1": args["x1"], "y1": args["y1"], "z1": args["z1"],
-            "x2": args["x2"], "y2": args["y2"], "z2": args["z2"]
-        })
+        body = {"x1": args["x1"], "y1": args["y1"], "z1": args["z1"],
+                "x2": args["x2"], "y2": args["y2"], "z2": args["z2"]}
+        if "units" in args:
+            body["units"] = args["units"]
+        return await submit_job_and_wait("clear_region", body)
 
     # --- World Save ---
     elif name == "save_world":

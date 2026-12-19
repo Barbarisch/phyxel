@@ -2,6 +2,7 @@
 #include "core/Decals.h"
 #include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
+#include "core/voxfound/Heightfield.h"
 #include <cctype>
 #include <set>
 #include <chrono>
@@ -417,12 +418,33 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             std::string stype = s["type"].get<std::string>();
             // Allow fill, template, place_voxel, and procedural structure types
             static const std::unordered_set<std::string> validTypes = {
-                "fill", "template", "place_voxel",
+                "fill", "template", "place_voxel", "heightfield",
                 "house", "tavern", "tower", "wall", "room", "box",
                 "staircase", "table", "chair", "counter", "bed"
             };
             if (validTypes.find(stype) == validTypes.end()) {
                 return {false, "Invalid structure type '" + stype + "' at index " + std::to_string(i)};
+            }
+            if (stype == "heightfield") {   // the shape, without reading files (they resolve against the project at load)
+                json probe = s;
+                const bool hasFiles = probe.contains("heights_file") || probe.contains("material_map_file");
+                if (hasFiles) {
+                    probe.erase("heights_file");
+                    probe.erase("material_map_file");
+                    if (!probe.contains("heights") && probe.contains("size") && probe["size"].is_array() &&
+                        probe["size"].size() == 2 && probe["size"][0].is_number_integer() &&
+                        probe["size"][1].is_number_integer())
+                        probe["heights"] = json::array();   // replaced below by a placeholder of the right length
+                }
+                if (hasFiles && probe["heights"].is_array() && probe["heights"].empty()) {
+                    const size_t n = size_t(std::max(0, probe["size"][0].get<int>())) *
+                                     size_t(std::max(0, probe["size"][1].get<int>()));
+                    if (n <= VoxFound::kHeightfieldMaxSamples) probe["heights"] = json(std::vector<json>(n, nullptr));
+                    if (probe.contains("material_palette") && !probe.contains("material_map")) probe.erase("material_palette");
+                }
+                VoxFound::HeightfieldSpec spec;
+                const std::string e = VoxFound::parseHeightfield(probe, {}, spec);
+                if (!e.empty()) return {false, e + " (structure at index " + std::to_string(i) + ")"};
             }
             // Unknown material names render as a magenta missing-texture
             // checkerboard at runtime — catch them here instead. Skipped when
@@ -1274,8 +1296,21 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
             const glm::ivec3 navLo(minX, minY, minZ), navHi(maxX, maxY, maxZ);
 
+            // "units": "voxel" = from/to are 1/8 m voxels (the canonical grid); default "cube" = metres.
+            const std::string fillUnits = s.value("units", std::string("cube"));
+            if (fillUnits != "cube" && fillUnits != "voxel") {
+                result.structuresFailed++;
+                result.warnings.push_back("Fill structure refused: units must be \"cube\" or \"voxel\" (got \"" +
+                                          fillUnits + "\")");
+                appendUnique(result.skippedSections, "structures");
+                continue;
+            }
+            const bool fillVoxels = fillUnits == "voxel";
+            const glm::ivec3 navLoV = fillVoxels ? glm::ivec3(glm::floor(glm::vec3(navLo) / 8.0f)) : navLo;
+            const glm::ivec3 navHiV = fillVoxels ? glm::ivec3(glm::floor(glm::vec3(navHi) / 8.0f)) : navHi;
+
             int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-            if (volume > 100000) {
+            if (volume > (fillVoxels ? 100000 * 512 : 100000)) {
                 LOG_WARN("GameDefinitionLoader", "Skipping fill structure: volume " +
                          std::to_string(volume) + " exceeds 100k limit");
                 continue;
@@ -1285,18 +1320,23 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 if (!ledgerKey.empty() && ledgerPresent.count(ledgerKey)) {   // the saved world already holds it
                     result.structuresPlaced++;
                     result.structuresAlreadyPresent++;
-                    registerStructureNavigation(s, sub, &navLo, &navHi);
+                    registerStructureNavigation(s, sub, &navLoV, &navHiV);
                     continue;
                 }
                 json r;
                 json p = {{"x1", minX}, {"y1", minY}, {"z1", minZ}, {"x2", maxX}, {"y2", maxY}, {"z2", maxZ},
                           {"material", material.empty() ? std::string("Stone") : material},
-                          {"hollow", hollow}, {"replace", replace}};
+                          {"hollow", hollow}, {"replace", replace}, {"units", fillUnits}};
                 if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 const bool ok = s_switchedEditFn && s_switchedEditFn("fill_region", p, r) && r.value("success", false);
                 if (ok) {
                     result.structuresPlaced++;
-                    registerStructureNavigation(s, sub, &navLo, &navHi);
+                    registerStructureNavigation(s, sub, &navLoV, &navHiV);
+                } else {
+                    result.structuresFailed++;
+                    result.warnings.push_back("Fill structure was not placed: " +
+                                              r.value("error", std::string("switched-world fill failed")));
+                    appendUnique(result.skippedSections, "structures");
                 }
                 LOG_INFO("GameDefinitionLoader", std::string("Fill structure on the switched world: ") +
                          (ok ? "placed " + std::to_string(r.value("placed", size_t(0))) + " voxels" : "FAILED " + r.dump()));
@@ -1304,6 +1344,40 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             }
             // (Today's Chunk fill went with D4: only the switched world above places voxels.)
             LOG_WARN("GameDefinitionLoader", "Fill structure skipped: the switched world is not active (today's chunk store was deleted in D4)");
+            continue;
+        } else if (stype == "heightfield") {
+            // Authored 1/8 m terrain / graded roads (core/voxfound/Heightfield.h). Files resolve against the
+            // definition's folder, then its resources/.
+            if (!ChunkStreamingManager::todayWorldDisabled() || !s_switchedEditFn) {
+                result.structuresFailed++;
+                result.warnings.push_back("Heightfield structure skipped: the switched world is not active");
+                appendUnique(result.skippedSections, "structures");
+                continue;
+            }
+            if (!ledgerKey.empty() && ledgerPresent.count(ledgerKey)) {   // the saved world already holds it
+                result.structuresPlaced++;
+                result.structuresAlreadyPresent++;
+                continue;
+            }
+            namespace fs = std::filesystem;
+            const fs::path defRoot = sub.definitionDirectory.empty() ? fs::current_path() : fs::path(sub.definitionDirectory);
+            json p = {{"def", s}, {"base_dirs", json::array({defRoot.string(), (defRoot / "resources").string()})}};
+            if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
+            json r;
+            const bool ok = s_switchedEditFn("paint_heightfield", p, r) && r.value("success", false);
+            const std::string hid = s.value("id", std::string("heightfield"));
+            if (ok) {
+                result.structuresPlaced++;
+            } else {
+                result.structuresFailed++;
+                result.warnings.push_back("Heightfield '" + hid + "' was not placed: " +
+                                          r.value("error", std::string("switched-world placement failed")));
+                appendUnique(result.skippedSections, "structures");
+            }
+            LOG_INFO("GameDefinitionLoader", "Heightfield '" + hid + "' on the switched world: " +
+                     (ok ? "placed " + std::to_string(r.value("cells", size_t(0))) + " cells (" +
+                               std::to_string(r.value("voxels_changed", size_t(0))) + " changed)"
+                         : "FAILED " + r.dump()));
             continue;
         } else if (stype == "template") {
             std::string templateName = s.value("template", "");
