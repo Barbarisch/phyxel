@@ -1446,6 +1446,12 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // POST /api/asset-editor/save -- docs/VoxelFoundationPlan.md D3-core part 3: Ctrl+S (the switched world's cells as a
     // `# grid: 8` template). Returns {success, path, cells, per_material, from, legacy_source, spawn}.
+    // GET /api/asset-editor/info -- what the asset editor painted: {spawn {bounds {min,max} metres, template_cells, ...},
+    // origin, ref_character_position}. inspect_template frames its views from the bounds (feedback 2026-12-18).
+    srv.Get("/api/asset-editor/info", [this](const httplib::Request&, httplib::Response& res) {
+        json result = queueAndWait("asset_info", json::object());
+        res.set_content(result.dump(), "application/json");
+    });
     srv.Post("/api/asset-editor/save", [this](const httplib::Request& req, httplib::Response& res) {
         json result = queueAndWait("asset_save", json::object());
         res.set_content(result.dump(), "application/json");

@@ -2162,6 +2162,13 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
                           {"microcubes", csm.microcubes}, {"tints_dropped", csm.tintsDropped},
                           {"other_lines", csm.otherLines}, {"rescued", csm.rescued}, {"voxels", t.cells}};
     r["template_cells"] = local.size();
+    if (!cells.empty()) {   // the painted box, so a viewer can frame the template (feedback 2026-12-18, inspect_template)
+        glm::ivec3 lo = cells.front().first, hi = lo;
+        for (const auto& c : cells) { lo = glm::min(lo, c.first); hi = glm::max(hi, c.first); }
+        const float v = 1.0f / float(kVoxelsPerM);
+        r["bounds"] = {{"min", {lo.x * v, lo.y * v, lo.z * v}},
+                       {"max", {(hi.x + 1) * v, (hi.y + 1) * v, (hi.z + 1) * v}}, {"units", "metres"}};
+    }
     r["origin"] = {origin.x, origin.y, origin.z};
     r["snapped"] = snapped.snapped;
     r["reused_existing"] = snapped.reusedExisting;

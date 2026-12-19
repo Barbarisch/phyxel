@@ -7531,6 +7531,38 @@ async def _api_post_port(path: str, body: dict, port: int, timeout: float = 10.0
         return {"error": str(e)}
 
 
+def _template_camera_views(info, include_ref: bool) -> list:
+    """Four views (front, right, back-left, top) that fit the painted template box. The editor camera takes yaw/pitch
+    in degrees: yaw 0 looks along +X, -90 along -Z, 180 along -X (memory reference_editor_camera_yaw)."""
+    import math
+    bounds = ((info or {}).get("spawn") or {}).get("bounds") if isinstance(info, dict) else None
+    if not bounds:
+        return [
+            {"pos": [13, 20, 28], "yaw": 180, "pitch": -25, "label": "front"},
+            {"pos": [28, 20, 13], "yaw": 90, "pitch": -25, "label": "right"},
+            {"pos": [2, 22, 2],   "yaw": -45, "pitch": -30, "label": "back-left"},
+            {"pos": [13, 35, 13], "yaw": 180, "pitch": -75, "label": "top"},
+        ]
+    lo = [float(v) for v in bounds["min"]]
+    hi = [float(v) for v in bounds["max"]]
+    if include_ref and info.get("ref_character_position"):
+        r = [float(v) for v in info["ref_character_position"]]
+        lo = [min(lo[0], r[0] - 0.4), min(lo[1], r[1]), min(lo[2], r[2] - 0.4)]
+        hi = [max(hi[0], r[0] + 0.4), max(hi[1], r[1] + 1.9), max(hi[2], r[2] + 0.4)]
+    c = [(lo[i] + hi[i]) / 2 for i in range(3)]
+    radius = max(0.5, 0.5 * math.sqrt(sum((hi[i] - lo[i]) ** 2 for i in range(3))))
+    # Distance that fits a sphere of `radius` in a ~60 deg vertical field of view, with margin.
+    dist = radius / math.sin(math.radians(30)) * 1.15
+
+    def view(label, yaw_deg, pitch_deg):
+        yaw, pitch = math.radians(yaw_deg), math.radians(pitch_deg)
+        fwd = (math.cos(pitch) * math.cos(yaw), math.sin(pitch), math.cos(pitch) * math.sin(yaw))
+        pos = [round(c[i] - fwd[i] * dist, 3) for i in range(3)]
+        return {"pos": pos, "yaw": yaw_deg, "pitch": pitch_deg, "label": label}
+
+    return [view("front", -90, -20), view("right", 180, -20), view("back-left", 45, -30), view("top", -90, -75)]
+
+
 async def _inspect_template(args: dict) -> list:
     """Take multi-angle screenshots in the asset editor and return them inline."""
     global _asset_editor_process, _asset_editor_port
@@ -7563,14 +7595,12 @@ async def _inspect_template(args: dict) -> list:
         if "error" in launch_result:
             return [TextContent(type="text", text=f"ERROR: {launch_result['error']}")]
 
-    # Camera orbit positions around template origin (13, 16, 13)
-    # (x, y, z, yaw_deg, pitch_deg)  — asset editor camera JSON uses yaw/pitch in degrees
-    camera_views = [
-        {"pos": [13, 20, 28], "yaw": 180, "pitch": -25, "label": "front"},
-        {"pos": [28, 20, 13], "yaw": 90, "pitch": -25, "label": "right"},
-        {"pos": [2, 22, 2],   "yaw": -45, "pitch": -30, "label": "back-left"},
-        {"pos": [13, 35, 13], "yaw": 180, "pitch": -75, "label": "top"},
-    ][:angles]
+    # Frame the views from what the editor actually PAINTED (every record type - C, S, M and V - lands in the
+    # world as cells; /api/asset-editor/info reports their box). Feedback 2026-12-18: fixed views around (13,16,13)
+    # cropped a V-only horse almost entirely off the frame. The reference character (origin + 4 m on x) is
+    # included in the box when shown, so both are in view. Falls back to the old fixed views if the info is absent.
+    info = await _api_get_port("/api/asset-editor/info", port)
+    camera_views = _template_camera_views(info, show_reference_character)[:angles]
 
     if show_reference_character:
         await _set_ref_character(True, port)
@@ -7578,7 +7608,10 @@ async def _inspect_template(args: dict) -> list:
     screenshots = []
     for view in camera_views:
         cam_body = {
-            "position": view["pos"],
+            # free: in the asset editor the camera otherwise FOLLOWS the reference character, so every view framed
+            # the humanoid whatever pose was asked for (feedback 2026-12-18).
+            "mode": "free",
+            "position": {"x": view["pos"][0], "y": view["pos"][1], "z": view["pos"][2]},
             "yaw": view["yaw"],
             "pitch": view["pitch"],
         }

@@ -10351,6 +10351,14 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
         response = {{"success", true}, {"visible", m_assetRefCharVisible}};
         return true;
 
+    } else if (action == "asset_info") {   // the painted template's bounds, for framing (inspect_template)
+        if (!m_assetEditorMode) { response = {{"error", "Not in asset editor mode"}}; return true; }
+        response = {{"success", true}, {"spawn", m_assetEditorLastSpawn},
+                     {"origin", {m_assetTemplateOrigin.x, m_assetTemplateOrigin.y, m_assetTemplateOrigin.z}},
+                     {"ref_character_position",
+                      {m_assetTemplateOrigin.x + 4, m_assetTemplateOrigin.y, m_assetTemplateOrigin.z}},
+                     {"ref_character_visible", m_assetRefCharVisible}};
+        return true;
     } else if (action == "asset_save") {   // D3-core part 3 (tests): Ctrl+S through the API
         if (!m_assetEditorMode) { response = {{"error", "Not in asset editor mode"}}; return true; }
         response = saveAssetTemplateGrid8();
@@ -18441,10 +18449,19 @@ void Application::registerCameraCommands() {
             pathStopped = true;
         }
         if (cmd.params.contains("position") && inputManager) {
-            float x = cmd.params["position"].value("x", 0.0f);
-            float y = cmd.params["position"].value("y", 0.0f);
-            float z = cmd.params["position"].value("z", 0.0f);
-            inputManager->setCameraPosition(glm::vec3(x, y, z));
+            // {x,y,z} or [x,y,z]. An array used to throw inside .value() and the whole call failed, so
+            // inspect_template's views never moved the camera (feedback 2026-12-18).
+            const auto& p = cmd.params["position"];
+            const bool arr = p.is_array() && p.size() == 3 && p[0].is_number() && p[1].is_number() && p[2].is_number();
+            const bool obj = p.is_object() && p.value("x", nlohmann::json()).is_number() &&
+                             p.value("y", nlohmann::json()).is_number() && p.value("z", nlohmann::json()).is_number();
+            if (!arr && !obj) {
+                r = {{"success", false}, {"error", "position must be {x, y, z} or [x, y, z] in metres"}};
+                return;
+            }
+            const glm::vec3 pos = arr ? glm::vec3(p[0].get<float>(), p[1].get<float>(), p[2].get<float>())
+                                      : glm::vec3(p["x"].get<float>(), p["y"].get<float>(), p["z"].get<float>());
+            inputManager->setCameraPosition(pos);
         }
         if (cmd.params.contains("yaw") && inputManager) {
             float yaw = cmd.params.value("yaw", 0.0f);
