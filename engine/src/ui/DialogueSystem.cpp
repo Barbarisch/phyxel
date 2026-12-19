@@ -23,11 +23,7 @@ bool DialogueSystem::startConversation(Scene::NPCEntity* npc, const DialogueTree
 
     LOG_INFO("DialogueSystem", "Started conversation with '{}'", m_npcName);
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("conversation_started", {
-            {"npc", m_npcName}, {"tree", tree->id}
-        });
-    }
+    emitEvent("conversation_started", {{"npc", m_npcName}, {"tree", tree->id}});
     return true;
 }
 
@@ -41,11 +37,7 @@ bool DialogueSystem::startConversation(const std::string& speakerName, const Dia
     loadNode(tree->startNodeId);
 
     LOG_INFO("DialogueSystem", "Started conversation with '{}'", speakerName);
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("conversation_started", {
-            {"npc", m_npcName}, {"speaker", m_npcName}, {"tree", tree->id}
-        });
-    }
+    emitEvent("conversation_started", {{"npc", m_npcName}, {"speaker", m_npcName}, {"tree", tree->id}});
     return true;
 }
 
@@ -93,20 +85,14 @@ void DialogueSystem::selectChoice(int index) {
         if (!paid) {
             LOG_INFO("DialogueSystem", "Choice cost refused: {} x{} (holds {}){}", c.item, c.count, c.have,
                      c.error.empty() ? std::string() : " - " + c.error);
-            if (m_gameEventLog) m_gameEventLog->emit("dialogue_cost_refused", ev);
-            if (m_eventSink) m_eventSink("dialogue_cost_refused", ev);
+            emitEvent("dialogue_cost_refused", ev);
             return;
         }
-        if (m_gameEventLog) m_gameEventLog->emit("dialogue_cost_paid", ev);
-        if (m_eventSink) m_eventSink("dialogue_cost_paid", ev);
+        emitEvent("dialogue_cost_paid", ev);
     }
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("dialogue_choice", {
-            {"npc", m_npcName}, {"node", m_currentNodeId},
-            {"choice_index", index}, {"choice_text", choice.text}
-        });
-    }
+    emitEvent("dialogue_choice", {{"npc", m_npcName}, {"tree", m_tree ? m_tree->id : ""}, {"node", m_currentNodeId},
+                                  {"choice_index", index}, {"choice_text", choice.text}});
 
     // Skill-check choice: roll it (Ravenmere gap G-03 — the check type existed but
     // nothing could author or resolve one). Pass -> targetNodeId, fail -> failNodeId.
@@ -129,8 +115,7 @@ void DialogueSystem::selectChoice(int index) {
                                    {"speaker", m_npcName}, {"check", check.label()},
                                    {"roll", roll}, {"bonus", bonus}, {"total", total},
                                    {"dc", check.dc}, {"passed", passed}};
-        if (m_gameEventLog) m_gameEventLog->emit("dialogue_skill_check", ev);
-        if (m_eventSink) m_eventSink("dialogue_skill_check", ev);
+        emitEvent("dialogue_skill_check", ev);
         if (!passed) target = choice.failNodeId;
     }
 
@@ -166,8 +151,7 @@ bool DialogueSystem::playLine(const DialogueNode& node) {
     LOG_WARN("DialogueSystem", "Node '{}' audio '{}' did not play: {}", node.id, node.audio, error);
     nlohmann::json ev = {{"tree", m_tree ? m_tree->id : std::string()}, {"node", node.id},
                          {"audio", node.audio}, {"error", error}};
-    if (m_gameEventLog) m_gameEventLog->emit("dialogue_audio_failed", ev);
-    if (m_eventSink) m_eventSink("dialogue_audio_failed", ev);
+    emitEvent("dialogue_audio_failed", ev);
     return false;
 }
 
@@ -177,12 +161,8 @@ void DialogueSystem::endConversation() {
 
     LOG_INFO("DialogueSystem", "Ended conversation with '{}'", m_npcName);
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("conversation_ended", {
-            {"npc", m_npcName}, {"lastNode", m_currentNodeId},
-            {"ai_mode", m_isAIMode}
-        });
-    }
+    emitEvent("conversation_ended", {{"npc", m_npcName}, {"tree", m_tree ? m_tree->id : ""},
+                                     {"lastNode", m_currentNodeId}, {"ai_mode", m_isAIMode}});
 
     if (m_endCallback) {
         m_endCallback(m_npcName, m_currentNodeId);
@@ -278,8 +258,7 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     // "tree":"greta","node":"give_secret"}).
     {
         nlohmann::json ev = {{"tree", m_tree->id}, {"node", node->id}, {"speaker", node->speaker}};
-        if (m_gameEventLog) m_gameEventLog->emit("dialogue_node_reached", ev);
-        if (m_eventSink) m_eventSink("dialogue_node_reached", ev);
+        emitEvent("dialogue_node_reached", ev);
     }
 
     // Execute the node's declarative actions (set_story_variable /
@@ -434,9 +413,7 @@ bool DialogueSystem::startAIConversation(Scene::NPCEntity* npc, const std::strin
 
     LOG_INFO("DialogueSystem", "Started AI conversation with '{}' (awaiting greeting)", npcName);
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("ai_conversation_started", {{"npc", npcName}});
-    }
+    emitEvent("ai_conversation_started", {{"npc", npcName}});
     return true;
 }
 
@@ -588,6 +565,14 @@ std::vector<std::string> listDialogueFiles(const std::string& dirPath) {
     }
     std::sort(files.begin(), files.end());
     return files;
+}
+
+// Every dialogue lifecycle event goes to the event log AND the host's sink (TriggerSystem::onEvent), so a persistent
+// trigger can react to any of them with normal data matching (2026-12-19: dialogue_choice / conversation_started /
+// conversation_ended reached only the log, so "when": {"event": "conversation_ended", "npc": ...} never fired).
+void DialogueSystem::emitEvent(const std::string& type, const nlohmann::json& data) {
+    if (m_gameEventLog) m_gameEventLog->emit(type, data);
+    if (m_eventSink) m_eventSink(type, data);
 }
 
 } // namespace UI

@@ -49,6 +49,9 @@ public:
     size_t size() const { return orders_.size(); }
 
     static constexpr float kWalkSpeed = 2.0f, kRunSpeed = 5.0f;
+    /// A point order with no new closest approach for this long fails as "blocked" (longer than the walker's own
+    /// 1.5 s replan + 5 s unstick recovery, so those get their chance first).
+    static constexpr float kBlockedSeconds = 6.0f;
 
 private:
     struct Order {
@@ -56,6 +59,7 @@ private:
         glm::vec3 point{0.0f};
         float speed = kWalkSpeed, radius = 0.6f, timeout = 60.0f, elapsed = 0.0f;
         bool restore = false;
+        float best = 1e9f, sinceProgress = 0.0f;   ///< closest XZ distance so far + seconds without beating it
         nlohmann::json onArrive = nlohmann::json::array(), onFail = nlohmann::json::array();
         std::unique_ptr<Scene::NPCBehavior> previous;   ///< kept for "after": "restore"
         Scene::PatrolBehavior* walker = nullptr;          ///< owned by the NPC while the order runs

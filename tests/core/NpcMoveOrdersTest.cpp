@@ -11,6 +11,8 @@
 #include "core/HostActions.h"
 #include "core/NpcMoveOrders.h"
 #include "physics/PhysicsWorld.h"
+#include "physics/VoxelDynamicsWorld.h"
+#include "physics/VoxelOccupancyGrid.h"
 #include "scene/NPCEntity.h"
 
 #include <algorithm>
@@ -33,19 +35,30 @@ struct Rig {
     NpcMoveOrders orders;
     std::vector<std::pair<std::string, json>> events;
     std::vector<std::pair<json, std::string>> ran;
+    // The collision the characters stand on (world reads feed the nav grid; this feeds the body). Without it every
+    // NPC fell through the floor - arrival only checked X/Z, so the old tests passed with NPCs hundreds of m down.
+    Phyxel::Physics::VoxelOccupancyGrid grid;
 
+    // A solid 1 m cube in both the world reads (nav) and the collision grid. Call before install()/buildNavGrid.
+    void solid(glm::ivec3 c) {
+        terrain.addCube(c);
+        grid.setCube(c, true);
+    }
     Rig() {
         cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+        grid.setChunkOrigin(glm::ivec3(0, 0, 0));
         for (int x = 0; x < 32; ++x)
-            for (int z = 0; z < 32; ++z) terrain.addCube(glm::ivec3(x, 15, z));
+            for (int z = 0; z < 32; ++z) solid(glm::ivec3(x, 15, z));
         terrain.install(cm);
         physics.initialize();
+        physics.getVoxelWorld()->registerGrid(&grid);
         npcs.setChunkManager(&cm);
         npcs.setPhysicsWorld(&physics);
         npcs.setEntityRegistry(&registry);
         orders.setEmit([this](const std::string& t, const json& d) { events.push_back({t, d}); });
         orders.setRunActions([this](const json& a, const std::string& s) { ran.push_back({a, s}); });
     }
+    ~Rig() { physics.getVoxelWorld()->unregisterGrid(&grid); }
     Scene::NPCEntity* spawn(const std::string& name, glm::vec3 at) {
         return npcs.spawnNPC(name, "resources/animated_characters/humanoid.anim", at, NPCBehaviorType::Idle);
     }
@@ -217,4 +230,69 @@ TEST(NpcMoveOrders, AProjectRelativeAnimFileLoadsTheProjectsRig) {
     const auto clips = npc->getAnimatedCharacter()->getAnimationNames();
     EXPECT_NE(std::find(clips.begin(), clips.end(), "walk"), clips.end());
     fs::remove_all(proj);
+}
+
+// Feedback 2026-12-19 (EndarSpire2): return-to-mark choreography. "to": "start" walks the NPC back to where it was
+// spawned; out-and-back three times must land every time (the report: one success, then two 20 s timeouts).
+TEST(NpcMoveOrders, ToStartReturnsToTheSpawnPointEveryCycle) {
+    Rig r;
+    const glm::vec3 home{6.5f, 16.0f, 6.5f};
+    auto* bastila = r.spawn("Bastila", home);
+    ASSERT_NE(bastila, nullptr);
+    EXPECT_EQ(bastila->getSpawnPosition(), home);
+    r.npcs.buildNavGrid();
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        std::string err;
+        ASSERT_TRUE(r.orders.start({{"npc", "Bastila"}, {"to", {{"x", 20.5}, {"y", 16}, {"z", 12.5}}},
+                                    {"speed", 1.7}, {"radius", 1.0}, {"timeout", 600}},
+                                   &r.npcs, &r.registry, &err)) << err;
+        ASSERT_TRUE(r.runUntil("npc_arrived", 2 * cycle + 1)) << "outbound " << cycle;
+        ASSERT_TRUE(r.orders.start({{"npc", "Bastila"}, {"to", "start"}, {"speed", 1.7}, {"radius", 1.0},
+                                    {"timeout", 600}},
+                                   &r.npcs, &r.registry, &err)) << err;
+        const bool back = r.runUntil("npc_arrived", 2 * cycle + 2);
+        if (!back) {
+            std::string ev;
+            for (const auto& e : r.events) ev += e.first + " " + e.second.dump() + "\n";
+            const glm::vec3 p = bastila->getPosition();
+            ADD_FAILURE() << "return " << cycle << " at (" << p.x << "," << p.y << "," << p.z << ")\n"
+                          << r.orders.status(&r.npcs).dump() << "\n" << ev;
+            return;
+        }
+        EXPECT_LE(distXZ(bastila->getPosition(), home), 1.05f) << "cycle " << cycle;
+        EXPECT_NEAR(bastila->getPosition().y, 16.0f, 0.5f) << "standing on the floor, cycle " << cycle;
+    }
+    EXPECT_EQ(r.count("npc_move_failed"), 0);
+    std::string err;
+    EXPECT_FALSE(r.orders.start({{"npc", "Bastila"}, {"to", "home"}}, &r.npcs, &r.registry, &err));
+    EXPECT_NE(err.find("\"start\""), std::string::npos) << err;
+}
+
+// A walk into something it cannot pass fails as "blocked" (with where it stopped) once it makes no progress for
+// kBlockedSeconds, instead of pressing into the obstruction until the timeout. No nav grid: the direct line runs
+// into a wall.
+TEST(NpcMoveOrders, AWalkThatStopsMakingProgressFailsAsBlocked) {
+    Rig r;
+    for (int y = 16; y <= 18; ++y)
+        for (int z = 0; z < 32; ++z) r.solid(glm::ivec3(10, y, z));
+    r.terrain.install(r.cm);
+    auto* npc = r.spawn("Carth", {5.5f, 16.0f, 5.5f});
+    ASSERT_NE(npc, nullptr);
+    std::string err;
+    ASSERT_TRUE(r.orders.start({{"npc", "Carth"}, {"to", {{"x", 14.5}, {"y", 16}, {"z", 5.5}}}, {"timeout", 600}},
+                               &r.npcs, &r.registry, &err)) << err;
+    r.run(NpcMoveOrders::kBlockedSeconds + 6.0f);
+    {
+        const glm::vec3 p = npc->getPosition();
+        std::string ev;
+        for (const auto& e : r.events) ev += e.first + " " + e.second.dump() + "\n";
+        ASSERT_EQ(r.count("npc_move_failed"), 1) << "at (" << p.x << "," << p.y << "," << p.z << ")\n"
+                                                 << r.orders.status(&r.npcs).dump() << "\n" << ev;
+    }
+    const auto& f = *std::find_if(r.events.begin(), r.events.end(),
+                                  [](const auto& e) { return e.first == "npc_move_failed"; });
+    EXPECT_TRUE(f.second.value("blocked", false)) << f.second.dump();
+    EXPECT_NE(f.second.value("reason", std::string()).find("blocked"), std::string::npos) << f.second.dump();
+    EXPECT_LT(f.second.value("elapsed", 999.0f), 30.0f) << "fails long before the 600 s timeout";
+    EXPECT_LT(f.second["position"]["x"].get<float>(), 10.0f) << "it stopped on its side of the wall";
 }

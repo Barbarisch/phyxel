@@ -86,6 +86,10 @@ public:
     /// set_npc_behavior reuses its loadout (faction, weapon, ranges) when it switches the behavior later.
     void setAuthoredDefinition(std::string json) { m_authoredDefinition = std::move(json); }
     const std::string& authoredDefinition() const { return m_authoredDefinition; }
+    /// Where this NPC was spawned (its authored game.json position when it came from one): the target of
+    /// walk_npc_to "to": "start".
+    const glm::vec3& getSpawnPosition() const { return m_spawnPosition; }
+    void setSpawnPosition(const glm::vec3& p) { m_spawnPosition = p; }
     bool isBehaviorSuspended() const { return m_behaviorSuspended; }
 
     // Interaction
@@ -191,6 +195,7 @@ public:
 
 private:
     std::string m_authoredDefinition;
+    glm::vec3 m_spawnPosition{0.0f};
     std::string m_monsterId;
     bool        m_hostile = false;
     bool        m_interactable = true;

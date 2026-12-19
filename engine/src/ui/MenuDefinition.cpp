@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ui/MenuDefinition.h"
 #include <unordered_map>
 #include "ui/HudDataContext.h"
@@ -685,17 +686,24 @@ static void applyRecord(UIWidget* w, const HudRecord& rec, const HudDataContext*
 bool applyModalOverlays(UISystem& ui) {
     // HUD screens are the un-namespaced ones (loadHudInto adds them by panel id: "hud_journal");
     // menu / settings / pause screens live in "<name>:*" namespaces and are not touched.
+    // A modal hides the non-modal HUD screens at or BELOW its layer only: a full-screen video (layer 100) and its
+    // captions (110) started from a dialogue node must draw over the modal dialogue box (layer 0), not vanish under
+    // it (2026-12-19: play_video from a dialogue reported active playback but never showed).
     bool anyModal = false;
+    int modalLayer = 0;
     for (const auto& [name, vis] : ui.getScreenList()) {
         if (name.find(':') != std::string::npos) continue;
         UIPanel* root = ui.getScreen(name);
-        if (root && root->modal && root->visible && vis) { anyModal = true; break; }
+        if (root && root->modal && root->visible && vis) {
+            modalLayer = anyModal ? std::max(modalLayer, root->layer) : root->layer;
+            anyModal = true;
+        }
     }
     if (anyModal) {
         for (const auto& [name, vis] : ui.getScreenList()) {
             if (name.find(':') != std::string::npos) continue;
             UIPanel* root = ui.getScreen(name);
-            if (root && !root->modal) root->visible = false;
+            if (root && !root->modal && root->layer <= modalLayer) root->visible = false;
         }
     }
     ui.setWorldLabelsSuppressed(anyModal);

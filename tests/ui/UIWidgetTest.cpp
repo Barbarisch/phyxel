@@ -1207,6 +1207,26 @@ TEST(HudModalOverlay, AVisibleModalHidesTheOtherHudPanelsAndTheWorldLabelsButNot
     // internal, so the observable here is the flag plus the no-throw path)
 }
 
+// Feedback 2026-12-19 (EndarSpire2): play_video from a dialogue node never showed - the modal dialogue box hid
+// every other HUD root, the full-screen video (layer 100) and its captions (110) included. A modal hides only the
+// non-modal roots at or below its own layer.
+TEST(HudModalOverlay, ScreensLayeredAboveTheModalStayVisible) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    auto dialogue = std::make_unique<Phyxel::UI::UIPanel>(); dialogue->modal = true;
+    ui.addScreen("hud_dialogue", std::move(dialogue));
+    ui.addScreen("hud_health", std::make_unique<Phyxel::UI::UIPanel>());
+    auto video = std::make_unique<Phyxel::UI::UIPanel>(); video->layer = 100;
+    ui.addScreen("hud_video", std::move(video));
+    auto caption = std::make_unique<Phyxel::UI::UIPanel>(); caption->layer = 110;
+    ui.addScreen("hud_subtitle", std::move(caption));
+    for (const char* n : {"hud_dialogue", "hud_health", "hud_video", "hud_subtitle"}) ui.showScreen(n);
+
+    EXPECT_TRUE(Phyxel::UI::applyModalOverlays(ui));
+    EXPECT_FALSE(ui.getScreen("hud_health")->visible) << "a same-layer HUD root still hides under the modal";
+    EXPECT_TRUE(ui.getScreen("hud_video")->visible) << "the video draws over the dialogue";
+    EXPECT_TRUE(ui.getScreen("hud_subtitle")->visible) << "captions draw over the video";
+}
+
 TEST(HudModalOverlay, WithNoModalVisibleNothingChangesAndLabelsAreAllowed) {
     Phyxel::UI::UISystem ui(nullptr, 1280, 720);
     auto journal = std::make_unique<Phyxel::UI::UIPanel>(); journal->modal = true; journal->visible = false;

@@ -155,3 +155,31 @@ TEST(DialogueCost, CostAndSkillCheckRoundTripThroughJson) {
     EXPECT_TRUE(n->choices[1].skillCheckJson.is_object());
     EXPECT_EQ(n->choices[1].failNodeId, "leave");
 }
+
+// Feedback 2026-12-19 (EndarSpire2): a persistent trigger on dialogue_choice / conversation_ended never fired - the
+// two events reached only the event log, not the host sink TriggerSystem listens on. Every lifecycle event reaches
+// the sink now, with the data a trigger matches on (npc, tree, choice_index, choice_text).
+TEST(DialogueLifecycleEvents, ChoiceStartAndEndReachTheTriggerSink) {
+    Rig r;
+    DialogueTree t = tree(json::array({{{"text", "[Use the escape pod.]"}, {"targetNodeId", "leave"}}}));
+    r.open(t);
+    r.d.selectChoice(0);
+    r.d.endConversation();
+    auto find = [&](const std::string& type) -> const json* {
+        for (const auto& [e, p] : r.events)
+            if (e == type) return &p;
+        return nullptr;
+    };
+    const json* started = find("conversation_started");
+    const json* choice = find("dialogue_choice");
+    const json* ended = find("conversation_ended");
+    ASSERT_NE(started, nullptr) << "conversation_started reaches the sink";
+    ASSERT_NE(choice, nullptr) << "dialogue_choice reaches the sink";
+    ASSERT_NE(ended, nullptr) << "conversation_ended reaches the sink";
+    EXPECT_EQ((*choice)["npc"], "Terminal");
+    EXPECT_EQ((*choice)["choice_index"], 0);
+    EXPECT_EQ((*choice)["choice_text"], "[Use the escape pod.]");
+    EXPECT_EQ((*choice)["tree"], "t");
+    EXPECT_EQ((*ended)["npc"], "Terminal");
+    EXPECT_EQ((*ended)["tree"], "t");
+}

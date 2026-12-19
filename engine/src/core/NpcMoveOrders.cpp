@@ -34,11 +34,15 @@ bool NpcMoveOrders::start(const json& a, NPCManager* npcs, EntityRegistry* regis
     o->id = a.value("id", name);
     const bool hasPoint = a.contains("to"), hasEntity = a.contains("entity");
     if (hasPoint == hasEntity) return fail(error, "give exactly one of \"to\" {x,y,z} or \"entity\"");
-    if (hasPoint) {
+    if (hasPoint && a["to"].is_string()) {
+        // "start": where the NPC was spawned (its authored game.json position) - return-to-mark choreography.
+        if (a["to"].get<std::string>() != "start") return fail(error, "\"to\" must be {x, y, z} or \"start\"");
+        o->point = npc->getSpawnPosition();
+    } else if (hasPoint) {
         const json& t = a["to"];
         if (!t.is_object() || !t.contains("x") || !t.contains("y") || !t.contains("z") || !t["x"].is_number() ||
             !t["y"].is_number() || !t["z"].is_number())
-            return fail(error, "\"to\" must be {x, y, z} in metres");
+            return fail(error, "\"to\" must be {x, y, z} in metres, or \"start\"");
         o->point = {t["x"].get<float>(), t["y"].get<float>(), t["z"].get<float>()};
     } else {
         if (!a["entity"].is_string() || a["entity"].get<std::string>().empty())
@@ -162,6 +166,24 @@ void NpcMoveOrders::tick(float dt, NPCManager* npcs) {
         } else if (o.walker->goToState() == Scene::PatrolBehavior::GoToState::Failed) {
             event = "npc_move_failed";
             extra = {{"reason", o.walker->goToFailure()}};
+        } else if (npc && o.entity.empty() && [&] {
+                       // Blocked: no new closest approach for kBlockedSeconds. Fails at once with where it stopped
+                       // instead of walking into the obstruction until the timeout (2026-12-19 EndarSpire2: a
+                       // return to the authored start "timed out after 20 s, 1.67 m short").
+                       const glm::vec3 p = npc->getPosition(), g = o.walker->goToGoal();
+                       const float d = glm::length(glm::vec2(g.x - p.x, g.z - p.z));
+                       if (d < o.best - 0.05f) { o.best = d; o.sinceProgress = 0.0f; }
+                       else o.sinceProgress += std::max(0.0f, dt);
+                       return o.sinceProgress > kBlockedSeconds;
+                   }()) {
+            const glm::vec3 p = npc->getPosition(), g = o.walker->goToGoal();
+            event = "npc_move_failed";
+            extra = {{"reason", "blocked: no progress for " + std::to_string(int(kBlockedSeconds)) + " s, " +
+                                    std::to_string(glm::length(glm::vec2(g.x - p.x, g.z - p.z))) + " m short"},
+                     {"blocked", true},
+                     {"position", {{"x", p.x}, {"y", p.y}, {"z", p.z}}},
+                     {"goal", {{"x", g.x}, {"y", g.y}, {"z", g.z}}}};
+            o.walker->setGoToMode(p, std::string(), 0.5f);   // stop walking
         } else if (o.elapsed > o.timeout) {
             const glm::vec3 p = npc->getPosition(), g = o.walker->goToGoal();
             event = "npc_move_failed";

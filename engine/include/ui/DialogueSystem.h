@@ -256,6 +256,7 @@ private:
     LineStopper m_lineStop;
     int m_lineHandle = -1;
     EventSink m_eventSink;
+    void emitEvent(const std::string& type, const nlohmann::json& data);   // log + sink
     ActionExecutor m_actionExecutor;
     VariableResolver m_variableResolver;
     SkillBonusResolver m_skillBonusResolver;
