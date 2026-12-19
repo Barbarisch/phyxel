@@ -389,3 +389,39 @@ TEST(CharacterStageHold, ReleasesWhenTheFloorIsASpawnGateStepBelow) {
     EXPECT_TRUE(storey->isHoldingForGround()) << "a floor 1.25 m down is not the floor it was authored on";
     physics->getVoxelWorld()->unregisterGrid(g.get());
 }
+
+// Feedback 2026-12-19 (EndarSpire2): an imported rig (its own bone names - the humanoid body plan resolves no legs)
+// rendered crumpled into the floor, or not at all, while the same rig with foot IK switched off was fine. The foot
+// IK update returned early for a rig without resolvable legs BEFORE snapping the visual body to the capsule, so the
+// model stayed drawn where the body was last set (its spawn) instead of where the capsule came to rest.
+TEST(CharacterDoorFunnelTest, ARigWithoutResolvableLegsIsDrawnAtTheCapsule) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "phyxel_unnamed_legs_rig";
+    std::filesystem::create_directories(dir);
+    const std::string file = (dir / "imported.anim").string();
+    {
+        std::ofstream o(file);
+        o << "SKELETON\nBoneCount 3\n"
+             "Bone 0 armature -1 0 0 0 0 0 0 1 1 1 1\n"
+             "Bone 1 pelvis_g 0 0 1.0 0 0 0 0 1 1 1 1\n"
+             "Bone 2 lfoot_g 1 0 -0.9 0 0 0 0 1 1 1 1\n"
+             "MODEL\nBoxCount 2\n"
+             "Box 1 0.3 0.4 0.2 0 0 0 0.8 0.8 0.8\n"
+             "Box 2 0.1 0.1 0.2 0 0 0 0.8 0.8 0.8\n"
+             "ANIMATION idle\nDuration 1.0\nBoneChannelCount 1\nChannel 1 2 2 0\n"
+             "PosKey 0.0 0 1.0 0\nPosKey 1.0 0 1.0 0\nRotKey 0.0 0 0 0 1\nRotKey 1.0 0 0 0 1\n";
+    }
+    DoorWorld w(false);
+    const float floorTop = 16.0f;
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(w.physics.get(), glm::vec3(10.0f, floorTop + 1.5f, 5.0f));
+    ASSERT_TRUE(ch->loadModel(file));
+    ch->setChunkManager(&w.cm);
+    for (int i = 0; i < 180; ++i) ch->update(1.0f / 60.0f);   // fall 1.5 m and settle
+    ASSERT_NEAR(ch->getPosition().y, floorTop, 0.2f) << "the capsule rests on the floor";
+    glm::vec3 pelvis;
+    glm::quat rot;
+    ASSERT_TRUE(ch->getBoneWorldTransform("pelvis_g", pelvis, rot));
+    // The pelvis sits ~its bind height above the floor - not 1.5 m higher where the character was spawned.
+    EXPECT_LT(std::abs((pelvis.y - ch->getPosition().y) - 1.0f), 0.4f)
+        << "pelvis " << pelvis.y << " capsule " << ch->getPosition().y;
+    std::filesystem::remove_all(dir);
+}

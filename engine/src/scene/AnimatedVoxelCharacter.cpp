@@ -5378,9 +5378,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
             m_grounding     = {};
             return;
         }
-        if (!m_footIKEnabled) {
-            // Foot IK off: keep the visual body snapped to the capsule so the model still
-            // renders at the right height (no terrain foot-planting / body spring).
+        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (m_footIKEnabled && voxelWorld && !m_footIKCacheReady) resolveFootBoneIds();
+        if (!m_footIKEnabled || !voxelWorld || !m_footIKCacheReady) {
+            // Foot IK off - or a rig whose legs the body plan cannot resolve (an imported skeleton
+            // with its own bone names): keep the visual body snapped to the capsule so the model
+            // still renders at the capsule's height. The no-legs case used to return BEFORE this
+            // snap, so the model stayed drawn wherever the body was last set (2026-12-19: an
+            // imported rig rendered crumpled into the floor, or not at all, while IK-off was fine).
             m_grounding      = {};          // no stale corrections in the readback
             m_visualBodyY    = worldPosition.y;
             m_visualBodyVel  = 0.0f;
@@ -5390,12 +5395,6 @@ static constexpr float kControllerHeadClearance = 0.05f;
             m_rightFootLock  = {};
             return;
         }
-        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
-        if (!voxelWorld) return;
-
-        if (!m_footIKCacheReady)
-            resolveFootBoneIds();
-        if (!m_footIKCacheReady) return;
 
         // Per-clip foot planting knobs — fall back to struct defaults if no clip loaded.
         // surfaceReach: how close the foot must be to a surface before the lock engages.

@@ -74,6 +74,26 @@ def _bind_height(af) -> float:
     return (max(ys) - min(ys)) if ys else 0.0
 
 
+
+def _displaced_channels(af, height: float) -> list:
+    """Clip channels that hold a bone far from its bind position on every key (feedback 2026-12-19: a source whose
+    root translation keys were stored RELATIVE put the hips at y 0.001 against a 1.118 m bind, so the clip drew the
+    body 1.1 m into the floor). Reported, not changed: the threshold is 30 % of the bind height."""
+    out = []
+    by_id = {b.id: b for b in af.bones}
+    limit = max(0.25, 0.3 * height)
+    for c in af.clips:
+        for ch in c.channels:
+            b = by_id.get(ch.bone_id)
+            if not b or not ch.pos_keys:
+                continue
+            d = [sum((k[1][i] - b.pos[i]) ** 2 for i in range(3)) ** 0.5 for k in ch.pos_keys]
+            if min(d) > limit:
+                k = ch.pos_keys[0][1]
+                out.append({"clip": c.name, "bone": b.name, "offset_m": round(min(d), 3),
+                            "bind": [round(v, 3) for v in b.pos], "first_key": [round(v, 3) for v in k]})
+    return out
+
 def _rel(project_dir: Path, p: Path) -> str:
     return p.relative_to(project_dir).as_posix()
 
@@ -168,6 +188,13 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
             "lint": lint_out[-6:],
             "npc": {"animFile": f"resources/animated_characters/{name}.anim"},
         }
+        displaced = _displaced_channels(af, height)
+        if displaced:
+            report["warnings"] = [
+                f"clip '{d['clip']}' holds bone '{d['bone']}' {d['offset_m']} m from its bind position on every key "
+                f"(bind {d['bind']}, first key {d['first_key']}): that clip draws the body displaced - often sunk into "
+                "the floor. The source probably stores this bone's translation relative to its bind; fix the export "
+                "or drop that clip." for d in displaced[:8]]
         if not lint_ok:
             report["error"] = "the converted rig failed the .anim lint; nothing written"
             return report
