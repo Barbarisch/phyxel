@@ -871,6 +871,17 @@ points:
   (`set_npc_behavior` to resume it); riders are placed every frame (they do not walk).
 - Status: `GET /api/paths` / MCP `list_paths` (running paths + props).
 
+## Imported meshes (`meshy_import`, `meshy_generate`)
+
+A GLB/OBJ model (or a Meshy.ai text/image generation) becomes a project template at the 1/8 m world
+grid: `meshy_import {path, name, size}` writes `resources/templates_g8/imported/<name>.voxel`, which
+`game.json` places like any template: `{"type": "template", "name": "<name>", "position": {...}}`.
+`size` is metres along `size_axis` (default the height) and is required. Set `up: "z"` for z-up
+exports. Colours become the nearest engine materials; override with `map: "0=Wood,1=Metal"` or
+restrict with `only_materials`. Details shrink to the grid: anything thinner than 12.5 cm may vanish.
+`meshy_generate` spends Meshy credits; check `meshy_balance` first. Full reference:
+[`MeshyImport.md`](MeshyImport.md).
+
 ## Decals (`"decals"`)
 
 Render-only textured quads for scorch marks, dirt, damage and signage: one image across the whole quad (continuous UVs,

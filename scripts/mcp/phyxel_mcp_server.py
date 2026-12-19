@@ -3046,6 +3046,80 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="meshy_import",
+            description=(
+                "Voxelize a mesh file already on disk (GLB/GLTF/OBJ/STL/PLY; convert FBX to GLB first) into a "
+                "PROJECT-LOCAL .voxel template: scaled to an exact size, colours/textures clustered to engine "
+                "materials, solid or shell. Default tier g8 writes <project>/resources/templates_g8/imported/<stem>.voxel "
+                "(placeable from game.json structures by stem); provenance, preview and the source copy go to "
+                "<project>/resources/meshy/<stem>/. No network, no credits. Look at the result with inspect_template."
+            ),
+            inputSchema={"type": "object", "properties": {
+                    "path": {"type": "string", "description": "Mesh file path"},
+                    "name": {"type": "string", "description": "Template stem (default: the file name)"},
+                    "size": {"type": "number", "description": "REQUIRED. Metres along size_axis (1 engine cube = 1 m); the scale is never guessed"},
+                    "size_axis": {"type": "string", "enum": ["y", "x", "z", "longest"], "description": "Axis 'size' measures (default y = height)"},
+                    "kind": {"type": "string", "enum": ["prop", "building", "item"], "description": "prop (default, solid fill), building (shell fill, construction materials, stray pieces dropped), item (fine 1/81 m grid, spawn_item)"},
+                    "tier": {"type": "string", "enum": ["g8", "micro", "subcube", "fine"], "description": "Voxel grid: g8 = the 1/8 m world grid game.json places (default; item -> fine)"},
+                    "fill": {"type": "string", "enum": ["solid", "shell"], "description": "Interior: solid flood fill or surface shell (default by kind)"},
+                    "up": {"type": "string", "enum": ["y", "z", "x", "-y", "-z", "-x"], "description": "The mesh's up axis (default y; many exports are z-up)"},
+                    "clusters": {"type": "integer", "description": "Colour clusters -> materials (default 6)"},
+                    "map": {"description": "Override cluster materials: '0=Stone,2=Wood' or {'0': 'Stone'}"},
+                    "only_materials": {"type": "array", "items": {"type": "string"}, "description": "Restrict nearest-colour matching to these materials"},
+                    "default_material": {"type": "string", "description": "Material for untextured / uncoloured surfaces"},
+                    "preview": {"type": "boolean", "description": "Write preview PNG + ASCII views into the work dir (default true)"},
+                    "size_basis": {"type": "string", "description": "Where the size came from (recorded in provenance)"},
+                    "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"}
+                }, "required": ["path", "size"]}
+        ),
+        Tool(
+            name="meshy_generate",
+            description=(
+                "Generate a model with Meshy.ai (text-to-3D from 'prompt', or image-to-3D from 'image') and import "
+                "it like meshy_import. SPENDS MESHY CREDITS: the balance is checked first and the call is refused "
+                "if it would drop below the budget floor; every paid call is one line in "
+                "<project>/.phyxel/meshy_ledger.jsonl (task ids, credits before/after). A name generated before is "
+                "re-imported from its saved model instead of paying again (regenerate:true to pay anyway). Runs "
+                "as a background job: returns a job_id at once, poll meshy_job_status. The API key comes from "
+                "MESHY_API_KEY, the repo .env or tools/meshy.local.json and is never echoed. A started job "
+                "cannot be cancelled (Meshy charges at submission)."
+            ),
+            inputSchema={"type": "object", "properties": {
+                    "prompt": {"type": "string", "description": "Text-to-3D description (give prompt OR image)"},
+                    "image": {"type": "string", "description": "Image-to-3D reference: file path or http(s) URL"},
+                    "name": {"type": "string", "description": "REQUIRED. Template stem"},
+                    "size": {"type": "number", "description": "REQUIRED. Metres along size_axis (1 engine cube = 1 m); the scale is never guessed"},
+                    "size_axis": {"type": "string", "enum": ["y", "x", "z", "longest"], "description": "Axis 'size' measures (default y = height)"},
+                    "kind": {"type": "string", "enum": ["prop", "building", "item"], "description": "prop (default, solid fill), building (shell fill, construction materials, stray pieces dropped), item (fine 1/81 m grid, spawn_item)"},
+                    "tier": {"type": "string", "enum": ["g8", "micro", "subcube", "fine"], "description": "Voxel grid: g8 = the 1/8 m world grid game.json places (default; item -> fine)"},
+                    "fill": {"type": "string", "enum": ["solid", "shell"], "description": "Interior: solid flood fill or surface shell (default by kind)"},
+                    "up": {"type": "string", "enum": ["y", "z", "x", "-y", "-z", "-x"], "description": "The mesh's up axis (default y; many exports are z-up)"},
+                    "clusters": {"type": "integer", "description": "Colour clusters -> materials (default 6)"},
+                    "map": {"description": "Override cluster materials: '0=Stone,2=Wood' or {'0': 'Stone'}"},
+                    "only_materials": {"type": "array", "items": {"type": "string"}, "description": "Restrict nearest-colour matching to these materials"},
+                    "default_material": {"type": "string", "description": "Material for untextured / uncoloured surfaces"},
+                    "preview": {"type": "boolean", "description": "Write preview PNG + ASCII views into the work dir (default true)"},
+                    "size_basis": {"type": "string", "description": "Where the size came from (recorded in provenance)"},
+                    "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"},
+                    "art_style": {"type": "string", "description": "Meshy art style (text-to-3D), e.g. realistic"},
+                    "ai_model": {"type": "string", "description": "Meshy model id (default the importer's)"},
+                    "texture": {"type": "boolean", "description": "Text-to-3D: run the texturing refine pass (default true)"},
+                    "target_polycount": {"type": "integer", "description": "Meshy remesh target"},
+                    "budget_floor": {"type": "integer", "description": "Refuse if the balance would drop below this (default ~10 % of the allotment)"},
+                    "regenerate": {"type": "boolean", "description": "Pay for a new model even if this name was generated before"}
+                }, "required": ["name", "size"]}
+        ),
+        Tool(
+            name="meshy_job_status",
+            description="Progress and result of a meshy_generate job (running / done / failed, progress lines, the import report). Without job_id, lists jobs.",
+            inputSchema={"type": "object", "properties": {"job_id": {"type": "string"}}}
+        ),
+        Tool(
+            name="meshy_balance",
+            description="Meshy credits left and the budget floor paid calls keep (warns below it). Free.",
+            inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
             name="generate_asset_status",
             description=(
                 "Progress and result of a background generate_asset job: state (running / done / failed), "
@@ -5073,6 +5147,8 @@ _NO_PROJECT_TOOLS = {
     "launch_asset_editor", "close_asset_editor", "reload_asset_editor",
     "inspect_template", "critique_template", "refine_template",
     "list_generated_templates", "search_templates",
+    # Mesh import / Meshy: Python-side, writes into the resolved project dir
+    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance",
     # Catalog browsing is static — must work during menu scenes / before a world loads
     "list_templates",
     # D&D stateless tools — no engine needed
@@ -6229,6 +6305,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "generate_asset_status":
         return _generate_asset_status(args.get("job_id"))
+
+    elif name in ("meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance"):
+        return await _meshy_tool(name, args)
 
     elif name == "engine_running":
         return await _check_engine_running()
@@ -8110,6 +8189,68 @@ async def _refine_template(args: dict) -> list:
         ))
 
     return all_content
+
+
+_MESHY_JOBS: dict = {}
+
+
+async def _meshy_tool(name: str, args: dict) -> dict:
+    """meshy_import / meshy_generate / meshy_job_status / meshy_balance (scripts/mcp/meshy_mcp.py)."""
+    import time as _time, uuid as _uuid
+    try:
+        import meshy_mcp
+    except Exception as e:  # trimesh / numpy missing
+        return {"error": f"mesh import unavailable: {type(e).__name__}: {e} (pip install trimesh numpy pillow requests)"}
+    loop = asyncio.get_event_loop()
+    if name == "meshy_balance":
+        try:
+            return await loop.run_in_executor(None, meshy_mcp.balance)
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+    if name == "meshy_job_status":
+        jid = args.get("job_id")
+        if not jid:
+            return {"jobs": [{"job_id": k, "name": j["name"], "state": j["state"]} for k, j in _MESHY_JOBS.items()]}
+        job = _MESHY_JOBS.get(jid)
+        if not job:
+            return {"error": f"no meshy job '{jid}' in this MCP server (jobs do not survive a restart; "
+                             "the ledger and the work dir keep what a finished job made)"}
+        end = job.get("finished", _time.time())
+        return {"job_id": jid, "name": job["name"], "state": job["state"], "elapsed_s": round(end - job["started"], 1),
+                "error": job["error"], "progress": job["lines"][-40:], "result": job.get("result")}
+    project_dir = await _resolve_project_dir(args)
+    if not project_dir:
+        return {"error": "no project resolved -- pass 'project', set PHYXEL_PROJECT, or load a project"}
+    if name == "meshy_import":
+        lines: list = []
+        try:
+            return await loop.run_in_executor(None, lambda: meshy_mcp.import_local(project_dir, args, log=lines.append))
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}", "progress": lines[-20:]}
+    # meshy_generate: validate synchronously (no credits spent on a bad request), then run in the background
+    try:
+        meshy_mcp._spec(args)
+        if bool((args.get("prompt") or "").strip()) == bool((args.get("image") or "").strip()):
+            return {"error": "give exactly one of prompt (text-to-3D) or image (image-to-3D)"}
+        if not args.get("name"):
+            return {"error": "name is required (the template stem)"}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+    jid = "meshy_" + _uuid.uuid4().hex[:8]
+    job = {"name": args.get("name", ""), "state": "running", "started": _time.time(), "lines": [], "error": None}
+
+    def _work():
+        try:
+            job["result"] = meshy_mcp.generate(project_dir, args, log=job["lines"].append)
+            job["state"] = "done"
+        except Exception as e:
+            job["state"], job["error"] = "failed", f"{type(e).__name__}: {e}"
+        job["finished"] = _time.time()
+
+    job["future"] = loop.run_in_executor(None, _work)
+    _MESHY_JOBS[jid] = job
+    return {"job_id": jid, "state": "running", "name": job["name"], "project": project_dir,
+            "note": "poll meshy_job_status {job_id}; a text-to-3D job with texturing takes several minutes"}
 
 
 _GENERATE_ASSET_JOBS: dict = {}
