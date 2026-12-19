@@ -309,6 +309,22 @@ namespace Scene {
         const std::vector<int>& spineChain() const { return m_spineChain; }
         /// Resolved plan headBone (-1 when the plan declares none).
         int headBoneId() const { return m_headBoneId; }
+
+        // ---- Head-only look (feedback 2026-12-18): turn the head + neck toward a direction or point while the
+        // body keeps whatever clip it plays. Procedural, applied after sampling like the posture lean; eased at
+        // a fixed angular speed so it never snaps; clamped to a human range (yaw +-75 deg, pitch +-40 deg).
+        /// Look `yawDeg` (positive = the character's RIGHT) and `pitchDeg` (positive = UP) relative to the body.
+        /// holdSeconds < 0 = until cleared. turnSeconds = time to turn 90 degrees.
+        void setHeadLook(float yawDeg, float pitchDeg, float holdSeconds = -1.0f, float turnSeconds = 0.35f);
+        /// Keep looking at a world point (re-aimed every frame as the body moves or turns).
+        void setHeadLookAt(const glm::vec3& worldPoint, float holdSeconds = -1.0f, float turnSeconds = 0.35f);
+        /// Ease the head back to the clip's own pose.
+        void clearHeadLook(float turnSeconds = 0.35f);
+        /// The head-look offset applied this frame, degrees (x = yaw right, y = pitch up).
+        glm::vec2 headLookApplied() const { return {m_hlCurYaw, m_hlCurPitch}; }
+        bool headLookActive() const { return m_hlActive || m_hlCurYaw != 0.0f || m_hlCurPitch != 0.0f; }
+        static constexpr float kHeadLookMaxYawDeg = 75.0f;
+        static constexpr float kHeadLookMaxPitchDeg = 40.0f;
         /// A3 procedural modifiers (parameter TABLE, not clips — docs/AnimationSystemV3Plan.md §3b):
         /// extra forward lean in degrees from load + condition, and the cadence factor that scales
         /// locomotion playback AND the input-path move speed together (feet stay planted).
@@ -1284,7 +1300,14 @@ namespace Scene {
         std::vector<PoseLayer> m_layers;
         std::map<std::string, std::vector<uint8_t>> m_masks;   // name -> per-bone membership
         std::vector<int> m_spineChain;                          // plan spineChain resolved to ids
-        int m_headBoneId = -1;                                  // plan headBone resolved
+        int m_headBoneId = -1;
+        // head look state (degrees; see setHeadLook)
+        bool      m_hlActive = false, m_hlAtPoint = false;
+        glm::vec3 m_hlPoint{0.0f};
+        float     m_hlTargetYaw = 0.0f, m_hlTargetPitch = 0.0f, m_hlCurYaw = 0.0f, m_hlCurPitch = 0.0f;
+        float     m_hlHold = -1.0f, m_hlDegPerSec = 90.0f / 0.35f;
+        void      updateHeadLook(float dt);
+        void      applyHeadLook();                                  // plan headBone resolved
         // A3 off-hand pin state (see setOffHandTarget / applyOffHandPin).
         std::array<int, 3> m_offHandChain{-1, -1, -1};
         // A4 seated solve state (see applySeatSolve).

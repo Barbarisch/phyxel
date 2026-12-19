@@ -127,6 +127,10 @@ public:
     void setPitch(float newPitch) { pitch = newPitch; updateCameraVectors(); }
     void setDistanceFromTarget(float dist) { distanceFromTarget = dist; }
     void setProjectionMode(ProjectionMode m) { projectionMode = m; }
+    /// Clear distance (metres outside the body) at which the camera's own character starts to fade; it is fully
+    /// gone at ~0.05 m. Set every frame by the third-person rig (game.json camera.ownerFadeDistance).
+    void setOwnerFadeDistance(float d) { ownerFadeDistance_ = d; }
+    float ownerFadeDistance() const { return ownerFadeDistance_; }
     void setOrthoHalfHeight(float h) { orthoHalfHeight = h; }
     void setZoom(float fov) { zoom = fov; if (zoom < 1.0f) zoom = 1.0f; if (zoom > 120.0f) zoom = 120.0f; }
     void setMouseSensitivity(float s) { mouseSensitivity = s; }
@@ -156,6 +160,7 @@ private:
 
     CameraMode mode;
     ProjectionMode projectionMode = ProjectionMode::Perspective;
+    float ownerFadeDistance_ = 0.85f;
     float orthoHalfHeight = 20.0f;  // visible half-height (world units) in ortho mode
 };
 

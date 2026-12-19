@@ -5482,7 +5482,8 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         float ownerAlpha = 1.0f;
         if (ch == cameraOwner && cameraOwner && inMain) {
             const Utils::BodyCapsule own{rel, m_cameraOwnerHeight, m_cameraOwnerRadius};
-            ownerAlpha = Utils::cameraOwnerOpacity(glm::vec3(0.0f), own);
+            ownerAlpha = Utils::cameraOwnerOpacity(glm::vec3(0.0f), own, 0.05f,
+                                                   std::max(0.1f, camera->ownerFadeDistance()));
             m_cameraOwnerAlpha = ownerAlpha;
             if (ownerAlpha <= 0.0f) {
                 inMain = false;

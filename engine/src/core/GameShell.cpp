@@ -102,6 +102,10 @@ void GameShell::applyCameraRigDefinition(Graphics::CameraRig& rig,
         const auto collision = definition.find("collision");
         if (collision != definition.end() && collision->is_boolean())
             mmo->collisionEnabled = collision->get<bool>();
+        number("compressedShoulder", mmo->compressedShoulder);
+        mmo->compressedShoulder = std::clamp(mmo->compressedShoulder, 0.0f, 3.0f);
+        number("ownerFadeDistance", mmo->ownerFadeDistance);
+        mmo->ownerFadeDistance = std::clamp(mmo->ownerFadeDistance, 0.1f, 5.0f);
         const auto adaptive = definition.find("adaptiveShoulder");
         if (adaptive != definition.end() && adaptive->is_boolean())
             mmo->adaptiveShoulder = adaptive->get<bool>();

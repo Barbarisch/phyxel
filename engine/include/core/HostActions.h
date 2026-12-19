@@ -76,6 +76,11 @@ bool unequipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string*
 /// {"type":"play_npc_animation","name":"Trask","clip":"point","suspend_behavior":true} -- clip names match without
 /// case; the clip plays in Preview so locomotion does not replace it next frame.
 bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"look_npc","name":"Runner","direction":"left"|"right"|"up"|"down"|"forward"} or {"yaw":-50,"pitch":10}
+/// (degrees, + = right / up) or {"target":{x,y,z}} or {"entity":"<other npc>"}; "duration" seconds (default: until
+/// another look_npc or "direction":"forward"), "turn" = seconds per 90 degrees (default 0.35). Turns the HEAD and
+/// neck only; the body keeps playing its clip. Aliases: look_npc_at, turn_npc_head.
+bool lookNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"set_npc_dead","name":"Guard","backward":true} -- suspends the NPC and holds the final death pose.
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}

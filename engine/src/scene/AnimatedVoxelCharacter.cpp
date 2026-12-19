@@ -1573,6 +1573,92 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
     }
 
+    void AnimatedVoxelCharacter::setHeadLook(float yawDeg, float pitchDeg, float holdSeconds, float turnSeconds) {
+        m_hlActive = true;
+        m_hlAtPoint = false;
+        m_hlTargetYaw = glm::clamp(yawDeg, -kHeadLookMaxYawDeg, kHeadLookMaxYawDeg);
+        m_hlTargetPitch = glm::clamp(pitchDeg, -kHeadLookMaxPitchDeg, kHeadLookMaxPitchDeg);
+        m_hlHold = holdSeconds;
+        m_hlDegPerSec = 90.0f / std::max(turnSeconds, 0.01f);
+    }
+
+    void AnimatedVoxelCharacter::setHeadLookAt(const glm::vec3& worldPoint, float holdSeconds, float turnSeconds) {
+        m_hlActive = true;
+        m_hlAtPoint = true;
+        m_hlPoint = worldPoint;
+        m_hlHold = holdSeconds;
+        m_hlDegPerSec = 90.0f / std::max(turnSeconds, 0.01f);
+    }
+
+    void AnimatedVoxelCharacter::clearHeadLook(float turnSeconds) {
+        m_hlActive = false;
+        m_hlAtPoint = false;
+        m_hlTargetYaw = m_hlTargetPitch = 0.0f;
+        m_hlDegPerSec = 90.0f / std::max(turnSeconds, 0.01f);
+    }
+
+    void AnimatedVoxelCharacter::updateHeadLook(float dt) {
+        if (m_hlActive && m_hlHold >= 0.0f) {
+            m_hlHold -= dt;
+            if (m_hlHold <= 0.0f) clearHeadLook(90.0f / m_hlDegPerSec);
+        }
+        if (m_hlActive && m_hlAtPoint) {
+            // Aim from the head (last frame's render pose; 1.5 m above the feet when unknown). Yaw is measured
+            // from the body's forward (sin y, 0, cos y): facing +Z the right hand is -X.
+            glm::vec3 headPos = worldPosition + glm::vec3(0.0f, 1.5f, 0.0f);
+            glm::quat unusedRot;
+            if (m_headBoneId >= 0 && m_headBoneId < (int)skeleton.bones.size())
+                getBoneWorldTransform(skeleton.bones[m_headBoneId].name, headPos, unusedRot);
+            const glm::vec3 d = m_hlPoint - headPos;
+            const glm::vec3 flat(d.x, 0.0f, d.z);
+            if (glm::length(flat) > 1e-3f || std::fabs(d.y) > 1e-3f) {
+                const glm::vec3 fwd = getForwardDirection();
+                const glm::vec3 right(-fwd.z, 0.0f, fwd.x);
+                const float yaw = glm::degrees(std::atan2(glm::dot(flat, right), glm::dot(flat, fwd)));
+                const float pitch = glm::degrees(std::atan2(d.y, std::max(glm::length(flat), 1e-3f)));
+                m_hlTargetYaw = glm::clamp(yaw, -kHeadLookMaxYawDeg, kHeadLookMaxYawDeg);
+                m_hlTargetPitch = glm::clamp(pitch, -kHeadLookMaxPitchDeg, kHeadLookMaxPitchDeg);
+            }
+        }
+        const float step = m_hlDegPerSec * std::max(dt, 0.0f);
+        auto approach = [step](float cur, float tgt) {
+            const float diff = tgt - cur;
+            return std::fabs(diff) <= step ? tgt : cur + (diff > 0.0f ? step : -step);
+        };
+        m_hlCurYaw = approach(m_hlCurYaw, m_hlTargetYaw);
+        m_hlCurPitch = approach(m_hlCurPitch, m_hlTargetPitch);
+    }
+
+    void AnimatedVoxelCharacter::applyHeadLook() {
+        if ((m_hlCurYaw == 0.0f && m_hlCurPitch == 0.0f) || m_headBoneId < 0 ||
+            m_headBoneId >= (int)skeleton.bones.size())
+            return;
+        // Split over the head and its parent (the neck) so the turn bends instead of hinging at one joint; a head
+        // parented straight to the root takes all of it. Model space: +Y up, the face looks +Z; turning right
+        // swings +Z toward -X (negative about +Y); looking up lifts +Z toward +Y (negative about +X).
+        const int parent = skeleton.bones[m_headBoneId].parentId;
+        const bool split = parent >= 0 && parent < (int)skeleton.bones.size() && skeleton.bones[parent].parentId >= 0;
+        struct Share { int id; float w; };
+        // neck first: the head's parent chain then already carries the neck's share
+        const Share shares[2] = {{parent, split ? 0.4f : 0.0f}, {m_headBoneId, split ? 0.6f : 1.0f}};
+        auto modelRotOf = [this](int id) {   // the bone's rotation in model space from this frame's local poses
+            glm::quat q(1.0f, 0.0f, 0.0f, 0.0f);
+            for (int b = id; b >= 0 && b < (int)skeleton.bones.size(); b = skeleton.bones[b].parentId)
+                q = skeleton.bones[b].currentRotation * q;
+            return q;
+        };
+        for (const auto& sh : shares) {
+            if (sh.w <= 0.0f) continue;
+            auto& bone = skeleton.bones[sh.id];
+            // A model-space turn (yaw about the body's vertical, pitch about its right/left axis), conjugated into
+            // the bone's parent frame so a tilted neck does not turn a yaw into a nod.
+            const glm::quat yawQ = glm::angleAxis(glm::radians(-m_hlCurYaw * sh.w), glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::quat pitchQ = glm::angleAxis(glm::radians(-m_hlCurPitch * sh.w), glm::vec3(1.0f, 0.0f, 0.0f));
+            const glm::quat P = modelRotOf(bone.parentId);
+            bone.currentRotation = glm::inverse(P) * (yawQ * pitchQ) * P * bone.currentRotation;
+        }
+    }
+
     void AnimatedVoxelCharacter::resizeController() {
         std::vector<glm::mat4> globalTransforms(skeleton.bones.size(), glm::mat4(1.0f));
         for (size_t i = 0; i < skeleton.bones.size(); ++i) {
@@ -4962,6 +5048,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
 
         applyPostureLean();
+        updateHeadLook(deltaTime);
+        applyHeadLook();
         animSystem.updateGlobalTransforms(skeleton);
 
         // Hook for subclass IK corrections (e.g. HybridCharacter)

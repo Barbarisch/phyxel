@@ -286,6 +286,61 @@ bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::strin
     return true;
 }
 
+bool lookNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
+    const char* verb = "look_npc";
+    NpcBody b;
+    if (!findNpc(verb, action, npcs, &b, error)) return false;
+    if (b.ch->headBoneId() < 0)
+        return fail(error, std::string(verb) + ": NPC '" + b.npc->getName() + "' has no head bone in its rig");
+    float hold = -1.0f, turn = 0.35f;
+    if (action.contains("duration")) {
+        if (!action["duration"].is_number() || action["duration"].get<float>() <= 0.0f)
+            return fail(error, std::string(verb) + ": 'duration' must be a positive number of seconds");
+        hold = action["duration"].get<float>();
+    }
+    if (action.contains("turn")) {
+        if (!action["turn"].is_number() || action["turn"].get<float>() <= 0.0f)
+            return fail(error, std::string(verb) + ": 'turn' must be a positive number of seconds");
+        turn = action["turn"].get<float>();
+    }
+    glm::vec3 point;
+    if (readPosition(action, "target", &point)) {
+        b.ch->setHeadLookAt(point, hold, turn);
+        return true;
+    }
+    if (action.contains("entity")) {
+        std::string other = action.value("entity", std::string());
+        if (other.rfind("npc_", 0) == 0) other.erase(0, 4);
+        Scene::NPCEntity* o = npcs->getNPC(other);
+        if (!o) return fail(error, std::string(verb) + ": no NPC named '" + other + "' to look at");
+        if (o == b.npc) return fail(error, std::string(verb) + ": an NPC cannot look at itself");
+        // a head's height above the other NPC's feet
+        b.ch->setHeadLookAt(o->getPosition() + glm::vec3(0.0f, 1.5f, 0.0f), hold, turn);
+        return true;
+    }
+    if (action.contains("direction")) {
+        const std::string d = action.value("direction", std::string());
+        float yaw = 0.0f, pitch = 0.0f;
+        if (d == "left") yaw = -60.0f;
+        else if (d == "right") yaw = 60.0f;
+        else if (d == "up") pitch = 25.0f;
+        else if (d == "down") pitch = -25.0f;
+        else if (d == "forward") { b.ch->clearHeadLook(turn); return true; }
+        else return fail(error, std::string(verb) + ": unknown direction '" + d +
+                                    "' (left, right, up, down, forward)");
+        b.ch->setHeadLook(yaw, pitch, hold, turn);
+        return true;
+    }
+    if (action.contains("yaw") || action.contains("pitch")) {
+        const nlohmann::json y = action.value("yaw", nlohmann::json(0.0)), p = action.value("pitch", nlohmann::json(0.0));
+        if (!y.is_number() || !p.is_number())
+            return fail(error, std::string(verb) + ": 'yaw' and 'pitch' must be numbers of degrees");
+        b.ch->setHeadLook(y.get<float>(), p.get<float>(), hold, turn);
+        return true;
+    }
+    return fail(error, std::string(verb) + ": needs one of 'direction', 'yaw'/'pitch', 'target' {x,y,z} or 'entity'");
+}
+
 bool spawnEffect(const nlohmann::json& action, VfxSystem* vfx, std::string* error) {
     const std::string effect = action.value("effect", std::string());
     if (effect.empty()) return fail(error, "spawn_effect: missing 'effect'");

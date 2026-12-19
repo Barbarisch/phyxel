@@ -2567,7 +2567,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         semanticPosePreviousSuspension_.erase(actorId);
                     }}
                 }} else if (type == "play_player_animation" || type == "play_npc_animation" ||
-                           type == "set_npc_dead" || type == "spawn_npc" || type == "remove_npc") {{
+                           type == "set_npc_dead" || type == "spawn_npc" || type == "remove_npc" ||
+                           type == "look_npc" || type == "look_npc_at" || type == "turn_npc_head") {{
                     // Shared with the editor (Core::HostActions):
                     //   play_player_animation {{clip}} / play_npc_animation {{name, clip, suspend_behavior?}}
                     //   set_npc_dead {{name, backward?}} / spawn_npc {{name, position, anim_file?, appearance?, yaw?}}
@@ -2578,6 +2579,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     const bool ok =
                         type == "play_player_animation" ? Phyxel::Core::HostActions::playPlayerAnimation(a, playerCharacter_, &err)
                         : type == "play_npc_animation"  ? Phyxel::Core::HostActions::playNpcAnimation(a, npcs, &err)
+                        : (type == "look_npc" || type == "look_npc_at" || type == "turn_npc_head")
+                                                        ? Phyxel::Core::HostActions::lookNpc(a, npcs, &err)
                         : type == "set_npc_dead"        ? Phyxel::Core::HostActions::setNpcDead(a, npcs, &err)
                         : type == "spawn_npc"           ? Phyxel::Core::HostActions::spawnNpc(a, npcs, &err)
                                                         : Phyxel::Core::HostActions::removeNpc(a, npcs, &err);

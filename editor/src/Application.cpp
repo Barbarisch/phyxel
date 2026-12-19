@@ -969,7 +969,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                    type == "remove_npc" || type == "set_player_position" || type == "seat_player" ||
                    type == "play_player_animation" || type == "set_camera_pose" || type == "release_camera" ||
                    type == "set_world_overlays_visible" || type == "set_nameplates_visible" ||
-                   type == "start_combat" || type == "set_npc_behavior") {
+                   type == "start_combat" || type == "set_npc_behavior" || type == "look_npc" ||
+                   type == "look_npc_at" || type == "turn_npc_head") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-16: these were standalone-only,
             // so a scripted encounter could not be playtested in the editor.
             std::string err;
@@ -979,6 +980,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             else if (type == "equip_npc_item") ok = Core::HostActions::equipNpcItem(a, npcs, &err);
             else if (type == "unequip_npc_item") ok = Core::HostActions::unequipNpcItem(a, npcs, &err);
             else if (type == "play_npc_animation") ok = Core::HostActions::playNpcAnimation(a, npcs, &err);
+            else if (type == "look_npc" || type == "look_npc_at" || type == "turn_npc_head")
+                ok = Core::HostActions::lookNpc(a, npcs, &err);
             else if (type == "set_npc_dead") ok = Core::HostActions::setNpcDead(a, npcs, &err);
             else if (type == "set_npc_behavior") {
                 auto* npc = npcs ? npcs->getNPC(a.value("npc", a.value("name", std::string()))) : nullptr;

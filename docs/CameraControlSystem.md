@@ -272,6 +272,7 @@ single-source-of-truth" preference, the deep path is opt-in):
     "distance": 6.0, "fov": 60.0, "eyeHeight": 0.6,                // optional rig knobs (eyeHeight overrides the per-character default)
     "distanceMin": 1.0, "distanceMax": 12.0, "zoomStep": 0.5,
     "shoulderOffset": 0.45, "adaptiveShoulder": true,              // MMO third-person only
+    "compressedShoulder": 0.8, "ownerFadeDistance": 1.6,           // MMO: centred-boom side slide when squeezed; player fade start
     "shoulderTransitionSpeed": 4.0, "collisionRecoverySpeed": 8.0,
     "orthoScale": 20.0, "pitchClampMin": -60.0, "pitchClampMax": 30.0,
     "mouseSensitivity": 0.12                                        // optional scheme knob

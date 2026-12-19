@@ -535,6 +535,16 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   severely compressed slot. `shoulderTransitionSpeed` controls the lateral slide.
   `collisionRecoverySpeed` can ease the boom back out after geometry clears while
   preserving immediate inward collision response; zero restores immediately.
+  For tight interiors: `adaptiveShoulder` only acts on an authored `shoulderOffset`.
+  A CENTRED camera (`shoulderOffset` 0) can instead set `compressedShoulder` (metres,
+  0-3, default 0 = off): when a wall or column squeezes the boom below 70 % of
+  `distance`, it slides up to that far sideways toward the side with materially more
+  room, and stays on that side while it is as good. The camera always keeps a clear
+  line to the player's head, so the slide must be wide enough to see past the
+  obstacle (about 1.5 for a 1 m column 2 m behind); when no side can, it stays
+  centred and `ownerFadeDistance` is what keeps the view readable. `ownerFadeDistance` (metres,
+  default 0.85) is how far from the player's body the camera starts fading the player
+  out; raise it (e.g. 1.6) so a short boom fades the player before it fills the view.
   ```json
   "camera": { "position": {"x":2,"y":24,"z":-6}, "yaw": 90, "pitch": -25,
               "mode": "first_person", "controlScheme": "fps" }
@@ -547,7 +557,7 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
 - Optional rig tuning is data-driven: `distance`, `distanceMin`, `distanceMax`,
   `zoomStep`, `fov`, `eyeHeight`, `orthoScale`, `pitchClampMin`, and
   `pitchClampMax`; the MMO third-person rig also accepts `shoulderOffset`,
-  `adaptiveShoulder`, `shoulderTransitionSpeed`, `collisionRecoverySpeed`,
+  `adaptiveShoulder`, `compressedShoulder`, `ownerFadeDistance`, `shoulderTransitionSpeed`, `collisionRecoverySpeed`,
   `collision` (default `true`; `false` lets the boom pass through walls) and
   `collisionPadding` (alias `collisionRadius`, default 0.35 m, 0-2: the gap kept
   between the camera and the first colliding voxel). The boom collides against
@@ -1262,6 +1272,7 @@ executes only the subset noted.
 | `set_npc_behavior` `{npc, behavior, ...}` | both hosts (`GameDefinitionLoader::setNpcBehavior`; also the `set_npc_behavior` MCP tool) | Switches a live NPC's behavior: `idle` `patrol` `wander` `follow` `combat`/`aggressive` `ranged` `caster` `behavior_tree` `scheduled`. Fields not given (faction, weapon, ranges, cooldowns) come from the NPC's game.json entry, so a cinematic extra authored idle with `"weapon"` and `"faction"` turns hostile on cue with its loadout. `combat` with a weapon item that has a `ranged` block fights at range (the same in `npcs[].behavior`). An unknown behavior, or `ranged` without a ranged weapon, is refused. |
 | Any trigger `then` action: `"delay": seconds` | trigger system (both hosts) | Defers that individual action from the instant its trigger fires while preserving authored order among actions that become ready together. The executor receives the action without the scheduling metadata. Clearing the trigger system cancels queued actions, so scene teardown cannot leak a delayed consequence into the next scene. |
 | `play_npc_animation` `{name|id, clip, suspend_behavior?}` | both hosts (`Core::HostActions`) | Plays a case-insensitively resolved clip on an authored NPC. With `suspend_behavior: true`, the shell suspends AI and clears both retained behavior velocity and control input before `Preview` takes ownership, preventing Follow/Patrol locomotion from replacing the scripted clip on its first frame. |
+| `look_npc` `{name|id, direction | yaw/pitch | target {x,y,z} | entity, duration?, turn?}` (aliases `look_npc_at`, `turn_npc_head`) | both hosts (`Core::HostActions`) | Turns an NPC's HEAD and neck only - the body keeps playing whatever clip it is in (walk, idle, a `play_npc_animation`). `direction`: `left` / `right` (60 deg), `up` / `down` (25 deg) or `forward` (look ahead again); or `yaw` / `pitch` in degrees (+ = right / up, relative to the body); or `target` (a world point, re-aimed as the NPC moves) or `entity` (another NPC by name). Clamped to yaw +-75, pitch +-40. `duration` seconds, then it turns back (default: holds until the next `look_npc`). `turn` = seconds per 90 deg (default 0.35) - it eases, never snaps. A rig without a head bone, an unknown NPC or direction is refused. |
 | `set_npc_dead` `{name|id, backward?}` | both hosts (`Core::HostActions`) | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. A rig with neither `death_front` nor `death_back` is refused (nothing changes; `trigger_action_failed` names the clips it has) -- it would otherwise enter Death standing up. |
 | `set_camera_pose` `{position, yaw?, pitch?, projection?, fov?, ortho_scale?}` / `release_camera` | both hosts (`Core::HostActions`) | Parks the gameplay camera at a fixed authored world pose for a short story shot, using perspective by default. `release_camera` hands control back to the active gameplay rig and reapplies its authored projection/tuning. Fixed poses are not collision corrected, so validate them against representative world geometry. |
 | `set_world_overlays_visible` `{visible}` | both hosts (`Core::HostActions`) | Shows or suppresses world-anchored nameplates, speech bubbles, and interaction prompts for authored camera beats without hiding mission HUD or compass feedback. New Game restores visibility; explicitly restore it when releasing a cinematic camera. |
