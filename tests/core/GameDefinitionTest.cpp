@@ -779,3 +779,54 @@ TEST(GameDefinitionTest, PlayerSpawnPointIsAuthoredOrThePlayersStart) {
     EXPECT_FALSE(bad.first);
     EXPECT_NE(bad.second.find("player.spawnPoint"), std::string::npos) << bad.second;
 }
+
+// A fill's from/to as [x, y, z] (how "world" from/to are written) used to read as all-zero corners: the floor was
+// never placed and nothing said so (2026-12-19: a player fell through the "floor" of a test level). Both forms now
+// place the same box; anything else fails loudly and is counted.
+TEST(GameDefinitionTest, FillCornersAcceptArraysAndObjectsAlikeAndRefuseOtherShapes) {
+    Phyxel::ChunkManager chunks;
+    GameSubsystems subs;
+    subs.chunkManager = &chunks;
+    std::vector<std::pair<std::string, json>> calls;
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(true);
+    GameDefinitionLoader::setSwitchedEdit([&](const std::string& a, const json& p, json& response) {
+        calls.emplace_back(a, p);
+        response = {{"success", true}, {"placed", 1}, {"changed", 1}, {"cells", 1}};
+        return true;
+    });
+    auto run = [&](const json& from, const json& to) {
+        calls.clear();
+        const json def = {{"structures", json::array({
+            {{"type", "fill"}, {"from", from}, {"to", to}, {"material", "Stone"}}})}};
+        return GameDefinitionLoader::load(def, subs);
+    };
+    const auto objRes = run({{"x", 1}, {"y", 2}, {"z", 3}}, {{"x", 4}, {"y", 5}, {"z", 6}});
+    const auto objCalls = calls;
+    const auto arrRes = run(json::array({1, 2, 3}), json::array({4, 5, 6}));
+    const auto arrCalls = calls;
+    const auto badRes = run("nowhere", json::array({4, 5}));
+    const auto badCalls = calls;
+
+    GameDefinitionLoader::setSwitchedEdit({});
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+
+    // The fill edits (the ledger bookkeeping calls and the ledger key, a hash of the authored JSON, differ by spelling).
+    auto boxes = [](const std::vector<std::pair<std::string, json>>& cs) {
+        std::vector<json> out;
+        for (const auto& [a, p] : cs)
+            if (p.contains("x1")) {
+                json b = p;
+                b.erase("ledger_key");
+                out.push_back(b);
+            }
+        return out;
+    };
+    ASSERT_EQ(boxes(objCalls).size(), 1u) << "the object form places one box through the switched world";
+    EXPECT_EQ(objRes.structuresFailed, 0);
+    EXPECT_EQ(arrRes.structuresFailed, 0);
+    EXPECT_EQ(boxes(arrCalls), boxes(objCalls)) << "an array fill places the same box as the object form";
+    EXPECT_EQ(badRes.structuresFailed, 1) << "malformed corners are a counted failure, never a box at the origin";
+    EXPECT_TRUE(boxes(badCalls).empty()) << "nothing is placed for malformed corners";
+}

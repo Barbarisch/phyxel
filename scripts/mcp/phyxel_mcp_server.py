@@ -2541,6 +2541,9 @@ def _all_tools() -> list[Tool]:
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
                         "duration}, clear_subtitle; "
+                        "video - play_video {file (resources/videos/*.mpg, made by convert_video), skippable?=true, "
+                        "volume?, on_complete?: [actions], id?} (full-screen, holds the controls; Space/Enter/click/ESC "
+                        "skip; events video_started / video_finished {skipped}), stop_video; "
                         "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
                         "set_npc_behavior, play_npc_animation, look_npc (head-only turn), equip_npc_item, unequip_npc_item, set_npc_dead, "
                         "start_combat; "
@@ -3098,6 +3101,27 @@ def _all_tools() -> list[Tool]:
                     "dry_run": {"type": "boolean", "description": "Convert and report (bones, clips, root motion, height) without writing"},
                     "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"}
                 }, "required": ["path"]}
+        ),
+        Tool(
+            name="convert_video",
+            description=(
+                "Convert any video file ffmpeg reads (mp4, mov, webm, avi...) into the engine's movie format for the "
+                "play_video trigger action: MPEG-1 video + MP2 stereo audio, written to the PROJECT's "
+                "resources/videos/<name>.mpg. Width is capped (never upscaled, default 1280), the frame rate snaps to "
+                "the nearest MPEG-1 rate. Returns the file, size, duration and a ready play_video action "
+                "({type:'play_video', file:'<name>.mpg'}). Needs ffmpeg (PATH, PHYXEL_FFMPEG, or winget Gyan.FFmpeg). "
+                "No engine needed."
+            ),
+            inputSchema={"type": "object", "properties": {
+                "path": {"type": "string", "description": "Source video file (absolute path)"},
+                "name": {"type": "string", "description": "Output name (letters, digits, _ -): resources/videos/<name>.mpg"},
+                "project": {"type": "string", "description": "Project folder (default: the loaded project)"},
+                "max_width": {"type": "integer", "description": "Cap the width (64..4096, default 1280)"},
+                "fps": {"type": "number", "description": "Target fps (snapped to 23.976/24/25/29.97/30/50/59.94/60; default: the source's)"},
+                "quality": {"type": "integer", "description": "1 (best, largest) .. 31; default 3"},
+                "audio": {"type": "boolean", "description": "Keep the soundtrack (default true)"},
+                "overwrite": {"type": "boolean", "description": "Replace an existing <name>.mpg (default false)"},
+            }, "required": ["path", "name"]},
         ),
         Tool(
             name="meshy_generate",
@@ -5175,7 +5199,7 @@ _NO_PROJECT_TOOLS = {
     "inspect_template", "critique_template", "refine_template",
     "list_generated_templates", "search_templates",
     # Mesh import / Meshy: Python-side, writes into the resolved project dir
-    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance", "import_character",
+    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance", "import_character", "convert_video",
     # Catalog browsing is static — must work during menu scenes / before a world loads
     "list_templates",
     # D&D stateless tools — no engine needed
@@ -6335,6 +6359,16 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name in ("meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance"):
         return await _meshy_tool(name, args)
+    elif name == "convert_video":
+        project_dir = args.get("project") or await _resolve_project_dir(args)
+        if not project_dir:
+            return {"error": "no project resolved -- pass 'project', set PHYXEL_PROJECT, or load a project"}
+        sys.path.insert(0, str(PROJECT_ROOT / "tools"))
+        import convert_video as _cv
+        return await asyncio.get_event_loop().run_in_executor(None, lambda: _cv.convert(
+            args.get("path", ""), str(project_dir), args.get("name", ""),
+            int(args.get("max_width", 1280)), args.get("fps"), int(args.get("quality", 3)),
+            bool(args.get("audio", True)), bool(args.get("overwrite", False))))
     elif name == "import_character":
         project_dir = await _resolve_project_dir(args)
         if not project_dir:
@@ -8554,6 +8588,35 @@ async def _restart_engine(args: dict) -> dict:
     return await _launch_engine(launch_args)
 
 
+def _stale_binary_note(exe: Path) -> str | None:
+    """A warning when the chosen engine binary is much older than another engine build on this machine
+    (feedback 2026-12-19: restart_engine {config:'Debug'} ran a three-day-old Debug exe -- missing routes and
+    fixes -- and nothing said so). Hours, so an incremental rebuild of the other config never trips it."""
+    try:
+        mine = exe.stat().st_mtime
+    except OSError:
+        return None
+    others = [PROJECT_ROOT / "build" / "editor" / c / "phyxel.exe" for c in ("Debug", "Release", "RelWithDebInfo")]
+    promoted = _promoted_binary()
+    if promoted is not None:
+        others.append(promoted)
+    newest, newest_path = mine, None
+    for o in others:
+        try:
+            if o.resolve() != exe.resolve() and o.stat().st_mtime > newest:
+                newest, newest_path = o.stat().st_mtime, o
+        except OSError:
+            pass
+    if newest_path is None or newest - mine < 6 * 3600:
+        return None
+    import datetime as _dt
+    fmt = lambda t: _dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+    return (f"STALE BINARY: {exe} was built {fmt(mine)}, but {newest_path} is from {fmt(newest)} "
+            f"({(newest - mine) / 3600:.0f} h newer). This engine lacks every change since; recent routes may 404 "
+            f"and fixed bugs may reappear. Launch without 'config' (the promoted runtime) or the newer config, "
+            f"or rebuild this one.")
+
+
 def _promoted_binary() -> Path | None:
     """The promoted engine runtime (tools/phyxel-cli/phyxel_cli/runtime.py), if any."""
     try:
@@ -8639,10 +8702,13 @@ async def _launch_engine(args: dict) -> dict:
         exe_path = PROJECT_ROOT / "phyxel.exe"
     if not exe_path.exists():
         return {"error": f"Engine executable not found. Build the project first."}
+    stale_note = _stale_binary_note(exe_path)
     if exe_path.parent.parent == PROJECT_ROOT / "build" / "editor":
         exe_path = _shadow_copy(exe_path)
 
     warnings = []
+    if stale_note:
+        warnings.append(stale_note)
     if EXPECTED_PROJECT and "--project" not in extra_args and not any(
             a in extra_args for a in ("--asset-editor", "--anim-editor")):
         # A project-pinned session launches its own project unless told otherwise.

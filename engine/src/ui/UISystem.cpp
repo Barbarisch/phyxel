@@ -480,13 +480,29 @@ void UISystem::render(VkCommandBuffer cmd) {
     glm::vec2 screenSize(static_cast<float>(screenWidth_), static_cast<float>(screenHeight_));
 
     const auto now = std::chrono::steady_clock::now();
-    for (auto& [name, entry] : screens_) {
-        if (!entry.visible || !entry.panel) continue;
+    // Draw order: ascending "layer" (a full-screen video over the HUD, its captions over the video).
+    std::vector<ScreenEntry*> order;
+    for (auto& [name, entry] : screens_)
+        if (entry.visible && entry.panel) order.push_back(&entry);
+    std::stable_sort(order.begin(), order.end(),
+                     [](const ScreenEntry* a, const ScreenEntry* b) { return a->panel->layer < b->panel->layer; });
+    for (ScreenEntry* e : order) {
+        auto& entry = *e;
         auto* panel = entry.panel.get();
 
-        panel->applyAutoSize(&font_, theme_);   // layout pass: content decides the height
-        glm::vec2 panelPos = resolveAnchor(panel->anchor, {0, 0}, screenSize,
-                                            panel->size, panel->offset);
+        glm::vec2 panelPos;
+        if (panel->fillScreen) {
+            panel->size = screenSize;
+            for (auto& c : panel->children)
+                if (c && c->type() == WidgetType::Image && static_cast<UIImage*>(c.get())->fillParent) {
+                    c->position = {0.0f, 0.0f};
+                    c->size = screenSize;
+                }
+            panelPos = {0.0f, 0.0f};
+        } else {
+            panel->applyAutoSize(&font_, theme_);   // layout pass: content decides the height
+            panelPos = resolveAnchor(panel->anchor, {0, 0}, screenSize, panel->size, panel->offset);
+        }
 
         // Per-screen appear-animation clock (see UITheme::screenElapsed).
         theme_.screenElapsed = std::chrono::duration<float>(now - entry.shownAt).count();

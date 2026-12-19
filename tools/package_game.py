@@ -882,6 +882,12 @@ def package_game(
         except (OSError, UnicodeError, json.JSONDecodeError, TypeError) as exc:
             result["errors"].append(f"Invalid project sound overlay: {exc}")
 
+    # Project movies (play_video, core/VideoPlayback.h; made by tools/convert_video.py) ship as they are.
+    if is_game_project and project_dir:
+        videos_src = Path(project_dir) / "resources" / "videos"
+        if videos_src.is_dir():
+            files_copied += copy_tree_files(videos_src, output_dir / "resources" / "videos")
+
     # ── 10. Recipe files (story system) ─────────────────────────────────
     if include_all_resources or needs.get("has_story"):
         recipes_src = PHYXEL_ROOT / "resources" / "recipes"

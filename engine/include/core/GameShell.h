@@ -36,6 +36,7 @@ class CinematicTimeline;
 class PathMotion;
 class NpcMoveOrders;
 class SubtitleQueue;
+class VideoPlayback;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Party;
@@ -220,6 +221,7 @@ protected:
     virtual PathMotion*             apiPathMotion() { return nullptr; }
     virtual NpcMoveOrders*          apiNpcMoves() { return nullptr; }
     virtual SubtitleQueue*          apiSubtitles() { return nullptr; }
+    virtual VideoPlayback*          apiVideo() { return nullptr; }
     virtual ClickToMove*          apiClickToMove()    { return nullptr; }  // walk_to (G-75)
     /// The host's left click at viewport pixels (pointer_click). Default: not available.
     virtual nlohmann::json        apiPointerClick(float, float, const std::string&) { return nlohmann::json{{"error", "no pointer click handler"}}; }
@@ -273,6 +275,7 @@ private:
     DebrisRuntime  debris_;
     const Graphics::CameraRig*  configuredRig_ = nullptr;     // last rig given its world hooks
     const Input::ControlScheme* configuredScheme_ = nullptr;  // last scheme given its bindings
+    bool videoSkipHeld_ = false;   // edge-detect the video skip keys (Space / Enter / click)
     /// WoW scheme: Q/E strafe, so Interact leaves E for F; bags on B. Restored otherwise.
     void applyMmoBindings(Input::InputManager& input, bool mmo);
 };

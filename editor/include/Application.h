@@ -99,6 +99,7 @@
 #include "core/PathMotion.h"
 #include "core/NpcMoveOrders.h"
 #include "core/Subtitles.h"
+#include "core/VideoPlayback.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
 #include "ui/SpeechBubbleManager.h"
@@ -181,6 +182,8 @@ public:
     
     // Pause control
     void togglePause();
+    /// A video holds the keyboard: true when one plays (the key is consumed); skips it when it is skippable.
+    bool videoTakesKey();
     bool isPaused() const { return gamePaused; }
     void setPaused(bool paused);
 
@@ -550,6 +553,10 @@ private:
     Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
     Core::NpcMoveOrders     m_npcMoves;         // walk_npc_to (core/NpcMoveOrders.h): finite NPC move orders
     Core::SubtitleQueue     m_subtitles;        // show_subtitle (core/Subtitles.h): timed non-interactive captions
+    Core::VideoPlayback     m_video;            // play_video (core/VideoPlayback.h): full-screen pre-rendered movies
+    int                     m_videoStream = -1; // its soundtrack's AudioSystem stream
+    int                     m_videoStreamRate = 0;
+    bool                    m_videoSkipHeld = false;   // edge-detect the skip keys
     void wirePathMotion();   // single source of truth: mode + initiative + lifecycle
     Core::CombatAISystem    m_combatAI;
     Core::PlayerTurnController m_playerTurn;     // player's turn execution (S5)

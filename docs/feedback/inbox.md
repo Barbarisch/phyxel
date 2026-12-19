@@ -10,11 +10,6 @@ Entry format:
     <description>
 
 ---
-## 2026-12-16 — EndarSpire2 — feature-request
-Projects need runtime playback of pre-rendered video sequences with audio, skip handling, completion events, and declarative transitions into gameplay. Please add a packaged-game video surface and `game.json` sequence action supporting at least a common distributable format such as MP4/WebM, with conversion into that format handled by project tooling.
-
-> **Triage 2026-12-16 (kept open):** filed by EndarSpire2, a recreation of an existing game (KOTOR's opening); engine work is not done for that project. Judge this as a general engine feature for original games, on its own merits.
-
 ## 2026-12-17 — EndarSpire2 — bug
 Large authored interiors that use the documented fine-grid material face variants (`<material>#show=<faces>`) can exceed the switched-world material palette even when they use only a small set of base materials, because each base-material/mask combination consumes palette capacity. Needed to cold-load a deterministic one-sided-surface import while preserving collision and source-facing visibility; the offline template audit retained identical occupancy, but launching the project and running `get_engine_logs {"lines":500}` returned repeated `GameDefinitionLoader] Grid-8 template on the switched world: FAILED {"error":"palette full (256)","success":false,"world":"voxfound"}` and then `Deferred world content applied on the switched world: 3 structures, 47 failed, 5 doors (PARTIAL; skipped=["structures"])`. Please make render-face masks scalable independently of the 256-entry base-material palette, or otherwise support the full documented variant combination space for authored levels.
 
@@ -33,3 +28,8 @@ Frostline Crossing now has a deterministic terrain recipe with 408 generated ter
 Needed to cold-load an extended authored valley after deterministic audit. Expanding game.json from 993 terrain fill structures / 61,311 fill voxels to 2,079 compact fill structures / 134,507 fill voxels caused launch_engine to return `{ "success": true, "pid": 47072 }`, but `engine_running {}` remained `{ "process_alive": true, "api_responsive": false, "pid": 47072 }` for more than 150 seconds; Windows reported Responding=True, CPU~6s, working set~1.38GB. The prior 993-structure world reached API readiness in about 30-60s. Please add progress/limits or optimize authored game.json structure loading so a modest 65x191m valley cannot silently stall startup.
 
 > Engine note 2026-12-18: could not reproduce on the current build - a cold load of 2,079 fills (124,740 cube voxels, random 5x3x4 boxes over a 64 x 192 m valley) placed all of them in 14 s (~7 ms each) and the API answered. The heightfield structure (built today) replaces thousands of fills with one entry. If it still stalls after restarting on the promoted build, attach the game.json and the time of the launch.
+
+## 2026-12-19 — skytest — bug
+After `restart_engine {config:"Debug"}` and polling until `engine_running {}` returned `process_alive:true`, `api_responsive:true`, `project_loaded:true`, all physics entities were below the world and continuing to fall. `list_entities {}` returned player Y `-241669.625`, Cart Driver Y `-241667.53125`, and three other NPCs near Y `-241670.6875`, despite authored spawn elevations around Y 16–19. A completed project load must establish terrain/collision before enabling entity gravity, or hold entities until their spawn region is collision-ready; otherwise a successful cold load destroys the playable state and prevents runtime verification.
+
+> **Engine note 2026-12-19:** that restart ran build/editor/Debug/phyxel.exe from 2026-12-16, which predates the spawn hold fixes (and /api/paths). launch_engine/restart_engine now warn about such a stale binary. Please re-run on the promoted runtime (no `config`) or Release and report whether entities still fall; kept open until then. Separately found: a fill whose from/to were written as [x,y,z] arrays threw and placed nothing (a floorless level) - fixed, both forms are accepted now.

@@ -25,7 +25,7 @@ LOCAL_TOOLS = frozenset({
     "stop_engine",  # only ever terminates the child this MCP server launched
     # Asset pipeline: Python-side or the asset editor on its own port.
     "generate_template", "generate_asset",
-    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance", "import_character",
+    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance", "import_character", "convert_video",
     "launch_asset_editor", "close_asset_editor", "reload_asset_editor",
     "inspect_template", "critique_template", "refine_template",
     "list_generated_templates", "search_templates",

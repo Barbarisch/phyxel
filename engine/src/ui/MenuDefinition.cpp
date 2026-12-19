@@ -168,6 +168,12 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->id = j.value("id", "");
         w->imagePath = j.value("image", j.value("imagePath", ""));
         w->bind = j.value("bind", "");
+        w->fitContain = j.value("fit", std::string("stretch")) == "contain";
+        w->fillParent = j.value("fillParent", false);
+        if (j.contains("background") && j["background"].is_array() && j["background"].size() >= 4) {
+            auto& b = j["background"];
+            w->backColor = {b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<float>()};
+        }
         w->visibleWhen = j.value("visibleWhen", "");
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
@@ -299,6 +305,8 @@ std::unique_ptr<UIPanel> MenuDefinition::buildFromJson(const nlohmann::json& j) 
         panel->maxSize = {j["maxSize"][0].get<float>(), j["maxSize"][1].get<float>()};
     panel->visibleWhen = j.value("visibleWhen", "");
     panel->modal = j.value("modal", false);
+    panel->layer = j.value("layer", 0);
+    panel->fillScreen = j.value("fillScreen", false);
     panel->visible = j.value("visible", true);
     panel->enabled = j.value("enabled", true);
 
@@ -543,6 +551,10 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
             break;
         case WidgetType::Button:
             if (auto s = ctx.resolveText(w->bind)) static_cast<UIButton*>(w)->text = *s;
+            break;
+        case WidgetType::Image:   // a texture index from a provider (video frames)
+            if (auto v = ctx.resolveFloat(w->bind)) static_cast<UIImage*>(w)->boundTexture = static_cast<int>(*v);
+            else static_cast<UIImage*>(w)->boundTexture = -1;
             break;
         default: break;
     }
@@ -1066,8 +1078,23 @@ void loadHudInto(UISystem& ui, const nlohmann::json* gameHud) {
             LOG_ERROR("HUD", "Error parsing HUD panel: {}", e.what());
         }
     };
-    if (hudDef.is_array()) { for (const auto& p : hudDef) buildPanel(p); }
-    else if (hudDef.is_object()) { buildPanel(hudDef); }
+    bool hasVideo = false;
+    auto build = [&](const nlohmann::json& p) {
+        if (p.is_object() && p.value("id", "") == "hud_video") hasVideo = true;
+        buildPanel(p);
+    };
+    if (hudDef.is_array()) { for (const auto& p : hudDef) build(p); }
+    else if (hudDef.is_object()) { build(hudDef); }
+    // The full-screen video surface comes with EVERY HUD (a game HUD replaces the default one wholesale), unless the
+    // game restyles it by defining its own "hud_video" (play_video, core/VideoPlayback.h).
+    if (!hasVideo) {
+        std::ifstream vf("resources/ui/video_overlay.json");
+        nlohmann::json video;
+        if (vf.is_open()) {
+            try { vf >> video; } catch (const std::exception& e) { LOG_ERROR("HUD", "video_overlay.json: {}", e.what()); }
+        }
+        if (video.is_array()) for (const auto& p : video) buildPanel(p);
+    }
 }
 
 void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions& actions) {

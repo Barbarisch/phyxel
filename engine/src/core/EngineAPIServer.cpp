@@ -923,6 +923,12 @@ void EngineAPIServer::setupRoutes() {
                     deadline - std::chrono::steady_clock::now()).count());
             };
             json original = m_cameraHandler ? m_cameraHandler() : json();
+            // A game camera (third/first person, a rig) re-places itself on the player every frame, so a pose set
+            // on it never shows: the orbit used to capture the player-follow view (feedback 2026-12-19: close-ups
+            // and an empty frame while the player fell). Orbit in FREE mode; the original mode comes back below.
+            const std::string originalMode = original.is_object() ? original.value("mode", std::string()) : "";
+            const std::string originalRig = original.is_object() ? original.value("rig", std::string()) : "";
+            const bool freeForOrbit = !originalMode.empty() && originalMode != "free";
             std::string failedStep, failedDetail;
             auto step = [&](const std::string& what, const std::string& action, const json& p, int capMs) -> json {
                 const int left = msLeft();
@@ -931,8 +937,10 @@ void EngineAPIServer::setupRoutes() {
                 if (r.contains("error")) { failedStep = what; failedDetail = r.value("error", std::string("error")); }
                 return r;
             };
-            auto camFor = [](const View& v) {
-                return json{{"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}}, {"yaw", v.yaw}, {"pitch", v.pitch}};
+            auto camFor = [freeForOrbit](const View& v) {
+                json c = {{"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}}, {"yaw", v.yaw}, {"pitch", v.pitch}};
+                if (freeForOrbit) c["mode"] = "free";
+                return c;
             };
 
             std::vector<View> views;
@@ -962,6 +970,10 @@ void EngineAPIServer::setupRoutes() {
                 if (!failedStep.empty()) break;
                 step("move to " + v.name, "set_camera", camFor(v), 5000);
                 if (!failedStep.empty()) break;
+                // One more frame at the pose: the capture reads the last PRESENTED frame, so capturing straight
+                // after the move showed the previous view (2026-12-19: every shot was one view behind).
+                step("settle " + v.name, "set_camera", camFor(v), 5000);
+                if (!failedStep.empty()) break;
                 json cap = step("capture " + v.name, "capture_screenshot", json::object(), 10000);
                 if (!failedStep.empty()) break;
                 screenshots.push_back({
@@ -978,7 +990,12 @@ void EngineAPIServer::setupRoutes() {
                 json back = {{"position", original["position"]}};
                 if (original.contains("yaw")) back["yaw"] = original["yaw"];
                 if (original.contains("pitch")) back["pitch"] = original["pitch"];
+                if (freeForOrbit) back["mode"] = originalRig.empty() ? originalMode : originalRig;
                 restored = !queueAndWait("set_camera", back, 3000).contains("error");
+            } else if (!views.empty()) {
+                // A host with no camera getter (the standalone --test API): its set_camera parked the camera on
+                // each view; hand it back to the game (set_camera {mode} != "free" re-attaches it).
+                restored = !queueAndWait("set_camera", json{{"mode", "third_person"}}, 3000).contains("error");
             }
 
             if (!failedStep.empty()) {
@@ -3527,6 +3544,22 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // Render-only decals (core/Decals.h): GET /api/decals, POST /api/decals/add {decal}, POST /api/decals/remove {id}
     // ====================================================================
+    // Full-screen video (core/VideoPlayback.h): GET /api/video, POST /api/video/{play|stop|skip}
+    srv.Get("/api/video", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("video_state", json::object()).dump(), "application/json");
+    });
+    srv.Post(R"(/api/video/(play|stop|skip))", [this](const httplib::Request& req, httplib::Response& res) {
+        json body = json::object();
+        if (!req.body.empty()) {
+            try { body = json::parse(req.body); } catch (const std::exception& e) {
+                res.status = 400;
+                res.set_content(json{{"error", std::string("bad JSON: ") + e.what()}}.dump(), "application/json");
+                return;
+            }
+        }
+        body["op"] = req.matches[1].str();
+        res.set_content(queueAndWait("video_control", body).dump(), "application/json");
+    });
     srv.Get("/api/subtitle", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("subtitle_state", json::object()).dump(), "application/json");
     });

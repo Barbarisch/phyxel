@@ -223,6 +223,10 @@ public:
 
 class UIPanel : public UIWidget {
 public:
+    /// HUD draw order (JSON "layer"): modules draw in ascending layer, ties in any order. Default 0.
+    int layer = 0;
+    /// JSON "fillScreen": the module is the whole screen every frame (anchor / size / offset ignored).
+    bool fillScreen = false;
     WidgetType type() const override { return WidgetType::Panel; }
     void render(UIRenderer* renderer, const BitmapFont* font,
                 const UITheme& theme, glm::vec2 pos) override;
@@ -457,6 +461,14 @@ public:
 
     std::string imagePath;  ///< Relative or absolute path to a PNG file
     glm::vec4 tintColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    /// "bind": a float provider giving a UIRenderer texture index (a streaming texture: video frames); -1 = none.
+    int boundTexture = -1;
+    /// "fit": "stretch" (default, fills the rect) or "contain" (whole image, aspect kept, centred - letterbox).
+    bool fitContain = false;
+    /// "fillParent": sized to its panel every frame (a full-screen video in a "fillScreen" module).
+    bool fillParent = false;
+    /// "background": drawn over the whole rect first (the letterbox bars); alpha 0 = none.
+    glm::vec4 backColor = {0.0f, 0.0f, 0.0f, 0.0f};
     void* textureHandle = nullptr; ///< Platform-specific loaded texture (ImTextureID, editor path)
     int loadedTexture = -1; ///< Cached UIRenderer texture index (-1 not attempted, -2 failed)
 };

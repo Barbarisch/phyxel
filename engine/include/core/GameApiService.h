@@ -36,6 +36,7 @@ class CinematicTimeline;
 class PathMotion;
 class NpcMoveOrders;
 class SubtitleQueue;
+class VideoPlayback;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Inventory;
@@ -124,6 +125,7 @@ public:
     PathMotion* pathMotion = nullptr;   ///< move_along_path routes (core/PathMotion.h)
     NpcMoveOrders* npcMoves = nullptr;  ///< walk_npc_to orders (core/NpcMoveOrders.h)
     SubtitleQueue* subtitles = nullptr; ///< show_subtitle captions (core/Subtitles.h)
+    VideoPlayback* video = nullptr;     ///< play_video movies (core/VideoPlayback.h)
     /// Click-to-move walker (walk_to / walk_status) - the harness's steering
     /// replacement: the SAME NavGraph walk a mouse click makes (G-75).
     ClickToMove*          clickToMove = nullptr;

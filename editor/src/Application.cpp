@@ -25,6 +25,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/HostActions.h"
 #include "ui/LootContainerHud.h"
 #include "ui/SubtitleHud.h"
+#include "ui/VideoHud.h"
+#include "core/VideoPlayback.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
 #include "core/interactions/FixtureInteractionHandler.h"
 #include "core/water/WaterSpanWriteBack.h"   // Phase D: span clip/assemble/merge
@@ -952,6 +954,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "play_video" || type == "stop_video") {
+            // Full-screen movies (core/VideoPlayback.h), shared with the standalone shell.
+            std::string err;
+            const bool ok = type == "play_video" ? m_video.play(a, &err)
+                                                 : (m_video.stop() ? true : (err = "stop_video: no video playing", false));
+            if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {
             // Timed routes and seats (core/PathMotion.h), shared with the standalone shell.
             std::string err;
@@ -1180,6 +1191,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             const auto m = camera->getMode();
             cam["mode"] = m == Graphics::CameraMode::Free ? "free"
                           : m == Graphics::CameraMode::FirstPerson ? "first_person" : "third_person";
+            cam["rig"] = gameplayRigOverride_;   // a set_camera {mode:"overhead"...} override ("" = the game's own)
         }
         if (cameraManager) {
             cam["activeSlot"] = cameraManager->getActiveSlotName();
@@ -5300,6 +5312,7 @@ void Application::update(float deltaTime) {
         m_paths.tick(deltaTime);   // timed routes move their targets before triggers read positions
         m_npcMoves.tick(deltaTime, npcManager.get());   // walk_npc_to arrivals / failures (after the NPCs moved)
         m_subtitles.tick(deltaTime);
+        m_video.tick(deltaTime);   // decodes to its own clock; ends -> video_finished + on_complete
 
         // Advance triggers (timers, region checks) and execute any fired actions
         // at this safe point in the frame.
@@ -5452,8 +5465,9 @@ void Application::update(float deltaTime) {
                         Core::GameShell::wireCameraCollision(*rig, chunkManager);
                         m_configuredGameRig = rig;
                     }
-                    cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
-                                      *camera, /*advanceCharacter=*/false);
+                    if (!m_video.active())   // a full-screen video holds the controls
+                        cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
+                                          *camera, /*advanceCharacter=*/false);
                 }
             }
         }
@@ -5882,6 +5896,16 @@ void Application::handleInput() {
         return;
     }
 
+    // A playing video owns the input: Space / Enter / a click skip it (ESC too, in the Pause action).
+    if (m_video.active()) {
+        const bool held = inputManager->isKeyPressed(GLFW_KEY_SPACE) || inputManager->isKeyPressed(GLFW_KEY_ENTER) ||
+                          inputManager->isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+        if (held && !m_videoSkipHeld) m_video.skip();
+        m_videoSkipHeld = held;
+        return;
+    }
+    m_videoSkipHeld = false;
+
     // Suppress movement/camera input while dialogue is active
     if (dialogueSystem && dialogueSystem->isActive()) {
         return;
@@ -5916,6 +5940,12 @@ void Application::handleInput() {
 void Application::togglePerformanceOverlay() {
     showPerformanceOverlay = !showPerformanceOverlay;
     LOG_INFO_FMT("Application", "Performance Overlay: " << (showPerformanceOverlay ? "ENABLED" : "DISABLED"));
+}
+
+bool Application::videoTakesKey() {
+    if (!m_video.active()) return false;
+    m_video.skip();
+    return true;
 }
 
 void Application::togglePause() {
@@ -7618,6 +7648,29 @@ void Application::wirePathMotion() {
         if (triggerSystem) triggerSystem->onEvent(type, data);
         if (type == "npc_move_failed") LOG_WARN("NpcMoveOrders", "{}", data.dump());
     });
+    m_video.setRunActions([this](const nlohmann::json& actions, const std::string& source) {
+        if (!triggerSystem) return;
+        for (const auto& a : actions) triggerSystem->executeHostAction(a, source);
+    });
+    m_video.setEmit([this](const std::string& type, const nlohmann::json& data) {
+        if (gameEventLog) gameEventLog->emit(type, data);
+        if (triggerSystem) triggerSystem->onEvent(type, data);
+    });
+    m_video.setAudio(
+        [this](const float* pcm, int frames, int rate, float volume) {
+            if (!audioSystem) return;
+            if (m_videoStream < 0 || m_videoStreamRate != rate) {
+                if (m_videoStream >= 0) audioSystem->closeStream(m_videoStream);
+                m_videoStream = audioSystem->openStream(rate, 2, Core::AudioChannel::Music, volume);
+                m_videoStreamRate = rate;
+            }
+            if (m_videoStream >= 0) audioSystem->pushStream(m_videoStream, pcm, static_cast<size_t>(frames));
+        },
+        [this] {
+            if (audioSystem && m_videoStream >= 0) audioSystem->closeStream(m_videoStream);
+            m_videoStream = -1;
+            m_videoStreamRate = 0;
+        });
     m_subtitles.setEmit([this](const std::string& type, const nlohmann::json& data) {
         if (gameEventLog) gameEventLog->emit(type, data);
         if (triggerSystem) triggerSystem->onEvent(type, data);
@@ -7759,6 +7812,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     // World-container screen (game.json "containers") on the UISystem, shared with the standalone shell.
     UI::registerLootContainerHud(hud, lootContainers.get(), inventory.get());
     UI::registerSubtitleHud(hud, &m_subtitles);
+    UI::registerVideoHud(hud, &m_video, uiSystem ? uiSystem->getRenderer() : nullptr);
 
     hud.setList("hotbar", [this]() {
         std::vector<UI::HudRecord> rows;
@@ -17003,6 +17057,7 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     m_paths.clear();   // a (re)loaded game starts with no route running
     m_npcMoves.clear();
     m_subtitles.reset();
+    m_video.reset();
     m_worldOverlaysVisible = true;
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
@@ -17184,6 +17239,23 @@ void Application::registerDoorCommands() {
         r = {{"success", true}, {"placed_object_id", poId}};
     });
 
+    reg.on("video_state", [this](const Core::APICommand&, nlohmann::json& r) {   // core/VideoPlayback.h
+        r = m_video.status();
+        r["success"] = true;
+    });
+    reg.on("video_control", [this](const Core::APICommand& cmd, nlohmann::json& r) {   // play / stop / skip
+        const std::string op = cmd.params.value("op", std::string());
+        std::string err;
+        bool ok = false;
+        if (op == "play") ok = m_video.play(cmd.params, &err);
+        else if (op == "stop") ok = m_video.stop() || (err = "no video playing", false);
+        else if (op == "skip") ok = m_video.skip() || (err = m_video.active() ? "this video is not skippable"
+                                                                              : "no video playing", false);
+        else err = "op must be play, stop or skip";
+        r = m_video.status();
+        r["success"] = ok;
+        if (!ok) r["error"] = err;
+    });
     reg.on("subtitle_state", [this](const Core::APICommand&, nlohmann::json& r) {   // core/Subtitles.h
         r = m_subtitles.status();
         r["success"] = true;

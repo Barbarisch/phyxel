@@ -12,6 +12,53 @@
 namespace Phyxel {
 namespace Core {
 
+namespace {
+// A host-fed PCM ring buffer as a miniaudio data source (video soundtracks). Single producer (the main thread,
+// pushStream) / single consumer (the audio thread): ma_pcm_rb is lock-free for exactly that.
+struct StreamSource {
+    ma_data_source_base base;
+    ma_pcm_rb rb;
+    ma_uint32 channels = 2, sampleRate = 44100;
+};
+
+ma_result streamRead(ma_data_source* ds, void* out, ma_uint64 frameCount, ma_uint64* framesRead) {
+    auto* s = reinterpret_cast<StreamSource*>(ds);
+    float* dst = static_cast<float*>(out);
+    ma_uint64 done = 0;
+    while (done < frameCount) {
+        ma_uint32 n = static_cast<ma_uint32>(frameCount - done);
+        void* src = nullptr;
+        if (ma_pcm_rb_acquire_read(&s->rb, &n, &src) != MA_SUCCESS || n == 0) break;
+        std::copy_n(static_cast<const float*>(src), n * s->channels, dst + done * s->channels);
+        ma_pcm_rb_commit_read(&s->rb, n);
+        done += n;
+    }
+    // Underrun: silence, never MA_AT_END (the sound would stop for good before the next push).
+    std::fill(dst + done * s->channels, dst + frameCount * s->channels, 0.0f);
+    if (framesRead) *framesRead = frameCount;
+    return MA_SUCCESS;
+}
+ma_result streamSeek(ma_data_source*, ma_uint64) { return MA_SUCCESS; }
+ma_result streamFormat(ma_data_source* ds, ma_format* fmt, ma_uint32* ch, ma_uint32* rate, ma_channel* map,
+                       size_t mapCap) {
+    auto* s = reinterpret_cast<StreamSource*>(ds);
+    if (fmt) *fmt = ma_format_f32;
+    if (ch) *ch = s->channels;
+    if (rate) *rate = s->sampleRate;
+    if (map) ma_channel_map_init_standard(ma_standard_channel_map_default, map, mapCap, s->channels);
+    return MA_SUCCESS;
+}
+ma_result streamCursor(ma_data_source*, ma_uint64* cursor) {
+    if (cursor) *cursor = 0;
+    return MA_SUCCESS;
+}
+ma_result streamLength(ma_data_source*, ma_uint64* length) {
+    if (length) *length = 0;   // unknown: a live stream
+    return MA_NOT_IMPLEMENTED;
+}
+ma_data_source_vtable kStreamVtable = {streamRead, streamSeek, streamFormat, streamCursor, streamLength, nullptr, 0};
+}  // namespace
+
 struct AudioSystem::Impl {
     ma_engine engine;
     bool isInitialized = false;
@@ -38,6 +85,14 @@ struct AudioSystem::Impl {
         bool endRecorded = false;
         bool oneShot = false;   // playLoop(loop=false): reaped from activeLoops when it ends
     };
+
+    // Host-fed PCM streams (openStream): the source must outlive its sound, so both live here.
+    struct Stream {
+        StreamSource src;
+        ma_sound sound;
+    };
+    std::unordered_map<int, std::unique_ptr<Stream>> streams;
+    int nextStreamId = 1;
 
     // Sounds currently playing
     std::vector<std::shared_ptr<PooledSound>> activeSounds;
@@ -152,8 +207,67 @@ bool AudioSystem::initialize(const AudioSystemConfig& config) {
     return true;
 }
 
+int AudioSystem::openStream(int sampleRate, int channels, AudioChannel channel, float volume) {
+    if (!impl->isInitialized || sampleRate <= 0 || channels < 1 || channels > 8) return -1;
+    auto st = std::make_unique<Impl::Stream>();
+    st->src.channels = static_cast<ma_uint32>(channels);
+    st->src.sampleRate = static_cast<ma_uint32>(sampleRate);
+    if (ma_pcm_rb_init(ma_format_f32, st->src.channels, st->src.sampleRate, nullptr, nullptr, &st->src.rb) != MA_SUCCESS)
+        return -1;
+    ma_data_source_config dsc = ma_data_source_config_init();
+    dsc.vtable = &kStreamVtable;
+    if (ma_data_source_init(&dsc, &st->src.base) != MA_SUCCESS) {
+        ma_pcm_rb_uninit(&st->src.rb);
+        return -1;
+    }
+    if (ma_sound_init_from_data_source(&impl->engine, &st->src, MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                       impl->getGroup(channel), &st->sound) != MA_SUCCESS) {
+        ma_data_source_uninit(&st->src.base);
+        ma_pcm_rb_uninit(&st->src.rb);
+        LOG_ERROR("Audio", "openStream: could not create the stream's sound");
+        return -1;
+    }
+    ma_sound_set_volume(&st->sound, volume);
+    ma_sound_start(&st->sound);
+    const int id = impl->nextStreamId++;
+    impl->streams.emplace(id, std::move(st));
+    return id;
+}
+
+size_t AudioSystem::pushStream(int id, const float* interleaved, size_t frames) {
+    auto it = impl->streams.find(id);
+    if (it == impl->streams.end() || !interleaved) return 0;
+    StreamSource& s = it->second->src;
+    size_t done = 0;
+    while (done < frames) {
+        ma_uint32 n = static_cast<ma_uint32>(frames - done);
+        void* dst = nullptr;
+        if (ma_pcm_rb_acquire_write(&s.rb, &n, &dst) != MA_SUCCESS || n == 0) break;
+        std::copy_n(interleaved + done * s.channels, n * s.channels, static_cast<float*>(dst));
+        ma_pcm_rb_commit_write(&s.rb, n);
+        done += n;
+    }
+    return done;
+}
+
+size_t AudioSystem::streamQueued(int id) const {
+    auto it = impl->streams.find(id);
+    return it == impl->streams.end() ? 0 : ma_pcm_rb_available_read(&it->second->src.rb);
+}
+
+void AudioSystem::closeStream(int id) {
+    auto it = impl->streams.find(id);
+    if (it == impl->streams.end()) return;
+    ma_sound_stop(&it->second->sound);
+    ma_sound_uninit(&it->second->sound);
+    ma_data_source_uninit(&it->second->src.base);
+    ma_pcm_rb_uninit(&it->second->src.rb);
+    impl->streams.erase(it);
+}
+
 void AudioSystem::shutdown() {
     if (impl->isInitialized) {
+        while (!impl->streams.empty()) closeStream(impl->streams.begin()->first);
         // Stop music first
         stopMusic();
 

@@ -97,6 +97,7 @@ void InputController::initializeBindings() {
 void InputController::setupKeyboardBindings() {
     // ESC - Toggle pause (or end dialogue if active)
     m_inputManager->registerAction(GLFW_KEY_ESCAPE, "Pause", [this]() {
+        if (m_app->videoTakesKey()) return;   // ESC skips a playing video (never pauses over it)
         auto* ds = m_app->getDialogueSystem();
         if (ds && ds->isActive()) {
             ds->endConversation();

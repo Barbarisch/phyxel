@@ -31,6 +31,7 @@ target_include_directories(phyxel_core PUBLIC
     ${BC7ENC_DIR}
     ${PHYXEL_ROOT_DIR}/external/glm
     ${PHYXEL_ROOT_DIR}/external/miniaudio
+    ${PHYXEL_ROOT_DIR}/external/pl_mpeg
 )
 
 if(PLATFORM_WINDOWS)

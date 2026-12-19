@@ -27,6 +27,7 @@
 #include "core/SoundRegistry.h"
 #include "core/PerfCapture.h"
 #include <GLFW/glfw3.h>
+#include "core/VideoPlayback.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -242,6 +243,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.pathMotion = apiPathMotion();
     gameApi_.npcMoves = apiNpcMoves();
     gameApi_.subtitles = apiSubtitles();
+    gameApi_.video = apiVideo();
     gameApi_.clickToMove      = apiClickToMove();
     gameApi_.pointerClickProvider = [this](float x, float y, const std::string& b) { return apiPointerClick(x, y, b); };
     gameApi_.playerSheet      = apiPlayerSheet();
@@ -491,8 +493,18 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         configuredScheme_ = scheme;
     }
 
-    cameraController_.update(dt, *input, character, *cam,
-                             advanceCharacter, driveCharacter);
+    // A full-screen video (play_video, core/VideoPlayback.h) holds the controls; Space / Enter / a click skip it
+    // (ESC too, in the game's pause handling). Same rule as the editor.
+    if (auto* video = apiVideo(); video && video->active()) {
+        const bool held = input->isKeyPressed(GLFW_KEY_SPACE) || input->isKeyPressed(GLFW_KEY_ENTER) ||
+                          input->isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+        if (held && !videoSkipHeld_) video->skip();
+        videoSkipHeld_ = held;
+    } else {
+        videoSkipHeld_ = false;
+        cameraController_.update(dt, *input, character, *cam,
+                                 advanceCharacter, driveCharacter);
+    }
 
     // Update-LOD: publish the viewer position so AnimatedVoxelCharacter can tick
     // distant characters at a reduced rate. This is the standalone-game analog of

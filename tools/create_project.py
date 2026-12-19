@@ -218,6 +218,8 @@ def create_project(
     extra_includes.append('#include "core/NpcMoveOrders.h"')
     extra_includes.append('#include "core/Subtitles.h"')
     extra_includes.append('#include "ui/SubtitleHud.h"')
+    extra_includes.append('#include "core/VideoPlayback.h"')
+    extra_includes.append('#include "ui/VideoHud.h"')
     extra_includes.append('#include "core/Props.h"')
     extra_includes.append('#include "core/CinematicCameraSolver.h"')
     extra_includes.append('#include "core/SemanticAnimationResolver.h"')
@@ -234,6 +236,8 @@ def create_project(
     extra_members.append("    Phyxel::Core::PathMotion pathMotion_;  // move_along_path: timed camera / prop / actor routes (shared with the editor)")
     extra_members.append("    Phyxel::Core::NpcMoveOrders npcMoves_;  // walk_npc_to: finite NPC move orders (shared with the editor)")
     extra_members.append("    Phyxel::Core::SubtitleQueue subtitles_;  // show_subtitle: timed non-interactive captions (shared with the editor)")
+    extra_members.append("    Phyxel::Core::VideoPlayback video_;  // play_video: full-screen pre-rendered movies (shared with the editor)")
+    extra_members.append("    int videoStream_ = -1, videoStreamRate_ = 0;  // its soundtrack's AudioSystem stream")
     extra_members.append("    Phyxel::Core::SemanticAnimationResolver semanticAnimations_;  // rig-independent authored pose names")
     extra_members.append("    std::unordered_map<std::string, Phyxel::Core::SemanticAnimationResolver::PoseHandle> semanticPoseHandles_;")
     extra_members.append("    std::unordered_map<std::string, bool> semanticPosePreviousSuspension_;")
@@ -491,6 +495,7 @@ def create_project(
         "    Phyxel::Core::PathMotion*        apiPathMotion() override        { return &pathMotion_; }",
         "    Phyxel::Core::NpcMoveOrders*     apiNpcMoves() override          { return &npcMoves_; }",
         "    Phyxel::Core::SubtitleQueue*     apiSubtitles() override         { return &subtitles_; }",
+        "    Phyxel::Core::VideoPlayback*     apiVideo() override             { return &video_; }",
         "    Phyxel::Core::ClickToMove*          apiClickToMove() override    { return &clickToMove_; }",
         "    Phyxel::Core::CharacterSheet*       apiPlayerSheet() override    { return &playerSheet_; }",
         "    Phyxel::Core::Party*                apiParty() override          { return &rpgParty_; }",
@@ -1098,6 +1103,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // Inventory screen state the container opened, and hands the cursor back to the game.
                 Phyxel::UI::registerLootContainerHud(hud, &lootContainers_, &inventory_);
                 Phyxel::UI::registerSubtitleHud(hud, &subtitles_);
+                Phyxel::UI::registerVideoHud(hud, &video_, renderCoordinator_ && renderCoordinator_->getUISystem()
+                                                                ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
                 hud.setAction("loot.button", [this](const Phyxel::UI::HudRecord& r) {
                     auto it = r.texts.find("action");
                     const std::string action = it == r.texts.end() ? std::string() : it->second;
@@ -2626,6 +2633,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     std::string err;
                     if (type == "clear_subtitle") subtitles_.clear();
                     else if (!subtitles_.show(a, &err)) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
+                }} else if (type == "play_video" || type == "stop_video") {{
+                    // Full-screen movies (core/VideoPlayback.h), shared with the editor.
+                    std::string err;
+                    const bool ok = type == "play_video" ? video_.play(a, &err)
+                                                         : (video_.stop() ? true : (err = "stop_video: no video playing", false));
+                    if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "set_spawn_point" || type == "respawn_player") {{
                     // Where a dead player comes back (shared parsing with the editor). respawn_player revives the
                     // player at the point and leaves the game-over screen.
@@ -2707,6 +2720,29 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             subtitles_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
                 triggers_.onEvent(type, data);
             }});
+            video_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
+                triggers_.onEvent(type, data);
+            }});
+            video_.setRunActions([this](const nlohmann::json& actions, const std::string& source) {{
+                for (const auto& a : actions) triggers_.executeHostAction(a, source);
+            }});
+            video_.setAudio(
+                [this](const float* pcm, int frames, int rate, float volume) {{
+                    auto* audio = engine_ ? engine_->getAudioSystem() : nullptr;
+                    if (!audio) return;
+                    if (videoStream_ < 0 || videoStreamRate_ != rate) {{
+                        if (videoStream_ >= 0) audio->closeStream(videoStream_);
+                        videoStream_ = audio->openStream(rate, 2, Phyxel::Core::AudioChannel::Music, volume);
+                        videoStreamRate_ = rate;
+                    }}
+                    if (videoStream_ >= 0) audio->pushStream(videoStream_, pcm, static_cast<size_t>(frames));
+                }},
+                [this] {{
+                    auto* audio = engine_ ? engine_->getAudioSystem() : nullptr;
+                    if (audio && videoStream_ >= 0) audio->closeStream(videoStream_);
+                    videoStream_ = -1;
+                    videoStreamRate_ = 0;
+                }});
             pathMotion_.setEmit([this](const std::string& type, const nlohmann::json& data) {{
                 triggers_.onEvent(type, data);
                 if (type == "path_failed") LOG_WARN("{class_name}", "{{}}", data.dump());
@@ -3646,7 +3682,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 escCaptureEndedThisFrame_ = (ends != escCaptureEndsSeen_);
                 escCaptureEndsSeen_ = ends;
             }}
-            if (escNow && !escPrev_) {{
+            if (escNow && !escPrev_ && video_.active()) {{
+                video_.skip();   // ESC skips a playing video (never pauses over it)
+            }} else if (escNow && !escPrev_) {{
                 if (dialogueSystem_ && dialogueSystem_->isActive()) {{
                     dialogueSystem_->endConversation();
                     updateCursorMode(engine);
@@ -4267,6 +4305,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             cinematicTimeline_.clear();
             pathMotion_.clear();
             subtitles_.reset();
+            video_.reset();
             semanticPoseHandles_.clear();
             semanticPosePreviousSuspension_.clear();
             partyCombatants_.clear();
@@ -4826,6 +4865,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             pathMotion_.tick(dt);
             npcMoves_.tick(dt, npcManager_.get());
             subtitles_.tick(dt);
+            video_.tick(dt);   // decodes to its own clock; ends -> video_finished + on_complete
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within
             // EncounterInitiator::kSightRange, eye line clear through the voxels) starts
@@ -6277,6 +6317,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             cinematicTimeline_.clear();
             pathMotion_.clear();
             subtitles_.reset();
+            video_.reset();
             semanticPoseHandles_.clear();
             semanticPosePreviousSuspension_.clear();
             // GPU debris first: the solver's buffers must go while the Vulkan device lives.

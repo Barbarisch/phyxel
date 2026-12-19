@@ -33,6 +33,7 @@
 #include "core/NpcMoveOrders.h"
 #include "core/PathMotion.h"
 #include "core/Subtitles.h"
+#include "core/VideoPlayback.h"
 #include "core/Props.h"
 #include "core/DamageTypes.h"
 #include "core/CombatLog.h"
@@ -222,6 +223,24 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"count", doors.size()}, {"doors", std::move(doors)}};
     };
     reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
+    reg.on("video_state", [this](const APICommand&, json& r) {   // core/VideoPlayback.h (as the editor)
+        r = video ? video->status() : json{{"active", false}};
+        r["success"] = true;
+    });
+    reg.on("video_control", [this](const APICommand& cmd, json& r) {   // play / stop / skip (as the editor)
+        if (!video) { r = {{"success", false}, {"error", "this game has no video player"}}; return; }
+        const std::string op = cmd.params.value("op", std::string());
+        std::string err;
+        bool ok = false;
+        if (op == "play") ok = video->play(cmd.params, &err);
+        else if (op == "stop") ok = video->stop() || (err = "no video playing", false);
+        else if (op == "skip") ok = video->skip() || (err = video->active() ? "this video is not skippable"
+                                                                          : "no video playing", false);
+        else err = "op must be play, stop or skip";
+        r = video->status();
+        r["success"] = ok;
+        if (!ok) r["error"] = err;
+    });
     reg.on("subtitle_state", [this](const APICommand&, json& r) {   // core/Subtitles.h (as the editor)
         r = subtitles ? subtitles->status() : json{{"active", false}};
         r["success"] = true;
@@ -1278,16 +1297,29 @@ void GameApiService::registerCommands() {
     // and an empty frame looked identical to a scene that failed to render.
     reg.on("set_camera", [this](const APICommand& cmd, json& r) {
         if (!cameraControl) { r = {{"error", "camera control not available"}}; return; }
-        const bool detach = cmd.params.value("detach", true);
+        // "mode" (the editor's vocabulary, sent by orbit_screenshots): "free" parks the camera, any game mode
+        // hands it back to the player. Without it, "detach" (default true) decides.
+        bool detach = cmd.params.value("detach", true);
+        if (cmd.params.contains("mode") && cmd.params["mode"].is_string())
+            detach = cmd.params["mode"].get<std::string>() == "free";
+        // {x,y,z} flat, or "position" as {x,y,z} / [x,y,z] like the editor (orbit_screenshots sends an object;
+        // flat-only parsing put every orbit view at the origin).
+        glm::vec3 pos(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
+        if (cmd.params.contains("position")) {
+            const auto& p = cmd.params["position"];
+            if (p.is_array() && p.size() == 3 && p[0].is_number() && p[1].is_number() && p[2].is_number())
+                pos = {p[0].get<float>(), p[1].get<float>(), p[2].get<float>()};
+            else if (p.is_object() && p.value("x", json()).is_number() && p.value("y", json()).is_number() &&
+                     p.value("z", json()).is_number())
+                pos = {p["x"].get<float>(), p["y"].get<float>(), p["z"].get<float>()};
+            else { r = {{"error", "position must be {x, y, z} or [x, y, z] in metres"}}; return; }
+        }
         std::string projection = cmd.params.value("projection", std::string("perspective"));
         std::transform(projection.begin(), projection.end(), projection.begin(), ::tolower);
         const bool perspective = projection != "orthographic";
         const float fov = cmd.params.value("fov", -1.0f);
         const float orthoScale = cmd.params.value("ortho_scale", -1.0f);
-        cameraControl(detach,
-                      glm::vec3(cmd.params.value("x", 0.0f),
-                                cmd.params.value("y", 0.0f),
-                                cmd.params.value("z", 0.0f)),
+        cameraControl(detach, pos,
                       cmd.params.value("yaw", 0.0f),
                       cmd.params.value("pitch", 0.0f),
                       perspective, fov, orthoScale);

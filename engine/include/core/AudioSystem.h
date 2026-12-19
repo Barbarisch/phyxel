@@ -118,6 +118,15 @@ public:
     /// Fade out (fadeOutMs = 0 → hard stop) and release a loop. Unknown ids no-op.
     void stopLoop(int id, unsigned fadeOutMs = 0);
 
+    /// A PCM stream the HOST feeds (a video soundtrack): interleaved float at any rate / channel count (the engine
+    /// resamples). Holds ~1 s; pushStream() drops what does not fit and returns the frames taken. An empty buffer
+    /// plays silence (the stream never ends on its own). Returns a handle, or -1.
+    int    openStream(int sampleRate, int channels, AudioChannel channel = AudioChannel::Music, float volume = 1.0f);
+    size_t pushStream(int id, const float* interleaved, size_t frames);
+    /// Frames buffered and not yet played.
+    size_t streamQueued(int id) const;
+    void   closeStream(int id);
+
     /// Loops currently playing (fading-out ones count until reaped).
     size_t activeLoopCount() const;
 

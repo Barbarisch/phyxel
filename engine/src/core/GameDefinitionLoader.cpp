@@ -184,6 +184,21 @@ NavSurfacePolicy navPolicy(const json& value) {
     return NavSurfacePolicy::Inherit;
 }
 
+// An integer point as {x, y, z} or [x, y, z]. "world" from/to have always been written as arrays in the docs and the
+// fill loader only read objects: an array fill placed nothing and never said so (2026-12-19).
+bool intXyz(const json& j, int& x, int& y, int& z) {
+    if (j.is_array() && j.size() == 3 && j[0].is_number() && j[1].is_number() && j[2].is_number()) {
+        x = j[0].get<int>(); y = j[1].get<int>(); z = j[2].get<int>();
+        return true;
+    }
+    if (j.is_object() && j.value("x", json()).is_number() && j.value("y", json()).is_number() &&
+        j.value("z", json()).is_number()) {
+        x = j["x"].get<int>(); y = j["y"].get<int>(); z = j["z"].get<int>();
+        return true;
+    }
+    return false;
+}
+
 bool navPoint(const json& j, glm::vec3& out) {
     if (!j.is_object()) return false;
     out = {j.value("x", 0.0f), j.value("y", 0.0f), j.value("z", 0.0f)};
@@ -1203,8 +1218,9 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
             chunkCoords.emplace_back(c.value("x", 0), c.value("y", 0), c.value("z", 0));
         }
     } else if (worldDef.contains("from") && worldDef.contains("to")) {
-        int fx = worldDef["from"].value("x", 0), fy = worldDef["from"].value("y", 0), fz = worldDef["from"].value("z", 0);
-        int tx = worldDef["to"].value("x", 0), ty = worldDef["to"].value("y", 0), tz = worldDef["to"].value("z", 0);
+        int fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0;
+        if (!intXyz(worldDef["from"], fx, fy, fz) || !intXyz(worldDef["to"], tx, ty, tz))
+            LOG_ERROR("GameDefinitionLoader", "world from/to must be [x, y, z] or {x, y, z} chunk coordinates");
         for (int cx = std::min(fx, tx); cx <= std::max(fx, tx); cx++)
             for (int cy = std::min(fy, ty); cy <= std::max(fy, ty); cy++)
                 for (int cz = std::min(fz, tz); cz <= std::max(fz, tz); cz++)
@@ -1281,8 +1297,14 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         std::string stype = s["type"].get<std::string>();
 
         if (stype == "fill") {
-            int x1 = s["from"].value("x", 0), y1 = s["from"].value("y", 0), z1 = s["from"].value("z", 0);
-            int x2 = s["to"].value("x", 0), y2 = s["to"].value("y", 0), z2 = s["to"].value("z", 0);
+            int x1 = 0, y1 = 0, z1 = 0, x2 = 0, y2 = 0, z2 = 0;
+            if (!s.contains("from") || !s.contains("to") || !intXyz(s["from"], x1, y1, z1) ||
+                !intXyz(s["to"], x2, y2, z2)) {
+                result.structuresFailed++;
+                LOG_ERROR("GameDefinitionLoader", "Skipping fill #{}: 'from' and 'to' must each be [x, y, z] or "
+                          "{{x, y, z}}", structureIndex);
+                continue;
+            }
             std::string material = s.value("material", "");
             bool hollow = s.value("hollow", false);
             // "replace": true overwrites occupied voxels. Default fills only

@@ -1179,6 +1179,38 @@ After loading, use these tools to refine:
 | Save progress | `save_world` |
 | Export for reuse | `export_game_definition` |
 
+## Video playback (`play_video`)
+
+Full-screen pre-rendered movies (intros, cutscenes, transitions into gameplay), the same in the editor and packaged
+games. Drawn on the UISystem (`resources/ui/video_overlay.json`, module `hud_video`, layer 100 - captions from
+`show_subtitle` draw over it on layer 110).
+
+**Make the file.** The engine plays MPEG-1 video + MP2 audio (`.mpg`, decoded by the vendored pl_mpeg). Convert any
+video with the `convert_video` MCP tool or `python tools/convert_video.py intro.mp4 --project <dir> --name intro`; it
+writes `<project>/resources/videos/intro.mpg` (width capped at 1280 by default, never upscaled; frame rate snapped to
+an MPEG-1 rate) and packaging ships the folder.
+
+**Play it** with a trigger or dialogue action:
+
+```json
+{"type": "play_video", "file": "intro.mpg", "skippable": true, "volume": 1.0, "id": "intro",
+ "on_complete": [{"type": "set_story_variable", "name": "intro_seen", "value": true},
+                 {"type": "show_subtitle", "text": "Three days later...", "duration": 3}]}
+```
+
+- While it plays the player has no control. Space, Enter, a click or ESC skip it (`"skippable": false` refuses).
+- `on_complete` runs when it ends, watched to the end or skipped. Chain videos by putting a `play_video` there.
+- Events: `video_started {id, file}`, `video_finished {id, file, skipped, time}`. A trigger on `video_finished`
+  works too.
+- `stop_video` ends it now (as skipped; `on_complete` still runs). A second `play_video` replaces the first without
+  running the first's `on_complete`.
+- A missing file or a file that is not MPEG-1 is refused with the reason (`fire_trigger` lists it in `failed`).
+- Sound goes through the Music bus, so the music volume setting applies.
+- API: `GET /api/video`, `POST /api/video/play {file,...}`, `POST /api/video/stop`, `POST /api/video/skip`.
+
+Restyle the surface (for example a framed in-world screen instead of full-screen) by defining your own `hud_video`
+module in the game's HUD; the providers are `video.active` and `video.texture` (an image `bind`).
+
 ## Imported characters (rigged, animated models)
 
 A rigged, animated model in **glTF 2.0** (`.glb` / `.gltf`; `.fbx` is converted through FBX2glTF or assimp on PATH)
