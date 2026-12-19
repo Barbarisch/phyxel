@@ -33,6 +33,28 @@ float sym(std::mt19937_64& r) { return float(std::uniform_real_distribution<doub
 // one entry -> Def, or an error (no resolution of sound names here)
 std::string parse(const json& e, AmbientEmitters::Def& d) {
     if (!e.is_object()) return "must be an object";
+    // Strict: an unknown key is refused (a misspelt or millisecond-style key used to default silently - feedback
+    // 2026-12-18 EndarSpire2). Times are SECONDS, distances metres.
+    static const char* kKeys[] = {"id", "position", "spread", "sounds", "sound", "continuous", "active", "interval",
+                                  "interval_variation", "volume", "volume_variation", "pitch_variation", "min_distance",
+                                  "max_distance", "channel", "seed", "positional", "random_selection", "priority"};
+    for (auto it = e.begin(); it != e.end(); ++it) {
+        if (std::find_if(std::begin(kKeys), std::end(kKeys), [&](const char* k) { return it.key() == k; }) !=
+            std::end(kKeys))
+            continue;
+        std::string known;
+        for (const char* k : kKeys) known += (known.empty() ? "" : ", ") + std::string(k);
+        return "unknown key '" + it.key() + "' (known: " + known + "; times are seconds, distances metres)";
+    }
+    static const char* kNumbers[] = {"interval", "interval_variation", "volume", "volume_variation", "pitch_variation",
+                                     "min_distance", "max_distance"};
+    for (const char* k : kNumbers)
+        if (e.contains(k) && !e[k].is_number()) return std::string(k) + " must be a number";
+    static const char* kBools[] = {"continuous", "active", "positional", "random_selection"};
+    for (const char* k : kBools)
+        if (e.contains(k) && !e[k].is_boolean()) return std::string(k) + " must be true or false";
+    if (e.contains("priority") && !e["priority"].is_number_integer()) return "priority must be an integer";
+    if (e.contains("channel") && !e["channel"].is_string()) return "channel must be ambience or sfx";
     d.id = e.value("id", std::string());
     if (d.id.empty()) return "needs an id";
     if (!e.contains("position") || !readVec(e["position"], d.position)) return "needs a position {x,y,z}";
@@ -54,6 +76,9 @@ std::string parse(const json& e, AmbientEmitters::Def& d) {
     d.minDistance = e.value("min_distance", 1.0f);
     d.maxDistance = e.value("max_distance", 30.0f);
     d.channel = e.value("channel", std::string("ambience"));
+    d.positional = e.value("positional", true);
+    d.randomSelection = e.value("random_selection", true);
+    d.priority = e.value("priority", 0);
     d.seed = e.contains("seed") && e["seed"].is_number_unsigned() ? e["seed"].get<uint64_t>()
            : e.contains("seed") && e["seed"].is_number_integer() ? uint64_t(e["seed"].get<int64_t>()) : 1ull;
     if (!d.continuous && !(d.interval > 0.0f)) return "interval must be > 0 seconds";
@@ -113,7 +138,12 @@ void AmbientEmitters::schedule(State& s, bool first) {
 AmbientEmitters::Shot AmbientEmitters::draw(State& s) {
     Shot sh;
     const size_t n = s.def.sounds.size();
-    sh.sound = s.def.sounds[n == 1 ? 0 : size_t(std::uniform_int_distribution<size_t>(0, n - 1)(s.rng))];
+    if (s.def.randomSelection) {
+        sh.sound = s.def.sounds[n == 1 ? 0 : size_t(std::uniform_int_distribution<size_t>(0, n - 1)(s.rng))];
+    } else {
+        sh.sound = s.def.sounds[s.nextSound % n];
+        s.nextSound = (s.nextSound + 1) % n;
+    }
     sh.position = s.def.position + glm::vec3(s.def.spread.x * sym(s.rng), s.def.spread.y * sym(s.rng),
                                              s.def.spread.z * sym(s.rng));
     sh.volume = std::max(0.0f, s.def.volume + s.def.volumeVariation * sym(s.rng));
@@ -129,6 +159,7 @@ void AmbientEmitters::reset() {
         s.shots = s.played = s.skipped = 0;
         s.last = Shot{};
         s.recent.clear();
+        s.nextSound = 0;
         s.listenerDistance = -1.0f;
         if (!s.def.continuous) schedule(s, true);
     }
@@ -154,7 +185,8 @@ void AmbientEmitters::update(float dt, const glm::vec3& listener) {
                 Shot sh = draw(s);
                 sh.position = s.def.position;   // a bed sits AT the emitter
                 sh.time = time_;
-                s.loopId = startLoop_(sh.sound, sh.position, s.def.channel, sh.volume, sh.pitch, s.def.minDistance,
+                s.loopId = startLoop_(sh.sound, sh.position, s.def.channel, sh.volume, sh.pitch,
+                                      s.def.positional ? s.def.minDistance : s.def.maxDistance * 0.999f,
                                       s.def.maxDistance);
                 sh.played = s.loopId >= 0;
                 ++s.shots;
@@ -172,9 +204,10 @@ void AmbientEmitters::update(float dt, const glm::vec3& listener) {
             sh.time = s.nextAt;
             ++s.shots;
             const bool inRange = glm::length(listener - sh.position) < s.def.maxDistance;
+            // non-positional: full volume anywhere inside max_distance (the falloff starts at its edge)
             sh.played = inRange && play_ &&
-                        play_(sh.sound, sh.position, s.def.channel, sh.volume, sh.pitch, s.def.minDistance,
-                              s.def.maxDistance);
+                        play_(sh.sound, sh.position, s.def.channel, sh.volume, sh.pitch,
+                              s.def.positional ? s.def.minDistance : s.def.maxDistance * 0.999f, s.def.maxDistance);
             (sh.played ? s.played : s.skipped)++;
             s.last = sh;
             if (s.recent.size() < 16) s.recent.push_back(sh);
@@ -215,7 +248,8 @@ json AmbientEmitters::list() const {
                   {"interval_variation", s.def.intervalVariation}, {"volume", s.def.volume},
                   {"volume_variation", s.def.volumeVariation}, {"pitch_variation", s.def.pitchVariation},
                   {"min_distance", s.def.minDistance}, {"max_distance", s.def.maxDistance},
-                  {"channel", s.def.channel}, {"seed", s.def.seed},
+                  {"channel", s.def.channel}, {"seed", s.def.seed}, {"positional", s.def.positional},
+                  {"random_selection", s.def.randomSelection}, {"priority", s.def.priority},
                   {"shots", s.shots}, {"played", s.played}, {"skipped_out_of_range", s.skipped},
                   {"listener_distance", s.listenerDistance}};
         if (s.def.continuous) e["loop_playing"] = s.loopId >= 0;

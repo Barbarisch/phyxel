@@ -203,3 +203,58 @@ TEST(AmbientEmitters, ApiListsStateAndRefusesBadCalls) {
     EXPECT_TRUE(a.api("ambient_emitters/set_active", {{"id", "drip"}, {"active", false}})["success"].get<bool>());
     EXPECT_FALSE(a.api("ambient_emitters", {})["emitters"][0]["active"].get<bool>());
 }
+
+// feedback 2026-12-18 EndarSpire2: unknown keys were ignored (a millisecond-style key defaulted silently)
+TEST(AmbientEmitters, UnknownOrMistypedKeysAreRefusedWithTheKnownList) {
+    AmbientEmitters a;
+    std::string e = a.load(hum({{"interval_ms", 2000}}));
+    EXPECT_NE(e.find("unknown key 'interval_ms'"), std::string::npos) << e;
+    EXPECT_NE(e.find("times are seconds"), std::string::npos) << e;
+    EXPECT_NE(e.find("interval_variation"), std::string::npos) << e;   // the known list
+    e = a.load(hum({{"interval", "2"}}));
+    EXPECT_NE(e.find("interval must be a number"), std::string::npos) << e;
+    e = a.load(hum({{"positional", 0}}));
+    EXPECT_NE(e.find("positional must be true or false"), std::string::npos) << e;
+    EXPECT_TRUE(a.list().value("emitters", json::array()).empty());   // nothing loaded
+}
+
+TEST(AmbientEmitters, AContinuousLoopNeedsNoInterval) {
+    Rec r;
+    AmbientEmitters a;
+    wire(a, r);
+    json e = hum({{"continuous", true}, {"interval", 0}, {"interval_variation", 0}});
+    ASSERT_EQ(a.load(e), "");
+    json f = hum({{"continuous", true}});
+    f[0].erase("interval");
+    f[0].erase("interval_variation");
+    ASSERT_EQ(a.load(f), "");
+    run(a, 1, glm::vec3(1, 0, 1));
+    EXPECT_EQ(r.loopsStarted, 1);
+}
+
+TEST(AmbientEmitters, NonPositionalAndListOrderAndPriority) {
+    Rec r;
+    AmbientEmitters a;
+    wire(a, r);
+    ASSERT_EQ(a.load(hum({{"positional", false}, {"random_selection", false}, {"priority", 21}})), "");
+    run(a, 30, glm::vec3(1, 0, 1));
+    ASSERT_GE(r.shots.size(), 6u);
+    const char* order[] = {"a.wav", "b.wav", "c.wav"};
+    for (size_t i = 0; i < r.shots.size(); ++i) {
+        EXPECT_EQ(r.shots[i].file, order[i % 3]) << i;   // list order, wrapping
+        EXPECT_GE(r.shots[i].minD, 0.99f * 20.0f) << i;   // no falloff inside max_distance
+        EXPECT_FLOAT_EQ(r.shots[i].maxD, 20.0f);
+    }
+    const json l = a.list()["emitters"][0];
+    EXPECT_EQ(l.value("priority", -1), 21);
+    EXPECT_FALSE(l.value("positional", true));
+    EXPECT_FALSE(l.value("random_selection", true));
+    // the default stays positional and random
+    Rec r2;
+    AmbientEmitters b;
+    wire(b, r2);
+    ASSERT_EQ(b.load(hum()), "");
+    run(b, 30, glm::vec3(1, 0, 1));
+    ASSERT_FALSE(r2.shots.empty());
+    EXPECT_FLOAT_EQ(r2.shots[0].minD, 2.0f);
+}

@@ -55,6 +55,9 @@ public:
         float minDistance = 1.0f, maxDistance = 30.0f;
         std::string channel = "ambience";  ///< ambience | sfx
         uint64_t seed = 1;
+        bool positional = true;            ///< false: no distance falloff inside max_distance (an area sound)
+        bool randomSelection = true;       ///< false: the sounds play in list order
+        int priority = 0;                  ///< reserved: accepted and listed, no effect yet
     };
     struct State {
         Def def;
@@ -64,6 +67,7 @@ public:
         Shot last;
         std::vector<Shot> recent;   ///< the first 16 shots since load / reset (cold-load verification)
         int loopId = -1;         ///< continuous: the playing loop, -1 = none
+        size_t nextSound = 0;    ///< random_selection false: the next sound in list order
         float listenerDistance = -1.0f;
     };
 

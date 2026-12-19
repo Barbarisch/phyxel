@@ -788,8 +788,17 @@ biome soundscape around the listener is separate: `resources/sounds/ambience.jso
 - **Verify a cold load:** `ambient_emitters` lists each emitter's live state (`shots`, `played`,
   `skipped_out_of_range`, `next_in`, `loop_playing`, `listener_distance`, `last`) and `first_shots` - the first 16
   shots since load or reset (sound, position, volume, pitch, time). After `reset`, `first_shots` repeats exactly.
+- `positional` (default true): `false` = an area sound, full volume anywhere inside `max_distance` (no falloff from
+  `min_distance`). `random_selection` (default true): `false` = the sounds play in list order, wrapping. `priority`
+  (integer) is accepted and listed but has **no effect yet**.
+- A continuous emitter needs no `interval` / `interval_variation` (ignored if given, 0 included).
+- **Every key is checked**: the full set is `id position spread sounds sound continuous active interval
+  interval_variation volume volume_variation pitch_variation min_distance max_distance channel seed positional
+  random_selection priority`. Times are **seconds**, distances **metres**; an unknown key (`interval_ms`) or a wrong
+  type (`"interval": "2"`) is refused with the known list.
 - Validation refuses (and loads nothing, naming the entry): a missing id / position / sounds, a duplicate id, a sound
-  file that does not exist, `interval <= 0`, `interval_variation >= interval`, `min_distance >= max_distance`.
+  file that does not exist, `interval <= 0` (interval emitters), `interval_variation >= interval`,
+  `min_distance >= max_distance`, an unknown key, a wrong type.
 
 ## Project materials (`resources/materials.json`)
 
