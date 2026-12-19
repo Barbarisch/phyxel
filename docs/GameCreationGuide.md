@@ -942,6 +942,11 @@ interaction point at a position whose use runs actions from the trigger vocabula
 A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and
 `"open"` work for both kinds.
 
+**Door events** (both hosts, every way a door moves: the player pressing Interact, the API, a trigger action):
+`door_opening` / `door_closing` when it starts moving, `door_opened` / `door_closed` when it arrives, each with
+`{door, placed_object_id}` (`door` = the game.json `id`). A door that is already open (or closed) emits nothing; a
+locked door that refuses to open emits nothing. Trigger on them with `"when": {"event": "door_opened"}`.
+
 - **Swing** (default): `{"template": "door_wood", "position": {x,y,z}, "rotation": 0, "openAngle": 90}` - one
   leaf rotating about its hinge.
 - **Slide / multi-leaf** (`"motion": "slide"`): `"position"` is the door's origin; each leaf is a **1/8 m

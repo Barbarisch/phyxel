@@ -230,7 +230,9 @@ TEST(SlidingDoorTest, LockUnlockByAuthoredIdEmitsEventsAndReportsMisses) {
     SlideRig rig;
     rig.placed.setMetadata(rig.id, "source_id", "bay_door");
     std::vector<std::pair<std::string, nlohmann::json>> events;
-    rig.doors.setEventSink([&](const std::string& e, const nlohmann::json& d) { events.emplace_back(e, d); });
+    rig.doors.setEventSink([&](const std::string& e, const nlohmann::json& d) {
+        if (e.rfind("door_lock", 0) == 0 || e == "door_unlocked") events.emplace_back(e, d);
+    });
 
     std::string err;
     ASSERT_TRUE(Phyxel::Core::HostActions::setDoorLock(
@@ -302,4 +304,47 @@ TEST(SlidingDoorTest, MoveDoorActionOpensClosesTogglesAndRefusesLocked) {
     EXPECT_NE(err.find("no door 'nope'"), std::string::npos) << err;
     EXPECT_FALSE(HostActions::moveDoor({{"type", "open_door"}}, &rig.doors, &err));
     EXPECT_FALSE(HostActions::moveDoor({{"type", "open_door"}, {"door", "end_door01"}}, nullptr, &err));
+}
+
+
+// Feedback 2026-12-18 (EndarSpire2): a door the PLAYER opened (interact) fired no door_opened, so OnOpen triggers never
+// ran. Every open and close - player, API or trigger - reports when it starts moving and when it arrives, with both ids.
+TEST(SlidingDoorTest, OpenAndCloseEmitLifecycleEventsWithBothIds) {
+    SlideRig rig;
+    rig.placed.setMetadata(rig.id, "source_id", "bay_door");
+    std::vector<std::pair<std::string, nlohmann::json>> events;
+    rig.doors.setEventSink([&](const std::string& e, const nlohmann::json& d) { events.emplace_back(e, d); });
+    auto names = [&] { std::string s; for (auto& e : events) s += e.first + " "; return s; };
+
+    EXPECT_EQ(rig.doors.interact(rig.id), DoorInteractionResult::Opening);
+    ASSERT_EQ(events.size(), 1u) << names();
+    EXPECT_EQ(events[0].first, "door_opening");
+    rig.run(0.05f);
+    EXPECT_EQ(events.size(), 1u) << "nothing more while it moves: " << names();
+    rig.run(2.0f);
+    ASSERT_EQ(events.size(), 2u) << names();
+    EXPECT_EQ(events[1].first, "door_opened");
+    EXPECT_EQ(events[1].second.value("door", ""), "bay_door");
+    EXPECT_EQ(events[1].second.value("placed_object_id", ""), rig.id);
+
+    rig.doors.open("bay_door");   // already open: no event
+    EXPECT_EQ(events.size(), 2u) << names();
+
+    rig.doors.close("bay_door");
+    rig.run(2.0f);
+    ASSERT_EQ(events.size(), 4u) << names();
+    EXPECT_EQ(events[2].first, "door_closing");
+    EXPECT_EQ(events[3].first, "door_closed");
+
+    // Reversed mid-swing: no arrival for the abandoned direction.
+    rig.doors.open(rig.id);
+    rig.run(0.1f);
+    rig.doors.close(rig.id);
+    rig.run(2.0f);
+    EXPECT_EQ(names(), "door_opening door_opened door_closing door_closed door_opening door_closing door_closed ");
+
+    // A locked door that refuses to open says nothing.
+    rig.doors.setLocked(rig.id, true, nullptr, false);
+    rig.doors.open(rig.id);
+    EXPECT_EQ(events.size(), 7u) << names();
 }

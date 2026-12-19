@@ -7433,9 +7433,11 @@ async def _launch_asset_editor(args: dict) -> dict:
     except Exception as e:
         return {"error": f"Failed to launch asset editor: {e}"}
 
-    # Poll /api/status until ready (up to 45s — engine startup takes ~30s on this machine)
+    # Poll /api/status until ready. Startup is ~30 s on an idle machine and longer while other engines share it
+    # (feedback 2026-12-18: the old 45 s deadline ran out under load and the error claimed 15 s).
     import time
-    deadline = time.monotonic() + 45.0
+    _wait_s = float(args.get("startup_timeout", 120.0))
+    deadline = time.monotonic() + _wait_s
     while time.monotonic() < deadline:
         await asyncio.sleep(1.0)
         if _asset_editor_process.poll() is not None:
@@ -7453,7 +7455,9 @@ async def _launch_asset_editor(args: dict) -> dict:
         except Exception:
             pass
 
-    return {"error": "Asset editor did not become responsive within 15s"}
+    return {"error": f"Asset editor did not become responsive within {_wait_s:.0f}s (process still running, pid "
+                     f"{_asset_editor_process.pid}; other engines on this machine slow startup - retry, or pass "
+                     f"startup_timeout)"}
 
 
 async def _kill_process_on_port(port: int) -> None:
@@ -7584,7 +7588,8 @@ async def _inspect_template(args: dict) -> list:
     if template_path is None:
         return [TextContent(type="text", text="ERROR: provide template_name or template_path")]
 
-    # Ensure asset editor is running with this template
+    # Ensure the asset editor is running WITH THIS template. Feedback 2026-12-18: a running editor was reused as-is,
+    # so the views showed whatever file it had open before ("stale/wrong assets").
     editor_ready = (
         _asset_editor_process is not None and _asset_editor_process.poll() is None
     )
@@ -7594,12 +7599,29 @@ async def _inspect_template(args: dict) -> list:
         })
         if "error" in launch_result:
             return [TextContent(type="text", text=f"ERROR: {launch_result['error']}")]
+        template_path = launch_result.get("template", template_path)
+    else:
+        _want = Path(template_path)
+        if not _want.is_absolute():
+            _want = PROJECT_ROOT / template_path
+        _have = ((await _api_get_port("/api/asset-editor/info", port)).get("spawn") or {}).get("template", "")
+        if not _have or Path(_have).resolve() != _want.resolve():
+            rl = await _reload_asset_editor({"port": port, "path": str(_want)})
+            if not isinstance(rl, dict) or rl.get("error"):
+                return [TextContent(type="text", text=f"ERROR: could not load {_want} into the running asset "
+                                                      f"editor: {rl}")]
 
     # Frame the views from what the editor actually PAINTED (every record type - C, S, M and V - lands in the
     # world as cells; /api/asset-editor/info reports their box). Feedback 2026-12-18: fixed views around (13,16,13)
     # cropped a V-only horse almost entirely off the frame. The reference character (origin + 4 m on x) is
     # included in the box when shown, so both are in view. Falls back to the old fixed views if the info is absent.
     info = await _api_get_port("/api/asset-editor/info", port)
+    _spawn = info.get("spawn") if isinstance(info, dict) else None
+    if isinstance(_spawn, dict) and _spawn and not _spawn.get("success", True):
+        # Feedback 2026-12-18: a template with an unknown material painted NOTHING and the tool still returned
+        # screenshots of an empty floor. Say why instead.
+        return [TextContent(type="text", text=f"ERROR: the engine could not paint {template_path}: "
+                                              f"{_spawn.get('error') or _spawn}")]
     camera_views = _template_camera_views(info, show_reference_character)[:angles]
 
     if show_reference_character:
@@ -7665,18 +7687,27 @@ async def _inspect_template(args: dict) -> list:
 
     # Fine-grid tier (`# grid: N` + V lines) may be missed by the blocksmith
     # parser — recount directly so a fine template never reads as empty.
-    if abs_voxel.exists() and "fine_voxels" not in meta.get("primitive_counts", {}):
+    _boxes = _box_cells = 0
+    if abs_voxel.exists():
         _fine = 0
-        for line in abs_voxel.read_text().splitlines():
+        for line in abs_voxel.read_text(encoding="utf-8", errors="replace").splitlines():
             s = line.strip()
             if s.startswith("V "):
                 _fine += 1
+            elif s.startswith("B "):
+                # B x y z sx sy sz Mat: one box of sx*sy*sz cells (tools/voxgrid.py)
+                _boxes += 1
+                try:
+                    _sx, _sy, _sz = (int(v) for v in s.split()[4:7])
+                    _box_cells += _sx * _sy * _sz
+                except ValueError:
+                    pass
             elif s.startswith("# grid:"):
                 try:
                     meta["fine_grid"] = int(s.split(":", 1)[1].strip())
                 except ValueError:
                     pass
-        if _fine:
+        if _fine or _boxes:
             meta.setdefault("primitive_counts", {})["fine_voxels"] = _fine
 
     counts = meta.get("primitive_counts", {})
@@ -7693,11 +7724,16 @@ async def _inspect_template(args: dict) -> list:
         f"Template: {abs_voxel.name}",
         f"Primitives: {cubes}C + {subcubes}S + {microcubes}M = {cubes + subcubes + microcubes} total",
     ]
-    if fine_voxels:
+    if fine_voxels or _boxes:
         summary_lines[-1] = (
-            f"Primitives: {cubes}C + {subcubes}S + {microcubes}M + {fine_voxels}V "
-            f"= {cubes + subcubes + microcubes + fine_voxels} total"
+            f"Primitives: {cubes}C + {subcubes}S + {microcubes}M + {fine_voxels}V + {_boxes}B "
+            f"= {cubes + subcubes + microcubes + fine_voxels + _boxes} total"
         )
+        summary_lines.append(f"File cells: {fine_voxels + _box_cells} ({fine_voxels} from V + {_box_cells} from "
+                             f"{_boxes} B boxes)")
+    if isinstance(_spawn, dict) and "template_cells" in _spawn:
+        summary_lines.append(f"Engine painted: {_spawn.get('cells', 0)} of {_spawn.get('template_cells', 0)} "
+                             f"template cells (clipped outside the stage: {_spawn.get('clipped_outside_region', 0)})")
     if fine_grid:
         summary_lines.append(
             f"Fine grid: {fine_grid} cells/cube (1 cell = {1.0/fine_grid:.4f} u) — kinematic-only")

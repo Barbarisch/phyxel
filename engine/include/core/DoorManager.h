@@ -219,6 +219,7 @@ private:
 
     /// Called when currentAngle reaches targetAngle. Refreshes NavGrid and persists state.
     void onSettle(DoorState& door);
+    void emitDoorEvent(const DoorState& door, const char* event);
 
     /// Every kinematic object the door moves (Swing: one; Slide: one per leaf).
     std::vector<std::string> kineticIds(const DoorState& door) const;

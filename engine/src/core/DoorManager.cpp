@@ -412,7 +412,9 @@ void DoorManager::open(const std::string& doorId) {
     if (targetIsOpen(door) && !door.settled) return; // Already opening
     if (door.motion == DoorMotion::Slide) door.targetProgress = 1.0f;
     else door.targetAngle = door.openAngle;
+    if (door.isOpen && door.settled) return;          // already open: nothing moves, nothing to report
     door.settled     = false;
+    emitDoorEvent(door, "door_opening");
     // A moving solid leaf can sweep a character into a wall and pin them.
     // Keep the closed pose authoritative for collision, but make the animated
     // transition non-blocking. Navigation remains blocked until onSettle().
@@ -428,7 +430,9 @@ void DoorManager::close(const std::string& doorId) {
     if (!targetIsOpen(door) && !door.settled) return; // Already closing
     if (door.motion == DoorMotion::Slide) door.targetProgress = 0.0f;
     else door.targetAngle = door.closedAngle;
+    if (!door.isOpen && door.settled) return;         // already closed: nothing moves, nothing to report
     door.settled     = false;
+    emitDoorEvent(door, "door_closing");
     setBlocks(door, false);
 }
 
@@ -701,6 +705,18 @@ glm::mat4 DoorManager::computeTransform(const DoorState& door) const {
     return t;
 }
 
+// Feedback 2026-12-18: a player-opened door emitted nothing, so OnOpen triggers never ran. Every open/close (player
+// interact, API, trigger action) reports door_opening/door_closing when it starts and door_opened/door_closed when
+// it arrives, with the authored id ("door") and the runtime record id.
+void DoorManager::emitDoorEvent(const DoorState& door, const char* event) {
+    if (!m_eventSink) return;
+    std::string sourceId = door.placedObjectId;
+    if (m_placedObjects)
+        if (const PlacedObject* obj = m_placedObjects->get(door.placedObjectId))
+            sourceId = obj->metadata.value("source_id", door.placedObjectId);
+    m_eventSink(event, {{"door", sourceId}, {"placed_object_id", door.placedObjectId}});
+}
+
 void DoorManager::onSettle(DoorState& door) {
     if (door.motion == DoorMotion::Slide) {
         door.isOpen = door.progress >= 1.0f;
@@ -721,6 +737,7 @@ void DoorManager::onSettle(DoorState& door) {
                                      int(std::ceil(b.z)));
         }
         writeSlideMetadata(door);
+        emitDoorEvent(door, door.isOpen ? "door_opened" : "door_closed");
         if (m_settleCallback) m_settleCallback(door.placedObjectId, door.isOpen);
         return;
     }
@@ -750,6 +767,7 @@ void DoorManager::onSettle(DoorState& door) {
         }
     }
 
+    emitDoorEvent(door, door.isOpen ? "door_opened" : "door_closed");
     if (m_settleCallback) {
         m_settleCallback(door.placedObjectId, door.isOpen);
     }
