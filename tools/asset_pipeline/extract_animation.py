@@ -1151,6 +1151,28 @@ def sample_texture(img, u, v):
     return [round(px[0] / 255.0, 4), round(px[1] / 255.0, 4), round(px[2] / 255.0, 4)]
 
 
+def _surface_samples(vertices, faces, spacing):
+    """Points on every triangle at most `spacing` apart, each with its triangle id and barycentric weights.
+    The nearest sample to a voxel centre is (to within spacing/2) the closest point on the SURFACE -- unlike the nearest
+    vertex, which on a large face can belong to a different joint than the face the voxel lies on."""
+    import numpy as np
+    V = np.asarray(vertices, dtype=np.float64)
+    F = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
+    tri = V[F]                                                             # (T, 3, 3)
+    edge = np.max(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2), axis=1)
+    n = np.clip(np.ceil(edge / max(spacing, 1e-9)), 1, 200).astype(np.int64)
+    pts, tid, bary = [], [], []
+    for k in np.unique(n):
+        ids = np.nonzero(n == k)[0]
+        i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
+        keep = (i + j) <= k
+        b = np.stack([i[keep], j[keep], k - i[keep] - j[keep]], axis=1).astype(np.float64) / k   # (M, 3)
+        pts.append(np.einsum("mc,tcd->tmd", b, tri[ids]).reshape(-1, 3))
+        tid.append(np.repeat(ids, len(b)))
+        bary.append(np.tile(b, (len(ids), 1)))
+    return np.concatenate(pts), np.concatenate(tid), np.concatenate(bary), F
+
+
 def voxelize_mesh(vertices, faces, joints, weights, node_index_to_bone_index, skin, ibms, scale_factor=1.0, pitch=0.05, local_scale=None, vertex_colors=None):
     # scale_factor: vertex/bind space -> final world (mesh scaling + center unscaling).
     # local_scale: raw bone-local space -> final world for box offsets — the
@@ -1179,10 +1201,14 @@ def voxelize_mesh(vertices, faces, joints, weights, node_index_to_bone_index, sk
         # Get filled voxel centers
         # voxel_grid.points are in the scaled mesh space
         
-        # Build KD-Tree for skinning
+        # Skinning: each voxel takes the skin weights of the closest point on the SURFACE (the three corners of
+        # that triangle blended by barycentric weight), then its dominant joint (voxel characters are rigidly
+        # skinned). The nearest VERTEX was used before: on a large face it can belong to another part of the body,
+        # and a voxel whose strongest weight was under 0.4 (three bones blending) was dropped, leaving holes.
         from scipy.spatial import cKDTree
-        # Vertices are unscaled. We need to query with unscaled points.
-        tree = cKDTree(vertices)
+        import numpy as np
+        samples, sample_tri, sample_bary, F = _surface_samples(vertices, faces, (pitch / scale_factor) * 0.5)
+        tree = cKDTree(samples)
         
         voxel_shapes = []
         
@@ -1198,22 +1224,21 @@ def voxelize_mesh(vertices, faces, joints, weights, node_index_to_bone_index, sk
         print(f"Generated {len(centers)} voxels.")
         
         for i, center in enumerate(centers):
-            vertex_idx = indices[i]
-            
-            # Get skinning info for this vertex
-            j = joints[vertex_idx]
-            w = weights[vertex_idx]
-            
-            # Find dominant bone
-            max_w = 0.0
-            joint_idx = -1
-            for k in range(4):
-                if w[k] > max_w:
-                    max_w = w[k]
-                    joint_idx = j[k]
-            
+            corners = F[sample_tri[indices[i]]]
+            bw = sample_bary[indices[i]]
+            vertex_idx = int(corners[int(np.argmax(bw))])   # the nearest corner: its material colour
+
+            # Blend the corners' skin weights, take the dominant joint
+            blend = {}
+            for c in range(3):
+                jv, wv = joints[corners[c]], weights[corners[c]]
+                for k in range(4):
+                    if wv[k] > 0:
+                        blend[int(jv[k])] = blend.get(int(jv[k]), 0.0) + bw[c] * float(wv[k])
+            joint_idx, max_w = max(blend.items(), key=lambda kv: kv[1]) if blend else (-1, 0.0)
+
             target_bone_idx = -1
-            if max_w > 0.4 and joint_idx >= 0 and joint_idx < len(skin.joints):
+            if max_w > 0.0 and joint_idx >= 0 and joint_idx < len(skin.joints):
                 target_node_idx = skin.joints[joint_idx]
                 if target_node_idx in node_index_to_bone_index:
                     target_bone_idx = node_index_to_bone_index[target_node_idx]

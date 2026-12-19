@@ -1,0 +1,184 @@
+"""import_character: a rigged, animated model (glTF / GLB, or FBX through FBX2glTF / assimp) -> a project-local voxel
+character rig (.anim). Feedback 2026-12-16: projects need a documented bridge from common skeletal-animation interchange
+data into .anim that keeps the skeleton hierarchy, skin weights, named clips, root motion and material colours.
+
+glTF 2.0 is the interchange format. The conversion is the engine's own converter (tools/asset_pipeline/extract_animation.py):
+  * skeleton   - every joint of the deform armature, with its parent, becomes a bone (names kept);
+  * skinning   - the mesh is voxelized and each voxel follows the joint that skins it most (voxel characters are rigidly
+                 skinned: a voxel belongs to one bone);
+  * clips      - every glTF animation becomes a clip under its own name (rename with 'clips'); extra files merge in;
+  * root motion- horizontal (and large vertical) root travel is detected, stripped from the clip and recorded as the
+                 clip's speed / root-motion flags, so the engine moves the character instead of the clip;
+  * materials  - base colour factors and base-colour textures colour each voxel.
+
+Output: <project>/resources/animated_characters/<name>.anim -- an NPC / the player names it as
+"resources/animated_characters/<name>.anim" (the project's file is found first). Nothing is written unless the
+conversion, the size check and the lint all pass.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+EXTRACT = REPO / "tools" / "asset_pipeline" / "extract_animation.py"
+LINT = REPO / "tools" / "anim_pipeline" / "anim_lint.py"
+sys.path.insert(0, str(REPO / "tools" / "anim_pipeline"))
+from anim_format import parse, write  # noqa: E402
+
+SUFFIXES = {".glb", ".gltf", ".fbx"}
+
+
+def _bind_height(af) -> float:
+    """World height of the bind pose (box centres +- half size, through the bone hierarchy)."""
+
+    def qrot(q, v):
+        x, y, z, w = q
+        vx, vy, vz = v
+        tx, ty, tz = 2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)
+        return (vx + w * tx + (y * tz - z * ty), vy + w * ty + (z * tx - x * tz), vz + w * tz + (x * ty - y * tx))
+
+    def qmul(a, b):
+        ax, ay, az, aw = a
+        bx, by, bz, bw = b
+        return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+    world = {}
+    by_id = {b.id: b for b in af.bones}
+
+    def get(bid):
+        if bid in world:
+            return world[bid]
+        b = by_id[bid]
+        if b.parent_id < 0 or b.parent_id not in by_id:
+            world[bid] = (tuple(b.pos), tuple(b.rot))
+        else:
+            pp, pr = get(b.parent_id)
+            off = qrot(pr, b.pos)
+            world[bid] = ((pp[0] + off[0], pp[1] + off[1], pp[2] + off[2]), qmul(pr, tuple(b.rot)))
+        return world[bid]
+
+    ys = []
+    for box in af.boxes:
+        if box.bone_id not in by_id:
+            continue
+        p, r = get(box.bone_id)
+        c = qrot(r, box.center)
+        half = max(box.size) / 2.0
+        ys += [p[1] + c[1] - half, p[1] + c[1] + half]
+    return (max(ys) - min(ys)) if ys else 0.0
+
+
+def _rel(project_dir: Path, p: Path) -> str:
+    return p.relative_to(project_dir).as_posix()
+
+
+def import_character(project_dir: str, args: dict, log=print) -> dict:
+    project = Path(project_dir).resolve()
+    src = Path(str(args.get("path") or "")).expanduser()
+    if not src.is_file():
+        return {"error": f"no such file: '{src}'"}
+    if src.suffix.lower() not in SUFFIXES:
+        return {"error": f"'{src.suffix}' is not a rigged-model format: give .glb / .gltf (or .fbx, converted with "
+                         "FBX2glTF or assimp on PATH)"}
+    name = str(args.get("name") or src.stem)
+    if not re.fullmatch(r"[A-Za-z0-9_\-]+", name):
+        return {"error": f"name '{name}' must be letters, digits, '_' or '-' (it becomes the .anim file name)"}
+    th = args.get("target_height")
+    scale = args.get("scale")
+    if th is None and scale is None:
+        return {"error": "give 'target_height' (metres, the character's standing height - the scale is never guessed) "
+                         "or an explicit 'scale'"}
+    if th is not None and not (isinstance(th, (int, float)) and 0.05 <= float(th) <= 50.0):
+        return {"error": f"target_height must be a number of metres in 0.05..50 (got {th!r})"}
+    voxel = float(args.get("voxel_size", 0.05))
+    if not 0.01 <= voxel <= 0.25:
+        return {"error": f"voxel_size must be 0.01..0.25 m (got {voxel})"}
+    extra = [Path(p) for p in (args.get("animations") or [])]
+    for p in extra:
+        if not p.is_file():
+            return {"error": f"no such animation file: '{p}'"}
+    out = project / "resources" / "animated_characters" / f"{name}.anim"
+    dry = bool(args.get("dry_run"))
+    if out.exists() and not args.get("overwrite") and not dry:
+        return {"error": f"{_rel(project, out)} exists - pass overwrite: true to replace it"}
+
+    with tempfile.TemporaryDirectory(prefix="phyxel_charimport_") as td:
+        tmp = Path(td) / f"{name}.anim"
+        cmd = [sys.executable, str(EXTRACT), str(src), str(tmp), "--style", str(args.get("style", "voxel")),
+               "--scale", str(float(scale) if scale is not None else 1.0), "--voxel_size", str(voxel)]
+        if th is not None:
+            cmd += ["--target_height", str(float(th))]
+        for axis in ("x", "y", "z"):
+            if args.get(f"rotate_{axis}"):
+                cmd += [f"--rotate_{axis}", str(float(args[f"rotate_{axis}"]))]
+        if extra:
+            cmd += ["--animations", *[str(p) for p in extra]]
+        log("converting " + src.name)
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
+        tail = (r.stdout + r.stderr).strip().splitlines()[-25:]
+        if r.returncode != 0 or not tmp.exists():
+            return {"error": "conversion failed", "output": tail}
+        af = parse(str(tmp))
+        if not af.bones:
+            return {"error": "the model has no skeleton (no glTF skin): rig it first, or import it as a prop with "
+                             "meshy_import", "output": tail}
+        if not af.boxes:
+            return {"error": "no voxels: the mesh is not skinned to the skeleton, or voxel_size is larger than the "
+                             "model", "output": tail}
+        renames = args.get("clips") or {}
+        if not isinstance(renames, dict):
+            return {"error": "'clips' must be an object {\"source clip name\": \"new name\"}"}
+        have = [c.name for c in af.clips]
+        unknown = [k for k in renames if k not in have]
+        if unknown:
+            return {"error": f"clips {unknown} are not in the model (clips: {have})"}
+        for c in af.clips:
+            c.name = renames.get(c.name, c.name)
+        names = [c.name for c in af.clips]
+        dup = sorted({n for n in names if names.count(n) > 1})
+        if dup:
+            return {"error": f"two clips would share the name(s) {dup}: rename one with 'clips'"}
+        write(af, str(tmp))
+        af = parse(str(tmp))
+        height = _bind_height(af)
+        if th is not None and not (0.5 * float(th) <= height <= 1.5 * float(th)):
+            return {"error": f"the converted bind pose is {height:.3f} m tall, not ~{th} m: the model's units or up "
+                             "axis did not convert (try rotate_x: -90 for a z-up export)", "output": tail}
+        lr = subprocess.run([sys.executable, str(LINT), "lint", str(tmp)], capture_output=True, text=True, cwd=str(REPO))
+        lint_out = (lr.stdout + lr.stderr).strip().splitlines()
+        lint_ok = lr.returncode == 0 and "0 errors" in (lr.stdout + lr.stderr)
+        report = {
+            "ok": lint_ok,
+            "anim_file": f"resources/animated_characters/{name}.anim",
+            "bones": len(af.bones),
+            "bone_names": [b.name for b in af.bones][:60],
+            "root_bones": [b.name for b in af.bones if b.parent_id < 0],
+            "voxels": len(af.boxes),
+            "colours": len({tuple(round(v, 3) for v in b.color) for b in af.boxes if b.color}),
+            "bind_height_m": round(height, 3),
+            "clips": [{"name": c.name, "duration_s": round(c.duration, 3),
+                       "root_motion": list(c.root_motion) if c.root_motion else None,
+                       "speed": c.speed} for c in af.clips],
+            "lint": lint_out[-6:],
+            "npc": {"animFile": f"resources/animated_characters/{name}.anim"},
+        }
+        if not lint_ok:
+            report["error"] = "the converted rig failed the .anim lint; nothing written"
+            return report
+        if dry:
+            report["dry_run"] = True
+            report["note"] = "nothing written"
+            return report
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tmp, out)
+        report["path"] = str(out)
+        report["note"] = ("restart the engine after replacing an existing rig (the .anim parse cache keeps the old one); "
+                          "a new file loads on first use")
+        log(f"wrote {out}")
+        return report

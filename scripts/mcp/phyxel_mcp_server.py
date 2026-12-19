@@ -3074,6 +3074,32 @@ def _all_tools() -> list[Tool]:
                 }, "required": ["path", "size"]}
         ),
         Tool(
+            name="import_character",
+            description=(
+                "Convert a RIGGED, ANIMATED model (glTF/GLB; FBX via FBX2glTF or assimp on PATH) into a PROJECT-LOCAL "
+                "voxel character rig: <project>/resources/animated_characters/<name>.anim. Keeps the skeleton "
+                "hierarchy (bone names), skinning (each voxel follows the joint that skins it most), every named clip "
+                "(rename with 'clips'; merge more files with 'animations'), root motion (stripped and recorded as the "
+                "clip's speed) and material colours/textures. Use the result as an NPC's or the player's "
+                "\"animFile\": \"resources/animated_characters/<name>.anim\" (the project's file is found first). "
+                "Nothing is written unless the conversion, a height check and the .anim lint pass. No engine needed."
+            ),
+            inputSchema={"type": "object", "properties": {
+                    "path": {"type": "string", "description": "Rigged model file (.glb / .gltf / .fbx)"},
+                    "name": {"type": "string", "description": "Rig name = file stem (default: the file name)"},
+                    "target_height": {"type": "number", "description": "Standing height in metres (REQUIRED unless 'scale'): the scale is never guessed"},
+                    "scale": {"type": "number", "description": "Explicit scale factor instead of target_height"},
+                    "voxel_size": {"type": "number", "description": "Voxel edge in metres (default 0.05)"},
+                    "clips": {"type": "object", "description": "Rename clips: {\"Armature|Walk\": \"walk\"}. The engine's state machine looks for idle / walk / run / jump / death ..."},
+                    "animations": {"type": "array", "items": {"type": "string"}, "description": "More model files whose clips merge into this rig (same skeleton)"},
+                    "rotate_x": {"type": "number", "description": "Degrees; -90 for a z-up export"},
+                    "rotate_y": {"type": "number"}, "rotate_z": {"type": "number"},
+                    "overwrite": {"type": "boolean", "description": "Replace an existing rig of that name (restart the engine after: the parse cache keeps the old one)"},
+                    "dry_run": {"type": "boolean", "description": "Convert and report (bones, clips, root motion, height) without writing"},
+                    "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"}
+                }, "required": ["path"]}
+        ),
+        Tool(
             name="meshy_generate",
             description=(
                 "Generate a model with Meshy.ai (text-to-3D from 'prompt', or image-to-3D from 'image') and import "
@@ -5149,7 +5175,7 @@ _NO_PROJECT_TOOLS = {
     "inspect_template", "critique_template", "refine_template",
     "list_generated_templates", "search_templates",
     # Mesh import / Meshy: Python-side, writes into the resolved project dir
-    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance",
+    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance", "import_character",
     # Catalog browsing is static — must work during menu scenes / before a world loads
     "list_templates",
     # D&D stateless tools — no engine needed
@@ -6309,6 +6335,20 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name in ("meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance"):
         return await _meshy_tool(name, args)
+    elif name == "import_character":
+        project_dir = await _resolve_project_dir(args)
+        if not project_dir:
+            return {"error": "no project resolved -- pass 'project', set PHYXEL_PROJECT, or load a project"}
+        try:
+            import character_mcp
+        except Exception as e:
+            return {"error": f"character import unavailable: {type(e).__name__}: {e} (pip install pygltflib numpy pillow)"}
+        lines: list = []
+        try:
+            return await asyncio.get_event_loop().run_in_executor(
+                None, lambda: character_mcp.import_character(project_dir, args, log=lines.append))
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}", "progress": lines[-20:]}
 
     elif name == "engine_running":
         return await _check_engine_running()

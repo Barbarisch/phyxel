@@ -1,3 +1,4 @@
+#include "core/AssetManager.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/motion/MotionOracleSampling.h"
 #include "graphics/ClipMetaSchema.h"
@@ -962,7 +963,10 @@ static constexpr float kControllerHeadClearance = 0.05f;
         if ((enoughFrames && enoughTime) || m_oracleFrames.size() >= kOracleMaxFrames) m_oracleRecording = false;
     }
 
-    bool AnimatedVoxelCharacter::loadModel(const std::string& animFile) {
+    bool AnimatedVoxelCharacter::loadModel(const std::string& requestedAnimFile) {
+        // A project-relative path ("resources/animated_characters/x.anim") names the open project's own rig when the
+        // project has that file (imported characters live there), else the engine's (feedback 2026-12-16).
+        const std::string animFile = Core::AssetManager::instance().resolveProjectRelative(requestedAnimFile);
         // Parse archetype from .anim file header (e.g. "# archetype: humanoid_normal")
         {
             std::ifstream animIn(animFile);

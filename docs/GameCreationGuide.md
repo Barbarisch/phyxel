@@ -1179,6 +1179,31 @@ After loading, use these tools to refine:
 | Save progress | `save_world` |
 | Export for reuse | `export_game_definition` |
 
+## Imported characters (rigged, animated models)
+
+A rigged, animated model in **glTF 2.0** (`.glb` / `.gltf`; `.fbx` is converted through FBX2glTF or assimp on PATH)
+becomes a voxel character rig the project owns with the MCP tool `import_character` (no engine needed):
+
+```json
+{"path": "C:/art/knight.glb", "name": "knight", "target_height": 1.8,
+ "clips": {"Armature|Idle": "idle", "Armature|Walk": "walk"}, "animations": ["C:/art/knight_run.glb"]}
+```
+
+It writes `<project>/resources/animated_characters/knight.anim`. An NPC or the player uses it with
+`"animFile": "resources/animated_characters/knight.anim"` (a project file of that path is found before the engine's).
+
+What is kept: the skeleton (every joint of the deform armature, names and parents); skinning (the mesh is voxelized at
+`voxel_size`, default 0.05 m, and each voxel follows the joint that skins the closest point of the surface most --
+voxel characters are rigidly skinned, a voxel belongs to one bone); every named clip (rename with `clips`; merge the
+clips of more files with the same skeleton with `animations`); root motion (root travel is stripped from the clip and
+recorded as the clip's speed, so the engine moves the character); material colours and base-colour textures.
+
+The scale is never guessed: give `target_height` (metres) or `scale`. A z-up export needs `rotate_x: -90`. Nothing is
+written unless the conversion, a height check and the `.anim` lint pass; `dry_run` reports bones, clips, root motion and
+height without writing. The state machine plays clips by name (`idle`, `walk`, `run`, `jump`, `death` ...), so rename
+the source clips to those. Replacing an existing rig needs `overwrite: true` and an engine restart (the parse cache
+keeps the old one).
+
 ## Multi-Scene Games
 
 For games with multiple levels, scenes, or areas — see [docs/SceneSystem.md](SceneSystem.md) for full details.

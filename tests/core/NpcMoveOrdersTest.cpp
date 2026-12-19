@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "CubeWorldReads.h"
+#include "core/AssetManager.h"
 #include "core/ChunkManager.h"
 #include "core/EntityRegistry.h"
 #include "core/NPCManager.h"
@@ -12,7 +13,9 @@
 #include "physics/PhysicsWorld.h"
 #include "scene/NPCEntity.h"
 
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <thread>
 #include <vector>
 
@@ -191,4 +194,27 @@ TEST(NpcMoveOrders, SetNpcPositionYawTurnsTheBody) {
     const glm::vec3 fwd = npc->getAnimatedCharacter()->getForwardDirection();
     EXPECT_NEAR(fwd.x, 1.0f, 1e-3f) << "yaw 90 faces +X";
     EXPECT_NEAR(fwd.z, 0.0f, 1e-3f);
+}
+
+// Feedback 2026-12-16 (skeletal import): an imported rig lives in the PROJECT's resources/animated_characters, and an
+// NPC names it by the same project-relative path as the engine's own rigs. It loaded only from the engine's folder.
+TEST(NpcMoveOrders, AProjectRelativeAnimFileLoadsTheProjectsRig) {
+    namespace fs = std::filesystem;
+    const fs::path proj = fs::temp_directory_path() / "phyxel_project_anim_test";
+    fs::create_directories(proj / "resources" / "animated_characters");
+    fs::copy_file("resources/animated_characters/horse_meshy.anim",
+                  proj / "resources" / "animated_characters" / "proj_only_steed.anim",
+                  fs::copy_options::overwrite_existing);
+    ASSERT_FALSE(fs::exists("resources/animated_characters/proj_only_steed.anim")) << "must exist only in the project";
+    auto& am = Core::AssetManager::instance();
+    am.setProjectDir(proj.string());
+    Rig r;
+    auto* npc = r.npcs.spawnNPC("Steed", "resources/animated_characters/proj_only_steed.anim", {10.5f, 16.0f, 10.5f},
+                                NPCBehaviorType::Idle);
+    am.setProjectDir("");
+    ASSERT_TRUE(npc && npc->getAnimatedCharacter());
+    EXPECT_GT(npc->getAnimatedCharacter()->getSkeleton().bones.size(), 20u) << "the project's horse rig (27 bones)";
+    const auto clips = npc->getAnimatedCharacter()->getAnimationNames();
+    EXPECT_NE(std::find(clips.begin(), clips.end(), "walk"), clips.end());
+    fs::remove_all(proj);
 }
