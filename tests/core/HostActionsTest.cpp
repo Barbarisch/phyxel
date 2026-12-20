@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "core/HostActions.h"
+#include "core/ObjectiveTracker.h"
 #include "core/NPCManager.h"
 #include "core/SoundRegistry.h"
 #include "ui/DialogueSystem.h"
@@ -285,4 +286,47 @@ TEST(HostActionsTest, SpawnPointParsingAndRespawnWithoutAPlayer) {
     err.clear();
     EXPECT_FALSE(Phyxel::Core::HostActions::revivePlayerAt(nullptr, p, &err));
     EXPECT_NE(err.find("no player"), std::string::npos) << err;
+}
+
+// Feedback 2026-12-19: "set_ambient_emitter_active" failed as just "unknown action type" while the action exists as
+// "set_ambient_emitter". The error names the closest known action; an unrelated name gets no guess.
+TEST(HostActionsUnknown, NamesTheClosestKnownAction) {
+    const std::vector<std::string> known = {"set_ambient_emitter", "set_story_variable", "show_victory", "play_sound"};
+    using Phyxel::Core::HostActions::unknownActionError;
+    EXPECT_EQ(unknownActionError("set_ambient_emitter_active", known),
+              "unknown action type 'set_ambient_emitter_active' - did you mean 'set_ambient_emitter'?");
+    EXPECT_NE(unknownActionError("show_vicotry", known).find("did you mean 'show_victory'"), std::string::npos);
+    EXPECT_NE(unknownActionError("set_variable", known).find("did you mean 'set_story_variable'"), std::string::npos)
+        << unknownActionError("set_variable", known);
+    EXPECT_EQ(unknownActionError("teleport_moon", known), "unknown action type 'teleport_moon'");
+}
+
+// Feedback 2026-12-19 (EndarSpire2): add_objective was an unknown trigger action in the editor. One shared
+// implementation creates, completes, fails, reveals, hides and removes objectives, and refuses with a reason.
+TEST(HostActionsObjectives, AddCompleteFailRevealHideRemoveAndRefusals) {
+    using Phyxel::Core::HostActions::objectiveAction;
+    using json = nlohmann::json;
+    ObjectiveTracker t;
+    std::string err;
+    ASSERT_TRUE(objectiveAction({{"type", "add_objective"}, {"id", "escape_main"}, {"title", "Escape"},
+                                 {"description", "Reach the exit"}, {"category", "main"}, {"priority", 100},
+                                 {"hidden", true}}, &t, &err)) << err;
+    const auto* o = t.getObjective("escape_main");
+    ASSERT_NE(o, nullptr);
+    EXPECT_EQ(o->title, "Escape");
+    EXPECT_EQ(o->priority, 100);
+    EXPECT_TRUE(o->hidden);
+    EXPECT_FALSE(objectiveAction({{"type", "add_objective"}, {"id", "escape_main"}, {"title", "Again"}}, &t, &err));
+    EXPECT_NE(err.find("already exists"), std::string::npos) << err;
+    EXPECT_FALSE(objectiveAction({{"type", "add_objective"}, {"id", "no_title"}}, &t, &err));
+    EXPECT_NE(err.find("title"), std::string::npos) << err;
+    EXPECT_TRUE(objectiveAction({{"type", "reveal_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
+    EXPECT_FALSE(t.getObjective("escape_main")->hidden);
+    EXPECT_TRUE(objectiveAction({{"type", "complete_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
+    EXPECT_EQ(t.getObjective("escape_main")->status, Objective::Status::Completed);
+    EXPECT_FALSE(objectiveAction({{"type", "fail_objective"}, {"id", "nope"}}, &t, &err));
+    EXPECT_NE(err.find("no objective 'nope'"), std::string::npos) << err;
+    EXPECT_TRUE(objectiveAction({{"type", "remove_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
+    EXPECT_EQ(t.getObjective("escape_main"), nullptr);
+    EXPECT_FALSE(objectiveAction({{"type", "complete_objective"}, {"id", "escape_main"}}, nullptr, &err));
 }

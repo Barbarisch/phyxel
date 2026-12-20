@@ -57,6 +57,10 @@ std::string decalObjectPrefix(const std::string& id);
 using DecalSolidQuery = std::function<bool(const glm::vec3& worldPoint)>;
 void setDecalSolidQuery(DecalSolidQuery query);
 
+/// Empty when the decal can be seen; otherwise why not: its quad's centre is inside solid geometry (the message
+/// names the open point along the normal to move it to). Empty when no solid query is set.
+std::string decalPlacementProblem(const DecalDef& d);
+
 /// Add (replacing a decal with the same id). False + error when the material is unknown, or when the quad's centre
 /// is inside solid geometry (the error names the surface point along the normal to move it to).
 bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error);

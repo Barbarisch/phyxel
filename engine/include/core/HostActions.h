@@ -19,6 +19,7 @@ class DoorManager;
 class AudioSystem;
 class SoundRegistry;
 class EntityRegistry;
+class ObjectiveTracker;
 
 // ============================================================================
 // Shared host actions (trigger "then" / dialogue node "actions"), one implementation for the editor and the
@@ -134,6 +135,19 @@ bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, C
 /// host's, since each host records its encounter differently.
 bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, const std::vector<std::string>& allies,
                     std::vector<CombatDirector::Combatant>* out, std::string* error);
+
+/// The objective actions, one implementation for both hosts (feedback 2026-12-19: add_objective was an unknown action in
+/// the editor; the standalone only logged a failed one):
+///   add_objective {id, title, description?, category? ("main"), priority? (0), hidden? (false)} - refused when the id
+///     exists or is empty; complete_objective / fail_objective / remove_objective / reveal_objective / hide_objective {id}
+///     - refused for an unknown id. True when `type` is one of these (handled), with *ok/*error set; false otherwise.
+bool isObjectiveAction(const std::string& type);
+bool objectiveAction(const nlohmann::json& action, ObjectiveTracker* objectives, std::string* error);
+
+/// The error for an action type a host does not know: "unknown action type 'x'", plus "- did you mean 'y'?" naming the
+/// closest of `known` when one is close (a shared prefix of a whole word, or a small edit distance). Feedback
+/// 2026-12-19: "set_ambient_emitter_active" failed as just "unknown action type" while "set_ambient_emitter" existed.
+std::string unknownActionError(const std::string& type, const std::vector<std::string>& known);
 
 }  // namespace HostActions
 }  // namespace Core

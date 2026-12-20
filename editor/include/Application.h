@@ -1,6 +1,7 @@
 #pragma once
 
 #define GLFW_INCLUDE_VULKAN
+#include <optional>
 #include <GLFW/glfw3.h>
 #include <array>
 #include <atomic>
@@ -732,6 +733,14 @@ private:
     // Game state
     EditorMode m_editorMode = EditorMode::Edit;
     bool gamePaused = false;
+    // The end-of-game screen a trigger put up in the editor ("victory" | "credits" | "game_over"; empty = none):
+    // the same data-driven UISystem screens the standalone shows (feedback 2026-12-19: show_victory drew nothing).
+    std::string m_editorGameScreen;
+    void showEditorGameScreen(const std::string& name, const std::string& title, const std::string& trigger);
+    void closeEditorGameScreen();
+    struct PendingGameScreen { std::string name, title, trigger; };
+    std::optional<PendingGameScreen> m_pendingGameScreen;   // a button's swap, applied at the start of the next frame
+    bool m_pendingGameScreenClose = false;
     float m_playtimeSeconds = 0.0f;  // unpaused gameplay time ({{playtime}} in menus)
 
     // Performance overlay

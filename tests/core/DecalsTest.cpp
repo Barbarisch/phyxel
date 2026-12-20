@@ -1,5 +1,6 @@
 // Render-only decals (feedback 2026-12-16: authored damage / scorch / dirt / signage on imported levels): one textured
 // quad, continuous UVs, no collision, replaced by a reload.
+#include "core/ChunkStreamingManager.h"
 #include "core/Decals.h"
 #include "core/GameDefinitionLoader.h"
 #include "core/KinematicVoxelManager.h"
@@ -168,4 +169,49 @@ TEST(Decals, ABuriedQuadIsRefusedAndNamesTheSurface) {
     EXPECT_TRUE(addDecal(kvm, d, err)) << err;
     EXPECT_EQ(listDecals(kvm).size(), 1u);
     setDecalSolidQuery({});
+}
+
+// Feedback 2026-12-19 (EndarSpire2): on a cold boot the switched world is not up when the definition loads, so the
+// structures are deferred and the decal check sees empty space - a project-file decal inside the floor loaded as
+// visible while the live add refused the same placement. Once the deferred structures are in, project decals are
+// checked again: a buried one is removed and reported, one on the face stays.
+TEST(Decals, ProjectDecalsAreCheckedAgainstTheDeferredStructures) {
+    ensureMaterials();
+    bool floorPlaced = false;   // the 1/8 m slab y in [30.75, 30.875) exists once the structures are applied
+    setDecalSolidQuery([&](const glm::vec3& p) { return floorPlaced && p.y >= 30.75f && p.y < 30.875f; });
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(false);
+    GameDefinitionLoader::setSwitchedEdit([&](const std::string&, const json&, json& response) {
+        response = {{"success", true}};
+        return true;
+    });
+    KinematicVoxelManager kvm;
+    GameSubsystems sub;
+    sub.kinematicVoxelManager = &kvm;
+    const json up = {{"x", 0}, {"y", 1}, {"z", 0}};
+    const json def = {
+        {"name", "DeferredDecals"},
+        {"structures", json::array({{{"type", "fill"}, {"material", "Stone"}, {"units", "voxel"},
+                                     {"from", {{"x", 0}, {"y", 246}, {"z", 0}}},
+                                     {"to", {{"x", 63}, {"y", 246}, {"z", 63}}}}})},
+        {"decals", json::array({{{"id", "buried"}, {"material", "Stone"}, {"normal", up}, {"depthBias", 0.006},
+                                 {"position", {{"x", 4.0}, {"y", 30.8075}, {"z", 4.0}}}},
+                                {{"id", "on_face"}, {"material", "Stone"}, {"normal", up},
+                                 {"position", {{"x", 5.0}, {"y", 30.875}, {"z", 5.0}}}}})}};
+    const auto r = GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(r.success) << r.error;
+    EXPECT_EQ(listDecals(kvm).size(), 2u) << "before the world is in, nothing can be checked";
+    floorPlaced = true;   // the world comes up: the deferred structures' cells are in the store
+    GameDefinitionLoader::setSwitchedReady(true);
+    const json applied = GameDefinitionLoader::applyDeferred();
+    GameDefinitionLoader::setSwitchedReady(false);
+    GameDefinitionLoader::setSwitchedEdit({});
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+    setDecalSolidQuery({});
+    const json list = listDecals(kvm);
+    ASSERT_EQ(list.size(), 1u) << applied.dump();
+    EXPECT_EQ(list[0]["id"], "on_face");
+    EXPECT_EQ(applied.value("decals_removed", 0), 1) << applied.dump();
+    EXPECT_NE(applied["warnings"].dump().find("buried"), std::string::npos) << applied.dump();
+    EXPECT_NE(applied["warnings"].dump().find("inside solid geometry"), std::string::npos) << applied.dump();
 }

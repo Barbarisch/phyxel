@@ -410,11 +410,13 @@ def create_project(
     extra_members.append("    float lastDt_ = 0.0f;           // last frame dt, for menu animations in onRender")
     extra_members.append("    bool authoredCameraMode_ = false;  // game.json camera block carries an explicit \"mode\"")
 
-    if has_npcs or game_definition:
-        extra_includes.append('#include "core/EntityRegistry.h"')
-        extra_includes.append('#include "core/NPCManager.h"')
-        extra_members.append("    std::unique_ptr<Phyxel::Core::EntityRegistry> entityRegistry_;")
-        extra_members.append("    std::unique_ptr<Phyxel::Core::NPCManager> npcManager_;")
+    # Declared UNCONDITIONALLY, like dialogueSystem_ below: onInitialize constructs them in every shell, so a shell
+    # generated without a game definition did not compile ("'entityRegistry_' / 'npcManager_' /
+    # 'interactionManager_': undeclared identifier", found 2026-12-19).
+    extra_includes.append('#include "core/EntityRegistry.h"')
+    extra_includes.append('#include "core/NPCManager.h"')
+    extra_members.append("    std::unique_ptr<Phyxel::Core::EntityRegistry> entityRegistry_;")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::NPCManager> npcManager_;")
 
     # The dialogue/speech members are declared UNCONDITIONALLY: the GameShell override
     # `apiDialogueSystem()` that returns `dialogueSystem_` is always emitted, so a shell
@@ -425,24 +427,18 @@ def create_project(
     extra_includes.append('#include "ui/SpeechBubbleManager.h"')
     extra_members.append("    std::unique_ptr<Phyxel::UI::DialogueSystem> dialogueSystem_;")
     extra_members.append("    std::unique_ptr<Phyxel::UI::SpeechBubbleManager> speechBubbleManager_;")
-    if has_npcs or game_definition:
-        pass
-
-    if has_story or game_definition:
-        extra_includes.append('#include "story/StoryEngine.h"')
-        extra_members.append("    std::unique_ptr<Phyxel::Story::StoryEngine> storyEngine_;")
+    extra_includes.append('#include "story/StoryEngine.h"')   # unconditional: the shell uses it in every build
+    extra_members.append("    std::unique_ptr<Phyxel::Story::StoryEngine> storyEngine_;")
 
     # Interaction manager for E-key NPC interaction
-    if has_npcs or game_definition:
-        extra_includes.append('#include "core/InteractionManager.h"')
-        extra_members.append("    std::unique_ptr<Phyxel::Core::InteractionManager> interactionManager_;")
+    extra_includes.append('#include "core/InteractionManager.h"')
+    extra_members.append("    std::unique_ptr<Phyxel::Core::InteractionManager> interactionManager_;")
 
     # AI conversation service (always available — uses API key from settings/env)
-    if has_npcs or game_definition:
-        extra_includes.append('#include "ai/AIConversationService.h"')
-        extra_includes.append('#include "core/GameSettings.h"')
-        extra_members.append("    std::unique_ptr<Phyxel::AI::AIConversationService> aiConversationService_;")
-        extra_members.append("    Phyxel::Core::GameSettings settings_;")
+    extra_includes.append('#include "ai/AIConversationService.h"')
+    extra_includes.append('#include "core/GameSettings.h"')
+    extra_members.append("    std::unique_ptr<Phyxel::AI::AIConversationService> aiConversationService_;")
+    extra_members.append("    Phyxel::Core::GameSettings settings_;")
 
     extra_includes.append('#include "core/ObjectTemplateManager.h"')
     extra_includes.append('#include "core/PlacedObjectManager.h"')
@@ -516,7 +512,7 @@ def create_project(
         *([
             "    Phyxel::Core::EntityRegistry* apiEntityRegistry() override { return entityRegistry_.get(); }",
             "    Phyxel::Core::NPCManager* apiNPCManager() override { return npcManager_.get(); }",
-        ] if (has_npcs or game_definition) else []),
+        ]),
         "",
         "private:",
         f"    bool loadGameDefinition(Phyxel::Core::EngineRuntime& engine);",
@@ -550,7 +546,10 @@ def create_project(
     files[f"{class_name}.h"] = "\n".join(header_lines)
 
     # ── Implementation ──────────────────────────────────────────────────
-    files[f"{class_name}.cpp"] = _generate_game_cpp(class_name, game_definition)
+    # Without a definition the C++ is generated as for a minimal one: the definition-less branch of the generator had
+    # rotted (members used but not declared - it did not compile, found 2026-12-19). game.json is still only written
+    # when a definition is given.
+    files[f"{class_name}.cpp"] = _generate_game_cpp(class_name, game_definition or {"name": name})
 
     # ── main.cpp ────────────────────────────────────────────────────────
     files["main.cpp"] = textwrap.dedent(f"""\
@@ -2220,7 +2219,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // authored + tested in the editor must not change behavior when packaged.
             triggers_.setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {{
                 const std::string type = a.value("type", "");
-                if (type == "set_ambient_emitter") {{
+                if (type == "set_ambient_emitter" || type == "set_ambient_emitter_active") {{
                     // {{"type":"set_ambient_emitter","id":"alarm","active":true}} (editor parity)
                     const std::string eid = a.value("id", std::string());
                     auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr;
@@ -2347,32 +2346,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         else if (val.is_number_float())   ws.setVariable(name, val.get<float>());
                         else if (val.is_string())         ws.setVariable(name, val.get<std::string>());
                     }}
-                }} else if (type == "complete_objective") {{
-                    // Editor-parity: {{"type":"complete_objective","id":"main_quest"}}
-                    const std::string id = a.value("id", "");
-                    if (!objectiveTracker_.completeObjective(id))
-                        LOG_WARN("{class_name}", "complete_objective: unknown objective '{{}}' (trigger '{{}}')", id, tid);
-                }} else if (type == "fail_objective") {{
-                    const std::string id = a.value("id", "");
-                    if (!objectiveTracker_.failObjective(id))
-                        LOG_WARN("{class_name}", "fail_objective: unknown objective '{{}}' (trigger '{{}}')", id, tid);
-                }} else if (type == "reveal_objective" || type == "hide_objective") {{
-                    // Quest chains: author later steps "hidden": true and surface them
-                    // when the previous step completes (Ravenmere gap G-06).
-                    //   {{"type":"reveal_objective","id":"main_2"}}
-                    const std::string id = a.value("id", "");
-                    if (!objectiveTracker_.setHidden(id, type == "hide_objective"))
-                        LOG_WARN("{class_name}", "{{}}: unknown objective '{{}}' (trigger '{{}}')", type, id, tid);
-                    else
-                        LOG_INFO("{class_name}", "Objective '{{}}' {{}} (trigger '{{}}')", id,
-                                 type == "hide_objective" ? "hidden" : "revealed", tid);
-                }} else if (type == "add_objective") {{
-                    //   {{"type":"add_objective","id":"x","title":"...","description":"...","category":"side","priority":0,"hidden":false}}
-                    const std::string id = a.value("id", "");
-                    if (id.empty() || !objectiveTracker_.addObjective(id, a.value("title", ""), a.value("description", ""),
-                                                                      a.value("category", "main"), a.value("priority", 0),
-                                                                      a.value("hidden", false)))
-                        LOG_WARN("{class_name}", "add_objective: rejected '{{}}' (trigger '{{}}')", id, tid);
+                }} else if (Phyxel::Core::HostActions::isObjectiveAction(type)) {{
+                    // add / complete / fail / remove / reveal / hide - shared with the editor (Core::HostActions).
+                    // Quest chains: author later steps "hidden": true and reveal_objective them (Ravenmere G-06).
+                    std::string err;
+                    if (!Phyxel::Core::HostActions::objectiveAction(a, &objectiveTracker_, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "save_game") {{
                     // Authorable save point: {{"type":"save_game"}} persists the
                     // player profile to the active scene's world DB.
@@ -2678,8 +2659,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    LOG_WARN("{class_name}", "Unhandled trigger action '{{}}' (trigger '{{}}')", type, tid);
-                    triggers_.reportActionFailure(type, tid, "unknown action type");
+                    static const std::vector<std::string> kKnown = {{"add_objective", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
+                    LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                    triggers_.reportActionFailure(type, tid, err);
                 }}
             }});
 

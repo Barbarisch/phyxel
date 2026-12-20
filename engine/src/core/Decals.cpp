@@ -119,9 +119,7 @@ std::string fmtPoint(const glm::vec3& p) {
 
 void setDecalSolidQuery(DecalSolidQuery query) { solidQuery() = std::move(query); }
 
-bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error) {
-    auto& reg = MaterialRegistry::instance();
-    if (!reg.getMaterial(d.material)) return error = "decal '" + d.id + "': unknown material " + d.material, false;
+std::string decalPlacementProblem(const DecalDef& d) {
     if (const auto& solid = solidQuery()) {
         const glm::vec3 n = glm::normalize(d.normal);
         const glm::vec3 centre = d.position + n * d.depthBias;
@@ -137,10 +135,17 @@ bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error)
                     break;
                 }
             }
-            return error = "decal '" + d.id + "': its centre " + fmtPoint(centre) +
-                           " is inside solid geometry, where it can never be seen; " + hint, false;
+            return "decal '" + d.id + "': its centre " + fmtPoint(centre) +
+                   " is inside solid geometry, where it can never be seen; " + hint;
         }
     }
+    return {};
+}
+
+bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error) {
+    auto& reg = MaterialRegistry::instance();
+    if (!reg.getMaterial(d.material)) return error = "decal '" + d.id + "': unknown material " + d.material, false;
+    if (std::string why = decalPlacementProblem(d); !why.empty()) return error = std::move(why), false;
     removeDecal(kvm, d.id);
     KinematicFaceData f{};
     f.localPosition = glm::vec3(0.0f);

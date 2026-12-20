@@ -100,6 +100,10 @@ struct Deferred {
     json structures;
     json doors;
     json triggers;
+    // Decals are placed at load (they need no world), but their "inside solid geometry" check cannot see structures
+    // that are not placed yet: re-checked once they are (feedback 2026-12-19, EndarSpire2: a project-file decal
+    // inside a floor loaded as visible while the live add refused the same placement).
+    json decals;
     // Characters authored while the switched world is not up yet fall through the floors the deferred structures
     // are about to place (feedback 2026-12-16: an NPC landed 1.35 m low, a player fell for minutes). Each is put
     // back at its authored position once the world content is in (restage).
@@ -725,6 +729,20 @@ json GameDefinitionLoader::applyDeferred() {
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
+    int decalsRemoved = 0;
+    if (d.decals.is_array() && d.sub.kinematicVoxelManager) {
+        for (const auto& dj : d.decals) {
+            DecalDef dd;
+            std::string why;
+            if (!parseDecal(dj, dd, why)) continue;   // already reported by load()
+            why = decalPlacementProblem(dd);
+            if (why.empty() || !removeDecal(*d.sub.kinematicVoxelManager, dd.id)) continue;
+            ++decalsRemoved;
+            r.warnings.push_back("Decal not placed: " + why);
+            appendUnique(r.skippedSections, "decals");
+            LOG_WARN("GameDefinitionLoader", "Decal not placed: {}", why);
+        }
+    }
     int restaged = 0;
     for (const auto& rs : d.restage) {
         Scene::Entity* e = nullptr;
@@ -748,7 +766,8 @@ json GameDefinitionLoader::applyDeferred() {
         std::to_string(r.structuresPlaced) + " structures (" + std::to_string(r.structuresAlreadyPresent) +
         " already in the saved world, " + std::to_string(r.structuresRemoved) + " removed), " +
         std::to_string(r.structuresFailed) + " failed, " +
-        std::to_string(r.doorsPlaced) + " doors";
+        std::to_string(r.doorsPlaced) + " doors" +
+        (decalsRemoved ? ", " + std::to_string(decalsRemoved) + " decal(s) removed (inside solid geometry)" : "");
     if (r.skippedSections.empty() && r.structuresFailed == 0)
         LOG_INFO("GameDefinitionLoader", deferredSummary);
     else
@@ -757,7 +776,7 @@ json GameDefinitionLoader::applyDeferred() {
     return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"characters_restaged", restaged},
             {"structures_failed", r.structuresFailed},
             {"structures_already_present", r.structuresAlreadyPresent}, {"structures_removed", r.structuresRemoved},
-            {"doors_placed", r.doorsPlaced}, {"error", r.error},
+            {"doors_placed", r.doorsPlaced}, {"decals_removed", decalsRemoved}, {"error", r.error},
             {"partial", !r.skippedSections.empty() || r.structuresFailed > 0}, {"warnings", r.warnings},
             {"skipped_sections", r.skippedSections}};
 }
@@ -841,6 +860,8 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
                 }
             }
             LOG_INFO("GameDefinitionLoader", "Decals: placed {} of {}", result.decalsPlaced, definition["decals"].size());
+            if (s_deferred.has && !s_deferred.structures.is_null())
+                s_deferred.decals = definition["decals"];   // re-checked once the structures are in
         }
     }
 

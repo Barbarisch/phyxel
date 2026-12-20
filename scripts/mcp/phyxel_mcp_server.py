@@ -2536,7 +2536,7 @@ def _all_tools() -> list[Tool]:
                         "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
                         "Actions (the same in the editor and standalone games unless noted): "
                         "objectives - complete_objective {id}, fail_objective {id}; "
-                        "flow - transition_scene {target}, quit_game, show_victory and show_credits (standalone shell screens; the editor logs and skips them); "
+                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); "
                         "story - set_story_variable {name, value}; "
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
@@ -2591,9 +2591,10 @@ def _all_tools() -> list[Tool]:
                         "are observable in the very next state query; the response lists what `executed` and what "
                         "`failed` with its error, and success is false if any action failed); "
                         "OR pass `event` (+ optional `data`) to replay the real when->then path (matching "
-                        "triggers fire, actions drain next frame). NOTE: show_victory/show_credits only render "
-                        "in a packaged standalone game; in the editor they no-op — use transition_scene to a "
-                        "menu scene for an editor-observable win, then confirm via get_screen_state.",
+                        "triggers fire, actions drain next frame). show_victory / show_credits / show_game_over "
+                        "put up their end screen in the editor too; confirm with get_screen_state (screen "
+                        "'victory' / 'credits' / 'game_over'). An unknown action type fails naming the closest "
+                        "real one ('did you mean ...').",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -2606,11 +2607,12 @@ def _all_tools() -> list[Tool]:
         Tool(
             name="get_screen_state",
             description="Query the current game screen state: 'playing' | 'paused' | 'menu' | 'cutscene' | "
-                        "'loading' | 'menu_overlay', plus the active scene id/type and any visible overlay "
+                        "'loading' | 'menu_overlay' | 'victory' | 'credits' | 'game_over', plus the active scene id/type and any visible overlay "
                         "menus. Use after fire_trigger to confirm a win/lose terminal actually changed the "
                         "screen (e.g. transition_scene to a menu scene -> screen 'menu'). NOTE: in the editor "
-                        "this is synthesized from scene-type + pause + menu visibility (the editor has no "
-                        "standalone-shell Victory/Credits screen); a packaged game exposes a richer state.",
+                        "this is synthesized from scene-type + pause + menu visibility + the end screen a "
+                        "show_victory / show_credits / show_game_over action put up (game_screen); a packaged "
+                        "game exposes a richer state.",
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(

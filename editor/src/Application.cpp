@@ -176,7 +176,9 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include <random>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <cfloat>
 #include <filesystem>
+#include <map>
 
 // Screenshot support
 #include "stb_image_write.h"
@@ -839,8 +841,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     wirePathMotion();
     triggerSystem->setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {
         const std::string type = a.value("type", "");
-        if (type == "set_ambient_emitter") {
-            // {"type":"set_ambient_emitter","id":"alarm","active":true} (standalone parity)
+        if (type == "set_ambient_emitter" || type == "set_ambient_emitter_active") {
+            // {"type":"set_ambient_emitter","id":"alarm","active":true} (standalone parity; _active is an alias)
             const std::string eid = a.value("id", std::string());
             auto* em = runtime ? runtime->getAmbientEmitters() : nullptr;
             if (!a.contains("active") || !a["active"].is_boolean())
@@ -858,10 +860,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, "no fixture '" + fid + "'");
             return;
         }
-        if (type == "complete_objective") {
-            objectiveTracker.completeObjective(a.value("id", ""));
-        } else if (type == "fail_objective") {
-            objectiveTracker.failObjective(a.value("id", ""));
+        if (Core::HostActions::isObjectiveAction(type)) {
+            // add / complete / fail / remove / reveal / hide (Core::HostActions, shared with the standalone)
+            std::string err;
+            if (!Core::HostActions::objectiveAction(a, &objectiveTracker, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "set_story_variable") {
             // {"type":"set_story_variable","name":"greta_secret","value":true}
             const std::string name = a.value("name", "");
@@ -886,10 +891,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             }
         } else if (type == "quit_game") {
             quit();
-        } else if (type == "show_victory" || type == "show_credits") {
-            // These target the STANDALONE shell's built-in screens. In the editor,
-            // author victory/credits as menu-type scenes and use transition_scene.
-            LOG_WARN("TriggerSystem", "Action '{}' is standalone-only; in the editor use transition_scene to a menu scene (trigger '{}')", type, tid);
+        } else if (type == "show_victory" || type == "show_credits" || type == "show_game_over") {
+            // The standalone's own data-driven end screens (resources/ui/<name>_screen.json on the UISystem), so a
+            // project's ending can be checked in the editor (feedback 2026-12-19: show_victory reported success and
+            // drew nothing). Its buttons: Credits -> credits, Main Menu -> back to play (the editor has no main
+            // menu), Quit -> quit.
+            showEditorGameScreen(type == "show_victory" ? "victory" : type == "show_credits" ? "credits" : "game_over",
+                                 a.value("title", std::string()), tid);
         } else if (type == "spawn_effect") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-17: a transient story effect.
             std::string err;
@@ -1052,8 +1060,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            LOG_WARN("TriggerSystem", "Unknown trigger action type '{}' (trigger '{}')", type, tid);
-            triggerSystem->reportActionFailure(type, tid, "unknown action type");
+            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active"};
+            const std::string err = Core::HostActions::unknownActionError(type, kKnown);
+            LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+            triggerSystem->reportActionFailure(type, tid, err);
         }
     });
     // Objective completions become gameplay events (any completion path) so
@@ -3478,6 +3488,13 @@ void Application::run() {
         }
 
         // Process deferred project open (set by File > Open Project menu)
+        // An end screen's button (the swap cannot run inside the widget callback that pressed it).
+        if (m_pendingGameScreenClose) { m_pendingGameScreenClose = false; m_pendingGameScreen.reset(); closeEditorGameScreen(); }
+        if (m_pendingGameScreen) {
+            const PendingGameScreen p = *m_pendingGameScreen;
+            m_pendingGameScreen.reset();
+            showEditorGameScreen(p.name, p.title, p.trigger);
+        }
         if (!m_pendingOpenProject.empty()) {
             std::string projPath = std::move(m_pendingOpenProject);
             m_pendingOpenProject.clear();
@@ -11561,7 +11578,41 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                     {"half",   {b.halfExtents.x, b.halfExtents.y, b.halfExtents.z}}
                 });
             }
-            response = {{"success", true}, {"id", id}, {"bones", arr}, {"count", (int)arr.size()}};
+            std::string source = "segments";
+            if (arr.empty()) {
+                // A rig the humanoid plan cannot segment (an imported skeleton keeps its own bone names) has no
+                // segment boxes: report every bone that carries voxels instead - its world joint position and the
+                // world-space bounds of its boxes in the frame being drawn (feedback 2026-12-19: the route returned
+                // [] for imported rigs, so an invisible import could not be located).
+                source = "bones";
+                const auto& skel = character->getSkeleton();
+                std::map<int, std::pair<glm::vec3, glm::vec3>> local;   // bone id -> box bounds, bone space
+                for (const auto& sh : character->getVoxelModel().shapes) {
+                    const glm::vec3 lo = sh.offset - sh.size * 0.5f, hi = sh.offset + sh.size * 0.5f;
+                    auto it = local.find(sh.boneId);
+                    if (it == local.end()) local[sh.boneId] = {lo, hi};
+                    else { it->second.first = glm::min(it->second.first, lo); it->second.second = glm::max(it->second.second, hi); }
+                }
+                for (const auto& bone : skel.bones) {
+                    auto it = local.find(bone.id);
+                    if (it == local.end()) continue;
+                    glm::vec3 pos; glm::quat rot;
+                    if (!character->getBoneWorldTransform(bone.name, pos, rot)) continue;
+                    glm::vec3 wlo(FLT_MAX), whi(-FLT_MAX);
+                    for (int c = 0; c < 8; ++c) {
+                        const glm::vec3 corner((c & 1) ? it->second.second.x : it->second.first.x,
+                                               (c & 2) ? it->second.second.y : it->second.first.y,
+                                               (c & 4) ? it->second.second.z : it->second.first.z);
+                        const glm::vec3 w = pos + rot * corner;
+                        wlo = glm::min(wlo, w); whi = glm::max(whi, w);
+                    }
+                    const glm::vec3 c = (wlo + whi) * 0.5f, h = (whi - wlo) * 0.5f;
+                    arr.push_back({{"name", bone.name}, {"id", bone.id},
+                                   {"joint", {pos.x, pos.y, pos.z}},
+                                   {"center", {c.x, c.y, c.z}}, {"half", {h.x, h.y, h.z}}});
+                }
+            }
+            response = {{"success", true}, {"id", id}, {"bones", arr}, {"count", (int)arr.size()}, {"source", source}};
         }
         return true;
     }
@@ -13661,12 +13712,13 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         else if (gamePaused)             screen = "paused";
         else if (sceneType == "menu")    screen = "menu";
         else if (sceneType == "cutscene")screen = "cutscene";
+        else if (!m_editorGameScreen.empty()) screen = m_editorGameScreen;   // victory / credits / game_over
         else if (anyMenu)                screen = "menu_overlay";
         else                             screen = "playing";
         response = {{"success", true}, {"screen", screen},
                     {"scene_id", sceneId}, {"scene_type", sceneType},
                     {"paused", gamePaused}, {"transitioning", transitioning},
-                    {"visible_menus", menus},
+                    {"visible_menus", menus}, {"game_screen", m_editorGameScreen},
                     {"note", "editor-synthesized; a packaged shell exposes a richer GameScreen state"}};
         return true;
     }
@@ -25147,6 +25199,43 @@ bool Application::siteShoreBand(std::string* err) {
                  centre.x, centre.y, b.n, b.n, b.h, b.still, b.prescribed, b.free, b.walls, b.wet, b.mass, b.siteMs);
     }
     return ok;
+}
+
+void Application::closeEditorGameScreen() {
+    auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+    if (ui && !m_editorGameScreen.empty()) UI::unloadGameScreenFrom(*ui, m_editorGameScreen);
+    if (!m_editorGameScreen.empty() && gameEventLog)
+        gameEventLog->emit("game_screen_closed", {{"screen", m_editorGameScreen}});
+    m_editorGameScreen.clear();
+}
+
+void Application::showEditorGameScreen(const std::string& name, const std::string& title, const std::string& trigger) {
+    auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+    if (!ui) {
+        if (triggerSystem) triggerSystem->reportActionFailure("show_" + name, trigger, "this host has no UISystem");
+        return;
+    }
+    closeEditorGameScreen();
+    UI::MenuActions a;
+    const std::string shown = !title.empty() ? title
+                            : !projectDir_.empty() ? std::filesystem::path(projectDir_).filename().string()
+                            : std::string("the game");
+    a.onResolveVariable = [shown](const std::string& t) -> std::optional<std::string> {
+        if (t == "title") return shown;
+        if (t == "tagline") return std::string();
+        return std::nullopt;
+    };
+    // Buttons run on the next frame's UI input; defer the screen swap out of the widget callback.
+    a.onShowCredits = [this, title, trigger]() {
+        m_pendingGameScreen = {"credits", title, trigger};
+    };
+    a.onMainMenu = [this]() { m_pendingGameScreenClose = true; };
+    a.onQuit = [this]() { quit(); };
+    UI::loadGameScreenInto(*ui, name, a);
+    m_editorGameScreen = name;
+    LOG_INFO("TriggerSystem", "Showing the '{}' screen (trigger '{}')", name, trigger);
+    if (gameEventLog) gameEventLog->emit("game_screen_shown", {{"screen", name}, {"trigger", trigger}});
+    if (triggerSystem) triggerSystem->onEvent("game_screen_shown", {{"screen", name}, {"trigger", trigger}});
 }
 
 } // namespace Phyxel

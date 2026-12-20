@@ -5,6 +5,7 @@
 #include "core/AssetManager.h"
 #include "core/AudioSystem.h"
 #include "core/NPCManager.h"
+#include "core/ObjectiveTracker.h"
 #include "core/EntityRegistry.h"
 #include "core/HealthComponent.h"
 #include "core/ItemRegistry.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <glm/gtc/quaternion.hpp>
 #include <optional>
@@ -619,6 +621,84 @@ bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, cons
     }
     if (out) *out = std::move(list);
     return true;
+}
+
+bool isObjectiveAction(const std::string& type) {
+    return type == "add_objective" || type == "complete_objective" || type == "fail_objective" ||
+           type == "remove_objective" || type == "reveal_objective" || type == "hide_objective";
+}
+
+bool objectiveAction(const nlohmann::json& action, ObjectiveTracker* objectives, std::string* error) {
+    const std::string type = action.value("type", std::string());
+    auto fail = [&](const std::string& why) { if (error) *error = type + ": " + why; return false; };
+    if (!objectives) return fail("this host has no objective tracker");
+    const std::string id = action.value("id", std::string());
+    if (id.empty()) return fail("needs an 'id'");
+    if (type == "add_objective") {
+        if (!action.contains("title") || !action["title"].is_string()) return fail("needs a 'title' string");
+        if (objectives->getObjective(id)) return fail("objective '" + id + "' already exists");
+        const int priority = action.contains("priority") && action["priority"].is_number() ? action["priority"].get<int>() : 0;
+        objectives->addObjective(id, action["title"].get<std::string>(), action.value("description", std::string()),
+                                 action.value("category", std::string("main")), priority, action.value("hidden", false));
+        return true;
+    }
+    bool ok = false;
+    if      (type == "complete_objective") ok = objectives->completeObjective(id);
+    else if (type == "fail_objective")     ok = objectives->failObjective(id);
+    else if (type == "remove_objective")   ok = objectives->removeObjective(id);
+    else if (type == "reveal_objective")   ok = objectives->setHidden(id, false);
+    else if (type == "hide_objective")     ok = objectives->setHidden(id, true);
+    else return fail("not an objective action");
+    return ok ? true : fail("no objective '" + id + "'");
+}
+
+std::string unknownActionError(const std::string& type, const std::vector<std::string>& known) {
+    std::string msg = "unknown action type '" + type + "'";
+    // Levenshtein distance, plus a strong preference for a known name that is a whole-word prefix of the given one
+    // (or the reverse): "set_ambient_emitter_active" -> "set_ambient_emitter".
+    auto distance = [](const std::string& a, const std::string& b) {
+        std::vector<size_t> row(b.size() + 1);
+        for (size_t j = 0; j <= b.size(); ++j) row[j] = j;
+        for (size_t i = 1; i <= a.size(); ++i) {
+            size_t diag = row[0];
+            row[0] = i;
+            for (size_t j = 1; j <= b.size(); ++j) {
+                const size_t up = row[j];
+                row[j] = std::min({row[j] + 1, row[j - 1] + 1, diag + (a[i - 1] == b[j - 1] ? 0u : 1u)});
+                diag = up;
+            }
+        }
+        return row[b.size()];
+    };
+    // Every '_' word of `few` appears, in order, among the words of `many` ("set_variable" in "set_story_variable",
+    // "set_ambient_emitter" in "set_ambient_emitter_active").
+    auto words = [](const std::string& s) {
+        std::vector<std::string> w;
+        size_t i = 0;
+        while (i <= s.size()) {
+            const size_t j = std::min(s.find('_', i), s.size());
+            if (j > i) w.push_back(s.substr(i, j - i));
+            i = j + 1;
+        }
+        return w;
+    };
+    auto wordsWithin = [&](const std::string& few, const std::string& many) {
+        const auto f = words(few), m = words(many);
+        if (f.size() < 2 || f.size() >= m.size()) return false;
+        size_t k = 0;
+        for (const auto& w : m) if (k < f.size() && w == f[k]) ++k;
+        return k == f.size();
+    };
+    std::string best;
+    size_t bestScore = SIZE_MAX;
+    for (const auto& k : known) {
+        if (k == type) continue;
+        size_t score = distance(type, k);
+        if (wordsWithin(type, k) || wordsWithin(k, type)) score = 1;   // as good as one typo
+        if (score < bestScore) { bestScore = score; best = k; }
+    }
+    if (!best.empty() && bestScore <= std::max<size_t>(2, type.size() / 4)) msg += " - did you mean '" + best + "'?";
+    return msg;
 }
 
 }  // namespace HostActions
