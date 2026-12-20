@@ -184,3 +184,33 @@ TEST(GameplayCameraControllerTest, AUiDragDoesNotAlsoOrbitTheCamera) {
     r.frame(true);
     EXPECT_TRUE(r.input.isMouseCaptured()) << "look must come back after the drop";
 }
+
+// Feedback 2026-12-20 (EndarSpire2): in the editor, a project whose camera uses an always-on-look scheme (fps)
+// captured the mouse on the first driving frame, so the pointer merely crossing the editor window turned the
+// game camera. A host can ask that always-on look wait for an explicit engage (a click into the viewport) and
+// release on disengage (Esc, focus lost). Standalone games do not set it and keep capturing at once.
+TEST(GameplayCameraControllerTest, AlwaysOnLookCanWaitForAnExplicitEngage) {
+    Rig r;
+    r.ctl.setAlwaysOnLookNeedsEngage(true);
+    r.frame(true);
+    EXPECT_FALSE(r.input.isMouseCaptured()) << "no capture before the viewport is engaged";
+    const float yaw0 = r.input.getYaw(), pitch0 = r.input.getPitch();
+    sweep(r.input, 100.0, 400.0, 700.0, 100.0);    // the pointer crossing the window
+    EXPECT_FLOAT_EQ(r.input.getYaw(), yaw0);
+    EXPECT_FLOAT_EQ(r.input.getPitch(), pitch0);
+
+    r.ctl.setLookEngaged(true);                    // clicked into the viewport
+    r.frame(true);
+    ASSERT_TRUE(r.input.isMouseCaptured());
+    sweep(r.input, 100.0, 400.0, 100.0, 300.0);
+    EXPECT_NE(r.input.getPitch(), pitch0) << "engaged look integrates normally";
+
+    r.ctl.setLookEngaged(false);                   // Esc / focus lost
+    r.frame(true);
+    EXPECT_FALSE(r.input.isMouseCaptured());
+
+    // Default (standalone): capture at once, as before.
+    Rig s;
+    s.frame(true);
+    EXPECT_TRUE(s.input.isMouseCaptured());
+}

@@ -10,6 +10,30 @@ Entry format:
     <description>
 
 ---
+<!-- engine-status:start -->
+## Engine status for game-dev sessions (updated 2026-12-20)
+
+Each open entry below has an **Engine note** with the details. Restart your engine first so it runs the
+promoted build (git 12bf56dd or later); several reports came from engines older than the fix.
+
+**Waiting on EndarSpire2:**
+- *Palette full with `#show`/`#hide` variants (12-17):* partial fix shipped. Re-run the one-sided import itself
+  (your last cold load used no variants) and report placed/failed.
+- *Droid C_DrdWar not visible (12-19):* not reproduced; re-run on a fresh restart and send the bones/state output
+  the note asks for.
+- *Preview actor invisible after moving out and back (12-20):* not reproduced; while it is invisible, send the
+  animFile, `GET /api/entity/preview_actor` and `GET /api/animation/state?id=preview_actor`.
+
+**Waiting on skytest:**
+- *Slow restart over a saved world (12-17):* saved structures are now skipped; time a restart on the new build.
+- *2,079-fill stall (12-18):* not reproduced (14 s here); retry on the promoted build.
+- *Characters falling after a restart (12-19):* your engine was a Dec 16 Debug build; likely fixed by 1eaa7c00. Re-run.
+- *FPS drop (12-19):* this machine was running tests on all cores during your capture; re-measure when idle.
+
+**Fixed 2026-12-20 (archived):** trigger animation actions follow `animationMapping` (EndarSpire2), NPC walks respect
+doors (`npcAutoOpen`), characters authored inside their deck, the skytest boundary line (a gap in the composed template).
+<!-- engine-status:end -->
+
 ## 2026-12-17 — EndarSpire2 — bug
 Large authored interiors that use the documented fine-grid material face variants (`<material>#show=<faces>`) can exceed the switched-world material palette even when they use only a small set of base materials, because each base-material/mask combination consumes palette capacity. Needed to cold-load a deterministic one-sided-surface import while preserving collision and source-facing visibility; the offline template audit retained identical occupancy, but launching the project and running `get_engine_logs {"lines":500}` returned repeated `GameDefinitionLoader] Grid-8 template on the switched world: FAILED {"error":"palette full (256)","success":false,"world":"voxfound"}` and then `Deferred world content applied on the switched world: 3 structures, 47 failed, 5 doors (PARTIAL; skipped=["structures"])`. Please make render-face masks scalable independently of the 256-entry base-material palette, or otherwise support the full documented variant combination space for authored levels.
 
@@ -50,3 +74,11 @@ Needed to visually verify a cold-loaded large grid-8 scene after a Release engin
 Animated preview entities can remain permanently invisible after being moved outside the authored world and then returned, and removing/re-spawning with the same ID preserves the invisible state; only a brand-new entity ID renders again. Commands: move_entity({id: preview_actor, x: 92, y: 34, z: 60}) then move_entity({id: preview_actor, x: 84, y: 32.125, z: 60}), remove_entity({id: preview_actor}), spawn_entity({type: animated, id: preview_actor, ...}), play_entity_animation({id: preview_actor, animation: bind_pose, loop: true}). Raw results for every call reported success:true and the properties panel showed the expected position/clip, but screenshots contained no model; spawning identical content as preview_actor_b immediately rendered it.
 
 > Engine note 2026-12-20: NOT reproduced yet on the current build (git 12bf56dd, promoted). In a small editor project I ran the exact sequence twice, with the default humanoid and with an imported rig (character_spider.anim): spawn preview_actor, move to (92,34,60), wait up to 15 s (it fell to y -1700), move back, remove, spawn again as preview_actor, play a looping pose. Every capture showed the model. No "Character instance buffer" overflow lines in the log. To find it, please re-run on a fresh restart (your engine may predate today's builds) and, while the actor is invisible, send: the animFile used; the raw output of GET /api/entity/preview_actor and GET /api/animation/state?id=preview_actor; the entity count; and whether the region covers x 92.
+## 2026-12-20 — EndarSpire2 — bug
+Launching or restarting an editor project with a mouse-look gameplay control scheme can immediately let ordinary pointer movement over the editor window rotate the gameplay camera, disturbing automated inspection framing and the user's view without an explicit viewport click/capture gesture. Command: restart_engine({}) for a project whose camera declares mode third_person and controlScheme fps. Raw result reported success:true and the correct project loaded, but subsequent screenshots showed the camera pitch/yaw changed when the user's pointer crossed the window. The editor should require explicit viewport focus/capture (or start with look input uncaptured) while preserving normal mouse-look once play control is intentionally engaged.
+
+> **Engine note 2026-12-20 - built, NOT yet verified live:** in the editor, an always-on-look scheme (fps) no longer captures the mouse on the first frame. Look engages on a real left or right click into the viewport (GLFW button state, so inject_input clicks do not engage it) and releases on Esc or when the window loses focus. Standalone games are unchanged (they still capture at once). The controller part is unit-tested (GameplayCameraControllerTest.AlwaysOnLookCanWaitForAnExplicitEngage, red before green). My live check was void: the engine window could not be brought to the front, so my synthetic cursor input never reached it. After restarting on the promoted build, please check: (1) moving the pointer over the window does not turn the camera; (2) a click into the viewport, then mouse movement, does; (3) Esc stops it.
+
+## 2026-12-20 — skytest — feature-request
+Need MCP-driven game development to provide a durable user-visible graphical engine window, not only a transient/background process plus screenshots. `launch_engine {config:"Release"}` returned `success:true`, PID 54516 and the correct project/port, but the process was gone on the next check; `Get-Process -Id 54516` returned `Cannot find a process with the process identifier 54516`. Launching the same project with visible `phyxel up` produced a persistent engine process with `MainWindowTitle:"skytest"` and nonzero `MainWindowHandle:17303454`. Please add an MCP launch/show/focus mode that keeps the graphical window alive across tool turns and reports its window state, while retaining headless/background mode as an option.
+

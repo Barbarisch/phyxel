@@ -5493,6 +5493,22 @@ void Application::update(float deltaTime) {
                         Core::GameShell::wireCameraCollision(*rig, chunkManager);
                         m_configuredGameRig = rig;
                     }
+                    // Feedback 2026-12-20: always-on look (fps) captured the mouse on the first frame, so the pointer
+                    // merely crossing the editor window turned the game camera. In the editor it waits for a REAL click
+                    // into the viewport (GLFW state, so inject_input clicks do not engage it) and lets go on Esc or when
+                    // the window loses focus. RMB-held free look and the standalone are unchanged.
+                    {
+                        cameraCtl_.setAlwaysOnLookNeedsEngage(true);
+                        GLFWwindow* win = windowManager ? windowManager->getHandle() : nullptr;
+                        const bool down = win && (glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS ||
+                                                  glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
+                        if (down && !m_gameLookButtonsDown && m_viewportHovered) m_gameLookEngaged = true;
+                        m_gameLookButtonsDown = down;
+                        if (m_gameLookEngaged && win &&
+                            (glfwGetKey(win, GLFW_KEY_ESCAPE) == GLFW_PRESS || !glfwGetWindowAttrib(win, GLFW_FOCUSED)))
+                            m_gameLookEngaged = false;
+                        cameraCtl_.setLookEngaged(m_gameLookEngaged);
+                    }
                     if (!m_video.active())   // a full-screen video holds the controls
                         cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
                                           *camera, /*advanceCharacter=*/false);

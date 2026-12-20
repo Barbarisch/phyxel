@@ -686,6 +686,8 @@ private:
     // game.json "camera" (mode + rig knobs) and the rig it was last applied to (see the Camera Sync block).
     nlohmann::json m_gameCameraDefinition = nlohmann::json::object();
     const Graphics::CameraRig* m_configuredGameRig = nullptr;
+    bool m_gameLookEngaged = false;      // fps look captures only after a real click into the viewport (feedback 2026-12-20)
+    bool m_gameLookButtonsDown = false;  // real mouse buttons last frame (edge detect)
     bool m_mmoInteractBinding = false;   // Interact moved E -> F for the WoW scheme (its Q/E strafe)
 public:
     /// "[E] " / "[F] ": the key Interact is bound to, for prompts.

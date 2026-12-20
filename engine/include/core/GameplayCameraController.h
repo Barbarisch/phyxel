@@ -89,6 +89,13 @@ public:
     /// gesture claimed it first; while the UI owns it, look is off. The host sets this
     /// each frame from UISystem::dragActive().
     void setLookSuppressed(bool v) { lookSuppressed_ = v; }
+    /// Feedback 2026-12-20: an editor host asks always-on look (fps) to wait for an explicit engage (a click into
+    /// the viewport) instead of capturing on the first driving frame; setLookEngaged(false) releases it (Esc,
+    /// focus lost). Standalone games leave it off and capture at once.
+    void setAlwaysOnLookNeedsEngage(bool v) { alwaysOnNeedsEngage_ = v; }
+    bool alwaysOnLookNeedsEngage() const { return alwaysOnNeedsEngage_; }
+    void setLookEngaged(bool v) { lookEngaged_ = v; }
+    bool lookEngaged() const { return lookEngaged_; }
     bool lookSuppressed() const { return lookSuppressed_; }
     /// A target/action queue owns attack input while ordinary locomotion and
     /// camera steering remain under this controller.
@@ -129,7 +136,8 @@ public:
         // G-150: a UI drag owns the button; nothing may integrate into yaw/pitch while
         // it does. Checked FIRST so it beats both look models.
         if (lookSuppressed_) input.setMouseCaptured(false);
-        else if (scheme_->wantsAlwaysOnLook()) input.setMouseCaptured(driveCharacter);
+        else if (scheme_->wantsAlwaysOnLook())
+            input.setMouseCaptured(driveCharacter && (!alwaysOnNeedsEngage_ || lookEngaged_));
         // MMO schemes: EITHER mouse button held = a look drag (left orbits, right
         // steers). Symmetric with driving for the same reason as above.
         else if (scheme_->leftButtonLooks())
@@ -313,6 +321,8 @@ private:
     bool dodgeHeld_  = false;
     bool wasDriving_ = true;   // driveCharacter edge detection (see update)
     bool lookWhileNotDriving_ = false;
+    bool alwaysOnNeedsEngage_ = false;   // editor: fps look waits for a viewport click
+    bool lookEngaged_ = false;
     bool lookSuppressed_ = false;   // G-150: the UI is dragging with the button held
     bool attackSuppressed_ = false;
     bool followExternalMotion_ = false;
