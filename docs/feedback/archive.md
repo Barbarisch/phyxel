@@ -1443,3 +1443,13 @@ Third-person camera collision misses a visible interior wall on a source-derived
 The default HUD renders empty combat chrome during real-time idle/non-turn-order state, obscuring every route inspection. Command get_combat_state returned raw {active:false,current_entity:"",in_combat:true,mode:"real_time",player_turn:false,round:0,turn_order:{active:false,currentIndex:0,defaultSpeed:30,order:[],round:0}} while screenshots such as G:/Github/phyxel/screenshots/screenshot_20261220_153744_599.png visibly show COMBAT - Round 0, an empty bar, and an empty Initiative panel. Needed the default combat/initiative panels hidden when no active turn order or renderable participants exist, especially in real-time mode.
 
 > **FIXED 2026-12-20 (engine). The round banner, initiative list and turn label were gated on combat.inCombat, which real-time combat also sets. They are now gated on combat.turnOrderActive (a turn-based encounter with at least one combatant in its order), registered in the editor and the standalone. Red-before-green: CombatDirectorTest.TurnOrderActiveOnlyForATurnBasedEncounterWithAnOrder, InventoryHudTest.TheTurnBasedCombatPanelsShowOnlyWithATurnOrder. Live: your exact state (in_combat true, real_time, empty order) shows no COMBAT banner and no Initiative panel.**
+
+## 2026-12-20 — EndarSpire2 — gotcha
+Follow-up to 9a1aba30 on promoted Release 20261220-161531: the security-room collision miss is resolved. The unchanged command sequence moved the player to {x:80.021065,y:33,z:63.785557}, set third-person yaw -90 pitch -12, and now returned camera {x:80.02106475830078,y:33.36036682128906,z:64.65764617919922}, player {x:80.02106475830078,y:32.125,z:63.78555679321289}, distance 1.5121742889931218 instead of the former 4.584827431995399. Screenshot G:/Github/phyxel/screenshots/screenshot_20261220_174653_065.png shows the boom stopped before the wall and owner fading active, with the interior route visible.
+
+> **Confirmed fixed by EndarSpire2 on promoted build 20261220-161531 (f7f4f6d7: closed door leaves stop the third-person boom). Archived 2026-12-20.**
+
+## 2026-12-20 — EndarSpire2 — gotcha
+Follow-up to 10ff6e3d on promoted Release 20261220-161531: the empty default combat chrome is resolved. Command get_combat_state still returned raw {active:false,current_entity:"",in_combat:true,mode:"real_time",player_turn:false,round:0,turn_order:{active:false,currentIndex:0,defaultSpeed:30,order:[],round:0}}, while exact-run screenshot G:/Github/phyxel/screenshots/screenshot_20261220_174619_944.png shows Objectives and HP only, with no empty COMBAT - Round 0 or Initiative panels.
+
+> **Confirmed fixed by EndarSpire2 on promoted build 20261220-161531 (f7f4f6d7: turn-based panels only with a turn order). Archived 2026-12-20.**
