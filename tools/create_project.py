@@ -152,11 +152,11 @@ def create_project(
     extra_includes.append('#include "graphics/RenderCoordinator.h"')
     extra_includes.append('#include "scene/AnimatedVoxelCharacter.h"')
     extra_includes.append('#include "ui/GameScreen.h"')
-    extra_includes.append('#include "ui/GameMenus.h"')
     extra_includes.append('#include "core/TriggerSystem.h"')
     extra_includes.append('#include "core/SoundRegistry.h"')
     extra_includes.append('#include "core/HostActions.h"')
     extra_includes.append('#include "ui/LootContainerHud.h"')
+    extra_includes.append('#include "ui/InventoryHud.h"')
     extra_includes.append('#include "core/WorldHealth.h"')
     extra_includes.append('#include <filesystem>')
     extra_includes.append('#include <fstream>')
@@ -186,6 +186,7 @@ def create_project(
     extra_members.append("    bool interactionCycleKeyDown_ = false; // Tab/Shift+Tab selected-interactable cycle")
     extra_members.append("    bool interactionClearKeyDown_ = false; // Backspace clears an explicit interaction lock")
     extra_members.append("    bool characterKeyDown_ = false;         // edge guard for the ToggleCharacter action (G-133)")
+    extra_members.append("    bool inventoryKeyDown_ = false;         // edge guard for the ToggleInventory action")
     extra_members.append("    std::optional<std::string> characterSheetToken(const std::string& key) const;  // {{sheet.*}} for character_screen.json")
     extra_members.append("    std::unique_ptr<Phyxel::RaycastVisualizer> raycastVisualizer_;   // world-space line pass (target rings)")
     extra_includes.append('#include "core/GameDefinitionLoader.h"')
@@ -1101,6 +1102,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // World-container screen on the UISystem (shared with the editor). Close also leaves the
                 // Inventory screen state the container opened, and hands the cursor back to the game.
                 Phyxel::UI::registerLootContainerHud(hud, &lootContainers_, &inventory_);
+                // The player inventory screen on the UISystem (no ImGui); open in the Inventory state
+                // when no container is, Close returns to play.
+                Phyxel::UI::registerInventoryHud(hud, &inventory_,
+                    [this] {{ return screen_.getState() == Phyxel::UI::ScreenState::Inventory &&
+                                     !lootContainers_.activeContainer(); }},
+                    [this] {{ screen_.resume(); if (engine_) updateCursorMode(*engine_); }});
                 Phyxel::UI::registerSubtitleHud(hud, &subtitles_);
                 Phyxel::UI::registerVideoHud(hud, &video_, renderCoordinator_ && renderCoordinator_->getUISystem()
                                                                 ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
@@ -1180,7 +1187,6 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
         #include "ui/WindowManager.h"
         #include "ui/ImGuiRenderer.h"
         #include "ui/GameScreen.h"
-        #include "ui/GameMenus.h"
         #include "ui/GameMenuRenderer.h"
         #include "core/ChunkStreamingManager.h"
         #include "core/WorldStorage.h"
@@ -3775,6 +3781,15 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     updateCursorMode(engine);
                 }}
                 characterKeyDown_ = charDown;
+                // Player inventory (ToggleInventory, Tab by default): Playing <-> Inventory, the UISystem
+                // "hud_inventory" screen. Not while a conversation owns the keyboard or a container is open.
+                const bool invDown = input->isActionPressed("ToggleInventory");
+                if (invDown && !inventoryKeyDown_ && !inDialogue && !lootContainers_.activeContainer() &&
+                    (state == Phyxel::UI::ScreenState::Playing || state == Phyxel::UI::ScreenState::Inventory)) {{
+                    screen_.toggleInventory();
+                    updateCursorMode(engine);
+                }}
+                inventoryKeyDown_ = invDown;
             }}
             const bool enterEdge = dlgEdge(GLFW_KEY_ENTER, 1);
 
@@ -5200,14 +5215,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     break;
 
                 case Phyxel::UI::ScreenState::Inventory:
-                    if (lootContainers_.activeContainer()) {{
-                        // The container screen is the UISystem "hud_loot_container" module (no ImGui),
-                        // drawn by renderCoordinator_->render(); registered by registerLootContainerHud.
-                    }} else {{
-                        Phyxel::UI::renderInventoryScreen(&inventory_, [this]() {{
-                            screen_.resume();
-                            if (engine_) updateCursorMode(*engine_);
-                        }});
+                    // Both screens are UISystem modules drawn by renderCoordinator_->render() (no ImGui):
+                    // "hud_loot_container" while a container is open, else "hud_inventory". They take
+                    // the mouse while up, so drive the UISystem's full input pass.
+                    if (renderCoordinator_) {{
+                        if (auto* ui = renderCoordinator_->getUISystem())
+                            ui->handleInput(engine.getInputManager());
                     }}
                     break;
 

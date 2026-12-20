@@ -195,7 +195,8 @@ python tools/run_unit_tests.py --tier all --filter "PatrolBehaviorTest.*" --filt
 ### Menus (Phase 5)
 - `GameScreen screen_` starts in `ScreenState::MainMenu`
 - Cursor: `setCursorVisible(!shouldCapture)` toggled on every state change
-- `renderMainMenu()` / `renderPauseMenu()` from `ui/GameMenus.h`
+- Main menu / pause / settings are the data-driven `mainmenu:*` / `pause:*` / `settings:*` UISystem
+  screens (`UI::loadGameScreenInto` / `UI::loadPauseMenuInto`); no ImGui
 
 ## Regression Indicators
 

@@ -127,7 +127,7 @@ Finished plans, ledgers and superseded designs live in **[archive/](archive/READ
 │  UISystem     ScriptingSys    StoryEngine    InputMgr    │
 │  Dialogue     pybind11        CharAgent                  │
 │  GameScreen                   EventBus                   │
-│  GameMenus                    StoryDirector              │
+│  InventoryHud                 StoryDirector              │
 ├──────────────────────────────────────────────────────────┤
 │  phyxel_editor  (editor/)  — Development Application     │
 │  Application · Python REPL · MCP Server · Debug Overlays │

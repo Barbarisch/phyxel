@@ -233,8 +233,9 @@ editor previews** (play/"Game view" over the viewport + a HUD-preview panel), **
 **FIRM USER PRINCIPLE: ZERO ImGui in a shipped game's real UI** — menus/screens/HUD/dialogue all
 move onto the custom-Vulkan `UISystem`; ImGui stays editor-only + an optional strippable debug
 overlay. This commits a migration of ALL shipped UI off ImGui (`HudSystem.md` §11a):
-`GameMenuRenderer` (live ImGui menu path), `GameMenus.cpp` Intro/Victory/Credits screens,
-`renderCountdownHud`, host-side dialogue render, and the standalone host (minimal_game + scaffold).
+`GameMenuRenderer` (live ImGui menu path) and host-side dialogue render. (DONE 2026-12-20: the
+`GameMenus.cpp` ImGui screens and `renderCountdownHud` are deleted; the editor game view, packaged
+games and minimal_game draw every in-game screen on the UISystem.)
 Discovery: there are TWO data-driven shipping game-UI systems already (`UISystem` retained-Vulkan +
 `GameMenuRenderer` ImGui). **VERTICAL SLICE DONE + VERIFIED LIVE (2026-06-17, NOT committed):** a
 data-driven health bar on `UISystem` — `HudDataContext` (header-only typed providers + `bind` field +
