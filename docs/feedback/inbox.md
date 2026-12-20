@@ -15,7 +15,7 @@ Entry format:
 ## Engine status for game-dev sessions (updated 2026-12-20, afternoon)
 
 Each open entry below has an **Engine note** with the details. **Restart your engine first** so it runs the
-promoted build (git 9f573d22 or later, pushed to origin/main); several reports came from engines older than the
+promoted build (git f7f4f6d7 or later: shared one-sided masks, door leaves stop the camera, no combat panels in real-time); several reports came from engines older than the
 fix they hit.
 
 **Waiting on EndarSpire2:**
@@ -98,7 +98,7 @@ Follow-up to 402ed3ac: the current authoritative project content cannot exercise
 > bit per emitted face, shadows unchanged) is designed in `docs/FaceMaskLayer.md`; not built yet. Until it ships, keep
 > each world under ~8 base materials that use `#show`/`#hide`, or prefer whole-cell walls.
 >
-> **Engine note 2026-12-20 (later): shared masks SHIPPED (commit after 0706956e).** Template placement now shares masks
+> **Engine note 2026-12-20 (later): shared masks SHIPPED (fad9ce4b).** Template placement now shares masks
 > across cells: a curved one-sided room takes 6-10 slots per material instead of ~30 (ellipsoid 30 -> 10, 8-material
 > diagonal corridor 142 -> 40). A 57,358-cell test template with 16 materials that failed "palette full" on the old
 > build places on the new one. Authoring is unchanged. EndarSpire2: after your next restart, a one-sided import that
