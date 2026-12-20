@@ -1105,8 +1105,14 @@ void loadHudInto(UISystem& ui, const nlohmann::json* gameHud) {
     }
 }
 
+static MenuActions& lastMenuActions() {   // what loadMenuInto was given: addMenuElement wires new buttons with it
+    static MenuActions a;
+    return a;
+}
+
 void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions& actions) {
     unloadMenuFrom(ui);
+    lastMenuActions() = actions;
     if (!layout.is_object() || !layout.contains("panels") || !layout["panels"].is_object()) return;
 
     if (layout.contains("theme")) applyTheme(ui, layout["theme"]);
@@ -1246,6 +1252,137 @@ void loadPauseMenuInto(UISystem& ui, const MenuActions& actions) {
     for (const auto& [name, vis] : ui.getScreenList())
         if (name.rfind("pause:", 0) != 0) ui.hideScreen(name);
 }
+
+// ---- the live menu's elements (the menu element tools) ----
+namespace {
+struct FoundWidget {
+    UIWidget* widget = nullptr;
+    UIPanel* parent = nullptr;
+    std::string screen;
+};
+bool findIn(UIPanel* panel, const std::string& id, FoundWidget& out) {
+    for (auto& c : panel->children) {
+        if (!c) continue;
+        if (c->id == id) {
+            out.widget = c.get();
+            out.parent = panel;
+            return true;
+        }
+        if (c->type() == WidgetType::Panel && findIn(static_cast<UIPanel*>(c.get()), id, out)) return true;
+    }
+    return false;
+}
+FoundWidget findMenuWidget(UISystem& ui, const std::string& id) {
+    FoundWidget f;
+    if (id.empty()) return f;
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (name.rfind("menu:", 0) != 0) continue;
+        UIPanel* root = ui.getScreen(name);
+        if (root && findIn(root, id, f)) {
+            f.screen = name;
+            return f;
+        }
+    }
+    return f;
+}
+const char* widgetTypeName(WidgetType t) {
+    switch (t) {
+        case WidgetType::Panel: return "panel";
+        case WidgetType::Label: return "label";
+        case WidgetType::Button: return "button";
+        case WidgetType::Image: return "image";
+        default: return "other";
+    }
+}
+}  // namespace
+
+bool menuLoaded(UISystem& ui) {
+    for (const auto& [name, vis] : ui.getScreenList())
+        if (name.rfind("menu:", 0) == 0) return true;
+    return false;
+}
+
+nlohmann::json menuElementInfo(UISystem& ui, const std::string& id) {
+    const FoundWidget f = findMenuWidget(ui, id);
+    if (!f.widget) return nullptr;
+    nlohmann::json j = {{"id", id}, {"type", widgetTypeName(f.widget->type())},
+                        {"panel", f.screen.substr(5)}, {"visible", f.widget->visible}};
+    if (auto* l = dynamic_cast<UILabel*>(f.widget)) {
+        j["text"] = l->text;
+        j["color"] = {l->customColor.r, l->customColor.g, l->customColor.b, l->customColor.a};
+    } else if (auto* b = dynamic_cast<UIButton*>(f.widget)) {
+        j["text"] = b->text;
+        j["color"] = {b->customColor.r, b->customColor.g, b->customColor.b, b->customColor.a};
+    } else if (auto* im = dynamic_cast<UIImage*>(f.widget)) {
+        j["color"] = {im->tintColor.r, im->tintColor.g, im->tintColor.b, im->tintColor.a};
+    }
+    return j;
+}
+
+std::string setMenuElement(UISystem& ui, const std::string& id, const nlohmann::json& params) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    const FoundWidget f = findMenuWidget(ui, id);
+    if (!f.widget) return "no menu element '" + id + "'";
+    if (params.contains("visible")) {
+        if (!params["visible"].is_boolean()) return "visible must be true or false";
+        f.widget->visible = params["visible"].get<bool>();
+    }
+    if (params.contains("text")) {
+        if (!params["text"].is_string()) return "text must be a string";
+        if (auto* l = dynamic_cast<UILabel*>(f.widget)) l->text = params["text"].get<std::string>();
+        else if (auto* b = dynamic_cast<UIButton*>(f.widget)) b->text = params["text"].get<std::string>();
+        else return "element '" + id + "' has no text (it is a " + widgetTypeName(f.widget->type()) + ")";
+    }
+    if (params.contains("color")) {
+        const auto& c = params["color"];
+        if (!c.is_array() || c.size() < 4) return "color must be [r, g, b, a]";
+        const glm::vec4 col(c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>());
+        if (auto* l = dynamic_cast<UILabel*>(f.widget)) l->customColor = col;
+        else if (auto* b = dynamic_cast<UIButton*>(f.widget)) b->customColor = col;
+        else if (auto* im = dynamic_cast<UIImage*>(f.widget)) im->tintColor = col;
+        else return "element '" + id + "' has no colour (it is a " + widgetTypeName(f.widget->type()) + ")";
+    }
+    return "";
+}
+
+std::string addMenuElement(UISystem& ui, const std::string& panelId, const nlohmann::json& element) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    if (!element.is_object() || element.empty()) return "element definition required";
+    std::string screen = panelId.empty() ? std::string() : "menu:" + panelId;
+    if (screen.empty())
+        for (const auto& [name, vis] : ui.getScreenList())
+            if (vis && name.rfind("menu:", 0) == 0) { screen = name; break; }
+    UIPanel* root = screen.empty() ? nullptr : ui.getScreen(screen);
+    if (!root) return "no menu panel '" + panelId + "'";
+    const std::string id = element.value("id", std::string());
+    if (!id.empty() && findMenuWidget(ui, id).widget) return "a menu element '" + id + "' already exists";
+    const auto it = namespaceStartPanels().find("menu:");
+    const std::string start = it != namespaceStartPanels().end() ? it->second : std::string("main");
+    const float sx = static_cast<float>(ui.width()) / 1280.0f, sy = static_cast<float>(ui.height()) / 720.0f;
+    auto w = buildMenuElement(element, sx, sy, lastMenuActions(), ui, start, "menu:");
+    if (!w) return "element type not supported: " + element.value("type", std::string("(none)"));
+    root->addChild(std::move(w));
+    return "";
+}
+
+std::string removeMenuElement(UISystem& ui, const std::string& id) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    const FoundWidget f = findMenuWidget(ui, id);
+    if (!f.widget) return "no menu element '" + id + "'";
+    auto& kids = f.parent->children;
+    kids.erase(std::remove_if(kids.begin(), kids.end(), [&](const std::unique_ptr<UIWidget>& c) { return c.get() == f.widget; }),
+               kids.end());
+    return "";
+}
+
+std::string openMenuSubmenu(UISystem& ui, const std::string& panelId) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    if (!ui.getScreen("menu:" + panelId)) return "no menu panel '" + panelId + "'";
+    showOnlyInNamespace(ui, "menu:", "menu:" + panelId);
+    return "";
+}
+
+bool closeMenuSubmenu(UISystem& ui) { return backOutOfSubmenu(ui, "menu"); }
 
 bool backOutOfSubmenu(UISystem& ui, const std::string& name) {
     const std::string nsPrefix = name + ":";

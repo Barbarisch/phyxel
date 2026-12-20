@@ -214,3 +214,24 @@ TEST(GameplayCameraControllerTest, AlwaysOnLookCanWaitForAnExplicitEngage) {
     s.frame(true);
     EXPECT_TRUE(s.input.isMouseCaptured());
 }
+
+// Feedback 2026-12-20 (skytest): the editor's engage rule. Hover never engages; only a NEW press over the viewport
+// does; a press that started elsewhere (dragged in) does not; Esc and focus loss always release.
+TEST(GameplayCameraControllerTest, EditorLookEngagesOnlyOnAFreshPressOverTheViewport) {
+    using C = Phyxel::Core::GameplayCameraController;
+    // hover, no button: stays off
+    EXPECT_FALSE(C::editorLookEngaged(false, false, false, true, true, false));
+    // fresh press over the viewport: on
+    EXPECT_TRUE(C::editorLookEngaged(false, true, false, true, true, false));
+    // fresh press over an editor panel: off
+    EXPECT_FALSE(C::editorLookEngaged(false, true, false, false, true, false));
+    // a button held from a press elsewhere, dragged over the viewport: off
+    EXPECT_FALSE(C::editorLookEngaged(false, true, true, true, true, false));
+    // once on, it holds through motion with no button
+    EXPECT_TRUE(C::editorLookEngaged(true, false, false, false, true, false));
+    // Esc releases, focus loss releases, even with a button held
+    EXPECT_FALSE(C::editorLookEngaged(true, true, true, true, true, true));
+    EXPECT_FALSE(C::editorLookEngaged(true, false, false, true, false, false));
+    // and a press in the same frame as Esc does not re-engage
+    EXPECT_FALSE(C::editorLookEngaged(false, true, false, true, true, true));
+}

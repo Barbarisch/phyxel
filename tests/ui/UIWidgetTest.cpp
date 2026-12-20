@@ -1525,3 +1525,58 @@ TEST(NarrativeCard, TheTextSitsInAScrollableBoxThatHoldsAnyLength) {
     ASSERT_NE(body2, nullptr);
     EXPECT_LT(body2->measureContentHeight(&font, th), body2->size.y) << "short text fits: nothing to scroll";
 }
+
+// The menu element tools (get/set/add/remove_menu_element, open/close_menu_submenu) act on the live
+// menu on the UISystem. They used to act on the retired ImGui GameMenuRenderer, which never held a
+// layout, so every call failed with "no menu" while a menu was on screen.
+TEST(MenuElementTools, ActOnTheMenuLoadedIntoTheUISystem) {
+    namespace UI = Phyxel::UI;
+    UI::UISystem ui(nullptr, 1280, 720);
+    EXPECT_FALSE(UI::menuLoaded(ui));
+    EXPECT_EQ(UI::setMenuElement(ui, "title", {{"text", "x"}}), "no menu is loaded");
+
+    const nlohmann::json layout = {
+        {"start_panel", "main"},
+        {"panels", {
+            {"main", {{"children", nlohmann::json::array({
+                {{"type", "label"}, {"id", "title"}, {"text", "Hello"}, {"position", {10, 10}}},
+                {{"type", "button"}, {"id", "play"}, {"text", "Play"}, {"position", {10, 60}}}})}}},
+            {"options", {{"children", nlohmann::json::array({
+                {{"type", "label"}, {"id", "opt_title"}, {"text", "Options"}}})}}}}}};
+    UI::loadMenuInto(ui, layout, UI::MenuActions{});
+    ASSERT_TRUE(UI::menuLoaded(ui));
+
+    const auto info = UI::menuElementInfo(ui, "title");
+    ASSERT_FALSE(info.is_null());
+    EXPECT_EQ(info["type"], "label");
+    EXPECT_EQ(info["panel"], "main");
+    EXPECT_EQ(info["text"], "Hello");
+    EXPECT_TRUE(UI::menuElementInfo(ui, "nope").is_null());
+
+    EXPECT_EQ(UI::setMenuElement(ui, "title", {{"text", "Changed"}, {"visible", false}, {"color", {1, 0, 0, 1}}}), "");
+    const auto after = UI::menuElementInfo(ui, "title");
+    EXPECT_EQ(after["text"], "Changed");
+    EXPECT_EQ(after["visible"], false);
+    EXPECT_FLOAT_EQ(after["color"][0].get<float>(), 1.0f);
+    EXPECT_NE(UI::setMenuElement(ui, "nope", {{"text", "x"}}), "") << "an unknown element is refused";
+    EXPECT_NE(UI::setMenuElement(ui, "title", {{"color", {1, 0}}}), "") << "a short colour is refused";
+
+    EXPECT_EQ(UI::addMenuElement(ui, "main", {{"type", "label"}, {"id", "added"}, {"text", "New"}}), "");
+    EXPECT_EQ(UI::menuElementInfo(ui, "added")["text"], "New");
+    EXPECT_NE(UI::addMenuElement(ui, "main", {{"type", "label"}, {"id", "added"}}), "") << "duplicate id refused";
+    EXPECT_NE(UI::addMenuElement(ui, "missing_panel", {{"type", "label"}, {"id", "x"}}), "");
+    EXPECT_EQ(UI::removeMenuElement(ui, "added"), "");
+    EXPECT_TRUE(UI::menuElementInfo(ui, "added").is_null());
+    EXPECT_NE(UI::removeMenuElement(ui, "added"), "") << "removing twice is refused";
+
+    EXPECT_EQ(UI::openMenuSubmenu(ui, "options"), "");
+    EXPECT_TRUE(ui.isScreenVisible("menu:options"));
+    EXPECT_FALSE(ui.isScreenVisible("menu:main"));
+    EXPECT_NE(UI::openMenuSubmenu(ui, "missing_panel"), "");
+    EXPECT_TRUE(UI::closeMenuSubmenu(ui));
+    EXPECT_TRUE(ui.isScreenVisible("menu:main"));
+    EXPECT_FALSE(UI::closeMenuSubmenu(ui)) << "already at the start panel";
+
+    UI::unloadMenuFrom(ui);
+    EXPECT_FALSE(UI::menuLoaded(ui));
+}

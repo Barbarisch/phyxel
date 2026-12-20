@@ -154,7 +154,6 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "physics/VoxelRigidBody.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
-#include "ui/GameMenuRenderer.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <imgui_impl_vulkan.h>
@@ -2876,42 +2875,6 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         LOG_INFO("Application", "Menu layout saved for scene '{}'", activeId);
     };
 
-    // Create the runtime game menu renderer. Foreground mode: in the docked
-    // editor a background-sorted window is hidden behind the dockspace, so the
-    // play-preview must draw on the foreground draw list.
-    m_gameMenuRenderer = std::make_unique<UI::GameMenuRenderer>();
-    m_gameMenuRenderer->setRenderToForeground(true);
-    m_gameMenuRenderer->onTransitionScene = [this](const std::string& sceneId) {
-        auto* sm = runtime->getSceneManager();
-        if (sm) sm->transitionTo(sceneId);
-    };
-    m_gameMenuRenderer->onQuit = [this]() { quit(); };
-    // {{token}} interpolation in menu labels: {{playtime}} + {{story.<var>}}.
-    m_gameMenuRenderer->onResolveVariable =
-        [this](const std::string& token) -> std::optional<std::string> {
-        if (token == "playtime") {
-            const int mins = static_cast<int>(m_playtimeSeconds / 60.0f);
-            const float secs = m_playtimeSeconds - static_cast<float>(mins) * 60.0f;
-            char buf[32];
-            snprintf(buf, sizeof(buf), "%d:%04.1f", mins, secs);
-            return std::string(buf);
-        }
-        if (token.rfind("story.", 0) == 0 && storyEngine) {
-            const auto* var = storyEngine->getWorldState().getVariable(token.substr(6));
-            if (!var) return std::nullopt;
-            return std::visit([](const auto& v) -> std::string {
-                using T = std::decay_t<decltype(v)>;
-                if constexpr (std::is_same_v<T, std::string>) return v;
-                else if constexpr (std::is_same_v<T, bool>)   return v ? "true" : "false";
-                else if constexpr (std::is_same_v<T, float>) {
-                    char b[32]; snprintf(b, sizeof(b), "%.2f", v); return std::string(b);
-                }
-                else return std::to_string(v);
-            }, var->value);
-        }
-        return std::nullopt;
-    };
-
     // Wire SceneManager callbacks so menu scenes show the editor
     {
         auto* sm = runtime->getSceneManager();
@@ -5347,6 +5310,7 @@ void Application::update(float deltaTime) {
     // Camera sync
     {
         PROFILE_SCOPE(*performanceProfiler, "Camera Sync");
+        bool gameLookGateRan = false;   // the fps look gate below ran this frame (else a held lock is released)
         if (m_authoredCameraActive) {
             // set_camera_pose: a fixed authored pose owns the camera; the rig and free-cam input are skipped (the
             // world and characters keep updating).
@@ -5440,16 +5404,21 @@ void Application::update(float deltaTime) {
                     // merely crossing the editor window turned the game camera. In the editor it waits for a REAL click
                     // into the viewport (GLFW state, so inject_input clicks do not engage it) and lets go on Esc or when
                     // the window loses focus. RMB-held free look and the standalone are unchanged.
+                    // Feedback 2026-12-20 (skytest): an engaged look with a FREE cursor kept turning the camera on
+                    // every pointer move anywhere in the window -- after a click to inspect, plain hover moved the
+                    // view. Engaged look now LOCKS and hides the cursor (the usual play-in-editor capture), so look
+                    // is visibly on and the pointer cannot wander; Esc, focus loss or leaving play releases it.
                     {
+                        gameLookGateRan = true;
                         cameraCtl_.setAlwaysOnLookNeedsEngage(true);
                         GLFWwindow* win = windowManager ? windowManager->getHandle() : nullptr;
                         const bool down = win && (glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS ||
                                                   glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS);
-                        if (down && !m_gameLookButtonsDown && m_viewportHovered) m_gameLookEngaged = true;
+                        const bool focused = win && glfwGetWindowAttrib(win, GLFW_FOCUSED);
+                        const bool esc = win && glfwGetKey(win, GLFW_KEY_ESCAPE) == GLFW_PRESS;
+                        setGameLookEngaged(Core::GameplayCameraController::editorLookEngaged(
+                            m_gameLookEngaged, down, m_gameLookButtonsDown, m_viewportHovered, focused, esc));
                         m_gameLookButtonsDown = down;
-                        if (m_gameLookEngaged && win &&
-                            (glfwGetKey(win, GLFW_KEY_ESCAPE) == GLFW_PRESS || !glfwGetWindowAttrib(win, GLFW_FOCUSED)))
-                            m_gameLookEngaged = false;
                         cameraCtl_.setLookEngaged(m_gameLookEngaged);
                     }
                     if (!m_video.active())   // a full-screen video holds the controls
@@ -5457,6 +5426,12 @@ void Application::update(float deltaTime) {
                                           *camera, /*advanceCharacter=*/false);
                 }
             }
+        }
+
+        // Left play (free cam, authored pose, combat camera...): never leave the cursor locked behind.
+        if (!gameLookGateRan && m_gameLookEngaged) {
+            setGameLookEngaged(false);
+            cameraCtl_.setLookEngaged(false);
         }
 
         // CameraManager handles transitions, cinematic paths, and entity-follow
@@ -19123,49 +19098,29 @@ void Application::processAPICommands() {
             } else if (cmd.action == "get_menu_element" || cmd.action == "set_menu_element" ||
                        cmd.action == "add_menu_element"  || cmd.action == "remove_menu_element" ||
                        cmd.action == "open_menu_submenu" || cmd.action == "close_menu_submenu") {
-                if (!m_gameMenuRenderer || !m_gameMenuRenderer->hasLayout()) {
+                // the live menu on the UISystem (the retired ImGui GameMenuRenderer never held a layout, so these
+                // tools failed while a menu was on screen)
+                auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+                const std::string id = cmd.params.value("id", "");
+                const std::string panelId = cmd.params.value("panel_id", "");
+                std::string err;
+                if (!ui || !UI::menuLoaded(*ui)) {
                     response = {{"error", "No menu scene active or layout not loaded"}};
                 } else if (cmd.action == "get_menu_element") {
-                    std::string id = cmd.params.value("id", "");
-                    nlohmann::json def = m_gameMenuRenderer->getElementDef(id);
-                    response = def.is_null() ? nlohmann::json{{"error", "Element not found: " + id}}
-                                             : nlohmann::json{{"success", true}, {"element", def}};
-                } else if (cmd.action == "set_menu_element") {
-                    std::string id = cmd.params.value("id", "");
-                    if (id.empty()) {
-                        response = {{"error", "id required"}};
-                    } else {
-                        if (cmd.params.contains("visible"))
-                            m_gameMenuRenderer->setElementVisible(id, cmd.params["visible"].get<bool>());
-                        if (cmd.params.contains("text"))
-                            m_gameMenuRenderer->setElementText(id, cmd.params["text"].get<std::string>());
-                        if (cmd.params.contains("color") && cmd.params["color"].is_array()
-                                && cmd.params["color"].size() >= 4) {
-                            auto& c = cmd.params["color"];
-                            m_gameMenuRenderer->setElementColor(id, c[0], c[1], c[2], c[3]);
-                        }
-                        response = {{"success", true}, {"id", id}};
-                    }
-                } else if (cmd.action == "add_menu_element") {
-                    std::string panelId = cmd.params.value("panel_id", "");
-                    nlohmann::json elemDef = cmd.params.value("element", nlohmann::json{});
-                    if (elemDef.is_null() || elemDef.empty()) {
-                        response = {{"error", "element definition required"}};
-                    } else {
-                        m_gameMenuRenderer->addElement(elemDef, panelId);
-                        response = {{"success", true}, {"panel_id", panelId}};
-                    }
-                } else if (cmd.action == "remove_menu_element") {
-                    std::string id = cmd.params.value("id", "");
-                    m_gameMenuRenderer->removeElement(id);
-                    response = {{"success", true}, {"id", id}};
-                } else if (cmd.action == "open_menu_submenu") {
-                    std::string panelId = cmd.params.value("panel_id", "");
-                    m_gameMenuRenderer->openSubmenu(panelId);
-                    response = {{"success", true}, {"panel_id", panelId}};
-                } else if (cmd.action == "close_menu_submenu") {
-                    m_gameMenuRenderer->closeSubmenu();
-                    response = {{"success", true}};
+                    const nlohmann::json info = UI::menuElementInfo(*ui, id);
+                    response = info.is_null() ? nlohmann::json{{"error", "Element not found: " + id}}
+                                              : nlohmann::json{{"success", true}, {"element", info}};
+                } else {
+                    if (cmd.action == "set_menu_element") err = id.empty() ? "id required" : UI::setMenuElement(*ui, id, cmd.params);
+                    else if (cmd.action == "add_menu_element")
+                        err = UI::addMenuElement(*ui, panelId, cmd.params.value("element", nlohmann::json::object()));
+                    else if (cmd.action == "remove_menu_element") err = UI::removeMenuElement(*ui, id);
+                    else if (cmd.action == "open_menu_submenu") err = UI::openMenuSubmenu(*ui, panelId);
+                    else if (cmd.action == "close_menu_submenu" && !UI::closeMenuSubmenu(*ui))
+                        err = "the start panel is already shown";
+                    response = err.empty() ? nlohmann::json{{"success", true}} : nlohmann::json{{"error", err}};
+                    if (!id.empty()) response["id"] = id;
+                    if (!panelId.empty()) response["panel_id"] = panelId;
                 }
 
             // Handle material commands via helper (avoids nesting depth limit)
@@ -19218,10 +19173,29 @@ void Application::processAPICommands() {
                 // Optional: "id", "animFile"
                 std::string type = cmd.params.value("type", "physics");
                 float x = 0, y = 20, z = 0;
+                // "position": {x,y,z} or [x,y,z], or top-level x/y/z (what the MCP tool's own schema shows). A body
+                // with none of them used to spawn silently at (0,20,0) and report success.
+                const auto num = [](const nlohmann::json& v) { return v.is_number(); };
                 if (cmd.params.contains("position")) {
-                    x = cmd.params["position"].value("x", 0.0f);
-                    y = cmd.params["position"].value("y", 20.0f);
-                    z = cmd.params["position"].value("z", 0.0f);
+                    const auto& p = cmd.params["position"];
+                    if (p.is_object() && p.contains("x") && p.contains("y") && p.contains("z") &&
+                        num(p["x"]) && num(p["y"]) && num(p["z"])) {
+                        x = p["x"].get<float>(); y = p["y"].get<float>(); z = p["z"].get<float>();
+                    } else if (p.is_array() && p.size() == 3 && num(p[0]) && num(p[1]) && num(p[2])) {
+                        x = p[0].get<float>(); y = p[1].get<float>(); z = p[2].get<float>();
+                    } else {
+                        response = {{"error", "position must be {\"x\":..,\"y\":..,\"z\":..} or [x, y, z] (numbers)"}};
+                        if (cmd.onComplete) cmd.onComplete(response);
+                        continue;
+                    }
+                } else if (cmd.params.contains("x") && cmd.params.contains("y") && cmd.params.contains("z") &&
+                           num(cmd.params["x"]) && num(cmd.params["y"]) && num(cmd.params["z"])) {
+                    x = cmd.params["x"].get<float>(); y = cmd.params["y"].get<float>(); z = cmd.params["z"].get<float>();
+                } else {
+                    response = {{"error", "spawn_entity needs a position: \"position\": {\"x\":..,\"y\":..,\"z\":..} "
+                                          "or top-level x, y, z"}};
+                    if (cmd.onComplete) cmd.onComplete(response);
+                    continue;
                 }
 
                 // Placement sanity: never bury a spawn inside solid voxels. If the
@@ -25278,6 +25252,16 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
     LOG_INFO("TriggerSystem", "Showing the '{}' screen (trigger '{}')", name, trigger);
     if (gameEventLog) gameEventLog->emit("game_screen_shown", {{"screen", name}, {"trigger", trigger}});
     if (triggerSystem) triggerSystem->onEvent("game_screen_shown", {{"screen", name}, {"trigger", trigger}});
+}
+
+void Application::setGameLookEngaged(bool engaged) {
+    if (engaged == m_gameLookEngaged) return;
+    m_gameLookEngaged = engaged;
+    // A locked cursor is the visible sign that look is captured; NORMAL gives the editor its pointer back.
+    if (GLFWwindow* win = windowManager ? windowManager->getHandle() : nullptr)
+        glfwSetInputMode(win, GLFW_CURSOR, engaged ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    LOG_INFO("Application", "game look {} (cursor {})", engaged ? "engaged" : "released",
+             engaged ? "locked" : "free");
 }
 
 } // namespace Phyxel

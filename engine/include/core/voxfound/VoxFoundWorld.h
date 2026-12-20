@@ -45,7 +45,6 @@
 #include "scripting/ScriptingSystem.h"
 #include "ai/AIEnhancer.h"
 #include "ai/AIConversationService.h"
-#include "ui/GameMenuRenderer.h"
 #include "core/EntityRegistry.h"
 #include "core/APICommandQueue.h"
 #include "core/CommandRegistry.h"

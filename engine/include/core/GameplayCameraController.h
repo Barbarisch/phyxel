@@ -95,6 +95,15 @@ public:
     void setAlwaysOnLookNeedsEngage(bool v) { alwaysOnNeedsEngage_ = v; }
     bool alwaysOnLookNeedsEngage() const { return alwaysOnNeedsEngage_; }
     void setLookEngaged(bool v) { lookEngaged_ = v; }
+    /// The editor host's engage rule for always-on look: a NEW press of a real mouse button while the pointer is over
+    /// the viewport engages; Esc or the window losing focus releases; otherwise it holds. (The host locks the cursor
+    /// while engaged, so an engaged look never follows a free pointer around the window.)
+    static bool editorLookEngaged(bool wasEngaged, bool buttonDown, bool buttonWasDown, bool viewportHovered,
+                                  bool windowFocused, bool escapePressed) {
+        if (!windowFocused || escapePressed) return false;
+        if (wasEngaged) return true;
+        return buttonDown && !buttonWasDown && viewportHovered;
+    }
     bool lookEngaged() const { return lookEngaged_; }
     bool lookSuppressed() const { return lookSuppressed_; }
     /// A target/action queue owns attack input while ordinary locomotion and

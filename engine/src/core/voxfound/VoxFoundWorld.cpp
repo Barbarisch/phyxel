@@ -133,7 +133,6 @@
 #include "physics/VoxelRigidBody.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
-#include "ui/GameMenuRenderer.h"
 #include <imgui_internal.h>
 #include <imgui_impl_vulkan.h>
 #include <iostream>

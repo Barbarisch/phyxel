@@ -381,11 +381,8 @@ def create_project(
     extra_members.append("    bool narrativeKeyHeld_ = false;        // edge guard for Enter / Space on the card")
     extra_members.append("    bool narrativePageHeld_ = false;       // edge guard for PageUp / PageDown on the card")
 
-    # Menu-scene support: a JSON-driven menu renderer for sceneType:"menu" scenes.
-    # When the loaded game uses menu scenes, the SceneManager drives the flow and
-    # this renders the active menu — so the built-in ScreenState shell does NOT
-    # double up on top of it (see docs/GameCreationGuide.md, "Menus").
-    extra_includes.append('#include "ui/GameMenuRenderer.h"')
+    # Menu scenes (sceneType:"menu") are built on the UISystem by loadMenuInto; the SceneManager drives the flow, so
+    # the built-in ScreenState shell does NOT double up on top of it (see docs/GameCreationGuide.md, "Menus").
     # Data-driven UISystem HUD + menus (custom-Vulkan, no ImGui) — see docs/HudSystem.md.
     extra_includes.append('#include "ui/MenuDefinition.h"')
     extra_includes.append('#include "core/NpcHeldItems.h"')
@@ -402,7 +399,7 @@ def create_project(
     extra_includes.append('#include <type_traits>')
     extra_includes.append('#include "utils/VoxelRayMarch.h"')
     extra_includes.append('#include "utils/CapsuleOcclusion.h"')   # ring dots hidden behind bodies (G-138)   # combat_ai "weapon" -> damage dice
-    extra_members.append("    std::unique_ptr<Phyxel::UI::GameMenuRenderer> gameMenuRenderer_;")
+    extra_members.append("    std::function<std::optional<std::string>(const std::string&)> menuTokenResolver_;  // {{playtime}} / {{story.<var>}} in menu labels")
     extra_members.append("    bool menuSceneActive_ = false;  // a sceneType:\"menu\" scene is currently shown")
     extra_members.append("    std::string activeDataScreen_;  // which data-driven overlay is loaded: pause/intro/victory/credits (replaces ImGui ScreenState screens)")
     extra_members.append("    bool escPrev_ = false;  // ESC edge-trigger (held isKeyPressed would toggle pause every frame)")
@@ -666,7 +663,7 @@ def create_project(
             print(f"    - worlds/{db_file}")
 
         # Menu-scene pattern guidance — the generated standalone renders menu scenes
-        # via GameMenuRenderer instead of the built-in ScreenState shell, but the
+        # on the UISystem (loadMenuInto) instead of the built-in ScreenState shell, but the
         # author still needs to pick ONE pattern (see docs/GameCreationGuide.md).
         menu_scenes = [s for s in scenes if s.get("sceneType") == "menu"]
         start_scene = game_definition.get("startScene", "")
@@ -1187,7 +1184,6 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
         #include "ui/WindowManager.h"
         #include "ui/ImGuiRenderer.h"
         #include "ui/GameScreen.h"
-        #include "ui/GameMenuRenderer.h"
         #include "core/ChunkStreamingManager.h"
         #include "core/WorldStorage.h"
         #include "core/InteractionManager.h"
@@ -1624,26 +1620,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
 {hud_setup}
 
-            // JSON-driven menu renderer for sceneType:"menu" scenes. MUST be
-            // constructed BEFORE loadGameDefinition(): loading a multi-scene game
-            // whose startScene is a menu fires cb.onMenuSceneLoaded during the load,
-            // and that callback needs the renderer or the start menu silently
-            // fails (the built-in shell renders instead — the double-shell bug).
-            // Foreground mode so it draws over everything, matching the editor.
-            gameMenuRenderer_ = std::make_unique<Phyxel::UI::GameMenuRenderer>();
-            gameMenuRenderer_->setRenderToForeground(true);
-            gameMenuRenderer_->onTransitionScene = [this](const std::string& sceneId) {{
-                auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
-                if (sm && sm->hasManifest()) sm->transitionTo(sceneId);
-            }};
-            gameMenuRenderer_->onQuit = [this]() {{
-                auto* w = engine_ ? engine_->getWindowManager() : nullptr;
-                if (w) glfwSetWindowShouldClose(w->getHandle(), GLFW_TRUE);
-            }};
-            // {{{{token}}}} interpolation in menu labels: {{{{playtime}}}} shows the
-            // gameplay clock (speedrun time on credits), {{{{story.<var>}}}} reads a
-            // StoryEngine world variable set by triggers/dialogue.
-            gameMenuRenderer_->onResolveVariable =
+            // {{{{token}}}} interpolation in menu labels: {{{{playtime}}}} shows the gameplay clock
+            // (speedrun time on credits), {{{{story.<var>}}}} reads a StoryEngine world variable set by
+            // triggers/dialogue. Set BEFORE loadGameDefinition(): a multi-scene game whose startScene is a
+            // menu fires cb.onMenuSceneLoaded during the load, and its loadMenuInto takes this resolver.
+            menuTokenResolver_ =
                 [this](const std::string& token) -> std::optional<std::string> {{
                 if (token == "playtime") {{
                     const int mins = static_cast<int>(elapsed_ / 60.0f);
@@ -3289,7 +3270,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         auto manifest = Phyxel::Core::GameDefinitionLoader::parseManifest(gameDef);
                         sm->setSubsystems(&subsystems);
 
-                        // Menu scenes are rendered by gameMenuRenderer_ and drive the
+                        // Menu scenes are built on the UISystem (loadMenuInto) and drive the
                         // flow themselves; the built-in shell must not double up. These
                         // callbacks track which kind of scene is active.
                         Phyxel::Core::SceneCallbacks cb = {{}};
@@ -3369,12 +3350,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     auto* w = engine_ ? engine_->getWindowManager() : nullptr;
                                     if (w) glfwSetWindowShouldClose(w->getHandle(), GLFW_TRUE);
                                 }};
-                                // Reuse the same {{{{token}}}} resolver the persistent menu
-                                // renderer uses. Without it, menu scenes leave every
+                                // The {{{{token}}}} resolver: without it, menu scenes leave every
                                 // {{{{playtime}}}}/{{{{story.<var>}}}} literal on screen.
                                 // (game-dev feedback round 5 — UIShowcase.)
-                                if (gameMenuRenderer_)
-                                    acts.onResolveVariable = gameMenuRenderer_->onResolveVariable;
+                                if (menuTokenResolver_) acts.onResolveVariable = menuTokenResolver_;
                                 Phyxel::UI::loadMenuInto(*ui, scene.menuLayout, acts);
                                 menuSceneActive_ = true;
                                 if (engine_) updateCursorMode(*engine_);

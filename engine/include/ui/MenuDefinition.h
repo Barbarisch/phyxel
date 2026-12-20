@@ -180,6 +180,22 @@ void setupAIDialogue(UISystem& ui, HudDataContext& hud, DialogueSystem* dialogue
 /// Remove all "menu:*" screens previously added by loadMenuInto.
 void unloadMenuFrom(UISystem& ui);
 
+/// The live menu's elements (the "menu:*" screens loadMenuInto built), for the get/set/add/remove_menu_element and
+/// open/close_menu_submenu tools. They used to act on the retired ImGui GameMenuRenderer, which never held a layout,
+/// so every call failed while a menu was on screen. Each returns "" on success or the reason it did nothing.
+bool menuLoaded(UISystem& ui);
+/// {id, type, panel, visible, text?, color?} of the element, or null when no menu element has that id.
+nlohmann::json menuElementInfo(UISystem& ui, const std::string& id);
+/// params: visible (bool), text (string), color [r,g,b,a] (label/button text, image tint).
+std::string setMenuElement(UISystem& ui, const std::string& id, const nlohmann::json& params);
+/// Builds `element` (the menu layout's element schema) into panel `panelId` ("" = the visible menu panel), with the
+/// actions the menu was loaded with.
+std::string addMenuElement(UISystem& ui, const std::string& panelId, const nlohmann::json& element);
+std::string removeMenuElement(UISystem& ui, const std::string& id);
+/// Shows panel `panelId` alone; closeMenuSubmenu goes back to the start panel (false when it is already up).
+std::string openMenuSubmenu(UISystem& ui, const std::string& panelId);
+bool closeMenuSubmenu(UISystem& ui);
+
 /// Load HUD panels into the UISystem as shown screens. Uses `gameHud` if non-null
 /// (a game.json "hud" object or array of panels), else the engine default HUD
 /// (resources/ui/default_hud.json). Shared by the editor and standalone hosts —

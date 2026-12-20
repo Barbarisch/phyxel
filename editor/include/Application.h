@@ -51,7 +51,6 @@
 #include "BestiaryHall.h"
 #include "BestiaryPanel.h"
 #include "MenuEditorPanel.h"
-#include "ui/GameMenuRenderer.h"
 #include "core/EntityRegistry.h"
 #include "core/APICommandQueue.h"
 #include "core/CommandRegistry.h"
@@ -690,6 +689,7 @@ private:
     void queueWorldOverlayLabels();      // bubbles + interact prompt as UISystem world labels
     bool m_gameLookEngaged = false;      // fps look captures only after a real click into the viewport (feedback 2026-12-20)
     bool m_gameLookButtonsDown = false;  // real mouse buttons last frame (edge detect)
+    void setGameLookEngaged(bool engaged);  // also locks / frees the OS cursor
     bool m_mmoInteractBinding = false;   // Interact moved E -> F for the WoW scheme (its Q/E strafe)
 public:
     /// "[E] " / "[F] ": the key Interact is bound to, for prompts.
@@ -1152,7 +1152,6 @@ private:
     std::unique_ptr<Editor::MenuEditorPanel> m_menuEditorPanel; // Menu scene canvas editor
     bool m_showMenuEditor = false;         // Visible when active scene is type "menu"
 
-    std::unique_ptr<UI::GameMenuRenderer> m_gameMenuRenderer; // Runtime game menu renderer
     bool m_showGameMenuPreview = false;    // Show full-screen menu preview in editor
 
 #ifdef _WIN32

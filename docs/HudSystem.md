@@ -47,7 +47,7 @@ HUD kickoff doc only saw one of them. Verified in code:
 | Path | Backend | Authoring | Renders | Ships | Visible in editor viewport |
 |------|---------|-----------|---------|-------|----------------------------|
 | `ImGuiRenderer` (`engine/src/ui/ImGuiRenderer.cpp`) | ImGui windows | code | editor pass | ❌ | yes (editor only) — hosts the **misplaced `renderCombatHUD`** |
-| `GameMenuRenderer` (`engine/src/ui/GameMenuRenderer.cpp`, owned by `EngineRuntime`) | ImGui `ImDrawList` | **JSON** (`SceneDefinition.menuLayout`) | foreground draw list | ✅ | yes (`renderToForeground_` hack draws over the dockspace) |
+| ~~`GameMenuRenderer`~~ | DELETED 2026-12-20 — menu scenes are built on the UISystem by `UI::loadMenuInto` in the editor and packaged games; the menu element tools act on those screens (`UI::menuElementInfo` / `setMenuElement` / `addMenuElement` / `removeMenuElement` / `openMenuSubmenu` / `closeMenuSubmenu`) | | | | |
 | **`UISystem` + `MenuDefinition`** (`engine/src/ui/UISystem.cpp`, owned by `RenderCoordinator`) | **custom Vulkan** retained widget tree | **JSON** (`MenuDefinition`) | **post-process / swapchain pass** | ✅ | **no** (post-process only shows in packaged builds) |
 
 `UISystem` already provides the HUD bones:
@@ -470,9 +470,11 @@ packaged/standalone build** (can't run a standalone in this environment).
 - [ ] **`examples/minimal_game`** is **disabled in CMake** (re-enabling forces a full reconfigure —
   the ~38–48 min build hang; do it deliberately as a backgrounded targeted build if needed). Wire it
   as the compilable reference OR delete it; it still uses the ImGui `renderGameHUD`/ScreenState UI.
-- [ ] **Standalone `GameMenuRenderer` in `EngineRuntime`**: `EngineRuntime` still owns/uses the ImGui
-  `GameMenuRenderer` (its `getGameMenuRenderer()` + onMenuSceneLoaded wiring). Route via
-  `UI::loadMenuInto` and remove it from the shipping path.
+- [x] **Standalone `GameMenuRenderer` in `EngineRuntime`**: DELETED 2026-12-20 (the class, `EngineRuntime`'s copy, the
+  editor's copy and the scaffold's copy). Menu scenes go through `UI::loadMenuInto`; the scaffold keeps only the
+  `{{token}}` resolver (`menuTokenResolver_`). The get/set/add/remove_menu_element + open/close_menu_submenu tools
+  had been acting on the never-loaded ImGui renderer (every call failed while a menu was up); they now act on the
+  UISystem menu (`MenuElementTools` unit test; live on the editor).
 - [x] **Bundle assets into packaged games** (`tools/package_game.py`): `default_hud.json` added to
   REQUIRED_RESOURCES; the TTF font is already copied by the fonts step. So packaged games ship the
   HUD definition + font. (Copy mechanism verified by reading; not run end-to-end — full packaging
