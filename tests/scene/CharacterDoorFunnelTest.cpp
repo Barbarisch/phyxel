@@ -431,6 +431,42 @@ TEST(CharacterStageHold, ACharacterAuthoredJustInsideItsFloorStandsOnIt) {
     physics->getVoxelWorld()->unregisterGrid(g.get());
 }
 
+// Feedback 2026-12-20 (EndarSpire2, second report): an actor authored 0.17 m into a deck (two 1/8 m voxels thick) was
+// released by the hold and fell forever (y -92,322); authored 0.25 m higher it stood. The hold's probe starts 0.1 m
+// above the feet, so a top higher than that was never found. A held character within 0.35 m under a floor's top is
+// stood on that top when the floor is there.
+TEST(CharacterStageHold, ACharacterAuthoredDeeperInsideItsDeckIsStoodOnItsTop) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    g->setExternalQuery([](const glm::vec3& lo, const glm::vec3& hi, std::vector<Phyxel::Physics::OccupiedBox>& out) {
+        const float e = 1.0f / 8.0f;
+        for (int iy = 126; iy <= 127; ++iy) {   // y 15.75..16
+            const float y0 = iy * e;
+            if (hi.y < y0 || lo.y > y0 + e) continue;
+            for (int ix = std::max(0, int(std::floor(lo.x / e))); ix <= std::min(255, int(std::floor(hi.x / e))); ++ix)
+                for (int iz = std::max(0, int(std::floor(lo.z / e))); iz <= std::min(255, int(std::floor(hi.z / e))); ++iz)
+                    out.push_back({glm::vec3((ix + 0.5f) * e, y0 + 0.5f * e, (iz + 0.5f) * e), glm::vec3(e * 0.5f)});
+        }
+    });
+    physics->getVoxelWorld()->registerGrid(g.get());
+    for (float depth : {0.1675f, 0.3f}) {
+        const glm::vec3 authored(5.98f, 16.0f - depth, 6.6f);
+        auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), authored);
+        ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+        ch->setChunkManager(&cm);
+        ch->setPosition(authored);
+        ch->holdUntilGround(5.0f);
+        for (int i = 0; i < 180; ++i) ch->update(1.0f / 60.0f);
+        EXPECT_FALSE(ch->isHoldingForGround()) << "depth " << depth;
+        EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "authored " << depth << " m inside the deck";
+    }
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}
+
 // Feedback 2026-12-19 (EndarSpire2): an imported rig (its own bone names - the humanoid body plan resolves no legs)
 // rendered crumpled into the floor, or not at all, while the same rig with foot IK switched off was fine. The foot
 // IK update returned early for a rig without resolvable legs BEFORE snapping the visual body to the capsule, so the

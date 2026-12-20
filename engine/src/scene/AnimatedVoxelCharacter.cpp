@@ -150,6 +150,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
             // frame time let one 6 s frame release 34 restaged NPCs before their deck could be stood on - they fell
             // forever (feedback 2026-12-20). The hold now lasts at least timeout / 0.1 frames.
             m_groundHoldLeft -= std::clamp(dt, 0.0f, 0.1f);
+            // A character authored up to 0.35 m inside its floor stands on the floor's top: the ground probe starts
+            // 0.1 m above the feet, so a deck top higher than that was never seen and the hold ran out into an endless
+            // fall (feedback 2026-12-20: authored 0.17 m into a 1/8 m deck).
+            float liftTop = 0.0f;
+            if (floorTopNear(worldPosition, 0.35f, 0.0f, &liftTop) && liftTop > worldPosition.y) {
+                worldPosition.y = liftTop;
+                m_kinVelocity.y = 0.0f;
+            }
             if (groundUnderFeet() || m_groundHoldLeft <= 0.0f) {
                 if (m_groundHoldLeft <= 0.0f)
                     LOG_WARN_FMT("AnimatedVoxelCharacter", "No ground under (" << worldPosition.x << ", "
