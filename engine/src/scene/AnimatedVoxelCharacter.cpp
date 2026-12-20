@@ -145,7 +145,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     void AnimatedVoxelCharacter::resolveKinematicMovementImpl(float dt) {
         if (m_groundHoldLeft > 0.0f) {   // holdUntilGround: frozen until the floor under the feet exists
-            m_groundHoldLeft -= std::max(dt, 0.0f);
+            // A frame counts for at most 0.1 s: the cold boot's first frames are seconds long (placing the level
+            // stalls the main thread) and the floor's collision is published only after them. Spending the hold on
+            // frame time let one 6 s frame release 34 restaged NPCs before their deck could be stood on - they fell
+            // forever (feedback 2026-12-20). The hold now lasts at least timeout / 0.1 frames.
+            m_groundHoldLeft -= std::clamp(dt, 0.0f, 0.1f);
             if (groundUnderFeet() || m_groundHoldLeft <= 0.0f) {
                 if (m_groundHoldLeft <= 0.0f)
                     LOG_WARN_FMT("AnimatedVoxelCharacter", "No ground under (" << worldPosition.x << ", "

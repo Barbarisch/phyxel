@@ -390,6 +390,47 @@ TEST(CharacterStageHold, ReleasesWhenTheFloorIsASpawnGateStepBelow) {
     physics->getVoxelWorld()->unregisterGrid(g.get());
 }
 
+// Feedback 2026-12-20 (EndarSpire2): an NPC authored 4 cm below a deck's top (y 31.9575, deck top 32) cold-loaded,
+// was restaged there once the world was in, and fell forever (y -24,281; grounding probe_ok [false, false]). The log:
+// "No ground under (75.9826, 32.2075, 66.5973) after the stage hold" < 1 s after the restage - the hold timed out on
+// one long frame before the deck's collision existed. A stalled frame must not spend the hold.
+TEST(CharacterStageHold, ACharacterAuthoredJustInsideItsFloorStandsOnIt) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    // A deck one 1/8 m voxel thick (y 15.875..16), answered the way the live world answers it (external query of
+    // 1/8 m boxes), with nothing under it - the shape of a ship's deck over open space.
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    g->setExternalQuery([](const glm::vec3& lo, const glm::vec3& hi, std::vector<Phyxel::Physics::OccupiedBox>& out) {
+        const float e = 1.0f / 8.0f;
+        if (hi.y < 15.875f || lo.y > 16.0f) return;
+        for (int ix = std::max(0, int(std::floor(lo.x / e))); ix <= std::min(255, int(std::floor(hi.x / e))); ++ix)
+            for (int iz = std::max(0, int(std::floor(lo.z / e))); iz <= std::min(255, int(std::floor(hi.z / e))); ++iz)
+                out.push_back({glm::vec3((ix + 0.5f) * e, 15.9375f, (iz + 0.5f) * e), glm::vec3(e * 0.5f)});
+    });
+    const glm::vec3 authored(5.98f, 16.0f - 0.0425f, 6.6f);
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), authored);
+    ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+    ch->setChunkManager(&cm);
+    ch->setPosition(authored);   // the restage: exactly where it was authored
+    ch->holdUntilGround(5.0f);
+    // The cold boot: placing the level stalls the main thread, so the first frame after the restage is seconds long,
+    // and the deck's collision is published only after it. In the live log all 34 restaged NPCs timed out < 1 s after
+    // the restage; the hold spent its 5 s on that one frame.
+    ch->update(6.0f);
+    EXPECT_TRUE(ch->isHoldingForGround()) << "one stalled frame used up the whole hold";
+    EXPECT_NEAR(ch->getPosition().y, authored.y, 1e-3f);
+    physics->getVoxelWorld()->registerGrid(g.get());   // the deck's collision is published
+    for (int i = 0; i < 180; ++i) ch->update(1.0f / 60.0f);   // 3 s
+    EXPECT_FALSE(ch->isHoldingForGround());
+    EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "fell through the floor it was authored 4 cm inside";
+    EXPECT_NEAR(ch->getPosition().x, authored.x, 1e-3f);
+    EXPECT_NEAR(ch->getPosition().z, authored.z, 1e-3f);
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}
+
 // Feedback 2026-12-19 (EndarSpire2): an imported rig (its own bone names - the humanoid body plan resolves no legs)
 // rendered crumpled into the floor, or not at all, while the same rig with foot IK switched off was fine. The foot
 // IK update returned early for a rig without resolvable legs BEFORE snapping the visual body to the capsule, so the
