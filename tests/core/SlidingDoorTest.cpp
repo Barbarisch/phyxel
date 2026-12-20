@@ -9,6 +9,11 @@
 #include "core/KinematicVoxelManager.h"
 #include "core/ObjectTemplateManager.h"
 #include "core/PlacedObjectManager.h"
+#include "core/GameShell.h"
+#include "core/ChunkManager.h"
+#include "graphics/Camera.h"
+#include "graphics/CameraRig.h"
+#include "CubeWorldReads.h"
 
 using namespace Phyxel;
 using namespace Phyxel::Core;
@@ -347,4 +352,32 @@ TEST(SlidingDoorTest, OpenAndCloseEmitLifecycleEventsWithBothIds) {
     rig.doors.setLocked(rig.id, true, nullptr, false);
     rig.doors.open(rig.id);
     EXPECT_EQ(events.size(), 7u) << names();
+}
+
+// Feedback 2026-12-20 (EndarSpire2): a closed door is a kinematic object, not world voxels, so the third-person boom
+// passed through it and the door filled the view. GameShell::wireCameraCollision now counts door leaves as solid.
+TEST(SlidingDoorTest, AClosedDoorStopsTheThirdPersonCameraBoom) {
+    SlideRig rig;                                      // leaves x [9, 11), y [0, 2), z [10, 10.125)
+    ChunkManager chunks;
+    Testing::CubeWorldReads world;                     // no voxels at all: only the door is in the way
+    world.addChunk(glm::ivec3(0, 0, 0));
+    world.install(chunks);
+    const glm::vec3 target{10.0f, 0.0f, 12.0f};
+
+    auto boomEnd = [&](const DoorManager* doors) {
+        Graphics::MmoRig cam;
+        cam.distance = 8.0f;
+        cam.eyeHeight = 1.0f;
+        GameShell::wireCameraCollision(cam, &chunks, doors);
+        Graphics::Camera c;
+        cam.update(c, target, 90.0f, 0.0f, 1.0f / 60.0f);   // looking +z: the boom runs back through the door
+        return c.getPosition();
+    };
+    EXPECT_NEAR(boomEnd(nullptr).z, 12.0f - 8.0f, 1e-3f) << "without doors the boom passes through (the old bug)";
+    const glm::vec3 p = boomEnd(&rig.doors);
+    EXPECT_GT(p.z, 10.125f) << "the camera stays on the player's side of the closed door";
+
+    rig.doors.open(rig.id);
+    rig.run(1.5f);                                     // the leaves slide 1 m apart: the doorway x [9, 11) is clear
+    EXPECT_NEAR(boomEnd(&rig.doors).z, 12.0f - 8.0f, 1e-3f) << "an open door lets the boom through";
 }

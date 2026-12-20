@@ -5397,7 +5397,7 @@ void Application::update(float deltaTime) {
                         const std::string authoredMode = m_gameCameraDefinition.value("mode", "");
                         if (!authoredMode.empty() && Core::GameShell::cameraRigMatchesMode(*rig, authoredMode))
                             Core::GameShell::applyCameraRigDefinition(*rig, m_gameCameraDefinition);
-                        Core::GameShell::wireCameraCollision(*rig, chunkManager);
+                        Core::GameShell::wireCameraCollision(*rig, chunkManager, doorManager.get());
                         m_configuredGameRig = rig;
                     }
                     // Feedback 2026-12-20: always-on look (fps) captured the mouse on the first frame, so the pointer
@@ -7731,6 +7731,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     // re-homed off the editor ImGui renderCombatHUD â€” see docs/HudSystem.md Â§10).
     // `combat.inCombat` / `combat.playerTurnActive` gate visibility via visibleWhen.
     hud.setFloat("combat.inCombat",         [this]{ return m_combatDirector.inCombat() ? 1.0f : 0.0f; });
+    hud.setFloat("combat.turnOrderActive",  [this]{ return m_combatDirector.turnOrderActive() ? 1.0f : 0.0f; });
     hud.setFloat("combat.playerTurnActive", [this]{ return m_playerTurn.isPlayerTurnActive() ? 1.0f : 0.0f; });
     hud.setText ("combat.roundText", [this]{
         char buf[32];

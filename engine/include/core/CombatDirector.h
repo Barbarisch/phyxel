@@ -78,6 +78,13 @@ public:
 
     bool inCombat() const { return m_inCombat; }
 
+    /// The turn-based combat HUD (round banner, initiative list, turn label) has something to show: a turn-based
+    /// encounter with at least one combatant in its order. False in RealTime mode even while in combat (feedback
+    /// 2026-12-20: "COMBAT - Round 0" and an empty Initiative panel covered a real-time game).
+    bool turnOrderActive() const {
+        return m_inCombat && isTurnBased() && m_tracker.isCombatActive() && !m_tracker.turnOrder().empty();
+    }
+
     // -----------------------------------------------------------------------
     // Turn flow (TurnBased only — inert in RealTime)
     // -----------------------------------------------------------------------

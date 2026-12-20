@@ -89,3 +89,20 @@ TEST(InventoryHudTest, TheDefaultHudHasTheInventoryPanelBoundToTheseProviders) {
                             "inventory.title", "inventory.buttons"})
         EXPECT_NE(dump.find(key), std::string::npos) << key;
 }
+
+// Feedback 2026-12-20: the turn-based combat panels showed in a real-time game. They are gated on the turn order, not
+// on "in combat"; the two hosts register combat.turnOrderActive (editor Application, standalone create_project.py).
+TEST(InventoryHudTest, TheTurnBasedCombatPanelsShowOnlyWithATurnOrder) {
+    std::ifstream f("resources/ui/default_hud.json");
+    ASSERT_TRUE(f.is_open());
+    const auto hud = nlohmann::json::parse(f);
+    int found = 0;
+    for (const auto& p : hud) {
+        const std::string id = p.value("id", "");
+        if (id == "hud_combat_banner" || id == "hud_combat_order" || id == "hud_combat_turn") {
+            EXPECT_EQ(p.value("visibleWhen", ""), "combat.turnOrderActive") << id;
+            ++found;
+        }
+    }
+    EXPECT_EQ(found, 3);
+}

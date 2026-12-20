@@ -141,6 +141,9 @@ public:
     }
     /// World occupancy for camera collision (is this cell solid?). Null = no collision.
     std::function<bool(const glm::ivec3&)> solidAt;
+    /// Called once at the start of each update before any probe (the host refreshes per-frame obstacle data that
+    /// solidAt reads, e.g. door leaves). Optional.
+    std::function<void()> beforeProbe;
     /// World units per solidAt cell: 1 = metre cubes, 0.125 = the 1/8 m voxels (GameShell::wireCameraCollision), so a
     /// thin interior wall stops the boom at its face rather than at the edge of its 1 m block.
     float solidCellSize = 1.0f;
@@ -198,6 +201,7 @@ public:
             cam.setPosition(center);
             return;
         }
+        if (beforeProbe && solidAt && collisionEnabled) beforeProbe();
         const glm::vec3 back = -cam.getFront();
         const glm::vec3 right = cam.getRight();
 

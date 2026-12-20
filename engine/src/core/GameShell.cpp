@@ -1,4 +1,5 @@
 #include "core/GameShell.h"
+#include "core/DoorManager.h"
 #include "core/voxfound/VoxFoundWorld.h"
 #include "ui/DialogueSystem.h"
 #include "ui/UISystem.h"
@@ -117,18 +118,30 @@ bool GameShell::cameraRigMatchesMode(const Graphics::CameraRig& rig, const std::
     return rigMatchesMode(rig, mode);
 }
 
-void GameShell::wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks) {
+void GameShell::wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks, const DoorManager* doors) {
     auto* mmo = dynamic_cast<Graphics::MmoRig*>(&rig);
     if (!mmo) return;
     if (!chunks) {
         mmo->solidAt = nullptr;
+        mmo->beforeProbe = nullptr;
         return;
     }
     // The 1/8 m voxels that collide (TreeSystemPlan 3.10: plant matter is not a wall). The reads are looked up per
-    // query, so a world switch never leaves the rig on a dead store.
-    mmo->solidAt = [chunks](const glm::ivec3& v) {
+    // query, so a world switch never leaves the rig on a dead store. Door leaves are kinematic objects, not voxels:
+    // their boxes are refreshed once per camera update and a cell touching one is solid (feedback 2026-12-20).
+    auto leaves = std::make_shared<std::vector<std::pair<glm::vec3, glm::vec3>>>();
+    mmo->beforeProbe = doors ? std::function<void()>([doors, leaves] { *leaves = doors->leafBoxes(); })
+                             : std::function<void()>();
+    mmo->solidAt = [chunks, leaves](const glm::ivec3& v) {
         const auto* reads = chunks->voxFoundReads();
-        return reads && reads->collidesVoxel(v);
+        if (reads && reads->collidesVoxel(v)) return true;
+        constexpr float kCell = 1.0f / 8.0f, kEps = 1e-4f;
+        const glm::vec3 lo = glm::vec3(v) * kCell, hi = lo + glm::vec3(kCell);
+        for (const auto& [blo, bhi] : *leaves)
+            if (lo.x < bhi.x - kEps && hi.x > blo.x + kEps && lo.y < bhi.y - kEps && hi.y > blo.y + kEps &&
+                lo.z < bhi.z - kEps && hi.z > blo.z + kEps)
+                return true;
+        return false;
     };
     mmo->solidCellSize = 1.0f / 8.0f;
 }
@@ -485,7 +498,7 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         if (!authoredMode.empty() && rigMatchesMode(*rig, authoredMode))
             applyCameraRigDefinition(*rig, resolvedCameraDefinition_);
         onCameraRigResolved(*rig);
-        wireCameraCollision(*rig, engine.getChunkManager());
+        wireCameraCollision(*rig, engine.getChunkManager(), apiDoorManager());
         configuredRig_ = rig;
     }
     if (auto* scheme = cameraController_.scheme(); scheme != configuredScheme_) {

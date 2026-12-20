@@ -74,8 +74,9 @@ public:
     /// Does `rig` implement the game.json camera "mode" (third_person/mmo, chase, first_person, overhead...)?
     static bool cameraRigMatchesMode(const Graphics::CameraRig& rig, const std::string& mode);
     /// Give a third-person (MmoRig) boom wall collision against the world's colliding 1/8 m voxels. Both hosts call
-    /// this so the editor's game view and the shipped game frame the same. Null chunks clears it.
-    static void wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks);
+    /// this so the editor's game view and the shipped game frame the same. Null chunks clears it. `doors`: door
+    /// leaves (kinematic objects, not world voxels) also stop the boom.
+    static void wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks, const DoorManager* doors = nullptr);
     GameplayCameraController& gameplayCamera() { return cameraController_; }
 
     // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world (1/8 m) in a standalone game, the same

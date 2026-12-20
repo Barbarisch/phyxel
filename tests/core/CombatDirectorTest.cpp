@@ -202,3 +202,23 @@ TEST_F(CombatDirectorTest, RemoveFallenReportsDefeatWhenThePlayerSideFalls) {
     EXPECT_FALSE(r.victory);
     EXPECT_FALSE(d.inCombat());
 }
+
+// Feedback 2026-12-20: the turn-based HUD (round banner, initiative list, turn label) showed "COMBAT - Round 0" and an
+// empty Initiative panel in a real-time game. It is gated on turnOrderActive, which only a turn-based encounter with
+// an order sets.
+TEST_F(CombatDirectorTest, TurnOrderActiveOnlyForATurnBasedEncounterWithAnOrder) {
+    CombatDirector rt;
+    rt.setMode(CombatMode::RealTime);
+    EXPECT_FALSE(rt.turnOrderActive());
+    rt.beginEncounter(heroVsGoblin(), dice);
+    EXPECT_TRUE(rt.inCombat());
+    EXPECT_FALSE(rt.turnOrderActive()) << "real-time combat has no turn order to show";
+
+    CombatDirector tb;
+    tb.setMode(CombatMode::TurnBased);
+    EXPECT_FALSE(tb.turnOrderActive()) << "not in combat";
+    tb.beginEncounter(heroVsGoblin(), dice);
+    EXPECT_TRUE(tb.turnOrderActive());
+    tb.endEncounter();
+    EXPECT_FALSE(tb.turnOrderActive());
+}

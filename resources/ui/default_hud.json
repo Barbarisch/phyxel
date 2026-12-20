@@ -294,7 +294,7 @@
    48
   ],
   "showBackground": true,
-  "visibleWhen": "combat.inCombat",
+  "visibleWhen": "combat.turnOrderActive",
   "children": [
    {
     "type": "label",
@@ -322,7 +322,7 @@
    320
   ],
   "showBackground": true,
-  "visibleWhen": "combat.inCombat",
+  "visibleWhen": "combat.turnOrderActive",
   "children": [
    {
     "type": "label",
@@ -372,7 +372,7 @@
    44
   ],
   "showBackground": true,
-  "visibleWhen": "combat.inCombat",
+  "visibleWhen": "combat.turnOrderActive",
   "children": [
    {
     "type": "label",

@@ -204,6 +204,11 @@ public:
     /// from routing an actor through a moving leaf.
     std::vector<std::pair<glm::vec3, glm::vec3>> navObstacleBoxes() const;
 
+    /// World AABB of every door leaf in its CURRENT pose, open or closed (a leaf is a solid object in any pose).
+    /// The third-person camera collides with them (feedback 2026-12-20: a closed door is a kinematic object, not
+    /// world voxels, so the boom passed through it and the door filled the view).
+    std::vector<std::pair<glm::vec3, glm::vec3>> leafBoxes() const;
+
     /// Write open/closed/locked/angle to each door's PlacedObject::metadata.
     void persistStates();
 

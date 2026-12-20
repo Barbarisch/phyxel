@@ -103,9 +103,3 @@ Follow-up to 402ed3ac: the current authoritative project content cannot exercise
 > diagonal corridor 142 -> 40). A 57,358-cell test template with 16 materials that failed "palette full" on the old
 > build places on the new one. Authoring is unchanged. EndarSpire2: after your next restart, a one-sided import that
 > overflowed before should place; if it still overflows, report the template and the palette count from the error.
-## 2026-12-20 — EndarSpire2 — bug
-Third-person camera collision misses a visible interior wall on a source-derived voxel room route. With project camera distance 4.25, compressedShoulder 1.5, and ownerFadeDistance 1.5, command POST /api/entity/move player to {x:80.021065,y:33,z:63.785557} followed by POST /api/camera {mode:third_person,control_scheme:fps,yaw:-90,pitch:-12} produced raw camera position {x:80.02106475830078,y:34.058624267578125,z:67.94268798828125}, player {x:80.02106475830078,y:32.125,z:63.78555679321289}, boom distance 4.584827431995399. Screenshot G:/Github/phyxel/screenshots/screenshot_20261220_153834_681.png visibly shows the wall at about z=65.5 fully occluding the player while the boom remains uncompressed. Needed collision to shorten or shoulder-shift before a rendered world wall blocks the owner.
-
-## 2026-12-20 — EndarSpire2 — bug
-The default HUD renders empty combat chrome during real-time idle/non-turn-order state, obscuring every route inspection. Command get_combat_state returned raw {active:false,current_entity:"",in_combat:true,mode:"real_time",player_turn:false,round:0,turn_order:{active:false,currentIndex:0,defaultSpeed:30,order:[],round:0}} while screenshots such as G:/Github/phyxel/screenshots/screenshot_20261220_153744_599.png visibly show COMBAT - Round 0, an empty bar, and an empty Initiative panel. Needed the default combat/initiative panels hidden when no active turn order or renderable participants exist, especially in real-time mode.
-

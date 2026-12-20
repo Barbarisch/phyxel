@@ -566,6 +566,17 @@ std::vector<std::pair<glm::vec3, glm::vec3>> DoorManager::navObstacleBoxes() con
     return boxes;
 }
 
+std::vector<std::pair<glm::vec3, glm::vec3>> DoorManager::leafBoxes() const {
+    std::vector<std::pair<glm::vec3, glm::vec3>> boxes;
+    if (!m_kinematic) return boxes;
+    for (const auto& [id, door] : m_doors)
+        for (const auto& kid : kineticIds(door)) {
+            glm::vec3 lo, hi;
+            if (m_kinematic->worldAabb(kid, lo, hi)) boxes.emplace_back(lo, hi);
+        }
+    return boxes;
+}
+
 bool DoorManager::setLocked(const std::string& doorId, bool locked, const std::string* keyItemId, bool emitEvent)
 {
     const std::string placedObjectId = resolveDoorId(doorId);

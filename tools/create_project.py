@@ -818,6 +818,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // chance) — the same providers the editor registers, wired to the
                 // standalone's own combat stack. Hidden until combat.inCombat flips.
                 hud.setFloat("combat.inCombat",         [this]{ return combatDirector_.inCombat() ? 1.0f : 0.0f; });
+                hud.setFloat("combat.turnOrderActive",  [this]{ return combatDirector_.turnOrderActive() ? 1.0f : 0.0f; });
                 hud.setFloat("combat.playerTurnActive", [this]{ return playerTurn_.isPlayerTurnActive() ? 1.0f : 0.0f; });
                 // The action bar also shows OUT of combat (spells only): arm one, click a
                 // hostile, and the fight opens with it (G-137).
