@@ -54,6 +54,7 @@ import production_tracker  # noqa: E402
 import engine_identity  # noqa: E402
 import toolsets  # noqa: E402
 import feedback_inbox  # noqa: E402
+import engine_spawn  # noqa: E402
 import engine_guide  # noqa: E402
 import engine_port  # noqa: E402
 
@@ -2813,7 +2814,18 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="engine_running",
-            description="Check if the engine process is currently running and responsive.",
+            description=(
+                "Check if the engine process is currently running and responsive. Also reports "
+                "`window` (title, handle, visible, minimized, foreground) for the engine on this "
+                "MCP's port, or null when it has no window."),
+            inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
+            name="show_engine_window",
+            description=(
+                "Restore the engine's window if it is minimized and ask Windows to bring it to "
+                "the front, so the user can see and play it. Sends no input. Windows may keep "
+                "another window in front (focus-stealing rules); the result says so."),
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
@@ -5188,7 +5200,7 @@ async def call_tool(name: str, arguments: dict) -> list:
 
 # Tools that are safe to call without a project loaded
 _NO_PROJECT_TOOLS = {
-    "engine_status", "engine_running", "build_project", "build_status", "launch_engine",
+    "engine_status", "engine_running", "show_engine_window", "build_project", "build_status", "launch_engine",
     "stop_engine", "restart_engine", "clear_engine_logs",
     "project_info", "list_projects", "create_project", "open_project",
     "package_game",
@@ -6389,6 +6401,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     elif name == "engine_running":
         return await _check_engine_running()
 
+    elif name == "show_engine_window":
+        st = await _check_engine_running()
+        return engine_spawn.show_window(st.get("pid") or st.get("engine_pid_on_port"))
+
     elif name == "package_game":
         return await _package_game(args)
 
@@ -7578,13 +7594,8 @@ async def _launch_asset_editor(args: dict) -> dict:
     editor_flag = "--interaction-editor" if interaction_editor else "--asset-editor"
     cmd = [str(exe_path), editor_flag, str(abs_path), "--port", str(port)]
     try:
-        _asset_editor_process = subprocess.Popen(
-            cmd,
-            cwd=str(PROJECT_ROOT),
-            stdin=subprocess.DEVNULL,   # see _launch_engine: avoid ~7min Py_Initialize stdin stall
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        # see _launch_engine: DEVNULL stdio + out of this server's job object
+        _asset_editor_process, _ = engine_spawn.spawn_detached(cmd, cwd=str(PROJECT_ROOT))
         _asset_editor_port = port
     except Exception as e:
         return {"error": f"Failed to launch asset editor: {e}"}
@@ -8745,17 +8756,13 @@ async def _launch_engine(args: dict) -> dict:
                          f"use stop_engine / restart_engine, or launch on another --port"}
 
     try:
-        _engine_process = subprocess.Popen(
-            [str(exe_path)] + extra_args,
-            cwd=str(PROJECT_ROOT),
-            stdin=subprocess.DEVNULL,   # CRITICAL: detach from the MCP server's stdin pipe.
-            # The engine's embedded Python Py_Initialize blocks for ~7 MINUTES on an inherited
-            # pipe stdin (the MCP server is a Python/stdio process). DEVNULL stdin -> Py_Initialize
-            # completes in ~30ms. (Measured: 7min -> 8s total boot.) Without this every
-            # launch_engine call stalls the whole boot at "Initializing scripting system...".
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
+        # DEVNULL stdio is CRITICAL: the engine's embedded Python Py_Initialize blocks for ~7
+        # MINUTES on an inherited pipe stdin (measured 7 min -> 8 s boot). spawn_detached also
+        # breaks the engine out of this MCP server's job object, so a client that closes or
+        # restarts the server no longer kills the engine it just launched (skytest 2026-12-20).
+        _engine_process, spawn_warnings = engine_spawn.spawn_detached(
+            [str(exe_path)] + extra_args, cwd=str(PROJECT_ROOT))
+        warnings += spawn_warnings
         _engine_launch_args = dict(args)  # remember for restart
         result = {"success": True, "pid": _engine_process.pid, "executable": str(exe_path),
                   "args": extra_args}
@@ -8798,6 +8805,18 @@ async def _check_engine_running() -> dict:
         "api_responsive": api_ok,
         "pid": _engine_process.pid if process_alive else None,
     }
+    # The window, found by pid: ours, or (after an MCP restart, or an engine started by
+    # `phyxel up`) whatever engine owns this MCP's port.
+    win_pid = info["pid"]
+    if win_pid is None:
+        try:
+            owner = engine_port.port_owner(int(ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")))
+            if owner and owner.get("is_engine"):
+                win_pid = owner["pid"]
+                info["engine_pid_on_port"] = win_pid
+        except Exception:
+            pass
+    info["window"] = engine_spawn.window_state(win_pid)
 
     # Check if a project is loaded.
     #
