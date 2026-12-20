@@ -296,3 +296,26 @@ TEST(NpcMoveOrders, AWalkThatStopsMakingProgressFailsAsBlocked) {
     EXPECT_LT(f.second.value("elapsed", 999.0f), 30.0f) << "fails long before the 600 s timeout";
     EXPECT_LT(f.second["position"]["x"].get<float>(), 10.0f) << "it stopped on its side of the wall";
 }
+
+// Feedback 2026-12-20 (EndarSpire2 + live rig): a goal off its column's centre (authored markers are arbitrary points,
+// e.g. a cell corner) was never reached: the route ends at the column centre with a 0.5 m arrival, the order wants
+// 0.6 m from the exact goal, and the NPC stood a cell short until "blocked". The order arrives within its radius.
+TEST(NpcMoveOrders, AGoalOffItsColumnsCentreIsReachedWithinTheRadius) {
+    Rig r;
+    auto* npc = r.spawn("Walker", {4.5f, 16.0f, 4.5f});
+    ASSERT_NE(npc, nullptr);
+    r.npcs.buildNavGrid();
+    for (const glm::vec3 goal : {glm::vec3(12.0f, 16.0f, 9.0f), glm::vec3(4.02f, 16.0f, 3.01f),
+                                 glm::vec3(14.9f, 16.0f, 14.1f)}) {
+        std::string err;
+        const int before = r.count("npc_arrived");
+        ASSERT_TRUE(r.orders.start({{"npc", "Walker"}, {"to", {{"x", goal.x}, {"y", goal.y}, {"z", goal.z}}},
+                                    {"speed", 1.7}, {"radius", 0.6}, {"timeout", 30}},
+                                   &r.npcs, &r.registry, &err)) << err;
+        ASSERT_TRUE(r.runUntil("npc_arrived", before + 1, 20.0))
+            << "goal (" << goal.x << ", " << goal.z << "): stopped at (" << npc->getPosition().x << ", "
+            << npc->getPosition().z << "), failed " << r.count("npc_move_failed");
+        EXPECT_LE(distXZ(npc->getPosition(), goal), 0.6f);
+    }
+    EXPECT_EQ(r.count("npc_move_failed"), 0);
+}

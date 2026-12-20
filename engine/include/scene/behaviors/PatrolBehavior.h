@@ -129,6 +129,10 @@ private:
 
     // Follow mode (party companions)
     bool m_follow = false;
+    /// Seconds left in which a no-route search does not count as a failure: a door this walker asked to open
+    /// (requestDoorTraversal) stays a planner barrier until its leaves are fully open (DoorManager::navObstacleBoxes).
+    float m_doorGrace = 0.0f;
+    static constexpr float kDoorGraceSeconds = 8.0f;
     std::string m_followTargetId;
     float m_followDist = 3.0f;
     float m_followRepathDist = 2.0f;
@@ -152,6 +156,8 @@ private:
     float m_waitTimer = 0.0f;
     bool m_waiting = false;
     static constexpr float ARRIVAL_THRESHOLD = 0.5f;
+    /// A move order whose route ended this close to its exact goal walks the rest in a straight line.
+    static constexpr float kFinalApproachMax = 1.5f;
     static constexpr float PATH_NODE_THRESHOLD = 0.3f; ///< Tighter threshold for path sub-waypoints
 
     // Pathfinding. G-124 (2026-09-16): the context's NavGraph (micro mode - sees doors and

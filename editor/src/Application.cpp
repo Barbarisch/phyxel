@@ -2226,7 +2226,17 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             if (dynamicFurnitureManager && dynamicFurnitureManager->isActive(obj.id))
                 boxes.push_back({glm::vec3(obj.boundingMin), glm::vec3(obj.boundingMax) + 1.0f});
         }
+        // Closed doors are kinematic leaves, not chunk voxels: without their boxes the NavGraph routed straight
+        // through a closed (even locked) door and a walk_npc_to treadmilled against it until the timeout
+        // (feedback 2026-12-20 EndarSpire2). Same overlay the packaged game feeds; refreshed when a door settles.
+        if (doorManager)
+            for (const auto& b : doorManager->navObstacleBoxes()) boxes.push_back(b);
         return boxes;
+    });
+    // An NPC with no route may ask a door it stands beside to open - honoured only for doors the game opted into NPC
+    // auto-open, and never for a locked one (DoorManager::requestTraversal).
+    npcManager->setDoorTraversalRequest([this](const glm::vec3& from, const glm::vec3& to) {
+        return doorManager && doorManager->requestTraversal(from, to);
     });
 
     // Initialize Kinematic Voxel Manager (doors, rotating platforms, etc.)
@@ -2264,7 +2274,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     doorManager->setObjectTemplateManager(objectTemplateManager.get());
     if (npcManager) doorManager->setNavGrid(npcManager->getNavGrid());
     doorManager->setSettleCallback([this](const std::string& /*objId*/, bool /*isOpen*/) {
-        // NavGrid rebuild is already done inside DoorManager::onSettle()
+        // The NavGrid rebuild is done inside DoorManager::onSettle(); the NavGraph's door overlay is refreshed here.
+        if (npcManager) npcManager->refreshNavObstacles();
     });
 
     // Initialize Dynamic Furniture Manager
