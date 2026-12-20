@@ -115,17 +115,32 @@ def _pick_trigger(triggers, role):
 
 def _goal_region(triggers):
     """Center (x,z) of the first entity_reached_region trigger's AABB, or None."""
+    g = _goal_point(triggers)
+    return (int(round(g[0])), int(round(g[2]))) if g else None
+
+
+def _goal_point(triggers):
+    """(x, y, z) of the first entity_reached_region trigger's AABB: horizontal centre, floor (from.y), or None."""
     for t in triggers:
         w = t.get("when") or {}
         if w.get("event") == "entity_reached_region":
             r = w.get("region") or {}
             a, b = (r.get("from") or {}), (r.get("to") or {})
             try:
-                return (int(round((float(a["x"]) + float(b["x"])) / 2)),
-                        int(round((float(a["z"]) + float(b["z"])) / 2)))
+                return ((float(a["x"]) + float(b["x"])) / 2, min(float(a["y"]), float(b["y"])),
+                        (float(a["z"]) + float(b["z"])) / 2)
             except (KeyError, TypeError, ValueError):
                 continue
     return None
+
+
+def _closed_doors(base):
+    """Doors that are not open right now ([{id, locked}]), or None when the doors route is unavailable."""
+    d = _get(base, "/api/doors")
+    if d is None or not isinstance(d.get("doors"), list):
+        return None
+    return [{"id": e.get("placed_object_id") or e.get("id"), "locked": bool(e.get("locked"))}
+            for e in d["doors"] if not e.get("is_open")]
 
 
 def rv_perf(base):
@@ -191,15 +206,36 @@ def rv_level_playability(base):
     if not cell.get("walkable"):
         return _V("L2", False, f"runtime: player spawn ({sx},{sz}) is NOT on walkable NavGrid "
                                f"(spawned in a wall / over void?)")
-    goal = _goal_region(_triggers(base) or [])
+    goal = _goal_point(_triggers(base) or [])
     if goal:
-        gx, gz = goal
-        path = _get(base, f"/api/navgrid/path?x1={sx}&z1={sz}&x2={gx}&z2={gz}")
+        gx, gy, gz = goal
+        # The NavGraph is what NPCs and click-to-move walk (1/8 m cells, floors under ceilings, closed doors as
+        # barriers); the 2.5D NavGrid reads the topmost voxel as the floor and cannot enter a building (G-60).
+        path = _get(base, f"/api/navgraph/path?x1={start[0]:.3f}&y1={start[1]:.3f}&z1={start[2]:.3f}"
+                          f"&x2={gx:.3f}&y2={gy:.3f}&z2={gz:.3f}")
+        graph = "NavGraph"
+        if path is None or "error" in path:
+            path = _get(base, f"/api/navgrid/path?x1={sx}&z1={sz}&x2={int(round(gx))}&z2={int(round(gz))}")
+            graph = "NavGrid (no NavGraph route)"
         if path and path.get("found"):
-            return _V("L3", True, f"runtime: spawn walkable + goal ({gx},{gz}) reachable "
+            return _V("L3", True, f"runtime: spawn walkable + goal ({gx:.1f},{gz:.1f}) reachable via {graph} "
                                   f"({len(path.get('waypoints', []))} waypoints)")
-        return _V("L2", False, f"runtime: spawn walkable but goal ({gx},{gz}) NOT reachable via NavGrid "
-                               f"(possible softlock — verify; NavGrid step-up is conservative)")
+        # Feedback 2026-12-19 (EndarSpire2): a story-gated route - the goal lies past a door that starts closed or
+        # locked and an authored event opens - read as a softlock. With a closed door in the level the cold graph
+        # cannot tell a gate from a dead end: inconclusive (ok None: nothing is recorded either way), naming the
+        # doors, so the gate is verified by its unlock audit / a playtest instead.
+        closed = _closed_doors(base)
+        if closed:
+            names = ", ".join(f"{d['id']}{' (locked)' if d['locked'] else ''}" for d in closed[:8])
+            v = _V("L3", None,
+                   f"runtime: INCONCLUSIVE - spawn walkable, goal ({gx:.1f},{gz:.1f}) not reachable via {graph} with "
+                   f"the doors as they are now; {len(closed)} closed door(s): {names}. If the route runs through a "
+                   f"story-gated door, verify it by its unlock event / a playtest (open the door, then re-validate)")
+            v["inconclusive"] = True
+            v["closed_doors"] = closed
+            return v
+        return _V("L2", False, f"runtime: spawn walkable but goal ({gx:.1f},{gz:.1f}) NOT reachable via {graph} and "
+                               f"no door is closed (possible softlock — verify)")
     return _V("L3", True, f"runtime: player spawn ({sx},{sz}) is on walkable NavGrid (no location goal to path)")
 
 
