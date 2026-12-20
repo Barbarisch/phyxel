@@ -35,25 +35,59 @@ struct TemplateSnapResult {
 inline TemplateSnapResult snapTemplateOrigin(const std::vector<std::pair<glm::ivec3, uint8_t>>& local,
                                              glm::ivec3 origin, bool snap, bool reuseExisting,
                                              const std::function<uint8_t(glm::ivec3)>& materialAt,
-                                             int voxelsPerM = 8, float reuseMatchFraction = 0.9f) {
+                                             int voxelsPerM = 8, float reuseMatchFraction = 0.9f,
+                                             const std::function<bool(glm::ivec3)>& blockMayBeSolid = {}) {
     TemplateSnapResult r;
     r.origin = origin;
     if (!snap || local.empty() || !materialAt) return r;
 
+    // The ground is the highest non-air voxel over the footprint, scanned from 16 m above the origin down to 64 m
+    // below it. blockMayBeSolid(world 8^3 block coordinate) = false lets the scan skip a block that is all air; a
+    // 20 MB composite has ~11 M footprint columns and took minutes when every column was walked voxel by voxel
+    // (feedback 2026-12-20, skytest cold load). Columns are deduplicated and grouped by 8x8 block column; a column
+    // never scans at or below ground already found (only the highest matters).
     int minY = std::numeric_limits<int>::max(), maxY = std::numeric_limits<int>::min();
-    std::set<std::pair<int, int>> cols;
+    struct Col {
+        int bx, bz, x, z;   // world block column, world voxel column
+    };
+    auto floorDiv8 = [](int v) { return v >= 0 ? v / 8 : -((-v + 7) / 8); };
+    std::vector<Col> cols;
+    cols.reserve(local.size());
     for (const auto& [p, m] : local) {
         minY = std::min(minY, p.y);
         maxY = std::max(maxY, p.y);
-        cols.insert({p.x, p.z});
+        const int wx = origin.x + p.x, wz = origin.z + p.z;
+        cols.push_back({floorDiv8(wx), floorDiv8(wz), wx, wz});
     }
+    std::sort(cols.begin(), cols.end(), [](const Col& a, const Col& b) {
+        return a.bx != b.bx ? a.bx < b.bx : a.bz != b.bz ? a.bz < b.bz : a.x != b.x ? a.x < b.x : a.z < b.z;
+    });
+    cols.erase(std::unique(cols.begin(), cols.end(),
+                           [](const Col& a, const Col& b) { return a.x == b.x && a.z == b.z; }),
+               cols.end());
+    const int yTop = origin.y + 16 * voxelsPerM, yBottom = origin.y - 64 * voxelsPerM + 1;   // inclusive
     int groundTop = std::numeric_limits<int>::min();
-    for (const auto& [x, z] : cols)
-        for (int y = origin.y + 16 * voxelsPerM; y > origin.y - 64 * voxelsPerM; --y)
-            if (materialAt({origin.x + x, y, origin.z + z})) {
-                groundTop = std::max(groundTop, y);
+    for (size_t g = 0; g < cols.size();) {
+        size_t e = g;
+        while (e < cols.size() && cols[e].bx == cols[g].bx && cols[e].bz == cols[g].bz) ++e;
+        const int low = std::max(yBottom, groundTop == std::numeric_limits<int>::min() ? yBottom : groundTop + 1);
+        for (int by = floorDiv8(yTop); low <= yTop && by >= floorDiv8(low); --by) {
+            if (blockMayBeSolid && !blockMayBeSolid({cols[g].bx, by, cols[g].bz})) continue;
+            const int yh = std::min(yTop, by * 8 + 7), yl = std::max(low, by * 8);
+            int best = std::numeric_limits<int>::min();
+            for (size_t c = g; c < e; ++c)
+                for (int y = yh; y >= yl && y > best; --y)
+                    if (materialAt({cols[c].x, y, cols[c].z})) {
+                        best = y;
+                        break;
+                    }
+            if (best != std::numeric_limits<int>::min()) {
+                groundTop = std::max(groundTop, best);
                 break;
             }
+        }
+        g = e;
+    }
     if (groundTop == std::numeric_limits<int>::min()) return r;   // nothing under it: stays where authored
 
     if (reuseExisting) {

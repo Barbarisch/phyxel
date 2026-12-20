@@ -321,7 +321,12 @@ public:
     std::set<std::tuple<int, int, int>> voxFoundLastCanvasCells;   // F7.11: the last shell's cells (struct_check)
     nlohmann::json voxFoundPlaceCanvas(const Core::MicroCanvas& canvas, int floorTopCell, int originX, int originZ);
     /// F7.10: one undoable edit of listed cells (world voxels, palette ids) on the region -- what placers write through
-    nlohmann::json voxFoundPaintCells(const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells);
+    /// verifyFull: also rebuild every touched chunk fully on the device and report mismatches against the edit's
+    /// incremental lists ("verify" in the result) -- the A/B check for the device rows path big paints take.
+    nlohmann::json voxFoundPaintCells(const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells,
+                                      bool verifyFull = false);
+    /// The full-rebuild check of chunks `rebuilt` (FaceBuilderGpu over each chunk's current voxels vs its lists).
+    nlohmann::json voxFoundVerifyFull(const std::vector<size_t>& rebuilt, bool replaceWithFull = false);
     nlohmann::json voxFoundSpawnTemplate(const nlohmann::json& params);
     // The definition ledger (world_meta "definition_ledger", saved with the voxels): every game.json structure this
     // world holds, by the loader's key -> {kind, how it was placed}. A load over a saved world skips the entries it

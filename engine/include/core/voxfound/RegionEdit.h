@@ -53,7 +53,8 @@ public:
         size_t chunksEdited = 0, chunksRebuilt = 0, voxelsChanged = 0;
         size_t facesRemoved = 0, facesAdded = 0, rowsMeshed = 0, sprigsAdded = 0;
         double facesMs = 0, sprigMs = 0, connectMs = 0, clusterMs = 0, setMs = 0, collapseMs = 0;
-        double planMs = 0, rowsWallMs = 0, rowsGpuMs = 0;   // facesMs = plan + rows (device wall, or the CPU executor)
+        double planMs = 0, rowsWallMs = 0, rowsGpuMs = 0;
+        unsigned rowsParallel = 0;   // worker threads that planned + meshed the CPU rows (0 = one by one)   // facesMs = plan + rows (device wall, or the CPU executor)
         size_t uploadBytes = 0, residentMisses = 0;
         size_t connectFloods = 0;
         size_t blocksFilled = 0;     // F3.2b: blocks written whole   // F3.1: floods run (only when a block's "blocks sight" bit changed)
@@ -184,6 +185,9 @@ public:
     bool swapChunk(size_t i, Chunk&& c, std::shared_ptr<const BlockStore> newBase, Chunk* old = nullptr);
     /// F3.2b: the material of world voxel p (air outside the region).
     uint8_t voxelAt(glm::ivec3 p) const;
+    /// false when the 8^3 block at world block coordinate b (world voxel b * 8) is all air or outside the region --
+    /// lets column scans (template ground snap) skip empty space a block at a time.
+    bool blockMayBeSolid(glm::ivec3 b) const;
     /// TreeSystemPlan phase 4 (rig read-back): the GENERATED value under world voxel p -- the edit layer's base where the
     /// chunk has one, else the store (never edited). voxelAt(p) != baseAt(p) = a player / structure voxel.
     uint8_t baseAt(glm::ivec3 p) const;
@@ -220,7 +224,10 @@ private:
     Stats applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std::function<bool(glm::ivec3)>* inside, uint8_t material,
                     FaceBuilderGpu* gpu, std::string* err, const BlockStore* source = nullptr,
                     size_t sourceChunk = SIZE_MAX,
-                    const std::function<uint8_t(glm::ivec3)>* materialAt = nullptr);   // F5.5c: per voxel
+                    const std::function<uint8_t(glm::ivec3)>* materialAt = nullptr,   // F5.5c: per voxel
+                    // false for the 8^3 block whose min corner is this world voxel = no voxel of it is listed (the
+                    // walk skips it); null = every block is walked
+                    const std::function<bool(glm::ivec3)>* blockListed = nullptr);
     std::vector<Chunk> m_chunks;
     glm::ivec3 m_lo{0}, m_hi{-1};
     bool m_generatorWrite = false;   // phase 4: applyImpl writes for the generator (no base snapshot, not `edited`)

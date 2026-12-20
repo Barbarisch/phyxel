@@ -1860,7 +1860,8 @@ nlohmann::json VoxFoundWorld::voxFoundLodCheck() {
 // F7.10: listed cells written as ONE edit -- recorded for undo over their box (EditHistory), applyCells (the exact
 // incremental path), then the light occupancy, coarse levels, resident device copies and drawn lists as an edit.
 nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
-                                               const std::vector<std::pair<glm::ivec3, uint8_t>>& cells) {
+                                               const std::vector<std::pair<glm::ivec3, uint8_t>>& cells,
+                                               bool verifyFull) {
     using namespace Core::VoxFound;
     if (cells.empty()) return {{"voxels_changed", 0}, {"undo", "no_change"}};
     glm::ivec3 lo(std::numeric_limits<int>::max()), hi(std::numeric_limits<int>::min());
@@ -1886,15 +1887,34 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
     }
     const auto read = [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); };
     const auto t0 = std::chrono::steady_clock::now();
+    auto stepMs = [mark = t0]() mutable {   // per-step wall times (paint_ms in the result)
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - mark).count();
+        mark = now;
+        return ms;
+    };
+    nlohmann::json paintMs = nlohmann::json::object();
     const bool pending = voxFoundHistory.begin(label, lo, hi, read);
+    paintMs["undo_begin"] = stepMs();
     std::string err;
-    RegionEdit::Stats st = voxFoundEdit.applyCells(cells, nullptr, &err);
+    // A big paint's chunks are re-meshed on CPU worker threads (RegionEdit::applyImpl); the device rows path was
+    // measured slower for it (15.1 s vs 21.7 s one by one: a 16 MB upload + readback wait per chunk).
+    FaceBuilderGpu* rowsGpu = nullptr;
+    RegionEdit::Stats st = voxFoundEdit.applyCells(cells, rowsGpu, &err);
+    paintMs["apply"] = stepMs();
+    paintMs["rows_threads"] = st.rowsParallel;
+    paintMs["apply_parts"] = {{"set", st.setMs},         {"collapse", st.collapseMs}, {"faces", st.facesMs},
+                              {"plan", st.planMs},       {"rows_wall", st.rowsWallMs}, {"sprig", st.sprigMs},
+                              {"connect", st.connectMs}, {"cluster", st.clusterMs}};
     voxFoundOccBump(st.rebuilt);
     voxFoundLodMark(st);
+    paintMs["occupancy_lod"] = stepMs();
     const bool recorded = pending && voxFoundHistory.commit(read);
-    if (voxFoundBuilder)
+    paintMs["undo_commit"] = stepMs();
+    if (voxFoundBuilder && !rowsGpu)   // the device rows path kept its resident copies current
         for (size_t i : st.rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(i));
     voxFoundAssemble(voxFoundLeafTex, &st.changed);
+    paintMs["assemble"] = stepMs();
     size_t bad = 0, clipped = 0;   // read back: every listed cell inside the region holds its material
     nlohmann::json badSamples = nlohmann::json::array();
     const glm::ivec3 rlo = voxFoundEdit.voxelLo(), rhi = voxFoundEdit.voxelHi();
@@ -1910,7 +1930,10 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
             badSamples.push_back({{"p", {p.x, p.y, p.z}}, {"want", m < voxFoundPalette.size() ? voxFoundPalette[m] : "?"},
                                   {"got", got < voxFoundPalette.size() ? voxFoundPalette[got] : "?"}});
     }
-    return {{"voxels_changed", st.voxelsChanged}, {"lo", {lo.x, lo.y, lo.z}}, {"hi", {hi.x, hi.y, hi.z}},
+    paintMs["verify"] = stepMs();
+    const nlohmann::json full = verifyFull ? voxFoundVerifyFull(st.rebuilt) : nlohmann::json();
+    return {{"voxels_changed", st.voxelsChanged}, {"verify_full", full}, {"lo", {lo.x, lo.y, lo.z}}, {"hi", {hi.x, hi.y, hi.z}},
+            {"paint_ms", paintMs}, {"chunks_rebuilt", st.rebuilt.size()},
             {"undo", recorded ? "recorded" : (pending ? "no_change" : "too_large")}, {"verify_bad", bad},
             {"verify_samples", badSamples}, {"cells", cells.size()}, {"clipped_outside_region", clipped},
             {"error", err},
@@ -2001,6 +2024,15 @@ nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& par
 }
 
 nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params) {
+    // Per-step wall times, reported as timing_ms (a 20 MB composite took minutes to cold-load; skytest 2026-12-20).
+    using SpawnClock = std::chrono::steady_clock;
+    auto spawnMark = SpawnClock::now();
+    nlohmann::json spawnTiming = nlohmann::json::object();
+    auto lap = [&](const char* step) {
+        const auto now = SpawnClock::now();
+        spawnTiming[step] = std::chrono::duration<double, std::milli>(now - spawnMark).count();
+        spawnMark = now;
+    };
     using namespace Core::VoxFound;
     namespace fs = std::filesystem;
     const std::string name = params.value("name", "");
@@ -2040,7 +2072,9 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     if (path.empty() && legacyPath.empty())
         return {{"success", false}, {"world", "voxfound"}, {"error", "no 1/8 m template " + name}};
     CsmTemplateStats csm;
+    lap("find");
     const GridTemplate t = path.empty() ? loadCsmTemplate(legacyPath, &csm) : loadGridTemplate(path);
+    lap("parse");
     if (!t.error.empty()) return {{"success", false}, {"world", "voxfound"}, {"error", t.error}};
     if (t.cellsPerM != kVoxelsPerM)
         return {{"success", false}, {"world", "voxfound"}, {"error", "template grid is not 8 per metre"}};
@@ -2115,6 +2149,7 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
             local.push_back({p, uint8_t(it->second)});
         }
     }
+    lap("expand");
     glm::vec3 pos(0.0f);
     if (params.contains("position"))
         pos = {params["position"].value("x", 0.0f), params["position"].value("y", 0.0f), params["position"].value("z", 0.0f)};
@@ -2122,17 +2157,22 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     // game-definition loader): an earlier copy of this template is the template, not ground to stack on.
     const Core::VoxFound::TemplateSnapResult snapped = Core::VoxFound::snapTemplateOrigin(
         local, glm::ivec3(glm::floor(pos * float(kVoxelsPerM))), params.value("snap", true),
-        params.value("reuse_existing", false), [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); }, kVoxelsPerM);
+        params.value("reuse_existing", false), [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); }, kVoxelsPerM,
+        0.9f, [this](glm::ivec3 b) { return voxFoundEdit.blockMayBeSolid(b); });
     const glm::ivec3 origin = snapped.origin;
     std::vector<std::pair<glm::ivec3, uint8_t>> cells;
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
+    lap("snap");
     if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
         voxFoundDryCells = std::move(cells);
         return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},
                 {"template", path.empty() ? legacyPath : path}};
     }
-    nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells);
+    nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells, params.value("verify", false));
+    lap("paint");
+    if (r.contains("paint_ms")) spawnTiming["paint_steps"] = r["paint_ms"];
+    r["timing_ms"] = spawnTiming;
     const size_t clipped = r.value("clipped_outside_region", size_t(0));
     r["success"] = r.value("error", std::string()).empty() && clipped == 0;
     if (clipped && r.value("error", std::string()).empty()) {
@@ -5393,41 +5433,50 @@ void VoxFoundWorld::handleVoxFoundEdit(const nlohmann::json& ej, nlohmann::json&
                 {"chunks_changed", st.changed.size()}, {"legacy_connect", voxFoundEdit.legacyConnect()},
                 {"connect_bytes", voxFoundEdit.connectBytes()},
                 {"sprigs", voxFoundPreview.liveSprigs()}};
-    if (ej.value("verify", false) && voxFoundBuilder) {
-        // every rebuilt chunk, fully, on the device: the same voxels + border planes through FaceBuilderGpu
-        size_t faceMiss = 0, sprigMiss = 0, connMiss = 0;
-        double gpuMs = 0.0;
-        for (size_t i : st.rebuilt) {
-            const auto& c = voxFoundEdit.chunk(i);
-            const SprigParams sp = voxFoundEdit.sprigParams(i);
-            std::vector<PackedFace> out;
-            std::string err;
-            const VoxelGrid g = voxFoundEdit.dense(i);   // F3.2a: the store expanded for the full rebuild
-            if (!voxFoundBuilder->build(g, Edges(c.border), out, &err, &sp)) {
-                response["verify_error"] = err;
-                break;
-            }
-            gpuMs += voxFoundBuilder->lastGpuMs();
-            std::vector<uint64_t> fa, fb, sa, sb;
-            for (const PackedFace& f : out) (isSprig(f) ? sb : fb).push_back(f.key());
-            for (const PackedFace& f : c.faces) fa.push_back(f.key());
-            for (const PackedFace& f : c.sprigs) sa.push_back(f.key());
-            for (auto* v : {&fa, &fb, &sa, &sb}) std::sort(v->begin(), v->end());
-            std::vector<uint64_t> diff;
-            std::set_symmetric_difference(fa.begin(), fa.end(), fb.begin(), fb.end(), std::back_inserter(diff));
-            faceMiss += diff.size();
-            diff.clear();
-            std::set_symmetric_difference(sa.begin(), sa.end(), sb.begin(), sb.end(), std::back_inserter(diff));
-            sprigMiss += diff.size();
-            connMiss += c.connect != blockFaceConnectivity(g, voxFoundEdit.seeThrough()) ? 1u : 0u;
-            // "replace_with_full": draw the full rebuild's lists instead (the pixel A/B reference)
-            if (ej.value("replace_with_full", false)) voxFoundEdit.replaceFaces(i, out);
+    if (ej.value("verify", false) && voxFoundBuilder)
+        response["verify"] = voxFoundVerifyFull(st.rebuilt, ej.value("replace_with_full", false));
+}
+
+nlohmann::json VoxFoundWorld::voxFoundVerifyFull(const std::vector<size_t>& rebuilt, bool replaceWithFull) {
+    using namespace Core::VoxFound;
+    if (!voxFoundBuilder) return {{"error", "no device face builder"}};
+    nlohmann::json res = nlohmann::json::object();
+    // every rebuilt chunk, fully, on the device: the same voxels + border planes through FaceBuilderGpu
+    size_t faceMiss = 0, sprigMiss = 0, connMiss = 0;
+    double gpuMs = 0.0;
+    for (size_t i : rebuilt) {
+        const auto& c = voxFoundEdit.chunk(i);
+        const SprigParams sp = voxFoundEdit.sprigParams(i);
+        std::vector<PackedFace> out;
+        std::string err;
+        const VoxelGrid g = voxFoundEdit.dense(i);   // F3.2a: the store expanded for the full rebuild
+        if (!voxFoundBuilder->build(g, Edges(c.border), out, &err, &sp)) {
+            res["verify_error"] = err;
+            break;
         }
-        if (ej.value("replace_with_full", false)) voxFoundAssemble(voxFoundLeafTex);
-        response["verify"] = {{"face_mismatches", faceMiss}, {"sprig_mismatches", sprigMiss},
-                              {"connectivity_mismatches", connMiss}, {"chunks", st.rebuilt.size()},
-                              {"gpu_full_rebuild_ms_sum", gpuMs}};
+        gpuMs += voxFoundBuilder->lastGpuMs();
+        std::vector<uint64_t> fa, fb, sa, sb;
+        for (const PackedFace& f : out) (isSprig(f) ? sb : fb).push_back(f.key());
+        for (const PackedFace& f : c.faces) fa.push_back(f.key());
+        for (const PackedFace& f : c.sprigs) sa.push_back(f.key());
+        for (auto* v : {&fa, &fb, &sa, &sb}) std::sort(v->begin(), v->end());
+        std::vector<uint64_t> diff;
+        std::set_symmetric_difference(fa.begin(), fa.end(), fb.begin(), fb.end(), std::back_inserter(diff));
+        faceMiss += diff.size();
+        diff.clear();
+        std::set_symmetric_difference(sa.begin(), sa.end(), sb.begin(), sb.end(), std::back_inserter(diff));
+        sprigMiss += diff.size();
+        connMiss += c.connect != blockFaceConnectivity(g, voxFoundEdit.seeThrough()) ? 1u : 0u;
+        // "replace_with_full": draw the full rebuild's lists instead (the pixel A/B reference)
+        if (replaceWithFull) voxFoundEdit.replaceFaces(i, out);
     }
+    if (replaceWithFull) voxFoundAssemble(voxFoundLeafTex);
+    res["face_mismatches"] = faceMiss;
+    res["sprig_mismatches"] = sprigMiss;
+    res["connectivity_mismatches"] = connMiss;
+    res["chunks"] = rebuilt.size();
+    res["gpu_full_rebuild_ms_sum"] = gpuMs;
+    return res;
 }
 
 // docs/VoxelFoundationPlan.md F2.8 -- the preview of a REGION of whole engine chunks, built as chunks: each 32 m

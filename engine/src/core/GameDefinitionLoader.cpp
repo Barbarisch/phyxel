@@ -1495,8 +1495,11 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     result.warnings.push_back("Template structure '" + templateName + "' was not placed: " + detail);
                     appendUnique(result.skippedSections, "structures");
                 }
+                // timing_ms: where a slow cold load spent its time (parse / expand / snap / paint), per template
                 LOG_INFO("GameDefinitionLoader", std::string("Grid-8 template on the switched world: ") +
-                         (ok ? "placed " + templateName : "FAILED " + r.dump()));
+                         (ok ? "placed " + templateName + " (" + std::to_string(r.value("template_cells", size_t(0))) +
+                                   " cells, timing_ms " + (r.contains("timing_ms") ? r["timing_ms"].dump() : "{}") + ")"
+                             : "FAILED " + r.dump()));
                 continue;
             }
 

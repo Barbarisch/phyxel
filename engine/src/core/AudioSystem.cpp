@@ -9,6 +9,20 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
+#include <filesystem>
+
+namespace {
+// A streamed sound keeps its file open until it is destroyed -- a looping emitter for the whole session -- and on
+// Windows that blocks a project build from replacing the file (WinError 5; feedback 2026-12-20, EndarSpire2). Files
+// up to this size are read into memory whole (the file is closed at once); only longer beds and tracks stream.
+constexpr std::uintmax_t kStreamAboveBytes = std::uintmax_t(16) << 20;
+ma_uint32 streamFlagFor(const std::string& path) {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    return (!ec && size > kStreamAboveBytes) ? MA_SOUND_FLAG_STREAM : 0;
+}
+}  // namespace
+
 namespace Phyxel {
 namespace Core {
 
@@ -528,9 +542,9 @@ int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, flo
     auto soundPtr = std::make_shared<Impl::PooledSound>();
     soundPtr->filePath = filePath;
     soundPtr->channel = channel;
-    // STREAM: beds are minutes long; don't hold the encoded file in RAM.
+    // Long beds stream (see streamFlagFor); short loops are held in memory so their files stay replaceable.
     ma_result result = ma_sound_init_from_file(&impl->engine, filePath.c_str(),
-                                               MA_SOUND_FLAG_STREAM,
+                                               streamFlagFor(filePath),
                                                impl->getGroup(channel), NULL, &soundPtr->sound);
     if (result != MA_SUCCESS) {
         LOG_ERROR("Audio", "Failed to load loop: " + filePath);
@@ -596,9 +610,10 @@ void AudioSystem::playMusic(const std::string& filePath, float volume, unsigned 
     auto soundPtr = std::make_shared<Impl::PooledSound>();
     soundPtr->filePath = filePath;
     soundPtr->channel = AudioChannel::Music;
-    // STREAM: music tracks are minutes long — page-stream from disk instead of
-    // holding the whole encoded file in memory (the flags=0 default).
-    ma_result result = ma_sound_init_from_file(&impl->engine, filePath.c_str(), MA_SOUND_FLAG_STREAM, impl->getGroup(AudioChannel::Music), NULL, &soundPtr->sound);
+    // Long tracks page-stream from disk (see streamFlagFor); short ones are held in memory so their files stay
+    // replaceable while the editor runs.
+    ma_result result = ma_sound_init_from_file(&impl->engine, filePath.c_str(), streamFlagFor(filePath),
+                                               impl->getGroup(AudioChannel::Music), NULL, &soundPtr->sound);
     if (result != MA_SUCCESS) {
         LOG_ERROR("Audio", "Failed to load music: " + filePath);
         return;

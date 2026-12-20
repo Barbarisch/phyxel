@@ -106,3 +106,48 @@ TEST(VoxFoundTemplateSnap, ADifferentStructureUnderneathIsGround) {
     EXPECT_TRUE(r.snapped);
     EXPECT_EQ(r.origin.y, 151);
 }
+
+// A 20 MB composite (~11 M footprint columns) took minutes to cold-load: the ground scan walked every column voxel by
+// voxel, 640 voxels deep, in an empty world (feedback 2026-12-20, skytest). With a block query the scan skips air a
+// block at a time and must land exactly where the voxel-by-voxel scan lands.
+TEST(VoxFoundTemplateSnap, BlockSkippingFindsTheSameGroundAsTheVoxelScan) {
+    World w;
+    auto fd8 = [](int v) { return v >= 0 ? v / 8 : -((-v + 7) / 8); };
+    std::map<std::tuple<int, int, int>, bool> solidBlocks;
+    for (int x = -40; x < 40; ++x)
+        for (int z = -40; z < 40; ++z) {
+            const int top = -3 + ((x * 7 + z * 13) & 15) - (x < 0 ? 9 : 0);   // uneven, crosses y = 0 and x = 0
+            for (int y = top - 4; y <= top; ++y) {
+                w.v[{x, y, z}] = 2;
+                solidBlocks[{fd8(x), fd8(y), fd8(z)}] = true;
+            }
+        }
+    Cells slab;
+    for (int x = 0; x < 30; ++x)
+        for (int z = 0; z < 30; ++z) slab.push_back({{x, 0, z}, 3});
+    for (glm::ivec3 o : {glm::ivec3(-37, 20, -35), glm::ivec3(-15, 0, -15), glm::ivec3(5, -30, 9), glm::ivec3(30, 5, 30)}) {
+        const auto plain = snapTemplateOrigin(slab, o, true, false, [&](glm::ivec3 p) { return w.at(p); });
+        const auto fast = snapTemplateOrigin(
+            slab, o, true, false, [&](glm::ivec3 p) { return w.at(p); }, 8, 0.9f,
+            [&](glm::ivec3 b) { return solidBlocks.count({b.x, b.y, b.z}) > 0; });
+        EXPECT_EQ(plain.origin, fast.origin) << "origin " << o.x << "," << o.y << "," << o.z;
+        EXPECT_EQ(plain.snapped, fast.snapped);
+    }
+}
+
+TEST(VoxFoundTemplateSnap, AHugeFootprintOverEmptyBlocksReadsNoVoxels) {
+    Cells big;
+    for (int x = 0; x < 1024; ++x)
+        for (int z = 0; z < 1024; ++z) big.push_back({{x, 0, z}, 3});
+    size_t reads = 0;
+    const auto r = snapTemplateOrigin(
+        big, {0, 40, 0}, true, false,
+        [&](glm::ivec3) {
+            ++reads;
+            return uint8_t(0);
+        },
+        8, 0.9f, [](glm::ivec3) { return false; });
+    EXPECT_EQ(reads, 0u) << "every block reported empty: no voxel needs reading";
+    EXPECT_FALSE(r.snapped);
+    EXPECT_EQ(r.origin, glm::ivec3(0, 40, 0));
+}
