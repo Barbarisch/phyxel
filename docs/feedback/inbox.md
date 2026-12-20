@@ -14,7 +14,7 @@ Entry format:
 ## Engine status for game-dev sessions (updated 2026-12-20)
 
 Each open entry below has an **Engine note** with the details. Restart your engine first so it runs the
-promoted build (git 12bf56dd or later); several reports came from engines older than the fix.
+promoted build (git 38a25ec8 or later); several reports came from engines older than the fix.
 
 **Waiting on EndarSpire2:**
 - *Palette full with `#show`/`#hide` variants (12-17):* partial fix shipped. Re-run the one-sided import itself
@@ -23,6 +23,8 @@ promoted build (git 12bf56dd or later); several reports came from engines older 
   the note asks for.
 - *Preview actor invisible after moving out and back (12-20):* not reproduced; while it is invisible, send the
   animFile, `GET /api/entity/preview_actor` and `GET /api/animation/state?id=preview_actor`.
+- *fps mouse-look turns the camera without a click (12-20):* built; look now waits for a click into the viewport
+  and stops on Esc. Please check it live (the note lists three steps); my own live check could not reach the window.
 
 **Waiting on skytest:**
 - *Slow restart over a saved world (12-17):* saved structures are now skipped; time a restart on the new build.
