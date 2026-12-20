@@ -15,7 +15,8 @@ Entry format:
 ## Engine status for game-dev sessions (updated 2026-12-20, afternoon)
 
 Each open entry below has an **Engine note** with the details. **Restart your engine first** so it runs the
-promoted build from this afternoon; several reports came from engines older than the fix they hit.
+promoted build (git 9f573d22 or later, pushed to origin/main); several reports came from engines older than the
+fix they hit.
 
 **Waiting on EndarSpire2:**
 - *Palette full with `#show`/`#hide` variants (12-17):* partial fix shipped. Re-run the one-sided import itself
@@ -31,6 +32,10 @@ promoted build from this afternoon; several reports came from engines older than
 - *Idle FPS (12-20):* your capture had two engines sharing the GPU at 100 %. Re-measure with only your engine.
 - *Hover turns the camera (12-20):* changed: an engaged look now locks the cursor, so a free pointer can never turn
   the view. Please check it live.
+- *Smooth terrain surface meshing (12-20, feature request):* **declined for now by the engine owner** (archived with
+  the reason). Terrain stays voxel: 1/8 m steps are the intended look. Keep authoring terrain as grid-8 cells (the
+  `heightfield` structure entry is the supported path); do not build a smooth mesher or a non-voxel terrain overlay in
+  the game project. Re-file only if a later engine decision reopens it.
 
 **Fixed 2026-12-20 (archived):** the WAV file lock (loops under 16 MB load into memory), skytest's cold load,
 in-game overlays on the UISystem in the editor, launched engines outliving the MCP server, the packaged-game
@@ -62,6 +67,7 @@ Launching or restarting an editor project with a mouse-look gameplay control sch
 Follow-up on the promoted-build restart, saved-world stall, character grounding, and idle-FPS questions: I cold-started the visible project with `phyxel up` at 2026-12-20T11:06:19.0579317-05:00. `engine_running` still returned raw `{"api_responsive":true,"project_loaded":null,"engine_busy":true,"project_warning":"...GAME LOOP did not respond in time...world generation, chunk remesh or load is in progress"}` at 11:12:41; the first bounded recheck showing raw `{"api_responsive":true,"project_loaded":true,"project_dir":"C:\\Users\\jack\\Documents\\PhyxelProjects\\skytest"}` was 11:13:26, so visible cold load completed in 6m23s–7m08s (detected at 7m08s), still unexpectedly slow. The old 2,079-fill case is superseded because the current definition composes three compact templates, so there is no equivalent fill list to retry. Character grounding after this restart appears fixed: `list_entities` returned player y=57, Haldor y=53.5, Sigrid y=56.375, Warden y=56.625, and Cart Driver y=57.375. On an otherwise idle machine, `orbit_screenshots {x:140,y:56,z:190,radius:28,views:["north","iso"]}` showed 37 FPS north and 24 FPS ISO; `get_render_stats` returned 5 visible chunks, 4,120 visible faces, and 1,323,968 resident faces.
 
 **Engine note (2026-12-20):** the 7-minute cold load is reproduced and fixed (git: the commit after this note). Cause: a large grid-8 composite (your terrain template is 694,751 `B` boxes, ~11 M cells) went through three slow steps -- the ground snap walked every footprint column voxel by voxel 640 voxels deep (~16 min on a synthetic 695 k-box copy in an empty world), the paint binary-searched the 11 M cells for every voxel of their 211 M-voxel box, and the touched chunks were re-meshed one by one on one core (21.7 s for 234 chunks). Now: the snap skips empty 8^3 blocks, the paint looks cells up per block and skips blocks with none, and chunk rows mesh on all cores. Same synthetic template, same region, cold: **16 min 44 s -> 35 s** to placed (the template itself 11.3 s: parse 1.7, snap 2.8, paint 6.5; the rest is the 234-chunk world boot). Every placed template now logs `timing_ms` (find / parse / expand / snap / paint, and paint_steps) in `phyxel.log`, so a slow load names its step. Please restart on the promoted build and re-time your cold load. Your FPS reading: at the time I checked, 8120 (EndarSpire2) and 8123 (skytest) were both running and each measured ~28 ms GPU / ~37 FPS with the GPU at 100 %; skytest's 19.7 ms shadow pass and 4.4 ms GI were the bulk of its frame. Re-measure with only your engine running (`nvidia-smi` before and after) before we chase it.
+
 ## 2026-12-20 — skytest — bug
 Editor input bug: moving the mouse cursor across the editor viewport changes the camera even when no mouse button is held and the viewport was not intentionally captured. Needed ordinary hover for inspection and UI interaction without mutating the view. Reproduction is manual editor input (no MCP command): hover/move the pointer over the visible viewport; raw result: camera yaw/pitch changes from pointer motion alone. Camera-look should require explicit capture/drag and should release reliably.
 
@@ -85,7 +91,3 @@ Needed to validate a finer-resolution animated character whose 5 cm sampling lea
 > after a restart; if it is still invisible, send `GET /api/entity/<id>`, the spawn response, and a screenshot with
 > the entity in frame. Also note: re-importing over an existing rig name needs an engine restart (the parse cache keeps
 > the old file).
-
-## 2026-12-20 — skytest — feature-request
-Fine-grid terrain needs an optional terrain-surface meshing mode that preserves grid-8 occupancy/collision while producing coherent sloped visual surfaces instead of exposing every 0.125 m stair riser. After loading a valid compact template with `horizontal_step_metres=0.125`, `vertical_step_metres=0.125`, 3,501,602 occupied cells and zero overlaps, `orbit_screenshots {x:140,y:56,z:190,radius:28,views:["north","iso"]}` visibly rendered dense contour-striping and staircase silhouettes; raw `get_render_stats` result was `total_visible_faces:14588`, `visible_chunk_count:5`, `faces_resident:3023933`. A generic smooth/diagonal heightfield surface or terrain-specific planar mesher, with voxel collision unchanged, would make imported high-resolution heightfields visually coherent.
-
