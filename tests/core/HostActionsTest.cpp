@@ -46,6 +46,7 @@ TEST(HostActionsTest, PlaySoundRefusesWithAReason) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 #include "core/EntityRegistry.h"
+#include "physics/PhysicsWorld.h"
 #include "core/HealthComponent.h"
 #include "scene/Entity.h"
 
@@ -329,4 +330,48 @@ TEST(HostActionsObjectives, AddCompleteFailRevealHideRemoveAndRefusals) {
     EXPECT_TRUE(objectiveAction({{"type", "remove_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
     EXPECT_EQ(t.getObjective("escape_main"), nullptr);
     EXPECT_FALSE(objectiveAction({{"type", "complete_objective"}, {"id", "escape_main"}}, nullptr, &err));
+}
+
+// Feedback 2026-12-20 (EndarSpire2): an actor mapped Attack -> g1a1 and Death -> die (both clips present), yet
+// play_npc_animation "attack" and set_npc_dead refused with "has no clip". The shared actions must resolve a
+// requested state name through the actor's animationMapping, the same table the animation state machine uses.
+// The spider rig has no clip literally named "attack" or "death*", only Spider_Armature|Attack / |die.
+TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Trooper", "resources/animated_characters/character_spider.anim", {0.0f, 16.0f, 0.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    auto* ch = npc->getAnimatedCharacter();
+    ASSERT_NE(ch, nullptr);
+    std::string err;
+
+    // Unmapped: still refused, naming the request.
+    EXPECT_FALSE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "attack"}}, &npcs, &err));
+    EXPECT_NE(err.find("has no clip 'attack'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err));
+
+    ch->setAnimationMapping("Attack", "Spider_Armature|Attack");
+    ch->setAnimationMapping("Death", "Spider_Armature|die");
+
+    err.clear();
+    EXPECT_TRUE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "attack"}}, &npcs, &err)) << err;
+    EXPECT_EQ(ch->getCurrentClipName(), "Spider_Armature|Attack");
+    EXPECT_TRUE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "Attack"}}, &npcs, &err)) << err;
+
+    err.clear();
+    EXPECT_TRUE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err)) << err;
+    EXPECT_EQ(ch->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|die");
+
+    // A mapping to a clip the rig lacks is refused and names the mapped clip.
+    auto* other = npcs.spawnNPC("Ghost", "resources/animated_characters/character_spider.anim", {4.0f, 16.0f, 0.0f},
+                                NPCBehaviorType::Idle);
+    ASSERT_NE(other, nullptr);
+    other->getAnimatedCharacter()->setAnimationMapping("Death", "no_such_clip");
+    EXPECT_FALSE(HostActions::setNpcDead({{"name", "Ghost"}}, &npcs, &err));
+    EXPECT_NE(err.find("no_such_clip"), std::string::npos) << err;
 }

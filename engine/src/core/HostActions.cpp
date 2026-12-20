@@ -204,6 +204,25 @@ std::string findClip(const Scene::AnimatedVoxelCharacter& ch, const std::string&
     const std::string want = lower(clip);
     for (const auto& name : ch.getAnimationNames())
         if (lower(name) == want) return name;
+    // Feedback 2026-12-20: a state name ("attack", "Death") resolves through the actor's animationMapping, the
+    // table the animation state machine uses, so a rig whose attack is "g1a1" answers a request for "attack".
+    for (const auto& [state, mapped] : ch.getAnimationMappings()) {
+        if (lower(state) != want) continue;
+        const std::string target = lower(mapped);
+        for (const auto& name : ch.getAnimationNames())
+            if (lower(name) == target) return name;
+    }
+    return {};
+}
+
+// The clip an actor's animationMapping names for a state (case-insensitive key), or "" when it has none.
+std::string mappedClipName(const Scene::AnimatedVoxelCharacter& ch, const std::string& state) {
+    const auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    for (const auto& [key, mapped] : ch.getAnimationMappings())
+        if (lower(key) == lower(state)) return mapped;
     return {};
 }
 
@@ -283,7 +302,11 @@ bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::strin
     NpcBody b;
     if (!findNpc("play_npc_animation", action, npcs, &b, error)) return false;
     const std::string resolved = findClip(*b.ch, clip);
-    if (resolved.empty()) return fail(error, "play_npc_animation: NPC '" + b.npc->getName() + "' has no clip '" + clip + "'");
+    if (resolved.empty()) {
+        const std::string mapped = mappedClipName(*b.ch, clip);
+        return fail(error, "play_npc_animation: NPC '" + b.npc->getName() + "' has no clip '" + clip + "'" +
+                           (mapped.empty() ? std::string() : " (its animationMapping names '" + mapped + "', which the rig lacks)"));
+    }
     if (action.contains("suspend_behavior")) b.npc->setBehaviorSuspended(action.value("suspend_behavior", false));
     stopMoving(*b.ch);
     b.ch->setAnimationState(Scene::AnimatedCharacterState::Preview);
@@ -376,7 +399,16 @@ bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* err
     if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
     // Feedback 2026-12-17: die() with no death clip enters Death but holds the idle pose, so a scripted casualty
     // reported success and stayed standing. Refuse first, change nothing, and name the clips the rig does have.
-    if (findClip(*b.ch, "death_front").empty() && findClip(*b.ch, "death_back").empty() &&
+    // An animationMapping "Death" entry is what the state machine plays (clipForState layer 1), so it decides.
+    const std::string mappedDeath = mappedClipName(*b.ch, "Death");
+    if (!mappedDeath.empty()) {
+        if (findClip(*b.ch, mappedDeath).empty()) {
+            std::string have;
+            for (const auto& n : b.ch->getAnimationNames()) have += (have.empty() ? "" : ", ") + n;
+            return fail(error, "set_npc_dead: NPC '" + b.npc->getName() + "' maps Death to '" + mappedDeath +
+                               "', which the rig lacks (its clips: " + (have.empty() ? std::string("none") : have) + ")");
+        }
+    } else if (findClip(*b.ch, "death_front").empty() && findClip(*b.ch, "death_back").empty() &&
         findClip(*b.ch, "death").empty()) {
         std::string have;
         for (const auto& n : b.ch->getAnimationNames()) have += (have.empty() ? "" : ", ") + n;
