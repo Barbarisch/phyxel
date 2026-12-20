@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace Phyxel {
 
@@ -104,13 +105,10 @@ inline MaterialVariant parseMaterialVariant(const std::string& name) {
 // palette lookup gives one slot per mask that matters; a variant left hiding nothing is the plain base material.
 // A face that becomes exposed later (its neighbour broken) is drawn, as an ordinary voxel's would be.
 // Malformed names are returned unchanged (the palette lookup reports them).
-inline std::string normalizeMaterialVariant(const std::string& name, uint8_t exposedFaces = 0x3F) {
-    if (name.find('#') == std::string::npos) return name;
-    const MaterialVariant v = parseMaterialVariant(name);
-    if (!v.error.empty()) return name;
-    // hide=all (an invisible collision shell) stays whole: its inside must not appear when a break exposes it.
-    const uint8_t hidden = v.hiddenFaces == 0x3F ? uint8_t(0x3F) : uint8_t(v.hiddenFaces & exposedFaces & 0x3F);
-    std::string out = v.base;
+// The palette spelling of base + hidden faces + nocollide (hidden 0 -> no #hide; 0x3F -> "#hide=all").
+inline std::string formatMaterialVariant(const std::string& base, uint8_t hidden, bool noCollide) {
+    std::string out = base;
+    hidden &= 0x3F;
     if (hidden == 0x3F) {
         out += "#hide=all";
     } else if (hidden) {
@@ -124,7 +122,64 @@ inline std::string normalizeMaterialVariant(const std::string& name, uint8_t exp
                 first = false;
             }
     }
-    if (v.noCollide) out += "#nocollide";
+    if (noCollide) out += "#nocollide";
+    return out;
+}
+
+inline std::string normalizeMaterialVariant(const std::string& name, uint8_t exposedFaces = 0x3F) {
+    if (name.find('#') == std::string::npos) return name;
+    const MaterialVariant v = parseMaterialVariant(name);
+    if (!v.error.empty()) return name;
+    // hide=all (an invisible collision shell) stays whole: its inside must not appear when a break exposes it.
+    const uint8_t hidden = v.hiddenFaces == 0x3F ? uint8_t(0x3F) : uint8_t(v.hiddenFaces & exposedFaces & 0x3F);
+    return formatMaterialVariant(v.base, hidden, v.noCollide);
+}
+
+// SHARED MASKS (feedback 2026-12-17, docs/FaceMaskLayer.md section 1). One cell of a variant needs: every face the
+// author hid that can be seen stays hidden (`mustHide`), every face the author showed is drawn (`mustShow`). A face
+// the author hid that is covered (not seen) is free -- and that freedom lets many cells share ONE mask. The minimal
+// spelling (normalizeMaterialVariant) spent a palette slot per distinct visible-hidden set: ~30 per material on a
+// curved one-sided room. Picking masks by a greedy cover over the template's cells needs 3-4x fewer (measured:
+// ellipsoid room 30 -> 10, round tower 26 -> 6, 8-material diagonal corridor 142 -> 40).
+// Returns one mask per input, in order. Deterministic (ties go to the lowest mask), so the same template always gets
+// the same names. A chosen mask never hides a mustShow face and always hides every mustHide face.
+struct FaceMaskNeed {
+    uint8_t mustHide = 0;   // hidden by the author AND seen
+    uint8_t mustShow = 0;   // shown by the author (seen or not)
+};
+inline std::vector<uint8_t> chooseSharedFaceMasks(const std::vector<FaceMaskNeed>& needs) {
+    std::vector<uint16_t> classOf(needs.size());
+    std::vector<FaceMaskNeed> classes;   // distinct (mustHide, mustShow) pairs, in first-seen order
+    {
+        std::vector<int16_t> index(64 * 64, -1);
+        for (size_t i = 0; i < needs.size(); ++i) {
+            const int k = (needs[i].mustHide & 0x3F) * 64 + (needs[i].mustShow & 0x3F);
+            if (index[size_t(k)] < 0) {
+                index[size_t(k)] = int16_t(classes.size());
+                classes.push_back({uint8_t(needs[i].mustHide & 0x3F), uint8_t(needs[i].mustShow & 0x3F)});
+            }
+            classOf[i] = uint16_t(index[size_t(k)]);
+        }
+    }
+    auto fits = [](uint8_t m, const FaceMaskNeed& n) { return (m & n.mustHide) == n.mustHide && (m & n.mustShow) == 0; };
+    std::vector<uint8_t> maskOfClass(classes.size(), 0);
+    std::vector<char> done(classes.size(), 0);
+    size_t left = classes.size();
+    while (left) {
+        int best = -1;
+        size_t bestCount = 0;
+        for (int m = 0; m < 64; ++m) {
+            size_t c = 0;
+            for (size_t k = 0; k < classes.size(); ++k)
+                if (!done[k] && fits(uint8_t(m), classes[k])) ++c;
+            if (c > bestCount) bestCount = c, best = m;
+        }
+        if (best < 0) break;   // unreachable: m = ~mustShow always fits its own class (mustHide never meets mustShow)
+        for (size_t k = 0; k < classes.size(); ++k)
+            if (!done[k] && fits(uint8_t(best), classes[k])) done[k] = 1, maskOfClass[k] = uint8_t(best), --left;
+    }
+    std::vector<uint8_t> out(needs.size());
+    for (size_t i = 0; i < needs.size(); ++i) out[i] = maskOfClass[classOf[i]];
     return out;
 }
 

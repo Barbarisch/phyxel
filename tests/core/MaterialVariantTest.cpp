@@ -121,3 +121,79 @@ TEST(MaterialVariantNormalize, ASlabOfShowUpCellsNeedsOnlyItsRimAndTopMasks) {
     EXPECT_LE(names.size(), 19u);
     EXPECT_GE(plain, size_t((W - 2) * (H - 2) * (D - 2)));   // every buried cell
 }
+
+// Feedback 2026-12-17 (docs/FaceMaskLayer.md section 1): masks are shared across cells. Guarantees: never hide a face
+// the author showed, always hide a seen face the author hid, deterministic, and far fewer distinct masks than the
+// minimal spelling on a curved one-sided room.
+namespace {
+// cells of a one-cell shell around an ellipsoid room, drawn from inside only (the author shows the inward faces)
+std::vector<Phyxel::FaceMaskNeed> ellipsoidRoomNeeds(size_t* minimalMasks) {
+    const int a = 48, b = 20, c = 36;
+    auto inside = [&](int x, int y, int z) {
+        return double(x) * x / (a * a) + double(y) * y / (b * b) + double(z) * z / (c * c) < 1.0;
+    };
+    static const int D[6][3] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
+    auto shell = [&](int x, int y, int z) {
+        if (inside(x, y, z)) return false;
+        for (const auto& d : D)
+            if (inside(x + d[0], y + d[1], z + d[2])) return true;
+        return false;
+    };
+    std::vector<Phyxel::FaceMaskNeed> needs;
+    std::set<int> minimal;
+    for (int x = -a - 2; x <= a + 2; ++x)
+        for (int y = -b - 2; y <= b + 2; ++y)
+            for (int z = -c - 2; z <= c + 2; ++z) {
+                if (!shell(x, y, z)) continue;
+                uint8_t exposed = 0, inward = 0;
+                for (int f = 0; f < 6; ++f) {
+                    const int nx = x + D[f][0], ny = y + D[f][1], nz = z + D[f][2];
+                    if (!shell(nx, ny, nz)) {
+                        exposed |= uint8_t(1u << f);
+                        if (inside(nx, ny, nz)) inward |= uint8_t(1u << f);
+                    }
+                }
+                const uint8_t hidden = uint8_t(~inward & 0x3F);   // the author's "#show=<inward faces>"
+                const uint8_t mustHide = uint8_t(hidden & exposed);
+                if (!mustHide) continue;
+                needs.push_back({mustHide, inward});
+                minimal.insert(mustHide);
+            }
+    if (minimalMasks) *minimalMasks = minimal.size();
+    return needs;
+}
+}  // namespace
+
+TEST(MaterialVariantTest, SharedMasksKeepEveryCellsSeenFacesAndNeedFarFewerSlots) {
+    size_t minimal = 0;
+    const auto needs = ellipsoidRoomNeeds(&minimal);
+    ASSERT_GT(needs.size(), 1000u);
+    const auto masks = Phyxel::chooseSharedFaceMasks(needs);
+    ASSERT_EQ(masks.size(), needs.size());
+    std::set<uint8_t> distinct;
+    for (size_t i = 0; i < needs.size(); ++i) {
+        ASSERT_EQ(masks[i] & needs[i].mustHide, needs[i].mustHide) << "a seen face the author hid must stay hidden";
+        ASSERT_EQ(masks[i] & needs[i].mustShow, 0) << "a face the author showed must be drawn";
+        distinct.insert(masks[i]);
+    }
+    EXPECT_EQ(minimal, 30u) << "the minimal spelling's count on this room (measured)";
+    EXPECT_LE(distinct.size(), 10u) << "shared masks: about a third of the minimal spelling";
+    EXPECT_EQ(Phyxel::chooseSharedFaceMasks(needs), masks) << "deterministic: the same template gets the same names";
+}
+
+TEST(MaterialVariantTest, SharedMasksHandleTheTrivialCases) {
+    EXPECT_TRUE(Phyxel::chooseSharedFaceMasks({}).empty());
+    // one need: any fitting mask; it must fit
+    const auto one = Phyxel::chooseSharedFaceMasks({{0b000100, 0b000001}});
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_EQ(one[0] & 0b000100, 0b000100);
+    EXPECT_EQ(one[0] & 0b000001, 0);
+    // two cells that can share do share; two that conflict do not
+    const auto share = Phyxel::chooseSharedFaceMasks({{0b000100, 0b000001}, {0b001000, 0b000001}});
+    EXPECT_EQ(share[0], share[1]);
+    const auto clash = Phyxel::chooseSharedFaceMasks({{0b000100, 0b001000}, {0b001000, 0b000100}});
+    EXPECT_NE(clash[0], clash[1]);
+    EXPECT_EQ(Phyxel::formatMaterialVariant("Stone", 0b000100, true), "Stone#hide=+x#nocollide");
+    EXPECT_EQ(Phyxel::formatMaterialVariant("Stone", 0x3F, false), "Stone#hide=all");
+    EXPECT_EQ(Phyxel::formatMaterialVariant("Stone", 0, false), "Stone");
+}

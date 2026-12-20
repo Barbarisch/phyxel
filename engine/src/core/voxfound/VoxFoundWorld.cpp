@@ -12,6 +12,7 @@
 #include "core/voxfound/LightOccupancyFromStore.h"   // phase 4 budget: the re-stamp worker reduces occupancy
 #include "core/voxfound/BlastEnergy.h"
 #include <unordered_map>
+#include <map>
 #include "core/voxfound/WorldReads.h"
 #include "core/voxfound/OccupancyFromStore.h"
 #include "core/NavGraph.h"
@@ -2123,16 +2124,43 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
                     }
         }
         static const glm::ivec3 kFaceDir[6] = {{0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};
-        std::unordered_map<std::string, int> resolved;
-        local.reserve(named.size());
-        for (const auto& [p, name] : named) {
-            std::string use = *name;
-            if (use.find('#') != std::string::npos) {
+        // Each variant cell's palette name: masks are SHARED across the template's cells of one base material
+        // (chooseSharedFaceMasks, MaterialVariant.h) -- a face the author hid but that is covered is free, so cells
+        // whose seen faces agree take one mask. hide=all stays whole; a cell that hides nothing seen is the plain
+        // material (plus #nocollide when asked).
+        std::vector<std::string> useName(named.size());
+        {
+            std::map<std::pair<std::string, bool>, std::vector<size_t>> groups;   // (base, nocollide) -> cells
+            std::vector<FaceMaskNeed> needOf(named.size());
+            for (size_t i = 0; i < named.size(); ++i) {
+                const auto& [p, name] = named[i];
+                useName[i] = *name;
+                if (name->find('#') == std::string::npos) continue;
+                const MaterialVariant v = parseMaterialVariant(*name);
+                if (!v.error.empty()) continue;   // reported by the palette lookup below
+                if (v.hiddenFaces == 0x3F) { useName[i] = formatMaterialVariant(v.base, 0x3F, v.noCollide); continue; }
                 uint8_t exposed = 0;
                 for (int f = 0; f < 6; ++f)
                     if (!covers.count(key(p + kFaceDir[f]))) exposed |= uint8_t(1u << f);
-                use = normalizeMaterialVariant(use, exposed);
+                const uint8_t mustHide = uint8_t(v.hiddenFaces & exposed & 0x3F);
+                if (!mustHide) { useName[i] = formatMaterialVariant(v.base, 0, v.noCollide); continue; }
+                needOf[i] = {mustHide, uint8_t(~v.hiddenFaces & 0x3F)};
+                groups[{v.base, v.noCollide}].push_back(i);
             }
+            for (const auto& [g, cellsOfGroup] : groups) {
+                std::vector<FaceMaskNeed> needs;
+                needs.reserve(cellsOfGroup.size());
+                for (size_t i : cellsOfGroup) needs.push_back(needOf[i]);
+                const std::vector<uint8_t> masks = chooseSharedFaceMasks(needs);
+                for (size_t j = 0; j < cellsOfGroup.size(); ++j)
+                    useName[cellsOfGroup[j]] = formatMaterialVariant(g.first, masks[j], g.second);
+            }
+        }
+        std::unordered_map<std::string, int> resolved;
+        local.reserve(named.size());
+        for (size_t ni = 0; ni < named.size(); ++ni) {
+            const auto& p = named[ni].first;
+            const std::string& use = useName[ni];
             auto it = resolved.find(use);
             if (it == resolved.end()) {
                 std::string err;

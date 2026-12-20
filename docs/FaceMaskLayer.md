@@ -1,6 +1,6 @@
 # Per-voxel face masks (design, not built)
 
-Status 2026-12-20: **design only.** Replaces the "one palette slot per `material#mask` name" scheme for one-sided
+Status 2026-12-20: **step 1 (shared masks) SHIPPED; the per-voxel layer below is design only.** Replaces the "one palette slot per `material#mask` name" scheme for one-sided
 surfaces (`#show=` / `#hide=`, `engine/include/core/MaterialVariant.h`). Origin: EndarSpire2 feedback 2026-12-17
 ("palette full (256)", 47 of 50 room templates failed to place).
 
@@ -22,7 +22,26 @@ own solid cells, so a variant only spends a slot when it hides a face that could
 About 30 masks per base material on any curved or diagonal surface, so a level with a dozen materials needs ~400
 slots before terrain and props. The limit is structural: masks must leave the palette.
 
-## 2. Design
+## 1b. Step 1 shipped: shared masks (2026-12-20)
+
+A face the author hid but that nothing can see is free, so cells of one base material can share ONE mask. Template
+placement now picks masks by a deterministic greedy cover (`chooseSharedFaceMasks`, `MaterialVariant.h`): every seen
+face the author hid stays hidden, every face the author showed is drawn. Same rooms as above:
+
+| Room | Base materials | Slots, minimal spelling | Slots, shared masks |
+|---|---|---|---|
+| Ellipsoid 12 x 5 x 9 m | 1 / 8 / 12 | 30 / 80 / 100 | 10 / 20 / 28 |
+| Round tower room r 5 m | 1 | 26 | 6 |
+| Corridor turned 30 degrees | 1 / 8 | 32 / 142 | 8 / 40 |
+
+Live (Release, scratch project MaskRooms): one template of 57,358 cells (ellipsoid, round tower and three corridors at
+15/30/50 degrees, 16 materials) needs 301 slots under the old rule and **failed with "palette full (256)"** on the
+old build; on the new build it places, 135 palette entries in the world, rooms one-sided from outside and closed and
+dark from inside. Unit test: `MaterialVariantTest.SharedMasksKeepEveryCellsSeenFacesAndNeedFarFewerSlots`.
+Limit left: masks are still palette slots (at most 63 per base material), so a world with very many one-sided
+materials can still fill the palette; the per-voxel layer below removes that, and is built only when a game hits it.
+
+## 2. Design (per-voxel layer, not built)
 
 - **Storage:** a sparse per-chunk map beside the material store, `RegionEdit` chunk -> `{local voxel index -> 6-bit
   hidden mask}`. Only masked voxels have entries (one-sided shells are thin). A variant name in a template or paint
