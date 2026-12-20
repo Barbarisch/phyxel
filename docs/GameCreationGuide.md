@@ -146,7 +146,8 @@ The variant IS its base material (texture, physics, transparency, emission). Hid
 cast shadows and block light; only the drawn face is dropped, so a one-sided room stays dark and enclosed. A loose
 piece broken off one draws every face. Each distinct variant used in a world takes one of its 256 material-palette
 slots. A malformed modifier is refused with the reason (`unknown face 'up'`). Far LOD levels (distant chunks) are
-not verified one-sided yet. Design: `engine/include/core/MaterialVariant.h`.
+not verified one-sided yet. Design: `engine/include/core/MaterialVariant.h`; the planned fix that takes masks out of
+the palette (about 30 masks per material on curved rooms, measured): `docs/FaceMaskLayer.md`.
 
 **1/8 m fills.** Add `"units": "voxel"` to a fill and its `from`/`to` are 1/8 m voxels (the world's real grid, 8 per
 metre) instead of metres: `{"type":"fill","units":"voxel","from":{"x":20,"y":64,"z":20},"to":{"x":21,"y":120,"z":21},

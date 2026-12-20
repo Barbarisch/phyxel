@@ -91,3 +91,9 @@ Follow-up to 402ed3ac: the current authoritative project content cannot exercise
 > **Engine note 2026-12-20:** agreed - do not replace your verified room set for this. The engine side will build an
 > isolated stress test instead (a synthetic one-sided surface with many face combinations, in a scratch project) and
 > either prove the partial fix holds or build the per-voxel face-mask layer. Nothing is owed by EndarSpire2 here.
+
+> **Engine note 2026-12-20 (measured):** the partial fix is NOT enough at level scale. One-sided rooms at 1/8 m need
+> about 30 masks per base material (ellipsoid 30, round tower 26, a corridor turned 30 degrees 32), so one 8-material
+> corridor needs 142 of the 256 world-wide slots. The full fix (masks stored per voxel beside the material, a hidden
+> bit per emitted face, shadows unchanged) is designed in `docs/FaceMaskLayer.md`; not built yet. Until it ships, keep
+> each world under ~8 base materials that use `#show`/`#hide`, or prefer whole-cell walls.
