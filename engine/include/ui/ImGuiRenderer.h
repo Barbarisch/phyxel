@@ -79,23 +79,6 @@ public:
     /// Render the RPG dialogue box (bottom of screen) when a conversation is active.
     void renderDialogueBox(DialogueSystem* dialogueSystem);
 
-    /// Render floating speech bubbles above entities.
-    /// @param viewMatrix       Camera view matrix for world-to-screen projection
-    /// @param projectionMatrix Camera projection matrix
-    /// @param screenWidth      Viewport width in pixels
-    /// @param screenHeight     Viewport height in pixels
-    void renderSpeechBubbles(SpeechBubbleManager* bubbleManager,
-                             const glm::mat4& viewMatrix,
-                             const glm::mat4& projectionMatrix,
-                             float screenWidth, float screenHeight);
-
-    /// Render interaction prompt above a world position. Custom text overrides default.
-    void renderInteractionPrompt(bool show, const glm::vec3& npcWorldPos,
-                                  const glm::mat4& viewMatrix,
-                                  const glm::mat4& projectionMatrix,
-                                  float screenWidth, float screenHeight,
-                                  const char* customText = nullptr);
-
     // (renderCombatHUD removed — the combat HUD is now data-driven on the UISystem;
     //  see docs/HudSystem.md §10.)
 

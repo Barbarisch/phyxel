@@ -142,7 +142,7 @@ public:
     };
 
     /// Countdowns to display this frame (timer triggers with "hud": true that
-    /// haven't fired yet). Hosts render these — see UI::renderCountdownHud.
+    /// haven't fired yet). Hosts bind them to the hud_countdown UISystem panel (countdown.active / countdown.text).
     std::vector<CountdownInfo> getActiveCountdowns() const;
 
 private:

@@ -107,16 +107,5 @@ int renderKeybindingScreen(std::vector<Core::Keybinding>& bindings,
                             KeybindRebindState& state,
                             std::function<void()> onBack = nullptr);
 
-/// Render the death/game-over overlay with respawn countdown.
-void renderDeathOverlay(float respawnTimer, float respawnDelay, int deathCount);
-
-/// Render objective tracker overlay (top-right corner).
-void renderObjectiveHUD(const Core::ObjectiveTracker* tracker);
-
-/// Render timer-trigger countdowns (top-center, large; turns red under 10s).
-/// Pass `TriggerSystem::getActiveCountdowns()`. Draws into the FOREGROUND
-/// draw list so it is visible over the editor dockspace and in standalones.
-void renderCountdownHud(const std::vector<Core::TriggerSystem::CountdownInfo>& countdowns);
-
 } // namespace UI
 } // namespace Phyxel

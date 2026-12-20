@@ -3558,6 +3558,8 @@ void Application::run() {
                                                                m_viewportSizeH, static_cast<float>(vp.x),
                                                                static_cast<float>(vp.y));
             uiConsumedInput = renderCoordinator->getUISystem()->handleInput(inputManager);
+            if (m_pendingResume) { m_pendingResume = false; setPaused(false); }
+            queueWorldOverlayLabels();
         }
 
         {
@@ -3820,45 +3822,8 @@ void Application::run() {
         // panel (history + UITextInput, wired by UI::setupAIDialogue). Input is driven
         // by getUISystem()->handleInput above. (docs/HudSystem.md Â§11a.)
 
-        // Render Speech Bubbles & Interaction Prompt
-        if (m_worldOverlaysVisible && (speechBubbleManager || interactionManager)) {
-            float sw = static_cast<float>(windowManager->getWidth());
-            float sh = static_cast<float>(windowManager->getHeight());
-
-            if (speechBubbleManager) {
-                imguiRenderer->renderSpeechBubbles(
-                    speechBubbleManager.get(),
-                    cachedViewMatrix, cachedProjectionMatrix, sw, sh);
-            }
-
-            if (interactionManager && interactionManager->shouldShowPrompt()) {
-                bool showPrompt = !dialogueSystem || !dialogueSystem->isActive();
-                if (showPrompt) {
-                    const std::string& promptLabel = interactionManager->getActivePromptText();
-                    glm::vec3 promptWorldPos = interactionManager->getActivePromptWorldPos();
-
-                    // NPC: render above head in world-space; seats/doors: bottom-center HUD
-                    auto* nearestNPC = interactionManager->getNearestInteractableNPC();
-                    if (nearestNPC) {
-                        imguiRenderer->renderInteractionPrompt(
-                            true,
-                            promptWorldPos,
-                            cachedViewMatrix, cachedProjectionMatrix, sw, sh,
-                            (interactKeyLabel() + promptLabel).c_str());
-                    } else {
-                        // Unified HUD prompt for seats, doors, and other interaction points
-                        ImGui::SetNextWindowPos(ImVec2(sw * 0.5f, sh * 0.75f),
-                                                ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-                        ImGui::SetNextWindowBgAlpha(0.65f);
-                        ImGui::Begin("##interaction_prompt", nullptr,
-                            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                            ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav);
-                        ImGui::Text("%s%s", interactKeyLabel().c_str(), promptLabel.c_str());
-                        ImGui::End();
-                    }
-                }
-            }
-        }
+        // Speech bubbles and the interaction prompt are world-anchored UISystem labels (queued in
+        // queueWorldOverlayLabels, the standalone's path) -- no ImGui in the game view.
 
         // Render Lighting Controls
         if (renderCoordinator) {
@@ -3869,31 +3834,10 @@ void Application::run() {
         // action bar, hit-chance, initiative list, End Turn) â€” see docs/HudSystem.md Â§10.
         // The old ImGui renderCombatHUD stopgap has been removed.
 
-        // Render Death overlay
-        if (respawnSystem.isPlayerDead()) {
-            UI::renderDeathOverlay(respawnSystem.getDeathTimer(),
-                                   respawnSystem.getRespawnDelay(),
-                                   respawnSystem.getDeathCount());
-        }
-
-        // Render Objective HUD (top-right corner)
-        UI::renderObjectiveHUD(&objectiveTracker);
-
-        // Render timer-trigger countdowns (top-center) â€” triggers authored with
-        // "hud": true (e.g. "escape in 60s") show their remaining time.
-        if (triggerSystem) {
-            UI::renderCountdownHud(triggerSystem->getActiveCountdowns());
-        }
-
-        // Render Pause Menu overlay
-        if (gamePaused) {
-            UI::PauseMenuActions pauseActions;
-            pauseActions.onResume = [this]() { setPaused(false); };
-            pauseActions.onSettings = [this]() { toggleGameMenu("settings"); };
-            pauseActions.onMainMenu = nullptr;
-            pauseActions.onQuit = [this]() { quit(); };
-            UI::renderPauseMenu(pauseActions);
-        }
+        // Death overlay (hud_death), objectives (hud_objectives), timer countdowns (hud_countdown) and the
+        // pause menu (pause:* overlay, setPaused) are UISystem screens -- the same modules the standalone
+        // uses. The ImGui renderDeathOverlay / renderObjectiveHUD / renderCountdownHud / renderPauseMenu calls
+        // are gone from the game view (CLAUDE.md hard rule: no ImGui for in-game UI).
         } // end else (game UI)
         
         // End ImGui frame
@@ -5996,8 +5940,53 @@ void Application::togglePause() {
     setPaused(!gamePaused);
 }
 
+// Speech bubbles and the interaction prompt as world-anchored UISystem labels: the standalone's path
+// (tools/create_project.py), replacing the editor's ImGui renderSpeechBubbles / renderInteractionPrompt.
+void Application::queueWorldOverlayLabels() {
+    auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+    if (!ui || !m_worldOverlaysVisible || gamePaused) return;
+    const glm::uvec2 vp = renderCoordinator->getSwapChainSize();
+    const float sw = static_cast<float>(vp.x), sh = static_cast<float>(vp.y);
+    // ABSOLUTE view: the cached render view is camera-relative and would put every label behind the camera.
+    const glm::mat4 view = renderCoordinator->getWorldViewMatrix();
+    const glm::mat4& proj = renderCoordinator->getCachedProjectionMatrix();
+    glm::vec2 sp;
+    if (speechBubbleManager) {
+        for (const auto& b : speechBubbleManager->getBubbles()) {
+            const float op = speechBubbleManager->getBubbleOpacity(b);
+            if (UI::UISystem::worldToScreen(speechBubbleManager->getBubbleWorldPosition(b), view, proj, sw, sh, sp))
+                ui->addWorldLabel(sp, b.text, glm::vec4(1.0f, 1.0f, 1.0f, op), 0.85f * op);
+        }
+    }
+    if (interactionManager && interactionManager->shouldShowPrompt() && !m_combatDirector.inCombat() &&
+        !respawnSystem.isPlayerDead() &&
+        (!dialogueSystem || !dialogueSystem->isActive())) {
+        auto* npc = interactionManager->getNearestInteractableNPC();
+        const std::string txt = interactKeyLabel() + interactionManager->getActivePromptText();
+        const glm::vec3 at = npc ? npc->getPosition() + glm::vec3(0.0f, 2.15f, 0.0f)
+                                 : interactionManager->getActivePromptWorldPos();
+        if (UI::UISystem::worldToScreen(at, view, proj, sw, sh, sp)) {
+            sp.y -= npc ? 62.0f : 24.0f;
+            ui->addWorldLabel(sp, txt, glm::vec4(1.0f, 1.0f, 0.6f, 1.0f), 0.8f);
+        }
+    }
+}
+
 void Application::setPaused(bool paused) {
+    const bool was = gamePaused;
     gamePaused = paused;
+    if (auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr; ui && was != paused) {
+        if (paused) {
+            UI::MenuActions a;
+            // Resume runs from inside the UISystem's input pass: defer the unload to the next frame.
+            a.onResume   = [this]() { m_pendingResume = true; };
+            a.onSettings = [this]() { toggleGameMenu("settings"); };
+            a.onQuit     = [this]() { quit(); };
+            UI::loadPauseMenuInto(*ui, a);
+        } else {
+            UI::unloadPauseMenuFrom(*ui);
+        }
+    }
     // Freeze/unfreeze day-night cycle
     if (renderCoordinator) {
         renderCoordinator->getDayNightCycle().setPaused(paused);
@@ -7832,6 +7821,33 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     // Objectives module (second Repeater customer â€” proves the list binding
     // generalizes beyond combat). One record per visible, non-failed objective;
     // completed ones get a [x] marker. `objectives.any` gates the panel's visibility.
+    // Timer-trigger countdowns -> hud_countdown (the standalone's providers; replaces ImGui renderCountdownHud).
+    hud.setFloat("countdown.active", [this] {
+        return (triggerSystem && !triggerSystem->getActiveCountdowns().empty()) ? 1.0f : 0.0f;
+    });
+    hud.setText("countdown.text", [this]() -> std::string {
+        if (!triggerSystem) return {};
+        const auto cds = triggerSystem->getActiveCountdowns();
+        if (cds.empty()) return {};
+        const auto& c = cds.front();
+        const int mins = static_cast<int>(c.remaining / 60.0f);
+        const float secs = c.remaining - static_cast<float>(mins) * 60.0f;
+        char buf[160];
+        if (!c.label.empty()) snprintf(buf, sizeof(buf), "%s  %d:%04.1f", c.label.c_str(), mins, secs);
+        else                  snprintf(buf, sizeof(buf), "%d:%04.1f", mins, secs);
+        return std::string(buf);
+    });
+    // Player death -> hud_death (replaces ImGui renderDeathOverlay).
+    hud.setFloat("player.dead", [this] { return respawnSystem.isPlayerDead() ? 1.0f : 0.0f; });
+    hud.setText("player.death_text", [this]() -> std::string {
+        const float left = respawnSystem.getRespawnDelay() - respawnSystem.getDeathTimer();
+        char buf[96];
+        if (left > 0.0f) snprintf(buf, sizeof(buf), "Respawning in %.1f...", left);
+        else             snprintf(buf, sizeof(buf), "Respawning...");
+        std::string out(buf);
+        if (respawnSystem.getDeathCount() > 1) out += "   (deaths: " + std::to_string(respawnSystem.getDeathCount()) + ")";
+        return out;
+    });
     hud.setFloat("objectives.any", [this] {
         for (const auto* o : objectiveTracker.getAllObjectives())
             if (o && !o->hidden && o->status != Core::Objective::Status::Failed) return 1.0f;
@@ -22067,8 +22083,8 @@ void Application::openProjectDialog() {
 
 void Application::resetEditorScene() {
     // ---- Game state ----
-    // Unpause so the next scene's update() loop runs normally.
-    gamePaused = false;
+    // Unpause so the next scene's update() loop runs normally (and drop the pause overlay).
+    setPaused(false);
 
     // ---- Editor-mode flags ----
     m_assetEditorMode = false;
