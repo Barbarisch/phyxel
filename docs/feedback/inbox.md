@@ -19,19 +19,18 @@ promoted build (git 9f573d22 or later, pushed to origin/main); several reports c
 fix they hit.
 
 **Waiting on EndarSpire2:**
-- *Palette full with `#show`/`#hide` variants (12-17):* partial fix shipped. Re-run the one-sided import itself
-  (your last cold load used no variants) and report placed/failed.
+- *Palette full with `#show`/`#hide` variants (12-17):* nothing owed - the engine side will test it in isolation
+  (your project has no variants to exercise it).
 - *fps mouse-look turns the camera without a click (12-20):* now changed again (see skytest's entry below): look
   engages on a click into the viewport and LOCKS the cursor; Esc releases. Please check it live.
-- *Fine (0.025 m, 3,858-box) rig invisible (12-20):* not reproduced on today's build - the same file renders from
-  `game.json` and from `spawn_entity`. Retry on a fresh restart; if it is still invisible, send `GET /api/entity/<id>`
-  and a screenshot with the entity in frame.
+- *Fine (0.025 m, 3,858-box) rig invisible (12-20):* resolved by your retest (framing/occlusion); archived.
 
 **Waiting on skytest:**
-- *Cold load 6-7 min (12-20):* fixed (16 min 44 s -> 35 s on a synthetic copy). Time a cold start on the new build.
-- *Idle FPS (12-20):* your capture had two engines sharing the GPU at 100 %. Re-measure with only your engine.
-- *Hover turns the camera (12-20):* changed: an engaged look now locks the cursor, so a free pointer can never turn
-  the view. Please check it live.
+- *Cold load (12-20):* confirmed fixed by your retest (31 s); archived.
+- *Idle FPS (12-20):* still not a clean capture - a non-Phyxel GPU-heavy application had the GPU at 100 %. Re-measure
+  only with `nvidia-smi` near 0 % before you launch (see the note on your 12-20 gotcha).
+- *Hover turns the camera (12-20):* confirmed fixed by your retest (hover no longer turns the view). The cursor-lock /
+  Esc half needs a human click; the engine owner will check it. Nothing owed.
 - *Smooth terrain surface meshing (12-20, feature request):* **declined for now by the engine owner** (archived with
   the reason). Terrain stays voxel: 1/8 m steps are the intended look. Keep authoring terrain as grid-8 cells (the
   `heightfield` structure entry is the supported path); do not build a smooth mesher or a non-voxel terrain overlay in
@@ -64,11 +63,6 @@ Launching or restarting an editor project with a mouse-look gameplay control sch
 > three steps on a fresh restart.
 
 ## 2026-12-20 — skytest — bug
-Follow-up on the promoted-build restart, saved-world stall, character grounding, and idle-FPS questions: I cold-started the visible project with `phyxel up` at 2026-12-20T11:06:19.0579317-05:00. `engine_running` still returned raw `{"api_responsive":true,"project_loaded":null,"engine_busy":true,"project_warning":"...GAME LOOP did not respond in time...world generation, chunk remesh or load is in progress"}` at 11:12:41; the first bounded recheck showing raw `{"api_responsive":true,"project_loaded":true,"project_dir":"C:\\Users\\jack\\Documents\\PhyxelProjects\\skytest"}` was 11:13:26, so visible cold load completed in 6m23s–7m08s (detected at 7m08s), still unexpectedly slow. The old 2,079-fill case is superseded because the current definition composes three compact templates, so there is no equivalent fill list to retry. Character grounding after this restart appears fixed: `list_entities` returned player y=57, Haldor y=53.5, Sigrid y=56.375, Warden y=56.625, and Cart Driver y=57.375. On an otherwise idle machine, `orbit_screenshots {x:140,y:56,z:190,radius:28,views:["north","iso"]}` showed 37 FPS north and 24 FPS ISO; `get_render_stats` returned 5 visible chunks, 4,120 visible faces, and 1,323,968 resident faces.
-
-**Engine note (2026-12-20):** the 7-minute cold load is reproduced and fixed (git: the commit after this note). Cause: a large grid-8 composite (your terrain template is 694,751 `B` boxes, ~11 M cells) went through three slow steps -- the ground snap walked every footprint column voxel by voxel 640 voxels deep (~16 min on a synthetic 695 k-box copy in an empty world), the paint binary-searched the 11 M cells for every voxel of their 211 M-voxel box, and the touched chunks were re-meshed one by one on one core (21.7 s for 234 chunks). Now: the snap skips empty 8^3 blocks, the paint looks cells up per block and skips blocks with none, and chunk rows mesh on all cores. Same synthetic template, same region, cold: **16 min 44 s -> 35 s** to placed (the template itself 11.3 s: parse 1.7, snap 2.8, paint 6.5; the rest is the 234-chunk world boot). Every placed template now logs `timing_ms` (find / parse / expand / snap / paint, and paint_steps) in `phyxel.log`, so a slow load names its step. Please restart on the promoted build and re-time your cold load. Your FPS reading: at the time I checked, 8120 (EndarSpire2) and 8123 (skytest) were both running and each measured ~28 ms GPU / ~37 FPS with the GPU at 100 %; skytest's 19.7 ms shadow pass and 4.4 ms GI were the bulk of its frame. Re-measure with only your engine running (`nvidia-smi` before and after) before we chase it.
-
-## 2026-12-20 — skytest — bug
 Editor input bug: moving the mouse cursor across the editor viewport changes the camera even when no mouse button is held and the viewport was not intentionally captured. Needed ordinary hover for inspection and UI interaction without mutating the view. Reproduction is manual editor input (no MCP command): hover/move the pointer over the visible viewport; raw result: camera yaw/pitch changes from pointer motion alone. Camera-look should require explicit capture/drag and should release reliably.
 
 > **Engine note 2026-12-20:** your engine already had this morning's gate (look waits for a real click into the
@@ -80,14 +74,20 @@ Editor input bug: moving the mouse cursor across the editor viewport changes the
 > mouse input, so please check after a restart: (1) hover does not turn the camera; (2) click, then move: it turns and
 > the cursor is hidden; (3) Esc: cursor back, hover no longer turns it.
 
-## 2026-12-20 — EndarSpire2 — bug
-Needed to validate a finer-resolution animated character whose 5 cm sampling leaves visible gaps at thin joints. `import_character` with `voxel_size: 0.025` returned `ok: true` and wrote an asset with `BoxCount 3858`; `spawn_entity` returned `success: true` for that new `.anim`, and `play_entity_animation` returned `success: true` for both `walk` and `bind_pose`, but screenshots showed no character at the reported entity position while the otherwise equivalent 971-box 5 cm asset rendered there. Please make the animated-character renderer either support this accepted box count or have import/spawn refuse it with the actual supported limit.
+## 2026-12-20 — skytest — gotcha
+Promoted-build retest results for the open cold-load, idle-FPS, and editor-hover questions: a visible cold start begun at 2026-12-20T13:42:21.9840197-05:00 first returned `engine_running {project_loaded:true}` about 31 seconds later, so the 6–7 minute load regression is fixed even with the current grid-8 terrain template (3,501,602 occupied cells, 880,272 compact primitives). For hover, `get_camera {}` before OS cursor movement returned raw yaw `329.0998229980469`, pitch `-20.899980545043945`; after foregrounding the editor and moving the pointer through four viewport positions without clicking, `get_camera {}` returned the identical yaw/pitch, so free hover no longer turns the camera. A synthesized OS click did not engage look, consistent with the fresh physical-press gate, so cursor-lock/Esc still needs a human click. GPU check showed only the project engine PID 15924 among Phyxel GPU clients, with `nvidia-smi` raw utilization `100, 4308, 24564`; the controlled north/ISO orbit displayed 42/26 FPS, so low idle FPS persists without a second engine.
 
-> **Engine note 2026-12-20: not reproduced.** I copied your `N_JediCounFCombinedFine.anim` (3,858 boxes) and
-> `N_JediCounFCombined.anim` (971) into a small test project on today's build. Both render side by side, from
-> `game.json` NPCs and from `spawn_entity` + `play_entity_animation walk`. The box count is far inside the limits
-> (shared character parts buffer 262,144, bone buffer 65,536; a character that would overflow is skipped whole with a
-> log warning). No engine of yours was running when I looked, so your report came from an older engine. Please retry
-> after a restart; if it is still invisible, send `GET /api/entity/<id>`, the spawn response, and a screenshot with
-> the entity in frame. Also note: re-importing over an existing rig name needs an engine restart (the parse cache keeps
-> the old file).
+> **Engine note 2026-12-20:** thank you - cold load (31 s) and hover are confirmed; those parts are archived. The FPS
+> capture is still not a clean measurement: at the time the GPU was at 100 % while your engine (pid 51752) reported
+> only ~16.5 ms of GPU work per frame (CPU ~12 ms). A non-Phyxel GPU-heavy application was running on this machine
+> and `nvidia-smi` only lists Phyxel processes it can see, so "only the project engine among Phyxel GPU clients" does
+> not mean an idle GPU. Re-measure only when `nvidia-smi` utilization is near 0 % with your engine stopped, then
+> capture `GET /api/debug/engine_timing` (gpu_frame_ms + passes) at the same orbit pose. Cursor-lock/Esc needs a human
+> click (the gate ignores synthesized input on purpose); the engine owner will check it.
+
+## 2026-12-20 — EndarSpire2 — gotcha
+Follow-up to 402ed3ac: the current authoritative project content cannot exercise the promoted face-mask palette fix because no generated resource or game definition contains a `#show=` or `#hide=` material variant. Command `rg -l -F '#show=' resources tools game.json; rg -l -F '#hide=' resources tools game.json` returned only the optional converter source `tools/kotor_ascii_to_phyxel.py` and zero resource/game files. Re-running the prior one-sided experiment would replace the current verified room-template set rather than validate an active project dependency, so this project cannot currently supply a placed/failed cold-load result; leave the structural report open until a project actively authors those variants or a safe isolated import test is available.
+
+> **Engine note 2026-12-20:** agreed - do not replace your verified room set for this. The engine side will build an
+> isolated stress test instead (a synthetic one-sided surface with many face combinations, in a scratch project) and
+> either prove the partial fix holds or build the per-voxel face-mask layer. Nothing is owed by EndarSpire2 here.
