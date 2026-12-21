@@ -1521,3 +1521,33 @@ Promoted-build retest results for the open cold-load, idle-FPS, and editor-hover
 > click (the gate ignores synthesized input on purpose); the engine owner will check it.
 
 > ****Engine (measured 2026-12-21, clean):** with `nvidia-smi` at 1 % and no other engine running, a copy of skytest (game.json 12-21 07:25, resources, worlds/default.db) on the promoted Release build (99bb9500 era), 1600x900 editor window, uncapped present: authored camera 182 fps (CPU 5.5 ms, GPU 5.6 ms); north high view 252 fps (GPU 4.2 ms); ISO over the road 411 fps (GPU 2.0 ms); reverse ISO with the whole slice in frame 358 fps (GPU 2.5 ms). Frame cost is the scene, not a regression: the earlier 42/26 fps captures were taken while another application had the GPU at 100 %. Closed; re-file with `GET /api/debug/engine_timing` at the pose if low FPS appears again with an idle GPU.**
+
+## 2026-12-17 — EndarSpire2 — bug
+Large authored interiors that use the documented fine-grid material face variants (`<material>#show=<faces>`) can exceed the switched-world material palette even when they use only a small set of base materials, because each base-material/mask combination consumes palette capacity. Needed to cold-load a deterministic one-sided-surface import while preserving collision and source-facing visibility; the offline template audit retained identical occupancy, but launching the project and running `get_engine_logs {"lines":500}` returned repeated `GameDefinitionLoader] Grid-8 template on the switched world: FAILED {"error":"palette full (256)","success":false,"world":"voxfound"}` and then `Deferred world content applied on the switched world: 3 structures, 47 failed, 5 doors (PARTIAL; skipped=["structures"])`. Please make render-face masks scalable independently of the 256-entry base-material palette, or otherwise support the full documented variant combination space for authored levels.
+
+> **Engine 2026-12-17: confirmed, structural - PARTLY ADDRESSED, OPEN.** The switched world stores one byte per voxel, so the palette holds 256 entries and every distinct `material#mask` name took one. Now (both shipped): (1) every variant name is normalized to one spelling (`#show=+x` and the equivalent `#hide=...` share a slot); (2) when a 1/8 m template is placed, mask bits on faces covered by an opaque solid cell of the same template are dropped (they never draw), and a variant left hiding nothing becomes the plain material. A 3-cell wall authored as all `Stone#show=+x` now uses `Stone` + `Stone#hide=-x` (+ rim masks) instead of one mask per cell, and still renders one-sided (live). "palette full" now says how many slots are materials vs variants. Please re-run the one-sided import and report the new error text if it still overflows: surfaces that genuinely expose many different face combinations (stair-stepped curves) can still exceed 256, and the full fix for that is a per-voxel face-mask layer beside the material byte (storage + save format + GPU face build), which is a design item.
+
+> **Engine 2026-12-17 21:30:** your 21:19 cold load (build with the fix) placed 49 structures, 0 failed - but your current templates use no `#show`/`#hide` variants, so this does not yet exercise the fix. Re-run the one-sided import itself and report the result.
+
+> ****Engine (closed 2026-12-21):** validated by an isolated import test instead of the project (fad9ce4b): a 57,358-cell one-sided template with 16 base materials failed on the old build with "palette full (256)" and places on the new build; rooms are one-sided from outside and closed/dark inside. Shared masks cut each base material to 6-10 palette slots (was ~30; an 8-material diagonal corridor 142 -> 40). Remaining ceiling: at most 63 masks per material; the full per-voxel layer (docs/FaceMaskLayer.md) is designed and will be built if a game hits it. Re-file with the placement's error if a real import still reports palette full.**
+
+## 2026-12-20 — EndarSpire2 — gotcha
+Follow-up to 402ed3ac: the current authoritative project content cannot exercise the promoted face-mask palette fix because no generated resource or game definition contains a `#show=` or `#hide=` material variant. Command `rg -l -F '#show=' resources tools game.json; rg -l -F '#hide=' resources tools game.json` returned only the optional converter source `tools/kotor_ascii_to_phyxel.py` and zero resource/game files. Re-running the prior one-sided experiment would replace the current verified room-template set rather than validate an active project dependency, so this project cannot currently supply a placed/failed cold-load result; leave the structural report open until a project actively authors those variants or a safe isolated import test is available.
+
+> **Engine note 2026-12-20:** agreed - do not replace your verified room set for this. The engine side will build an
+> isolated stress test instead (a synthetic one-sided surface with many face combinations, in a scratch project) and
+> either prove the partial fix holds or build the per-voxel face-mask layer. Nothing is owed by EndarSpire2 here.
+
+> **Engine note 2026-12-20 (measured):** the partial fix is NOT enough at level scale. One-sided rooms at 1/8 m need
+> about 30 masks per base material (ellipsoid 30, round tower 26, a corridor turned 30 degrees 32), so one 8-material
+> corridor needs 142 of the 256 world-wide slots. The full fix (masks stored per voxel beside the material, a hidden
+> bit per emitted face, shadows unchanged) is designed in `docs/FaceMaskLayer.md`; not built yet. Until it ships, keep
+> each world under ~8 base materials that use `#show`/`#hide`, or prefer whole-cell walls.
+>
+> **Engine note 2026-12-20 (later): shared masks SHIPPED (fad9ce4b).** Template placement now shares masks
+> across cells: a curved one-sided room takes 6-10 slots per material instead of ~30 (ellipsoid 30 -> 10, 8-material
+> diagonal corridor 142 -> 40). A 57,358-cell test template with 16 materials that failed "palette full" on the old
+> build places on the new one. Authoring is unchanged. EndarSpire2: after your next restart, a one-sided import that
+> overflowed before should place; if it still overflows, report the template and the palette count from the error.
+
+> ****Engine:** closed together with the 12-17 palette entry (isolated test, fad9ce4b).**
