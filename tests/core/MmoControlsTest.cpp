@@ -554,3 +554,23 @@ TEST(MmoControlsTest, CompressedShoulderSlidesASqueezedCentredBoomToTheClearSide
     EXPECT_EQ(Utils::cameraOwnerOpacity(glm::vec3(0.0f), body, 0.05f, 0.85f), 1.0f);
     EXPECT_LT(Utils::cameraOwnerOpacity(glm::vec3(0.0f), body, 0.05f, 1.6f), 1.0f);
 }
+
+// Feedback 2026-12-21 (EndarSpire2): in a narrow corridor the compressed boom left a large translucent player in
+// the view. ownerHideDistance is the clear distance at which the player is not drawn at all.
+TEST(MmoControls, OwnerHideDistanceDropsThePlayerOnACompressedBoom) {
+    Graphics::Camera cam;
+    Graphics::MmoRig cfg;
+    EXPECT_FLOAT_EQ(cfg.ownerHideDistance, 0.05f) << "default: hidden only at the body, as before";
+    Core::GameShell::applyCameraRigDefinition(
+        cfg, nlohmann::json{{"ownerFadeDistance", 2.75f}, {"ownerHideDistance", 1.3f}});
+    EXPECT_FLOAT_EQ(cfg.ownerHideDistance, 1.3f);
+    cfg.update(cam, glm::vec3(0.0f), 90.0f, 0.0f, 1.0f / 60.0f);
+    EXPECT_FLOAT_EQ(cam.ownerHideDistance(), 1.3f) << "the hide distance must reach the renderer";
+    const Utils::BodyCapsule body{glm::vec3(0.0f, -1.0f, 1.6f), 1.8f, 0.55f};   // ~1.05 m clear of the body
+    EXPECT_GT(Utils::cameraOwnerOpacity(glm::vec3(0.0f), body, 0.05f, 2.75f), 0.0f) << "default: still drawn";
+    EXPECT_EQ(Utils::cameraOwnerOpacity(glm::vec3(0.0f), body, cam.ownerHideDistance(), cam.ownerFadeDistance()), 0.0f);
+    // clamped: a hide distance past the fade distance is the fade distance
+    Graphics::MmoRig odd;
+    Core::GameShell::applyCameraRigDefinition(odd, nlohmann::json{{"ownerFadeDistance", 1.0f}, {"ownerHideDistance", 4.0f}});
+    EXPECT_FLOAT_EQ(odd.ownerHideDistance, 1.0f);
+}

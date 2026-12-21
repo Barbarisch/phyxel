@@ -273,6 +273,7 @@ single-source-of-truth" preference, the deep path is opt-in):
     "distanceMin": 1.0, "distanceMax": 12.0, "zoomStep": 0.5,
     "shoulderOffset": 0.45, "adaptiveShoulder": true,              // MMO third-person only
     "compressedShoulder": 0.8, "ownerFadeDistance": 1.6,           // MMO: centred-boom side slide when squeezed; player fade start
+    "ownerHideDistance": 1.3,                                      // MMO: player not drawn at/below this clearance (default 0.05)
     "shoulderTransitionSpeed": 4.0, "collisionRecoverySpeed": 8.0,
     "orthoScale": 20.0, "pitchClampMin": -60.0, "pitchClampMax": 30.0,
     "mouseSensitivity": 0.12                                        // optional scheme knob

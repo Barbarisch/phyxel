@@ -1203,6 +1203,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             cam["mode"] = m == Graphics::CameraMode::Free ? "free"
                           : m == Graphics::CameraMode::FirstPerson ? "first_person" : "third_person";
             cam["rig"] = gameplayRigOverride_;   // a set_camera {mode:"overhead"...} override ("" = the game's own)
+            cam["owner_fade_distance"] = camera->ownerFadeDistance();
+            cam["owner_hide_distance"] = camera->ownerHideDistance();
+            if (renderCoordinator) {   // the player's own draw this frame (packaged games: /api/state)
+                cam["camera_owner_alpha"] = renderCoordinator->cameraOwnerAlpha();
+                cam["camera_owner_hidden"] = renderCoordinator->cameraOwnerHidden();
+            }
         }
         if (cameraManager) {
             cam["activeSlot"] = cameraManager->getActiveSlotName();

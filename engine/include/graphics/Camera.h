@@ -131,6 +131,10 @@ public:
     /// gone at ~0.05 m. Set every frame by the third-person rig (game.json camera.ownerFadeDistance).
     void setOwnerFadeDistance(float d) { ownerFadeDistance_ = d; }
     float ownerFadeDistance() const { return ownerFadeDistance_; }
+    /// Clear distance at or below which the camera's own character is not drawn at all (default 0.05 m;
+    /// game.json camera.ownerHideDistance). Raise it to drop the player once a compressed boom is that close.
+    void setOwnerHideDistance(float d) { ownerHideDistance_ = d; }
+    float ownerHideDistance() const { return ownerHideDistance_; }
     void setOrthoHalfHeight(float h) { orthoHalfHeight = h; }
     void setZoom(float fov) { zoom = fov; if (zoom < 1.0f) zoom = 1.0f; if (zoom > 120.0f) zoom = 120.0f; }
     void setMouseSensitivity(float s) { mouseSensitivity = s; }
@@ -161,6 +165,7 @@ private:
     CameraMode mode;
     ProjectionMode projectionMode = ProjectionMode::Perspective;
     float ownerFadeDistance_ = 0.85f;
+    float ownerHideDistance_ = 0.05f;
     float orthoHalfHeight = 20.0f;  // visible half-height (world units) in ortho mode
 };
 

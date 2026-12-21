@@ -165,6 +165,10 @@ public:
     /// Clear distance from the player's body at which the player starts to fade out (game.json
     /// camera.ownerFadeDistance, default 0.85 m). Raise it so a short boom fades the player before it fills the view.
     float ownerFadeDistance = 0.85f;
+    /// Clear distance from the player's body at or below which the player is not drawn (game.json
+    /// camera.ownerHideDistance, default 0.05 m): a narrow interior can drop the player once the wall-compressed
+    /// boom is this close, instead of filling the view with a translucent body (feedback 2026-12-21).
+    float ownerHideDistance = 0.05f;
     /// Maximum lateral slide in world units per second when the selected shoulder
     /// changes. This avoids a one-frame camera pop at corridor corners.
     float shoulderTransitionSpeed = 4.0f;
@@ -192,6 +196,7 @@ public:
         cam.setYaw(yaw);
         cam.setPitch(pitch);
         cam.setOwnerFadeDistance(ownerFadeDistance);
+        cam.setOwnerHideDistance(ownerHideDistance);
         const glm::vec3 center = target + glm::vec3(0.0f, eyeHeight, 0.0f);
         if (distance <= kFirstPersonBelow) {
             shoulderInitialized_ = false;

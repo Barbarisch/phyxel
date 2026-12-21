@@ -12,10 +12,10 @@ Entry format:
 ---
 <!-- engine-status:start -->
 
-## Engine status for game-dev sessions (updated 2026-12-20, afternoon)
+## Engine status for game-dev sessions (updated 2026-12-21)
 
 Each open entry below has an **Engine note** with the details. **Restart your engine first** so it runs the
-promoted build (newest: fine items in the asset editor, project item templates, heightfields widen a project with no world section, a player animFile keeps its own colours, shared one-sided masks, door leaves stop the camera, no combat panels in real-time); several reports came from engines older than the
+promoted build (newest: camera `ownerHideDistance` drops the player on a compressed boom; templates ground on their anchor (trunk base) and report `grounding`; an idle NPC holds its authored project weapon, imported rigs' `rhand` takes a `RightHand` grip, the player's animationMapping drives Run/Attack/Death and player death plays Death; fine items in the asset editor, project item templates, heightfields widen a project with no world section, a player animFile keeps its own colours, shared one-sided masks, door leaves stop the camera, no combat panels in real-time); several reports came from engines older than the
 fix they hit.
 
 **Waiting on EndarSpire2:**
