@@ -1729,7 +1729,22 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
                                 : std::function<bool(int, int)>();
     const SettlementMapInput& in2 = cached;
     const int window = std::max(1, 6);
-    const BuildabilityMap site = analyzeSite(in2.W, in2.D, in2.maxRelief, in2.heightAt, in2.waterAt, 1, window);
+    // Stage 1 (TheLabHamletsBuildLeavesItsCreekChannel: the lab hamlet's house_2 stood its west wall and eave on two
+    // creek-channel columns, and its door opened onto the bank): a CHANNEL's column is unbuildable ground for a lot
+    // like standing water - waterAt answers only where a water surface stands over the cell, not the channel's banks
+    // (river order > 0). Only the lots' analysis reads it; the ways keep waterAt, so a ford still crosses.
+    std::vector<uint8_t> ccache;
+    if (in.channelAt) {
+        ccache.assign(static_cast<size_t>(cw) * cd, 0);
+        for (int z = 0; z < cd; ++z) for (int x = 0; x < cw; ++x) ccache[static_cast<size_t>(z) * cw + x] = in.channelAt(x, z) ? 1 : 0;
+    }
+    const std::function<bool(int, int)> lotWaterAt = (in.channelAt || in2.waterAt)
+        ? std::function<bool(int, int)>([&in2, &ccache, cw, cd](int x, int z) {
+              if (in2.waterAt && in2.waterAt(x, z)) return true;
+              return !ccache.empty() && ccache[static_cast<size_t>(std::clamp(z, 0, cd - 1)) * cw + std::clamp(x, 0, cw - 1)] != 0;
+          })
+        : std::function<bool(int, int)>();
+    const BuildabilityMap site = analyzeSite(in2.W, in2.D, in2.maxRelief, in2.heightAt, lotWaterAt, 1, window);
     map.buildableFraction = static_cast<float>(site.buildableFraction());
     std::map<std::pair<int, int>, int> nodeIndex;
     if (in.tier->morphology == "cluster") {
@@ -1792,16 +1807,23 @@ SettlementMap planSettlementMap(const SettlementMapInput& in) {
         long channelCellsLeftOut = 0;
         if (in.terraceLots) {
             constexpr int SK = 4;
+            // Stage 1: the terraces are planned on the ground generation's mask and the realizer's terrace unit plan
+            // on (in.terraceHeightAt); a cell a terrace sets is the target, whatever the ways' finer ground read there
+            const auto terraceGround = [&](int x, int z) {
+                const auto it = terraced.find(key(x, z));
+                if (it != terraced.end()) return it->second;
+                return in.terraceHeightAt ? in.terraceHeightAt(x, z) : groundAt(x, z);
+            };
             for (auto& l : map.lots) {
                 // M5b-2: THE terrace rule (planParcelTerrace - the realizer's unit calls the same function), over the
                 // PARCEL; every target of a parcel is computed before any is applied
-                const ParcelTerrace t = planParcelTerrace(l.parcelRect(), SK, groundAt);
+                const ParcelTerrace t = planParcelTerrace(l.parcelRect(), SK, terraceGround);
                 if (!t.ok) continue;
                 l.hasTerrace = true; l.terraceY = t.grade;
                 std::vector<std::pair<long long, int>> targets;
                 for (const auto& c : t.cells) {
                     if (in.channelAt && in.channelAt(c.x, c.z)) { ++channelCellsLeftOut; map.terraceChannelCells.push_back({c.x, c.z}); continue; }   // O70 / D98: a channel's column is not terraced (the build's unit, the same rule)
-                    if (c.target != groundAt(c.x, c.z)) targets.push_back({key(c.x, c.z), c.target});
+                    if (c.target != terraceGround(c.x, c.z)) targets.push_back({key(c.x, c.z), c.target});   // the build changes it: the target stands there
                 }
                 for (const auto& tg : targets) terraced[tg.first] = tg.second;
             }

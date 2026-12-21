@@ -2555,7 +2555,10 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
             const auto groundAt = [&](int lx, int lz) {
                 const auto it = terraced.find(key(lx, lz));
                 if (it != terraced.end()) return it->second;
-                return gen->sampleSurface(map.originX + lx, map.originZ + lz).surfaceY;
+                // Stage 1: the planner's terrace ground (SettlementMapInput::terraceHeightAt) - one under the surface on
+                // a creek bed / shelf
+                const auto col = gen->sampleSurface(map.originX + lx, map.originZ + lz);
+                return col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0);
             };
             for (const auto& l : map.lots) {
                 const Core::ParcelTerrace t = Core::planParcelTerrace(l.parcelRect(), 4, groundAt);
@@ -2563,7 +2566,9 @@ static SiteFloraMasks::Mask* bakedSite(WorldGenerator* gen, std::shared_ptr<Site
                 if (l.hasTerrace && l.terraceY != t.grade) ++mk->gradeDisagreements;
                 std::vector<std::pair<long long, int>> apply;
                 for (const auto& c : t.cells) {
-                    apply.push_back({key(c.x, c.z), c.target});
+                    // Stage 1: a channel's column is not terraced (the planner's and the build's rule, O70 / D98) - so it
+                    // is not ground a later parcel's median reads as graded either
+                    if (gen->sampleSurface(map.originX + c.x, map.originZ + c.z).riverOrder <= 0) apply.push_back({key(c.x, c.z), c.target});
                     const int lx = map.originX + c.x - x0, lz = map.originZ + c.z - z0;
                     if (lx >= 0 && lz >= 0 && lx < w && lz < d) mk->terrace[static_cast<size_t>(lz) * w + lx] = c.target;
                 }

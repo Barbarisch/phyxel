@@ -708,6 +708,9 @@ public:
     int topCubeBeforeWaysAt(int wx, int wz);
     bool wayGateOn() const;
     int wayBenchAt(int wx, int wz);   ///< the planned bench (top cube y) at this column, INT_MIN where the plan has none (diagnostic)
+    /// Stage 1: the terrace level generation emits at this column (the site ground gate ON), INT_MIN where it emits
+    /// none - the realizer's terrace unit leaves such a column as generated, as it leaves a way's bench
+    int terraceTargetAt(int wx, int wz) { int y = 0; return siteTerraceAt(wx, wz, y) ? y : INT_MIN; }
 private:
     std::function<bool(int, int, int&)> m_testTerraceAt;   ///< see setTerraceForTest
     /// O65: set for the span of ONE planFlora(..., keepAt) call on THIS object and cleared after it. A generator object

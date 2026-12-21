@@ -732,6 +732,12 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     const auto col = mapGen->sampleSurface(ox + x, oz + z);
                     return col.surfaceY - ((col.creekBed || col.bedShelf) ? 1 : 0);
                 };
+                // Stage 1: GENERATION's plan (the bake, map_only) terraces on the generator's surface cube - the ground its
+                // mask emits. A map planned at BUILD time keeps the ways' ground for its terraces: the realizer's terrace
+                // unit then plans on the chunks' top cube (terrainTopAt), the voxel grid gradeHeightAt reads below (the
+                // first village: on the surface cube its gate was refused, 10 spur risers over the step).
+                if (mapOnly) mi.terraceHeightAt = mi.gradeHeightAt;
+
                 // Rehearsal merge (the first village, run 0: 9 of 11 seats "DISAGREE" - the map's way level 4 under to 9
                 // over the paving stamp's; three door approaches imposed at the map's level stood 5 / 5 / 7 micro off
                 // the way beside them - "cannot be reached"; 5 spur risers, worst 7). THE CAUSE: the planner graded its
@@ -1585,6 +1591,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                     Core::StructureResult tfill;
                     WorldGenerator* channelGen = chunkManager->getStreamingGenerator();
                     long channelCellsLeft = 0;
+                    long floraCleared = 0;   // Stage 1: cells over a generated terrace cleared of what stood on it (a tree) - not ground cut
                     auto addT = [&](int x, int y, int z, const char* mat) {
                         Core::VoxelPlacement vp; vp.position = glm::ivec3(x, y, z);
                         vp.material = mat; vp.level = Core::VoxelLevel::Cube;
@@ -1604,6 +1611,15 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                                 if (terraceP && terraceP->contains("channel_cells_left_list")) (*terraceP)["channel_cells_left_list"].push_back({x, z});   // pm_chain824
                                 continue;
                             }
+                            // Stage 1 (TheLabHamletsBuildLeavesItsCreekChannel: 3,801 cut on a site generation had terraced): where
+                            // generation EMITTED this column's terrace (the site ground gate) its ground stands as generated, as
+                            // a way's bench does - the unit's plan reads the chunks' top cube, one over the generator's surface
+                            // where a slope's 1/8 m ground reaches into the next cube, and trimmed what generation left. Only
+                            // what stands on that ground (a tree) is cut.
+                            if (channelGen && channelGen->terraceTargetAt(x, z) != INT_MIN) {
+                                for (int y = terrainTopAt(x, z) + 1; y <= cur; ++y) { tcut.push_back(glm::ivec3(x, y, z)); ++floraCleared; }
+                                continue;
+                            }
                             for (int y = target + 1; y <= cur; ++y) tcut.push_back(glm::ivec3(x, y, z));
                             // Rehearsal merge (the first village, lots 4 / 9 / 10 - main's forge-v2 flora now stands on the
                             // site): `cur` is the RAW top, so a tree on a column whose GROUND is already the target made the
@@ -1620,10 +1636,11 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         }
                     if (!tcut.empty())         Core::StructureGenerator::removeVoxels(chunkManager, tcut);
                     if (!tfill.voxels.empty()) Core::StructureGenerator::place(chunkManager, tfill);
-                    LOG_INFO_FMT("Settlement", "terrace: parcel graded (cut " << tcut.size()
-                                 << ", fill " << tfill.voxels.size() << ")");
+                    LOG_INFO_FMT("Settlement", "terrace: parcel graded (cut " << (static_cast<long>(tcut.size()) - floraCleared)
+                                 << ", fill " << tfill.voxels.size() << ", cleared over a generated terrace " << floraCleared << ")");
                     if (terraceP) {   // M5b-2
-                        (*terraceP)["cut"] = terraceP->value("cut", 0L) + static_cast<long>(tcut.size());
+                        (*terraceP)["cut"] = terraceP->value("cut", 0L) + static_cast<long>(tcut.size()) - floraCleared;
+                        (*terraceP)["flora_cleared"] = terraceP->value("flora_cleared", 0L) + floraCleared;
                         (*terraceP)["fill"] = terraceP->value("fill", 0L) + static_cast<long>(tfill.voxels.size());
                         (*terraceP)["channel_cells_left"] = terraceP->value("channel_cells_left", 0L) + channelCellsLeft;   // O70 / D98
                     }

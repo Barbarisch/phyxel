@@ -89,6 +89,13 @@ struct SettlementMapInput {
     /// and the growth read that; the terraces and the ways' grading read THIS (null = heightAt). Must answer
     /// outside the site rect.
     std::function<int(int, int)> gradeHeightAt;
+    /// Stage 1 (GenerationEmitsASitesTerraces: 21 lots' grades differed from the map's terrace_y). LOCAL (x,z) -> the
+    /// top cube the parcels' TERRACES are planned on: the generator's surface cube, one under it on a creek bed / shelf
+    /// - the ground generation's terrace mask (WorldGenerator bakedSite) and the realizer's terrace unit
+    /// (topCubeBeforeWaysAt) plan on. gradeHeightAt on the 1/8 m world is the highest cube any voxel column of the
+    /// cell reaches - one over on a slope - so a lot's terrace_y planned on it was not the pad either of them builds.
+    /// null = the ways' ground (gradeHeightAt, else heightAt).
+    std::function<int(int, int)> terraceHeightAt;
     /// Rehearsal merge (the first village: 9 of 11 seats "DISAGREE", the map's way level up to 9 micro off the paving
     /// stamp's, door approaches imposed at the map's level 5 and 7 micro off the way beside them). LOCAL MICRO column
     /// (mx, mz) -> the first free micro row over the ground AS EMITTED, where the world's ground does not stand on
