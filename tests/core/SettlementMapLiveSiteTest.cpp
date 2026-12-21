@@ -6404,8 +6404,13 @@ TEST(SettlementMapLiveSiteTest, TheLabRigWithFloraIsTheEditorsWorldBeforeAndAfte
     // realizer off, the focus walked onto the site: e2beda40cb6d3295 over 98,184,502. The rig gave the same sum before
     // this value was written (scratch live_after_far_TheLabRig...txt). What moved it: main's tree unification only - with
     // flora off the box is byte-identical to the pre-merge census (2e0cf312771ccb86 / 97,620,169, hamlet_sums_diag.txt).
-    EXPECT_EQ(s.value("voxels", -1LL), 98184502LL) << "the rig's ground is not the editor's";
-    EXPECT_EQ(s.value("sum", std::string("?")), "e2beda40cb6d3295") << "the rig's world is not the editor's (positions or material names differ)";
+    // RE-PINNED 2026-12-21 (stage 1, editor binary 13:05 on beeff96b): scratch pin6/run_hamlet.txt - fresh LazyLab_pin6,
+    // region [6,4,6], 36 of 36 chunks, realizer off, focus walked on: 44b6dcb9d2bc61b4 over 99,551,865. The rig read the
+    // same sum BEFORE this value was written (stage1_live_b.txt, creek_restated.txt). What moved it: 3daee8cf - this
+    // recipe has siteGroundGate ON, so generation's own site terraces (the map planned on the surface cube, no lot on
+    // the creek: 3 lots, not 4) changed the generated ground; worlds with the gate off are not affected.
+    EXPECT_EQ(s.value("voxels", -1LL), 99551865LL) << "the rig's ground is not the editor's";
+    EXPECT_EQ(s.value("sum", std::string("?")), "44b6dcb9d2bc61b4") << "the rig's world is not the editor's (positions or material names differ)";
     // ... and AFTER the hamlet is built through the sink: the editor's built box (run D1, 2026-12-03: 6d5720300dfe73ed
     // over 99,115,802 voxels; the same sum in runs R10, R11, U2). RED on the blank recipe: c529afc1edefd384 over
     // 99,117,431. What the sum does NOT cover: item props (the rig has no item-prop manager), lights, records.
@@ -6441,8 +6446,14 @@ TEST(SettlementMapLiveSiteTest, TheLabRigWithFloraIsTheEditorsWorldBeforeAndAfte
     // failures; box sum 3b216aa189eea1e1 over 98,457,958 voxels (36 of 36 chunks) after the build, after the save and
     // after a restart. The rig gave the same sum before this value was written. Besides the flora above, the build
     // differs from the old pin by the merge's settlement fixes (6119bd5a, db8c006a) and the 1/8 m terraces (33fd4a31).
-    EXPECT_EQ(b.value("voxels", -1LL), 98457958LL) << "the hamlet built headless is not the editor's hamlet";
-    EXPECT_EQ(b.value("sum", std::string("?")), "3b216aa189eea1e1") << "the hamlet built headless is not the editor's hamlet (positions or material names differ)";
+    // RE-PINNED 2026-12-21 (stage 1) from 3b216aa189eea1e1 / 98,457,958: the same editor session (pin6) - BUILT, gate 8
+    // walkable / 0 blocked, 3 front doors of 3, 3 buildings; the box read 1bd09ca9c3dd10c3 over 98,879,298 right after
+    // the build. The rig read the same sum BEFORE this value was written (creek_restated.txt). NOT THE SAVED WORLD: ~40 s
+    // later main's flora re-stamp (the build's lot clears are flora records) swapped 26 chunks (1,397,580 voxels changed)
+    // and the box read 57abd22f2a21e28c / 98,370,541 at the save and after a restart. The rig runs no re-stamp; this
+    // pin is the state the BUILD leaves, before main's flora system reacts to it.
+    EXPECT_EQ(b.value("voxels", -1LL), 98879298LL) << "the hamlet built headless is not the editor's hamlet";
+    EXPECT_EQ(b.value("sum", std::string("?")), "1bd09ca9c3dd10c3") << "the hamlet built headless is not the editor's hamlet (positions or material names differ)";
 }
 // REHEARSAL (the 34th audit, claim D): THE LAB WORLD'S VILLAGE AND TOWN, built headless through the sink on the rig
 // that generates the editor's world, and the site's HOLD BOX summed by the editor's own function against the EDITOR's

@@ -142,7 +142,9 @@ public:
         });
         cm.setVoxFoundTreeCell([this](const glm::ivec3& cube) -> bool {
             bool tree = false;
-            forEachVoxelOfCube(cube, [&](const std::string& m) { if (isTreeMatter(m)) tree = true; });
+            // the ENGINE's rule (VoxFoundWorld F7.14 / §3.10: tree matter by category - Twig, Fruit... too), not this
+            // file's older Leaf* / Log* prefix (stage 1: the prefix made the clearing's tree-cell pre-check skip 19 voxels)
+            forEachVoxelOfCube(cube, [&](const std::string& m) { if (Core::VoxFound::isTreeMatterName(m)) tree = true; });
             return tree;
         });
         cm.setVoxFoundMaterialAt([this](const glm::ivec3& v) -> std::string { return materialAt(v); });

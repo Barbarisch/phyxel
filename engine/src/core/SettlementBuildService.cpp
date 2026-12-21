@@ -1529,6 +1529,12 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         for (int x = ox + pr.x - kMargin; x < ox + pr.x + pr.w + kMargin; ++x)
                             for (int z = oz + pr.z - kMargin; z < oz + pr.z + pr.d + kMargin; ++z) {
                                 const int ground = terrainTopAt(x, z);
+                                // PERF (stage 1, editor pin7: 8.5 s for 4,533 columns that held 212 tree voxels): the scan
+                                // reads only the cells ground - 1 and ground; the chunk manager's tree-cell read (palette
+                                // ids, one answer per uniform block) says whether either holds ANY tree matter - if
+                                // neither does, nothing below would be found. Exact: the same tree-matter rule.
+                                if (const auto& treeCell = chunkManager->voxFoundTreeCell();
+                                    treeCell && !treeCell(glm::ivec3(x, ground - 1, z)) && !treeCell(glm::ivec3(x, ground, z))) continue;
                                 std::string surfaceMat;
                                 for (int vx = x * kV; vx < x * kV + kV; ++vx)
                                     for (int vz = z * kV; vz < z * kV + kV; ++vz) {
