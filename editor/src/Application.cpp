@@ -22298,7 +22298,48 @@ void Application::initAssetEditorScene() {
         voxelInteractionSystem->setMinBreakableY(15);
     }
 
-    if (vfw && !m_assetEditorFile.empty()) {   // D3-core part 3: painted into the switched world from the FILE
+    // A fine item (# grid 27 / 81, the item tier) is kinematic-only: it cannot be painted into the 1/8 m world, so the
+    // editor refused it ("grid 81 is not the world grid") and inspect_template had nothing to show (feedback
+    // 2026-12-20, EndarSpire2). Show it the way the game draws it: one kinematic group, greedy-merged, at the origin.
+    if (kinematicVoxelManager && !m_assetEditorFineKinId.empty()) {
+        kinematicVoxelManager->remove(m_assetEditorFineKinId);
+        m_assetEditorFineKinId.clear();
+    }
+    bool assetIsFine = false;
+    if (!m_assetEditorFile.empty() && objectTemplateManager && kinematicVoxelManager) {
+        std::ifstream fin(m_assetEditorFile);
+        std::string line;
+        for (int i = 0; i < 64 && std::getline(fin, line); ++i)
+            if (line.rfind("# grid:", 0) == 0) { assetIsFine = std::atoi(line.c_str() + 7) > 8; break; }
+        if (assetIsFine) {
+            const std::string reg = "__asset_editor_fine__";
+            const VoxelTemplate* t =
+                objectTemplateManager->loadTemplate(m_assetEditorFile, reg) ? objectTemplateManager->getTemplate(reg) : nullptr;
+            std::vector<Core::KinematicVoxel> vox;
+            if (t && t->isFineGrid()) vox = Core::ItemPropManager::voxelsFromTemplate(*t);
+            if (vox.empty()) {
+                m_assetEditorLastSpawn = {{"success", false}, {"template", m_assetEditorFile}, {"fine", true},
+                                          {"error", t ? "the fine template holds no cells" : "the fine template did not parse"}};
+            } else {
+                glm::vec3 lo(1e30f), hi(-1e30f);
+                for (const auto& v : vox) {
+                    lo = glm::min(lo, v.localPos - v.scale * 0.5f);
+                    hi = glm::max(hi, v.localPos + v.scale * 0.5f);
+                }
+                const glm::vec3 o(m_assetTemplateOrigin);
+                const size_t boxes = vox.size();
+                m_assetEditorFineKinId = kinematicVoxelManager->add(
+                    "asset_editor_fine", std::move(vox), glm::translate(glm::mat4(1.0f), o), "", true);
+                m_assetEditorLastSpawn = {{"success", !m_assetEditorFineKinId.empty()}, {"template", m_assetEditorFile},
+                                          {"fine", true}, {"grid", t->fineGridResolution}, {"boxes", boxes},
+                                          {"bounds", {{"min", {o.x + lo.x, o.y + lo.y, o.z + lo.z}},
+                                                      {"max", {o.x + hi.x, o.y + hi.y, o.z + hi.z}},
+                                                      {"units", "metres"}}}};
+            }
+            LOG_INFO("Application", "Asset Editor: fine item shown " + m_assetEditorLastSpawn.dump());
+        }
+    }
+    if (vfw && !m_assetEditorFile.empty() && !assetIsFine) {   // D3-core part 3: painted into the switched world from the FILE
         namespace fs = std::filesystem;
         const nlohmann::json r = vfw->voxFoundSpawnTemplate(
             {{"name", fs::path(m_assetEditorFile).stem().string()}, {"path", m_assetEditorFile}, {"snap", false},

@@ -921,6 +921,7 @@ private:
     std::string m_assetEditorFile;                          // Full path to the .voxel template being edited
     glm::ivec3 m_assetTemplateOrigin{13, 16, 13};
     nlohmann::json m_assetEditorLastSpawn;   // D3-core part 3
+    std::string m_assetEditorFineKinId;      // a fine (# grid 27/81) item shown as one kinematic group
     nlohmann::json saveAssetTemplateGrid8();          // World position where the template is placed
     std::string m_assetEditorMaterial{"Wood"};              // Currently selected placement material
     bool m_assetRefCharVisible = false;                     // Whether the humanoid reference char is spawned

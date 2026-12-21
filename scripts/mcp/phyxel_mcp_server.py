@@ -2958,7 +2958,7 @@ def _all_tools() -> list[Tool]:
                     "config": {
                         "type": "string",
                         "enum": ["Debug", "Release"],
-                        "description": "Build config for auto-launch (default: Debug)"
+                        "description": "Build config for auto-launch (default: Release when built, else Debug)"
                     },
                     "show_reference_character": {
                         "type": "boolean",
@@ -2997,7 +2997,7 @@ def _all_tools() -> list[Tool]:
                     "config": {
                         "type": "string",
                         "enum": ["Debug", "Release"],
-                        "description": "Build config for auto-launch (default: Debug)"
+                        "description": "Build config for auto-launch (default: Release when built, else Debug)"
                     },
                     "show_reference_character": {
                         "type": "boolean",
@@ -3025,7 +3025,7 @@ def _all_tools() -> list[Tool]:
                     "critique_model": {"type": "string", "description": "Vision model for critique (default: anthropic/claude-sonnet-4-6)"},
                     "generation_model": {"type": "string", "description": "Model for generation (default: anthropic/claude-sonnet-4-20250514)"},
                     "port": {"type": "integer", "description": "Asset editor API port (default: 8091)"},
-                    "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Build config for asset editor (default: Debug)"},
+                    "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Build config for asset editor (default: Release when built, else Debug)"},
                     "show_reference_character": {
                         "type": "boolean",
                         "description": "Show a humanoid reference character beside the asset for scale comparison during each round (default: true)"
@@ -3056,7 +3056,7 @@ def _all_tools() -> list[Tool]:
                     "quality_threshold": {"type": "number", "description": "Accept result when critique score >= this (0-10, default: 7)"},
                     "generation_model": {"type": "string", "description": "LLM for generation (default: anthropic/claude-sonnet-4-20250514)"},
                     "critique_model": {"type": "string", "description": "Vision LLM for critique (default: anthropic/claude-sonnet-4-6)"},
-                    "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Engine build config (default: Debug)"},
+                    "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Engine build config (default: Release when built, else Debug)"},
                     "port": {"type": "integer", "description": "Asset editor port (default: 8091)"},
                     "background": {"type": "boolean", "description": "Run as a background job and return a job_id at once (default: true). false waits in the call, which the client may time out."}
                 },
@@ -7552,13 +7552,20 @@ _asset_editor_process = None
 _asset_editor_port: int = 8091
 
 
+def _asset_editor_default_config() -> str:
+    """Release when it is built (feedback 2026-12-20: the Debug default launched a weeks-old Debug editor that took over
+    120 s to answer under load at 4 GB); Debug only when no Release editor exists."""
+    rel = PROJECT_ROOT / "build" / "editor" / "Release" / "phyxel.exe"
+    return "Release" if rel.exists() else "Debug"
+
+
 async def _launch_asset_editor(args: dict) -> dict:
     """Launch the engine in asset-editor mode on a separate port."""
     global _asset_editor_process, _asset_editor_port
 
     template_path = args.get("template_path", "")
     port = int(args.get("port", 8091))
-    config = args.get("config", "Debug")
+    config = args.get("config") or _asset_editor_default_config()
     interaction_editor = bool(args.get("interaction_editor", False))
 
     # Resolve template path
@@ -7740,7 +7747,7 @@ async def _inspect_template(args: dict) -> list:
 
     port   = int(args.get("port", _asset_editor_port or 8091))
     angles = int(args.get("angles", 4))
-    config = args.get("config", "Debug")
+    config = args.get("config") or _asset_editor_default_config()
     show_reference_character = args.get("show_reference_character", True)
 
     # Resolve template path
@@ -8073,7 +8080,7 @@ async def _critique_template(args: dict) -> list:
     original_prompt        = args.get("original_prompt", "")
     critique_model         = args.get("critique_model", "anthropic/claude-sonnet-4-6")
     port                   = int(args.get("port", _asset_editor_port or 8091))
-    config                 = args.get("config", "Debug")
+    config                 = args.get("config") or _asset_editor_default_config()
     show_reference_character = args.get("show_reference_character", True)
 
     # Resolve template path
@@ -8168,7 +8175,7 @@ async def _refine_template(args: dict) -> list:
     critique_model           = args.get("critique_model", "anthropic/claude-sonnet-4-6")
     generation_model         = args.get("generation_model", "anthropic/claude-sonnet-4-20250514")
     port                     = int(args.get("port", _asset_editor_port or 8091))
-    config                   = args.get("config", "Debug")
+    config                   = args.get("config") or _asset_editor_default_config()
     show_reference_character = args.get("show_reference_character", True)
 
     templates_dir = PROJECT_ROOT / "resources" / "templates"
@@ -8393,7 +8400,7 @@ async def _generate_asset(args: dict, sink: list = None) -> list:
     quality_threshold = float(args.get("quality_threshold", 7.0))
     generation_model  = args.get("generation_model", "anthropic/claude-sonnet-4-20250514")
     critique_model    = args.get("critique_model", "anthropic/claude-sonnet-4-6")
-    config            = args.get("config", "Debug")
+    config            = args.get("config") or _asset_editor_default_config()
     port              = int(args.get("port", 8091))
 
     templates_dir = PROJECT_ROOT / "resources" / "templates"

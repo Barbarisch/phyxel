@@ -103,3 +103,6 @@ Follow-up to 402ed3ac: the current authoritative project content cannot exercise
 > diagonal corridor 142 -> 40). A 57,358-cell test template with 16 materials that failed "palette full" on the old
 > build places on the new one. Authoring is unchanged. EndarSpire2: after your next restart, a one-sided import that
 > overflowed before should place; if it still overflows, report the template and the palette count from the error.
+
+## 2026-12-20 — EndarSpire2 — bug
+A game project needs to equip and spawn a project-authored holdable item without copying content into the engine installation. The custom item is present in the runtime registry (`GET /api/items` reports `holdable: true` and `templateFile: weapons/bandon_double_lightsaber.voxel`), and the template exists under the project's resource template roots, but `spawn_item` with `{item: bandon_double_lightsaber, x: 40.8, y: 33.0, z: 101.0, yaw: 0}` returns the raw result `Failed to spawn item prop (unknown/not-holdable item or missing template): bandon_double_lightsaber`; a built-in control item succeeds. Please make held-item/template resolution project-root aware, preserving exact relative keys and the legacy/fine-grid namespace policy, so project-local custom items work in editor, NPC equipment, and packages.
