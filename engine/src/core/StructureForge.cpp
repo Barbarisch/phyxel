@@ -355,7 +355,7 @@ nlohmann::json StructureForge::run(const nlohmann::json& params,
                 furnished["seat_points"] = seatPoints;
                 out["furnish_grid8"] = furnished;
             }
-            // REHEARSAL (run R2: "0 front doors of 4 built"): the skipped place stage is what reported a building's
+            // WorldForge v2 port (run R2: "0 front doors of 4 built"): the skipped place stage is what reported a building's
             // front door, threshold and rooms - the settlement's recordDoor reads "locations" / "floor_top_micro" /
             // "rooms" off this reply and recorded nothing. Reported here by the SAME derivations as the old path
             // (StructureRealizer::deriveLocations, detail::snapRegisterAndReportLocations, programRoomsJson), AFTER

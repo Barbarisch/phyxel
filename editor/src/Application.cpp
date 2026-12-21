@@ -15658,7 +15658,7 @@ Core::SettlementBuildService::Deps Application::makeSettlementBuildDeps() {
         deps.canvasSink = [this](const Core::MicroCanvas& c, int floorTop, int ox, int oz, int seatBaseEighth) {
             return vfw->voxFoundPlaceCanvas(c, floorTop, ox, oz, seatBaseEighth);
         };
-    // REHEARSAL (run R9): with the sink, a settlement's buildings are furnished by main's 1/8 m furnish (F7.21b-f) - run
+    // WorldForge v2 on the 1/8 m world (port run R9): with the sink, a settlement's buildings are furnished by main's 1/8 m furnish (F7.21b-f) - run
     // R8 built 4 bare shells and 0 placed objects because this flag exists only on the build_structure route
     // ({"furnish":true}); that route sets it from its own param (below), so its default stays the bare shell.
     if (deps.canvasSink) {
@@ -19356,7 +19356,7 @@ void Application::processAPICommands() {
                     // Primitives (wall/staircase/table/...) place via the shared tail.
                     // M0: one factory; a building's deps derive from the settlement's.
                     Core::StructureBuildService::Deps deps = makeSettlementBuildDeps().structureDeps();
-                    deps.canvasFurnish = false;   // REHEARSAL (run R9): the factory furnishes SETTLEMENT buildings; this route keeps main's rule (its own {"furnish":true}, set below)
+                    deps.canvasFurnish = false;   // WorldForge v2 port (run R9): the factory furnishes SETTLEMENT buildings; this route keeps main's rule (its own {"furnish":true}, set below)
 
                     // F7.21b: {"furnish":true} furnishes the exact 1/8 m shell with the 1/8 m furniture library (no
                     // items / lights / signage yet). F7.15's {"furnish_legacy":true} runs today's whole pipeline with

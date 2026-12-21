@@ -105,11 +105,11 @@ public:
         /// the switched world takes each house's 1/8 m shell. The settlement's own writers (streets, paving,
         /// fences, the pad) do not use it yet.
         std::function<nlohmann::json(const MicroCanvas& canvas, int floorTopCell, int originX, int originZ, int seatBaseEighth)> canvasSink;
-        /// REHEARSAL (run R9): forwarded to every building (StructureBuildService::Deps::canvasFurnish, main's F7.21b-f):
+        /// WorldForge v2 port (run R9): forwarded to every building (StructureBuildService::Deps::canvasFurnish, main's F7.21b-f):
         /// with canvasSink, each house's 1/8 m shell is furnished before the sink takes it (furniture voxels in the
         /// canvas, then lights, item props, the sign board and fixture records). Off by default, as on main.
         bool canvasFurnish = false;
-        /// REHEARSAL (run R9): called with each BUILT building's reply (the sink's, with "structure_id" and, when
+        /// WorldForge v2 port (run R9): called with each BUILT building's reply (the sink's, with "structure_id" and, when
         /// furnished, "furnish_grid8") so the host can hand the lights / props / fixtures to the sink's own structure
         /// registry - what the editor's build_structure route does inline after buildV2 (F7.21c-e).
         std::function<void(const nlohmann::json& reply)> canvasBuilt;

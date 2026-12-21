@@ -380,7 +380,7 @@ private:
         // cellRoadSeg) - two slots could not hold the 3-6 roads that bundle on a shared trunk.
         std::vector<uint32_t> cellRoadsStart;
         std::vector<uint32_t> cellRoadSeg;
-        // REHEARSAL MERGE (pm_rehearsal_merge.txt): BOTH sides' fields kept until one design is chosen - the branch's
+        // MERGE OF THE WORLDFORGE v2 PORT WITH MAIN (pm_rehearsal_merge.txt): BOTH sides' fields kept until one design is chosen (OPEN) - the branch's
         // compressed rows above (every road in reach) and main's fixed four below. nearestSeg stays uint32 (the branch's).
         // WaterCore.md 51.13 (drift: a road junction's grade): up to kNearRoads segments per cell, the nearest of each DIFFERENT
         // road within reach (0xFFFF = empty) - so roadAt can blend overlapping roads' grades instead of flipping between them.

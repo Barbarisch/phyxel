@@ -448,7 +448,7 @@ PavingPlan planDoorSpurs(const std::vector<DoorAnchor>& doors,
         }
         if (bestDist < 0) continue;
         if (bestDist <= box.halfWidthMicro + 1 || street.count(colKey(d.x, d.z))) {
-            // REHEARSAL, OPEN (measured on the first village, run 0, not fixed): this "spur" is ONE micro column. The
+            // OPEN (WorldForge v2 port, measured on the first village, run 0, not fixed): this "spur" is ONE micro column. The
             // walker is 2 * halfWidthMicro + 1 wide; where the way beside the door is a cutting the columns round it
             // keep the bank (the longhouse of run 0: door column 1 off the way's edge, SnowGrass to 900 at
             // (-71231..-71229, -89451..-89446) over a way at 896). A walker's square was tried and taken out again:

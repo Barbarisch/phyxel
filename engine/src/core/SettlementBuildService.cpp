@@ -2019,7 +2019,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                         break;   // one front door per building
                     }
                 };
-                // REHEARSAL (run R9): a built building's reply goes to the host (the sink's structure registry takes its
+                // WorldForge v2 port (run R9): a built building's reply goes to the host (the sink's structure registry takes its
                 // lights / props / fixtures, as the editor's build_structure route does), and what the 1/8 m furnish
                 // produced is logged per lot - run R8 had no furnish line because the flag was never passed down.
                 auto builtReply = [&](const nlohmann::json& res, const nlohmann::json& prog) {
@@ -3065,7 +3065,7 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             // clear takes that ground too, and the re-stamp below only refills from each column's recorded start row.
             int swept = 0;
             long sweptVoxels = 0;
-            // REHEARSAL (pm_rehearsal_merge.txt): OFF, as on main, until measured - a whole-cube clear can take ground that
+            // WorldForge v2 port (pm_rehearsal_merge.txt): OFF, as on main, until measured - a whole-cube clear can take ground that
             // stands part-way up the band's lowest cube on the 1/8 m world. The ported call is kept below for that measurement.
             constexpr bool kSweepOnTheSwitchedWorld = false;
             if (kSweepOnTheSwitchedWorld && chunkManager->voxFoundWrite() && !sweepPlan.cells.empty()) {
@@ -4837,7 +4837,7 @@ StructureBuildService::Deps SettlementBuildService::Deps::structureDeps() const 
     d.pushUndo      = pushUndo;       // editor undo snapshot, forwarded
     d.addPointLight = addPointLight;  // M5: light settlement interiors too
     d.canvasSink    = canvasSink;     // F7.12 (main): each house's 1/8 m shell into the switched world
-    d.canvasFurnish = canvasFurnish;  // REHEARSAL (run R9): main's 1/8 m furnish (F7.21b-f), when the host asks
+    d.canvasFurnish = canvasFurnish;  // WorldForge v2 port (run R9): main's 1/8 m furnish (F7.21b-f), when the host asks
     return d;
 }
 
