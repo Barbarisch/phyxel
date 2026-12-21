@@ -6017,7 +6017,14 @@ TEST(SettlementMapLiveSiteTest, TheLabHamletsBuildLeavesItsCreekChannel) {
         int outside = 0;
         for (const auto& c : buildCells) if (!plannerCells.count(c)) { ++outside; std::printf("[ O70 ]   the build left (%d,%d) alone and the planner did NOT leave it out\n", c.first, c.second); }
         std::printf("[ O70 ] channel cells: the planner left out %zu, the build left alone %zu; of the build's, NOT among the planner's: %d\n", plannerCells.size(), buildCells.size(), outside);
-        EXPECT_GT(buildCells.size(), 0u) << "CONTROL: the build left no channel cell alone - nothing to compare";
+        // RESTATED (stage 1, 3daee8cf - flagged for the audit): no lot is planned on a creek channel now, so the lab
+        // hamlet's terrace unit reaches NO channel cell and this direction ("the build's left-alone cells are the
+        // planner's") has nothing to compare here: it read 0 of 0. The coverage is WEAKER on this site; the direction is
+        // still asserted with its control on the creek city (waysOnGeneratedGround, "CONTROL: the build left no channel
+        // cell alone"). What stays asserted here: the build's unit touched no channel cell (cut 0, fill 0 above), the
+        // planner's list is not empty, and the other direction below.
+        EXPECT_GT(plannerCells.size(), 0u) << "CONTROL: the planner's channel list is empty - the checks below read nothing";
+        EXPECT_EQ(buildCells.size(), 0u) << "the lab hamlet's terrace unit reached a channel cell - restore the containment control above";
         EXPECT_EQ(outside, 0) << "the build leaves a channel cell alone that the planner's model terraces";
         // the eighteenth audit: the OTHER direction - a cell the planner left out and the build never reached: did the build
         // change it? (fords apart)
