@@ -2220,13 +2220,26 @@ static constexpr float kControllerHeadClearance = 0.05f;
             return out;
         };
         const std::string want = canon(boneName);
-        for (const auto& [name, id] : skeleton.boneMap) {
-            // Compare without any exporter namespace ("mixamorig:RightHand" -> "RightHand"):
-            // strip everything up to the LAST ':' before canonicalising (A2: no rig-specific literal).
-            const auto colon = name.rfind(':');
-            std::string have = canon(colon == std::string::npos ? name : name.substr(colon + 1));
-            if (have == want) return id;
+        // Side shorthands, tried only after the full name: "RightHand" also finds "rhand" / "hand_r"
+        // (imported rigs: feedback 2026-12-20, an item gripBone "RightHand" on a rig whose hand is
+        // "rhand" never attached, so every armed NPC of that rig stood empty-handed).
+        std::vector<std::string> wants{want};
+        for (const auto& [side, letter] : {std::pair<const char*, const char*>{"right", "r"}, {"left", "l"}}) {
+            const std::string sd(side);
+            if (want.size() > sd.size() && want.compare(0, sd.size(), sd) == 0) {
+                const std::string rest = want.substr(sd.size());
+                wants.push_back(letter + rest);
+                wants.push_back(rest + letter);
+            }
         }
+        for (const auto& w : wants)
+            for (const auto& [name, id] : skeleton.boneMap) {
+                // Compare without any exporter namespace ("mixamorig:RightHand" -> "RightHand"):
+                // strip everything up to the LAST ':' before canonicalising (A2: no rig-specific literal).
+                const auto colon = name.rfind(':');
+                std::string have = canon(colon == std::string::npos ? name : name.substr(colon + 1));
+                if (have == w) return id;
+            }
         return -1;
     }
 

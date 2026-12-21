@@ -408,6 +408,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Setup player death/respawn
     playerHealth.setOnDeathCallback([this]() {
         LOG_WARN("Application", "Player died!");
+        // The body dies too (its mapped Death clip). Only a melee killing blow called die(), so
+        // kill_player, hazards and trigger deaths left the player standing (feedback 2026-12-20).
+        if (animatedCharacter && !animatedCharacter->isDead()) animatedCharacter->die();
         respawnSystem.startDeathSequence();
     });
     respawnSystem.setSpawnPoint(camera->getPosition());

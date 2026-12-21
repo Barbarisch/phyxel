@@ -814,6 +814,13 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     std::string gameName = definition.value("name", "Untitled Game");
     LOG_INFO("GameDefinitionLoader", "Loading game definition: " + gameName);
 
+    // game.json "items" (the project's own item definitions) register BEFORE the player and NPCs: an NPC's
+    // authored weapon resolves through the registry at spawn. The hosts registered them after load() returned,
+    // so a project weapon was "not a registered item" for every NPC (feedback 2026-12-20). The later host call
+    // replaces the same layer, so registering twice is harmless.
+    // Only when the key is present: a multi-scene scene definition carries no "items" and must not clear them.
+    if (definition.contains("items")) ItemRegistry::instance().applyProjectItems(definition["items"]);
+
     // Navigation metadata is per definition/scene; never leak it across loads.
     if (subsystems.npcManager) {
         auto& metadata = subsystems.npcManager->navigationMetadata();
@@ -1860,6 +1867,11 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
                     animChar->recolorFromAppearance();
                 }   // an authored animFile keeps its own colours: the default palette repainted a custom rig red/blue
                     // by bone name, so it read as the generic humanoid (feedback 2026-12-20, EndarSpire2)
+                // FSM state -> clip overrides (player.animationMapping, merged over the race's): the same
+                // layer NPCs get. Without it a custom rig ran, attacked and died on its "idle" clip
+                // (feedback 2026-12-20); only Walk looked right, because the default name is "walk".
+                for (const auto& [state, clip] : visual.animationMapping)
+                    animChar->setAnimationMapping(state, clip);
             }
         }
 
@@ -2070,6 +2082,20 @@ void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehavior
     if (!npc) return;
     const std::string faction = npcDef.value("faction", "");
     if (!faction.empty()) npc->setFaction(faction);
+    // An authored "weapon" on an NPC that is not a fighter (idle, patrol, scripted...) is held
+    // in its main hand: NpcHeldItems draws the equipped item. Combat and ranged behaviors own
+    // their weapon themselves. Feedback 2026-12-20: an idle boss with weapon: <project item>
+    // stood empty-handed because only the fighter behaviors read the field.
+    if (behaviorType != NPCBehaviorType::Combat && behaviorType != NPCBehaviorType::RangedWeapon &&
+        npcDef.is_object() && npcDef.contains("weapon") && npcDef["weapon"].is_string()) {
+        const std::string weapon = canonicalWeaponId(npcDef["weapon"].get<std::string>());
+        const ItemDefinition* def = weapon.empty() ? nullptr : ItemRegistry::instance().getItem(weapon);
+        if (!def)
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': weapon '{}' is not a registered item", npc->getName(), weapon);
+        else if (!npc->getEquipment().equip(*def))
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': weapon '{}' cannot be equipped (needs an equipSlot and a "
+                     "weapon/tool/equippable type)", npc->getName(), weapon);
+    }
     if (behaviorType == NPCBehaviorType::Combat) {
         if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {
             if (!faction.empty()) cb->setFaction(faction);
