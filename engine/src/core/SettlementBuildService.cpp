@@ -1035,10 +1035,34 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             const int maxRelief = p.value("max_relief", 6);
             const int maxPlots  = p.value("max_plots", 25);
             const int window    = std::max(1, plotSize / 2);
+            // Stage 1 (measured: 104 x 64 site, heights 0.5 s, water 599 s - waterAt's last read, waterSpanAt, runs the
+            // generator's water-body pass over a 1 x 1 block per column, ~90 ms). The SAME predicate as waterAt for every
+            // site cell, its generator body read asked ONCE for the site's rectangle (the block pass is the single-column
+            // form's definition - WaterGeneratedContainmentTest.TheSingleColumnWaterIsTheBlocksWater).
+            std::vector<WaterSpan> siteSpans; std::vector<uint8_t> siteWet;
+            WorldGenerator* siteGen = chunkManager->getStreamingGenerator();
+            if (siteGen && siteGen->hydrology()) siteGen->waterSpansForBlock(ox, oz, W, D, siteSpans, siteWet);
+            const auto siteWaterAt = [&](int x, int z) -> bool {
+                const int wx = ox + x, wz = oz + z;
+                const int top = terrainTopAt(wx, wz);
+                for (int yy : {top, top + 1}) {   // waterAt's first read: the chunk's persisted spans
+                    const glm::ivec3 wp(wx, yy, wz);
+                    if (const WaterSpanList* spans = chunkManager->waterSpansAt(Utils::CoordinateUtils::worldToChunkCoord(wp))) {
+                        const glm::ivec3 lp = Utils::CoordinateUtils::worldToLocalCoord(wp);
+                        for (const auto& sp : *spans)
+                            if (sp.x == lp.x && sp.z == lp.z && sp.top > sp.bottom) return true;
+                    }
+                }
+                if (siteGen) {
+                    if (siteGen->channelHitAt(wx + 0.5f, wz + 0.5f).hit) return true;
+                    if (!siteWet.empty() && siteWet[static_cast<size_t>(z) * W + x]) return true;
+                }
+                return false;
+            };
             const Core::BuildabilityMap site =
                 Core::analyzeSite(W, D, maxRelief,
                                   [&](int x, int z) { return terrainTopAt(ox + x, oz + z); },
-                                  [&](int x, int z) { return waterAt(ox + x, oz + z); },   // M0: water is unbuildable
+                                  siteWaterAt,   // M0: water is unbuildable
                                   1, window);
             if (mainStreetMode) {
                 // The spine picks the FLATTEST straight alignment over the site, then plots whose

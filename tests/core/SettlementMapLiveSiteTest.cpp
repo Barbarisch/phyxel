@@ -1445,7 +1445,14 @@ TEST(SettlementMapLiveSiteTest, TheGroundRestoreTouchesOnlyFloraAndOnlyMapSites)
                 rig.cm.hasVoxelAt(glm::ivec3(bare.x, top(bare.x, bare.z) + 1, bare.z)) ? 1 : 0, rig.gen->sampleSurface(bare.x, bare.z).surfaceY);
     ASSERT_EQ(laid, 81);   // 81 placements asked and reported placed
     ASSERT_EQ(fixBefore.second, kVoxelsOfAMicroFloor) << "PORT(voxfound): the 81-microcube floor is not one whole 1/8 m layer in the store";
-    ASSERT_EQ(top(bare.x, bare.z), bare.y - 1) << "the fixture's ground does not read one cube under the generator's surface";
+    // RESTATED (stage 1, flagged for audit): on the old store the 81-microcube floor was "cubeless" and the column read
+    // one cube under the generator's surface - a PIT whose content is not flora, the case the unit must leave. On the
+    // 1/8 m world settlementTopScan counts a part-filled cell (the ground itself part-fills its top cube, SettlementBuild-
+    // Service.cpp settlementTopScan), so the floor IS the column's top: the column is not a pit and the pit rule never
+    // sees it. The premise is the port's read; what the test owes is unchanged - the unit leaves the floor and its column
+    // as they stand (below, against this reading).
+    const int fixTop = top(bare.x, bare.z);
+    ASSERT_EQ(fixTop, bare.y) << "the fixture's micro floor is not read as its column's top";
     ASSERT_TRUE(rig.cm.hasVoxelAt(bare)) << "the fixture's micro floor is not seen by hasVoxelAt";
     // the audit's F4: (a) LOG micros only (a placed log floor / wall base - flora MATERIAL that is no tree), (b) Log and
     // StoneTiles mixed, (c) micros of the generator's surface material only. Each one cube under the generator's
@@ -1491,10 +1498,10 @@ TEST(SettlementMapLiveSiteTest, TheGroundRestoreTouchesOnlyFloraAndOnlyMapSites)
         else if (t != q.top) ++nonFloraTouched;
     }
     std::printf("[ O21a ] after: fixture cell %d voxels (%d not flora) [before %d (%d)], flora-blind top %d [before %d]; flora-only pits restored %d of %d (%d left low); pits with other content changed %d\n",
-                fixAfter.first, fixAfter.second, fixBefore.first, fixBefore.second, top(bare.x, bare.z), bare.y - 1, restored, floraPits, floraLeftLow, nonFloraTouched);
+                fixAfter.first, fixAfter.second, fixBefore.first, fixBefore.second, top(bare.x, bare.z), fixTop, restored, floraPits, floraLeftLow, nonFloraTouched);
     EXPECT_EQ(fixAfter.second, kVoxelsOfAMicroFloor) << "the unit erased a micro floor that is not flora";   // PORT(voxfound): was 81 (microcubes), now 64 (the 1/8 m voxels of the same one-layer floor)
     EXPECT_EQ(fixAfter.first, kVoxelsOfAMicroFloor);   // PORT(voxfound): was 81, as above
-    EXPECT_EQ(top(bare.x, bare.z), bare.y - 1) << "the unit refilled ground under content that is not flora";
+    EXPECT_EQ(top(bare.x, bare.z), fixTop) << "the unit moved the ground under content that is not flora";
     EXPECT_EQ(floraLeftLow, 0) << "a flora-only pit does not read the generator's surface after the unit";
     EXPECT_EQ(nonFloraTouched, 0);
     for (const auto& f : more) {

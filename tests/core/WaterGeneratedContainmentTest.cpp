@@ -207,6 +207,37 @@ TEST(WaterGeneratedContainmentTest, ADrainedBasinIsTheSameChunkedOrWhole) {
     EXPECT_EQ(differ, 0);
 }
 
+// Stage 1 (test time: the legacy settlement layout asked waterSpanAt per column, 90 ms each, 10 minutes per site): a
+// caller may ask ONE block for a rectangle instead of the single-column form per column - only if both give the same
+// answer. 8 x 8 columns straddling a shoreline of the drained window: waterSpanAt(x, z) per column against one
+// waterSpansForBlock over the patch. Control: the patch holds wet AND dry columns.
+TEST(WaterGeneratedContainmentTest, TheSingleColumnWaterIsTheBlocksWater) {
+    WorldGenerator g(WorldGenerator::GenerationType::Mountains, 20260729u);
+    ASSERT_TRUE(loadRiverCarve(g, true, true));
+    const int x0 = -1792, z0 = -1120, n = 128;
+    std::vector<WaterSpan> whole; std::vector<uint8_t> wholeHas;
+    g.waterSpansForBlock(x0, z0, n, n, whole, wholeHas);
+    int sx = -1, sz = -1;   // a wet column with a dry east neighbour, away from the window's edge
+    for (int z = 8; z < n - 8 && sx < 0; ++z) for (int x = 8; x < n - 8; ++x)
+        if (wholeHas[static_cast<size_t>(z) * n + x] && !wholeHas[static_cast<size_t>(z) * n + x + 1]) { sx = x0 + x - 3; sz = z0 + z - 3; break; }
+    ASSERT_GE(sx, x0) << "no shoreline in the window";
+    std::vector<WaterSpan> blk; std::vector<uint8_t> blkHas;
+    g.waterSpansForBlock(sx, sz, 8, 8, blk, blkHas);
+    int wet = 0, dry = 0, differ = 0;
+    for (int z = 0; z < 8; ++z) for (int x = 0; x < 8; ++x) {
+        WaterSpan one;
+        const bool a = g.waterSpanAt(sx + x, sz + z, one);
+        const size_t i = static_cast<size_t>(z) * 8 + x;
+        const bool b = blkHas[i] != 0;
+        (a ? wet : dry)++;
+        if (a != b || (a && (one.bottomY != blk[i].bottomY || one.topY != blk[i].topY))) ++differ;
+    }
+    std::printf("single column vs block at (%d, %d): %d wet, %d dry, %d differ\n", sx, sz, wet, dry, differ);
+    EXPECT_GT(wet, 0);
+    EXPECT_GT(dry, 0);
+    EXPECT_EQ(differ, 0) << "waterSpanAt is not the block pass's answer";
+}
+
 // 51.12 - the control over the whole bake: the drain touches ONLY bodies a carved channel crosses, only ever lowers, and never
 // changes the sea. Every cell whose level differs between the drain off and on must belong to an undrained body that holds an
 // order >= 3 cell; every other cell is bit-identical. Also reports the bake's cost with and without the drain.

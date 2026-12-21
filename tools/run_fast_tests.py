@@ -13,6 +13,7 @@ process (GTEST_TOTAL_SHARDS / GTEST_SHARD_INDEX). Exit code 0 only if every shar
   python tools/run_fast_tests.py --slow          # the slow list only (serial, one process)
   python tools/run_fast_tests.py --update-slow times.txt   # rewrite the list from "<ms> <name>" lines
 """
+import ctypes
 import argparse
 import os
 import re
@@ -26,6 +27,49 @@ EXE_CANDIDATES = [ROOT / "build/tests/Release/phyxel_tests.exe", ROOT / "build/t
                   ROOT / "build/tests/phyxel_tests"]
 SLOW_LIST = ROOT / "tools/slow_tests.txt"
 SLOW_SUITE_MS = 5000
+
+
+
+MEM_LIMIT_MB = 1024
+
+
+class _PMC(ctypes.Structure):
+    _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
+                ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+
+def _pmc(p):
+    if os.name != "nt":
+        return None
+    c = _PMC(); c.cb = ctypes.sizeof(_PMC)
+    h = ctypes.c_void_p(int(p._handle))
+    if not ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(c), c.cb):
+        return None
+    return c
+
+
+def working_set_mb(p):
+    c = _pmc(p)
+    return int(c.WorkingSetSize / 1048576) if c else 0
+
+
+def peak_working_set_mb(p):
+    c = _pmc(p)
+    return int(c.PeakWorkingSetSize / 1048576) if c else 0
+
+
+def current_test(log_path):
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 65536))
+            tail = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    runs = [l for l in tail.splitlines() if l.startswith("[ RUN      ]")]
+    return runs[-1][13:].strip() if runs else ""
 
 
 def find_exe(explicit):
@@ -103,21 +147,57 @@ def main():
         print("fast pass: %d slow entries skipped (suites in tools/slow_tests.txt + timing tests), %d shards" % (len(slow), shards))
 
     t0 = time.time()
+    # Shards are split by SUITE, not by test (2026-12-21): gtest's own sharding deals a suite's tests out
+    # one by one, so a suite whose SetUpTestSuite is costly ran it in every shard at once - AtlasManagerTest
+    # builds the whole shipped texture array (~2 GB) and four shards built it together (4 x 2.4 GB peaks,
+    # the pass killed for low system memory). Each suite now runs whole in one shard.
+    shard_filters = [filt] * shards
+    if shards > 1:
+        listing = subprocess.run([str(exe), "--gtest_filter=" + filt, "--gtest_list_tests"], cwd=str(ROOT),
+                                 capture_output=True, text=True).stdout
+        counts, suite = {}, None
+        for line in listing.splitlines():
+            if line and not line.startswith(" "):
+                suite = line.strip().rstrip(".").split("  ")[0].rstrip(".")
+                counts[suite] = 0
+            elif line.strip() and suite:
+                counts[suite] += 1
+        load = [0] * shards
+        groups = [[] for _ in range(shards)]
+        for name, n in sorted(counts.items(), key=lambda kv: -kv[1]):   # largest first onto the lightest shard
+            k = load.index(min(load))
+            groups[k].append(name); load[k] += n
+        neg = filt.split("-", 1)[1] if filt.startswith("-") else ""
+        shard_filters = [":".join(n + ".*" for n in groups[k]) + ("-" + neg if neg else "") for k in range(shards)]
     procs = []
     for i in range(shards):
         env = dict(os.environ)
         if shards > 1:
-            env["GTEST_TOTAL_SHARDS"] = str(shards)
-            env["GTEST_SHARD_INDEX"] = str(i)
             # Own temp folder per shard: ~15 test files write fixed names under temp_directory_path()
             # (AmbienceDirectorPcmTest's sound files collided across shards, 2026-12-17).
             tmp = logdir / ("tmp%d" % i)
             tmp.mkdir(exist_ok=True)
             env["TMP"] = env["TEMP"] = env["TMPDIR"] = str(tmp)
         log = open(logdir / ("shard%d.txt" % i), "w", encoding="utf-8", errors="replace")
-        p = subprocess.Popen([str(exe), "--gtest_filter=" + filt], cwd=str(ROOT), env=env,
+        p = subprocess.Popen([str(exe), "--gtest_filter=" + shard_filters[i]], cwd=str(ROOT), env=env,
                              stdout=log, stderr=subprocess.STDOUT)
         procs.append((i, p, log))
+
+    # Memory, measured (2026-12-21: a fast pass was killed for low system memory and nothing said which shard
+    # held it). Every 0.5 s each live shard's working set is read; its peak and the test running at that peak
+    # are printed. A shard over MEM_LIMIT_MB is reported as a defect - the test is to be fixed, not given room.
+    peak = {i: (0, "") for i, _, _ in procs}
+    while any(p.poll() is None for _, p, _ in procs):
+        for i, p, _ in procs:
+            if p.poll() is None:
+                mb = working_set_mb(p)
+                if mb > peak[i][0]:
+                    peak[i] = (mb, current_test(logdir / ("shard%d.txt" % i)))
+        time.sleep(0.5)
+    for i, p, _ in procs:   # the OS's own peak, in case the sampler missed a spike
+        mb = peak_working_set_mb(p)
+        if mb > peak[i][0]:
+            peak[i] = (mb, peak[i][1] + " (peak between samples)")
 
     total_ran = total_pass = total_skip = 0
     failed, broken = [], []
@@ -136,6 +216,15 @@ def main():
         print("  FAILED " + f)
     for b in broken:
         print("  " + b)
+    total_peak = 0
+    for i in sorted(peak):
+        mb, test = peak[i]
+        total_peak += mb
+        flag = "  <-- OVER %d MB: a defect" % MEM_LIMIT_MB if mb > MEM_LIMIT_MB else ""
+        print("  shard %d peak %d MB during %s%s" % (i, mb, test or "?", flag))
+        if mb > MEM_LIMIT_MB:
+            broken.append("shard %d peaked at %d MB" % (i, mb))
+    print("memory: shard peaks sum to %d MB (an upper bound on the pass's use at once)" % total_peak)
     if not (a.slow or a.slow_filter) and slow:
         print("not run here: %d slow entries (python tools/run_fast_tests.py --slow)" % len(slow))
     return 0 if not failed and not broken else 1
