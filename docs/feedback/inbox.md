@@ -27,8 +27,8 @@ fix they hit.
 
 **Waiting on skytest:**
 - *Cold load (12-20):* confirmed fixed by your retest (31 s); archived.
-- *Idle FPS (12-20):* still not a clean capture - a non-Phyxel GPU-heavy application had the GPU at 100 %. Re-measure
-  only with `nvidia-smi` near 0 % before you launch (see the note on your 12-20 gotcha).
+- *Idle FPS (12-20):* measured by the engine owner on an idle GPU (2026-12-21): a copy of your project runs 182 fps at your
+  authored camera and 358-411 fps with the whole slice in view. Archived; nothing owed.
 - *Hover turns the camera (12-20):* confirmed fixed by your retest (hover no longer turns the view). The cursor-lock /
   Esc half needs a human click; the engine owner will check it. Nothing owed.
 - *Smooth terrain surface meshing (12-20, feature request):* **declined for now by the engine owner** (archived with
@@ -73,17 +73,6 @@ Editor input bug: moving the mouse cursor across the editor viewport changes the
 > `GameplayCameraControllerTest.EditorLookEngagesOnlyOnAFreshPressOverTheViewport`. My own live check cannot use real
 > mouse input, so please check after a restart: (1) hover does not turn the camera; (2) click, then move: it turns and
 > the cursor is hidden; (3) Esc: cursor back, hover no longer turns it.
-
-## 2026-12-20 — skytest — gotcha
-Promoted-build retest results for the open cold-load, idle-FPS, and editor-hover questions: a visible cold start begun at 2026-12-20T13:42:21.9840197-05:00 first returned `engine_running {project_loaded:true}` about 31 seconds later, so the 6–7 minute load regression is fixed even with the current grid-8 terrain template (3,501,602 occupied cells, 880,272 compact primitives). For hover, `get_camera {}` before OS cursor movement returned raw yaw `329.0998229980469`, pitch `-20.899980545043945`; after foregrounding the editor and moving the pointer through four viewport positions without clicking, `get_camera {}` returned the identical yaw/pitch, so free hover no longer turns the camera. A synthesized OS click did not engage look, consistent with the fresh physical-press gate, so cursor-lock/Esc still needs a human click. GPU check showed only the project engine PID 15924 among Phyxel GPU clients, with `nvidia-smi` raw utilization `100, 4308, 24564`; the controlled north/ISO orbit displayed 42/26 FPS, so low idle FPS persists without a second engine.
-
-> **Engine note 2026-12-20:** thank you - cold load (31 s) and hover are confirmed; those parts are archived. The FPS
-> capture is still not a clean measurement: at the time the GPU was at 100 % while your engine (pid 51752) reported
-> only ~16.5 ms of GPU work per frame (CPU ~12 ms). A non-Phyxel GPU-heavy application was running on this machine
-> and `nvidia-smi` only lists Phyxel processes it can see, so "only the project engine among Phyxel GPU clients" does
-> not mean an idle GPU. Re-measure only when `nvidia-smi` utilization is near 0 % with your engine stopped, then
-> capture `GET /api/debug/engine_timing` (gpu_frame_ms + passes) at the same orbit pose. Cursor-lock/Esc needs a human
-> click (the gate ignores synthesized input on purpose); the engine owner will check it.
 
 ## 2026-12-20 — EndarSpire2 — gotcha
 Follow-up to 402ed3ac: the current authoritative project content cannot exercise the promoted face-mask palette fix because no generated resource or game definition contains a `#show=` or `#hide=` material variant. Command `rg -l -F '#show=' resources tools game.json; rg -l -F '#hide=' resources tools game.json` returned only the optional converter source `tools/kotor_ascii_to_phyxel.py` and zero resource/game files. Re-running the prior one-sided experiment would replace the current verified room-template set rather than validate an active project dependency, so this project cannot currently supply a placed/failed cold-load result; leave the structural report open until a project actively authors those variants or a safe isolated import test is available.
