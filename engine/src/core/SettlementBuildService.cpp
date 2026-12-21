@@ -1467,30 +1467,76 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
                 int cleared = 0;
                 for (int pass = 0; pass < 2; ++pass) {
                 const size_t columnsBefore = seen.size();
+                // PORTED (stage 1, TheVillageClearsAndFencesItsCrofts: 603,197 flora voxels stood inside 6 crofts - the
+                // pass was a stub since the port). Per column: the cells from the FLORA-BLIND ground + 1 up to the raw top
+                // (settlementTopScan through the material hook, the read the PORT-TODO lacked) that hold any voxel are
+                // removed whole - before any building stands, what is over the ground there is flora. The plants are
+                // first felled through their RECORDS where the flora world offers it (so they do not regrow).
+                std::vector<glm::ivec3> cells;
                 for (size_t ri = (pass == 0 ? 0 : nParcelRects); ri < (pass == 0 ? std::min(nParcelRects, prects.size()) : prects.size()); ++ri) {
                     const auto& pr = prects[ri];
-                    for (int x = ox + pr.x - kMargin; x < ox + pr.x + pr.w + kMargin; ++x)
-                        for (int z = oz + pr.z - kMargin; z < oz + pr.z + pr.d + kMargin; ++z) {
+                    const int x0 = ox + pr.x - kMargin, x1 = ox + pr.x + pr.w + kMargin, z0 = oz + pr.z - kMargin, z1 = oz + pr.z + pr.d + kMargin;
+                    if (chunkManager->floraLotClear()) chunkManager->floraLotClear()(x0, z0, x1 - 1, z1 - 1);
+                    for (int x = x0; x < x1; ++x)
+                        for (int z = z0; z < z1; ++z) {
                             if (!seen.insert({x, z}).second) continue;
-                            (void)terrainTopAt; (void)groundTopAt;   // (the cells went to today's Chunk store)
+                            if (!chunkManager->hasVoxFoundMaterialAt()) continue;   // no flora-blind read: clear nothing (main's stub)
+                            const int ground = terrainTopAt(x, z), raw = groundTopAt(x, z);
+                            for (int y = ground + 1; y <= raw; ++y)
+                                if (chunkManager->hasVoxelAt(glm::ivec3(x, y, z))) cells.push_back(glm::ivec3(x, y, z));
                         }
                 }
-                // PORT-TODO(voxfound) [parcel clearing]: the branch gathered, per column, the cells from the flora-blind
-                // ground + 1 up to max(raw top, ground + 12) out of the Chunk store and wiped them at every resolution
-                // (Chunk::clearCellsBulk + markChunkDirty); for the CROFTS' pass (chain 221) it first counted the cells
-                // that actually held a cube / subcube / microcube. The write has an equivalent (removeVoxels /
-                // voxFoundClearBoxes); the READ does not: the column's ground must be found FLORA-BLIND, which needs a
-                // material read of the switched world (settlementTopScan falls back to `oy` there - clearing from that
-                // level would cut terrain). Needs: (1) a flora-blind ground read, (2) an occupied-cell count for the
-                // croft record. Until then behaviour is main's (D4 finding): nothing is cleared, and the croft record
-                // says so rather than reporting a clear that did not happen.
-                const long occupied = 0;
-                const int passCleared = 0;
+                // the ground's own top cells (and the one under): on the 1/8 m world a trunk's foot shares its cell with
+                // the ground, so the whole-cell clear above cannot reach it. Voxel by voxel: tree matter over the
+                // generator's top ground voxel goes to air, tree matter at or under it back to ground (the material of
+                // the first ground voxel under it, else the generator's surface material - the restore unit's rule)
+                std::vector<std::pair<glm::ivec3, std::string>> footVoxels;
+                if (WorldGenerator* fg = chunkManager->getStreamingGenerator(); fg && chunkManager->hasVoxFoundMaterialAt() && chunkManager->voxFoundWrite()) {
+                    constexpr int kV = VoxFound::kVoxelsPerM;
+                    std::map<std::pair<int, int>, float> metreGround;
+                    const std::function<float(int, int)> groundOfMetre = [&metreGround, fg](int mx, int mz) {
+                        const auto k = std::make_pair(mx, mz);
+                        auto it = metreGround.find(k);
+                        if (it == metreGround.end()) it = metreGround.emplace(k, VoxFound::terrainGroundAtMetre(*fg, mx, mz)).first;
+                        return it->second;
+                    };
+                    for (size_t ri = (pass == 0 ? 0 : nParcelRects); ri < (pass == 0 ? std::min(nParcelRects, prects.size()) : prects.size()); ++ri) {
+                        const auto& pr = prects[ri];
+                        for (int x = ox + pr.x - kMargin; x < ox + pr.x + pr.w + kMargin; ++x)
+                            for (int z = oz + pr.z - kMargin; z < oz + pr.z + pr.d + kMargin; ++z) {
+                                const int ground = terrainTopAt(x, z);
+                                std::string surfaceMat;
+                                for (int vx = x * kV; vx < x * kV + kV; ++vx)
+                                    for (int vz = z * kV; vz < z * kV + kV; ++vz) {
+                                        const int t = VoxFound::terrainTopVoxel(groundOfMetre, vx, vz);
+                                        for (int vy = (ground - 1) * kV; vy < (ground + 1) * kV; ++vy) {
+                                            if (!Core::VoxFound::isTreeMatter(chunkManager->voxFoundMaterialAt(glm::ivec3(vx, vy, vz)))) continue;
+                                            if (vy > t) { footVoxels.push_back({glm::ivec3(vx, vy, vz), std::string()}); continue; }
+                                            if (surfaceMat.empty()) surfaceMat = fg->sampleSurface(x, z).surfaceMat;
+                                            std::string mat = surfaceMat;
+                                            for (int by = vy - 1; by >= vy - 2 * kV; --by) {
+                                                const std::string m = chunkManager->voxFoundMaterialAt(glm::ivec3(vx, by, vz));
+                                                if (!m.empty() && !Core::VoxFound::isTreeMatter(m)) { mat = m; break; }
+                                            }
+                                            footVoxels.push_back({glm::ivec3(vx, vy, vz), mat});
+                                        }
+                                    }
+                            }
+                    }
+                    // the same column twice (a parcel's margin over its neighbour's) lists a voxel twice: one write each
+                    std::sort(footVoxels.begin(), footVoxels.end(), [](const auto& a, const auto& b) { return std::tie(a.first.x, a.first.y, a.first.z) < std::tie(b.first.x, b.first.y, b.first.z); });
+                    footVoxels.erase(std::unique(footVoxels.begin(), footVoxels.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), footVoxels.end());
+                }
+                const long occupied = static_cast<long>(cells.size());
+                if (!cells.empty()) Core::StructureGenerator::removeVoxels(chunkManager, cells);
+                if (!footVoxels.empty()) chunkManager->voxFoundWrite()(footVoxels, "settlement: clearing a tree's foot");
+                LOG_INFO_FMT("Settlement", "clearing pass " << pass << ": " << cells.size() << " cells over the ground removed, " << footVoxels.size() << " tree voxels in the ground's own cells cleared");
+                const int passCleared = static_cast<int>(cells.size());
                 cleared += passCleared;
                 if (pass == 1 && prects.size() > nParcelRects) {
-                    LOG_WARN_FMT("Settlement", "croft clearing: NOT PORTED to the voxel foundation - " << occupied << " occupied cells removed (" << passCleared << " cells swept) over " << (seen.size() - columnsBefore)
+                    LOG_INFO_FMT("Settlement", "croft clearing: " << occupied << " occupied cells removed over " << (seen.size() - columnsBefore)
                                  << " columns the parcels' margins had not taken (" << (prects.size() - nParcelRects) << " crofts)");
-                    if (croftRec) { (*croftRec)["croft_cleared_cells"] = occupied; (*croftRec)["croft_swept_cells"] = passCleared; (*croftRec)["croft_cleared_columns"] = seen.size() - columnsBefore; (*croftRec)["croft_clearing_ported"] = false; }
+                    if (croftRec) { (*croftRec)["croft_cleared_cells"] = occupied; (*croftRec)["croft_swept_cells"] = passCleared; (*croftRec)["croft_cleared_columns"] = seen.size() - columnsBefore; (*croftRec)["croft_clearing_ported"] = true; }
                 }
                 }
                 LOG_INFO_FMT("Settlement", "parcel clearing: " << cleared
