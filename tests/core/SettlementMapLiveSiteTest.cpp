@@ -5010,6 +5010,7 @@ TEST(SettlementMapLiveSiteTest, AVillageBuiltOnGeneratedTerracesCutsNothing) {
         WorldForgeBuildService::Host host;
         host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
         host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+        rig.sink(host.settlement);   // stage 1: the editor's building path (the sink) - the one-path pass missed this build (the old place path left 1- and 14-micro door pinches the editor's path does not)
         WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
         auto ledger = std::make_shared<std::string>();
         deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s) { *ledger = s; };
@@ -5408,6 +5409,7 @@ TEST(SettlementMapLiveSiteTest, MassingBoxesAreTheBuiltLotsOfTheLedger) {
     WorldForgeBuildService::Host host;
     host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
     host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+    rig.sink(host.settlement);   // stage 1: the editor's building path (the sink) - the one-path pass missed this build (the old place path left 1- and 14-micro door pinches the editor's path does not)
     WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
     auto store = std::make_shared<std::string>();
     deps.loadLedger = [store] { return *store; }; deps.saveLedger = [store](const std::string& s) { *store = s; };
@@ -5639,6 +5641,7 @@ static void waysOnGeneratedGround(const int siteId, const bool creekCity = false
         WorldForgeBuildService::Host host;
         host.chunkManager = &rig.cm; host.generator = rig.gen; host.placedObjects = &rig.placed;
         host.settlement.chunkManager = &rig.cm; host.settlement.templates = &rig.templates; host.settlement.placedObjects = &rig.placed;
+        rig.sink(host.settlement);   // stage 1: the editor's building path (the sink) - the one-path pass missed this build (the old place path left 1- and 14-micro door pinches the editor's path does not)
         WorldForgeBuildService::Deps deps = WorldForgeBuildService::hostDeps(host);
         auto ledger = std::make_shared<std::string>();
         deps.loadLedger = [ledger] { return *ledger; }; deps.saveLedger = [ledger](const std::string& s) { *ledger = s; };

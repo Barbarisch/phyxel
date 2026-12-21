@@ -2182,10 +2182,16 @@ SettlementBuildService::Plan SettlementBuildService::plan(const nlohmann::json& 
             {
                 WorldGenerator* bg = chunkManager->getStreamingGenerator();
                 long onRoad = 0, noBench = 0, benchTooHigh = 0, liveAboveBench = 0, other = 0; int worst = 0;
+                // Stage 1 (AVillageBuiltOnGeneratedWaysCutsNoCube: 25,420 "buried" on the UNGATED control, whose plan
+                // reads the live ground): on the 1/8 m world the ground part-fills its top cube, so "(top + 1) x 9" - the
+                // whole cube's top - stood over the ground of nearly every paved column. The live ground of the MICRO
+                // column (wayGround: the first free micro row over it, the read the plan grades on) is compared there.
+                const bool voxelGround = chunkManager->voxFoundReads() != nullptr;
                 for (const auto& c : pave.columns) {
                     const int top = groundTopAt(fl9(c.x), fl9(c.z));
-                    if (c.cut || (top + 1) * 9 <= c.surface || inLotFoot(c)) continue;
-                    ++buriedNonCut; worst = std::max(worst, (top + 1) * 9 - c.surface);
+                    const int liveTop = voxelGround ? wayGround(c.x, c.z) : (top + 1) * 9;
+                    if (c.cut || liveTop <= c.surface || inLotFoot(c)) continue;
+                    ++buriedNonCut; worst = std::max(worst, liveTop - c.surface);
                     if (!bg || !bg->wayGateOn()) { ++other; continue; }
                     const int b = bg->wayBenchAt(fl9(c.x), fl9(c.z));
                     if (bg->sampleSurface(fl9(c.x), fl9(c.z)).roadClass > 0) ++onRoad;
