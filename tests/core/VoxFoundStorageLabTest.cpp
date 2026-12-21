@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -959,4 +960,25 @@ TEST(VoxFoundStorageLab, ConverterRejectsMalformedPxb2) {
     std::vector<uint8_t> extra = blob;
     extra.push_back(0);
     EXPECT_FALSE(convertPxb2(extra.data(), extra.size(), s, names, nullptr, &err)) << "trailing byte";
+}
+
+// "# anchor: x y z" -- the cell a template stands on (TemplateSnap grounding, feedback 2026-12-21).
+TEST(VoxFoundStorageLab, AGridTemplateCarriesItsDeclaredAnchorAndRefusesAMalformedOne) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "phyxel_anchor_test";
+    fs::create_directories(dir);
+    {
+        std::ofstream(dir / "a.voxel") << "# grid: 8\n# anchor: 2 0 3\nB 0 0 0 4 4 4 Stone\n";
+        std::ofstream(dir / "b.voxel") << "# grid: 8\nB 0 0 0 4 4 4 Stone\n";
+        std::ofstream(dir / "c.voxel") << "# grid: 8\n# anchor: 2 x\nB 0 0 0 4 4 4 Stone\n";
+    }
+    const auto a = Phyxel::Core::VoxFound::loadGridTemplate((dir / "a.voxel").string());
+    ASSERT_TRUE(a.error.empty()) << a.error;
+    EXPECT_TRUE(a.hasAnchor);
+    EXPECT_EQ(a.anchor, glm::ivec3(2, 0, 3));
+    const auto b = Phyxel::Core::VoxFound::loadGridTemplate((dir / "b.voxel").string());
+    EXPECT_FALSE(b.hasAnchor);
+    const auto c = Phyxel::Core::VoxFound::loadGridTemplate((dir / "c.voxel").string());
+    EXPECT_NE(c.error.find("anchor"), std::string::npos) << c.error;
+    fs::remove_all(dir);
 }

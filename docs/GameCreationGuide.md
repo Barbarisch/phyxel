@@ -118,6 +118,22 @@ occupied voxels (e.g. carving windows into an existing wall with Glass).
 {"type": "template", "name": "tree.voxel", "position": {"x":15,"y":17,"z":15}}
 ```
 
+**Grounding.** A template drops onto the ground under its **anchor**: the template's lowest layer (a tree's trunk
+base), or the cell named by a `# anchor: x y z` line in the template (template-local cells). The ground is searched
+under the anchor's columns only, so a tree on a slope stands on its trunk and its canopy may overhang higher ground.
+Every placement reports `grounding` in its result (`spawn_template` / `/api/world/template`, also on `"dry_run": true`):
+`anchor` (`declared` / `lowest_layer`), `supported`, `ground_top_y`, `authored_gap_m` (anchor height above the
+ground before snapping; negative = buried), `placed_gap_m`, and `problem` when something is wrong. Per structure:
+
+| Key | Default | Effect |
+|---|---|---|
+| `snap` | `true` | move the template so its anchor rests on the ground |
+| `grounding_tolerance` | `0.25` | metres of gap still counted as grounded (unsnapped placements) |
+| `strict_grounding` | `false` | refuse the placement when the anchor has no ground below it, or (unsnapped) is off the ground by more than the tolerance |
+| `allow_floating` | `false` | skip the check: an intentional floating or hanging placement |
+
+A grounding problem without `strict_grounding` still places the template and appears in the load's warnings.
+
 **A typical interior mixes both** — fills for the shell, templates for the furnishing:
 ```json
 "structures": [

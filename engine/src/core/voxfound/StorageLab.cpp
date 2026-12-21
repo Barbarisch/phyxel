@@ -241,6 +241,17 @@ GridTemplate loadGridTemplate(const std::string& path) {
             t.cellsPerM = std::atoi(line.c_str() + 7);
             continue;
         }
+        if (line.rfind("# anchor:", 0) == 0) {   // the grounding anchor, template-local cells
+            std::istringstream as(line.substr(9));
+            glm::ivec3 a;
+            if (!(as >> a.x >> a.y >> a.z)) {
+                t.error = "malformed '# anchor:' (want three integers): " + line;
+                return t;
+            }
+            t.hasAnchor = true;
+            t.anchor = a;
+            continue;
+        }
         if (line[0] == '#') continue;
         std::istringstream ss(line);
         char kind = 0;

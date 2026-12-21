@@ -151,3 +151,75 @@ TEST(VoxFoundTemplateSnap, AHugeFootprintOverEmptyBlocksReadsNoVoxels) {
     EXPECT_FALSE(r.snapped);
     EXPECT_EQ(r.origin, glm::ivec3(0, 40, 0));
 }
+
+// ---------------------------------------------------------------- grounding on the anchor (feedback 2026-12-21)
+namespace {
+// A tree: a 1x1 trunk 8 cells tall at the footprint's corner (0,0), a 9x9 canopy above it.
+Cells cornerTree(std::vector<glm::ivec3>* trunkBase) {
+    Cells c;
+    for (int y = 0; y < 8; ++y) c.push_back({{0, y, 0}, 5});
+    for (int x = 0; x < 9; ++x)
+        for (int z = 0; z < 9; ++z) c.push_back({{x, 8, z}, 6});
+    if (trunkBase) trunkBase->push_back({0, 0, 0});
+    return c;
+}
+// A slope rising one cell per cell in +x: ground top at x is 100 + x.
+void slope(World& w) {
+    for (int x = -2; x < 12; ++x)
+        for (int z = -2; z < 12; ++z)
+            for (int y = 90; y <= 100 + x; ++y) w.v[{x, y, z}] = 1;
+}
+}  // namespace
+
+TEST(VoxFoundTemplateSnap, OnASlopeTheWholeFootprintFloatsTheTrunk) {
+    World w;
+    slope(w);
+    const auto r = snapTemplateOrigin(cornerTree(nullptr), {0, 120, 0}, true, false, [&](glm::ivec3 p) { return w.at(p); });
+    ASSERT_TRUE(r.groundFound);
+    // The highest ground under the canopy is at x = 8 (top 108): the trunk base lands at 109, 8 cells above its
+    // own column's ground (top 100). This is the floating tree the anchor fixes.
+    EXPECT_EQ(r.origin.y, 109);
+}
+
+TEST(VoxFoundTemplateSnap, TheAnchorStandsTheTrunkOnItsOwnColumn) {
+    World w;
+    slope(w);
+    std::vector<glm::ivec3> base;
+    const Cells t = cornerTree(&base);
+    const auto r = snapTemplateOrigin(t, {0, 120, 0}, true, false, [&](glm::ivec3 p) { return w.at(p); }, 8, 0.9f,
+                                      {}, &base);
+    ASSERT_TRUE(r.groundFound);
+    EXPECT_EQ(r.groundTop, 100);
+    EXPECT_EQ(r.origin.y, 101) << "the trunk base must rest on the ground under the trunk";
+    EXPECT_EQ(r.restY, 0);
+}
+
+TEST(VoxFoundTemplateSnap, AnAnchorOverNothingReportsNoGround) {
+    World w;
+    for (int x = 3; x < 9; ++x)
+        for (int z = 3; z < 9; ++z) w.v[{x, 100, z}] = 1;   // ground under the canopy only, not the trunk
+    std::vector<glm::ivec3> base;
+    const Cells t = cornerTree(&base);
+    const auto r = snapTemplateOrigin(t, {0, 120, 0}, true, false, [&](glm::ivec3 p) { return w.at(p); }, 8, 0.9f,
+                                      {}, &base);
+    EXPECT_FALSE(r.groundFound) << "the trunk stands over a hole: unsupported";
+    EXPECT_EQ(r.origin, glm::ivec3(0, 120, 0));
+}
+
+TEST(VoxFoundTemplateSnap, WithAnAnchorAReloadStillLandsOnItsOwnCopy) {
+    World w;
+    slope(w);
+    std::vector<glm::ivec3> base;
+    const Cells t = cornerTree(&base);
+    auto at = [&](glm::ivec3 p) { return w.at(p); };
+    const auto first = snapTemplateOrigin(t, {0, 120, 0}, true, true, at, 8, 0.9f, {}, &base);
+    w.paint(t, first.origin);
+    const size_t before = w.v.size();
+    for (int reload = 0; reload < 3; ++reload) {
+        const auto r = snapTemplateOrigin(t, {0, 120, 0}, true, true, at, 8, 0.9f, {}, &base);
+        EXPECT_TRUE(r.reusedExisting) << "reload " << reload;
+        EXPECT_EQ(r.origin, first.origin) << "reload " << reload;
+        w.paint(t, r.origin);
+    }
+    EXPECT_EQ(w.v.size(), before) << "a reload stacked the tree";
+}

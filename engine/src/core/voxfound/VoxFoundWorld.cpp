@@ -2178,11 +2178,71 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
         pos = {params["position"].value("x", 0.0f), params["position"].value("y", 0.0f), params["position"].value("z", 0.0f)};
     // snap: onto the highest solid voxel under the footprint (core/voxfound/TemplateSnap.h). reuse_existing (the
     // game-definition loader): an earlier copy of this template is the template, not ground to stack on.
-    const Core::VoxFound::TemplateSnapResult snapped = Core::VoxFound::snapTemplateOrigin(
-        local, glm::ivec3(glm::floor(pos * float(kVoxelsPerM))), params.value("snap", true),
-        params.value("reuse_existing", false), [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); }, kVoxelsPerM,
-        0.9f, [this](glm::ivec3 b) { return voxFoundEdit.blockMayBeSolid(b); });
+    // GROUNDING (feedback 2026-12-21): the ground is found under the ANCHOR -- a declared "# anchor: x y z" (the
+    // trunk base), else the template's lowest layer -- not under the whole footprint, so a tree on a slope stands on
+    // its trunk instead of floating by the rise across its canopy. Every placement reports the anchor's gap to the
+    // ground below it, measured before any snap. grounding_tolerance (m, default 0.25); strict_grounding refuses a
+    // placement whose anchor is unsupported or, unsnapped, off the ground by more than that; allow_floating skips it.
+    std::vector<glm::ivec3> restCells;
+    if (t.hasAnchor) {
+        if (glm::any(glm::lessThan(t.anchor, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(t.anchor, B)))
+            return {{"success", false}, {"world", "voxfound"},
+                    {"error", "template '# anchor:' lies outside its bounds"}};
+        restCells.push_back(rotate(t.anchor));
+    } else if (!local.empty()) {
+        int lowY = local.front().first.y;
+        for (const auto& [p, m] : local) lowY = std::min(lowY, p.y);
+        for (const auto& [p, m] : local)
+            if (p.y == lowY) restCells.push_back(p);
+    }
+    const glm::ivec3 authoredOrigin(glm::floor(pos * float(kVoxelsPerM)));
+    auto readAt = [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); };
+    auto mayBeSolid = [this](glm::ivec3 b) { return voxFoundEdit.blockMayBeSolid(b); };
+    const bool wantSnap = params.value("snap", true), reuse = params.value("reuse_existing", false);
+    // The probe always measures (snap on); only a snapping placement takes its origin.
+    const Core::VoxFound::TemplateSnapResult probe = Core::VoxFound::snapTemplateOrigin(
+        local, authoredOrigin, true, reuse, readAt, kVoxelsPerM, 0.9f, mayBeSolid, &restCells);
+    Core::VoxFound::TemplateSnapResult snapped;
+    snapped.origin = authoredOrigin;
+    if (wantSnap) snapped = probe;
     const glm::ivec3 origin = snapped.origin;
+    nlohmann::json grounding;
+    {
+        const float m = 1.0f / float(kVoxelsPerM);
+        const float tol = params.value("grounding_tolerance", 0.25f);
+        const bool allowFloating = params.value("allow_floating", false);
+        const int authoredRestY = authoredOrigin.y + probe.restY;
+        grounding = {{"anchor", t.hasAnchor ? "declared" : "lowest_layer"},
+                     {"supported", probe.groundFound || probe.reusedExisting},
+                     {"snapped", wantSnap && (probe.snapped || probe.reusedExisting)},
+                     {"tolerance_m", tol},
+                     {"allow_floating", allowFloating}};
+        if (t.hasAnchor) {
+            const glm::ivec3 aw = authoredOrigin + rotate(t.anchor);
+            grounding["anchor_authored_m"] = {aw.x * m, aw.y * m, aw.z * m};
+        }
+        float gap = 0.0f;
+        if (probe.groundFound) {
+            gap = float(authoredRestY - (probe.groundTop + 1)) * m;   // + above the ground, - buried in it
+            grounding["ground_top_y"] = (probe.groundTop + 1) * m;
+            grounding["authored_gap_m"] = gap;
+            grounding["placed_gap_m"] = wantSnap ? 0.0f : gap;
+        }
+        if (!allowFloating && !probe.reusedExisting) {
+            std::string problem;
+            if (!probe.groundFound)
+                problem = "no ground under the template's anchor within 16 m above / 64 m below the placement";
+            else if (!wantSnap && std::abs(gap) > tol)
+                problem = "the anchor is " + std::to_string(gap) + " m from the ground (tolerance " +
+                          std::to_string(tol) + " m)";
+            if (!problem.empty()) {
+                grounding["problem"] = problem;
+                if (params.value("strict_grounding", false))
+                    return {{"success", false}, {"world", "voxfound"}, {"grounding", grounding},
+                            {"error", "grounding: " + problem + " (allow_floating: true places it anyway)"}};
+            }
+        }
+    }
     std::vector<std::pair<glm::ivec3, uint8_t>> cells;
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
@@ -2190,7 +2250,8 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
         voxFoundDryCells = std::move(cells);
         return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},
-                {"template", path.empty() ? legacyPath : path}};
+                {"template", path.empty() ? legacyPath : path}, {"origin", {origin.x, origin.y, origin.z}},
+                {"grounding", grounding}};
     }
     nlohmann::json r = voxFoundPaintCells("spawn_template:" + name, cells, params.value("verify", false));
     lap("paint");
@@ -2234,6 +2295,9 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     r["origin"] = {origin.x, origin.y, origin.z};
     r["snapped"] = snapped.snapped;
     r["reused_existing"] = snapped.reusedExisting;
+    r["grounding"] = grounding;
+    if (grounding.contains("problem"))
+        LOG_WARN("VoxFoundWorld", "spawn_template {}: grounding: {}", name, grounding["problem"].get<std::string>());
     r["rotation"] = rot;
     return r;
 }

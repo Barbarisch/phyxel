@@ -1508,6 +1508,9 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     {"reuse_existing", true},
                 };
                 if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
+                // Grounding (core/voxfound/TemplateSnap.h, feedback 2026-12-21): passed through as authored.
+                for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance"})
+                    if (s.contains(k)) p[k] = s[k];
                 const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
                 if (!resolvedPath.empty()) p["path"] = resolvedPath;
                 const bool ok = s_switchedEditFn &&
@@ -1516,6 +1519,10 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 if (ok) {
                     result.structuresPlaced++;
                     registerStructureNavigation(s, sub);
+                    if (r.contains("grounding") && r["grounding"].contains("problem"))
+                        result.warnings.push_back("Template structure '" + templateName + "' at (" + std::to_string(x) + ", " +
+                                                  std::to_string(y) + ", " + std::to_string(z) + "): grounding: " +
+                                                  r["grounding"]["problem"].get<std::string>());
                 } else {
                     result.structuresFailed++;
                     const std::string detail = r.value("error", std::string("switched-world placement failed"));

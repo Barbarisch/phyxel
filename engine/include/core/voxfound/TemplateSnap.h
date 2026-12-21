@@ -28,6 +28,9 @@ struct TemplateSnapResult {
     glm::ivec3 origin{0};
     bool snapped = false;         ///< moved onto ground below/above the authored origin
     bool reusedExisting = false;  ///< landed on an earlier copy of the same template, not on top of it
+    bool groundFound = false;     ///< solid ground under the rest columns inside the search window
+    int groundTop = 0;            ///< world voxel y of that ground's top cell (valid when groundFound)
+    int restY = 0;                ///< template-local y of the cell that rests on the ground
 };
 
 /// local: the template's cells (already rotated) in template-local voxel coords, with their materials.
@@ -36,10 +39,30 @@ inline TemplateSnapResult snapTemplateOrigin(const std::vector<std::pair<glm::iv
                                              glm::ivec3 origin, bool snap, bool reuseExisting,
                                              const std::function<uint8_t(glm::ivec3)>& materialAt,
                                              int voxelsPerM = 8, float reuseMatchFraction = 0.9f,
-                                             const std::function<bool(glm::ivec3)>& blockMayBeSolid = {}) {
+                                             const std::function<bool(glm::ivec3)>& blockMayBeSolid = {},
+                                             const std::vector<glm::ivec3>* restCells = nullptr) {
+    // restCells (template-local, rotated): the cells that should stand on the ground -- a tree's trunk base, a
+    // declared "# anchor:". The ground is then searched under THEIR columns only, and the lowest of them rests on
+    // it. Without it the ground is the highest solid under the whole footprint, which floats a tree on a slope by
+    // the rise across its canopy (feedback 2026-12-21). Recognising an earlier copy (reuseExisting) always uses
+    // the whole footprint: that is how the copy's top was found.
     TemplateSnapResult r;
     r.origin = origin;
     if (!snap || local.empty() || !materialAt) return r;
+    if (restCells && !restCells->empty()) {
+        std::vector<std::pair<glm::ivec3, uint8_t>> rest;
+        rest.reserve(restCells->size());
+        for (const auto& c : *restCells) rest.push_back({c, uint8_t(1)});
+        if (reuseExisting) {
+            const TemplateSnapResult whole =
+                snapTemplateOrigin(local, origin, true, true, materialAt, voxelsPerM, reuseMatchFraction, blockMayBeSolid);
+            if (whole.reusedExisting) return whole;
+        }
+        TemplateSnapResult a = snapTemplateOrigin(rest, origin, true, false, materialAt, voxelsPerM,
+                                                  reuseMatchFraction, blockMayBeSolid);
+        a.reusedExisting = false;
+        return a;
+    }
 
     // The ground is the highest non-air voxel over the footprint, scanned from 16 m above the origin down to 64 m
     // below it. blockMayBeSolid(world 8^3 block coordinate) = false lets the scan skip a block that is all air; a
@@ -88,7 +111,10 @@ inline TemplateSnapResult snapTemplateOrigin(const std::vector<std::pair<glm::iv
         }
         g = e;
     }
+    r.restY = minY;
     if (groundTop == std::numeric_limits<int>::min()) return r;   // nothing under it: stays where authored
+    r.groundFound = true;
+    r.groundTop = groundTop;
 
     if (reuseExisting) {
         const glm::ivec3 copy(origin.x, groundTop - maxY, origin.z);   // the copy whose top is this ground

@@ -100,6 +100,8 @@ struct GridTemplate {
     std::vector<Box> boxes;
     size_t cells = 0;
     std::string error;  // non-empty: the file was refused (reason)
+    bool hasAnchor = false;  ///< "# anchor: x y z" -- the cell that stands on the ground (a trunk base)
+    glm::ivec3 anchor{0};
 };
 GridTemplate loadGridTemplate(const std::string& path);
 

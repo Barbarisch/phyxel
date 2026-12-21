@@ -565,7 +565,12 @@ def _all_tools() -> list[Tool]:
                     "z": {"type": "number", "description": "Z position"},
                     "static": {"type": "boolean", "description": "If true, merges into terrain. If false, creates physics objects.", "default": True},
                     "rotation": {"type": "integer", "description": "Rotation in degrees: 0, 90, 180, or 270 (clockwise around Y)", "default": 0},
-                    "parent_id": {"type": "string", "description": "Optional parent placed object ID (e.g. 'tavern_1') to establish ownership hierarchy"}
+                    "parent_id": {"type": "string", "description": "Optional parent placed object ID (e.g. 'tavern_1') to establish ownership hierarchy"},
+                    "snap": {"type": "boolean", "description": "Drop the template so its anchor (a '# anchor:' cell, else its lowest layer, e.g. a trunk base) rests on the ground below (default true). The result's 'grounding' reports the anchor's gap to the ground.", "default": True},
+                    "strict_grounding": {"type": "boolean", "description": "Refuse when the anchor has no ground below it, or (unsnapped) is off the ground by more than grounding_tolerance", "default": False},
+                    "grounding_tolerance": {"type": "number", "description": "Metres of anchor gap still counted as grounded (default 0.25)"},
+                    "allow_floating": {"type": "boolean", "description": "Skip the grounding check: an intentional floating/hanging placement", "default": False},
+                    "dry_run": {"type": "boolean", "description": "Resolve the placement and report origin + grounding without painting", "default": False}
                 },
                 "required": ["name", "x", "y", "z"]
             }
@@ -5472,6 +5477,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             body["rotation"] = args["rotation"]
         if "parent_id" in args:
             body["parent_id"] = args["parent_id"]
+        for k in ("snap", "strict_grounding", "grounding_tolerance", "allow_floating", "dry_run"):
+            if k in args:
+                body[k] = args[k]
         return await api_post("/api/world/template", body)
 
     # --- Structures ---
