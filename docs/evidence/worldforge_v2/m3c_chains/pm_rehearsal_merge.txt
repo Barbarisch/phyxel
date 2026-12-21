@@ -946,3 +946,32 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
     - FurniturePlacerTest.OversizedSecondPieceSkippedNotOverlapped failed once in parallel, not since (order?).
     - FloraForge parity x2: main's gitignored p1a_python_stats.json is absent.
     - Towns, taverns refused, eave spacing, relocated residents, the shipped region size.
+
+2026-12-21 (later) - STAGE 1 FROZEN for the merge (owner: "do what you think is best"). NOT audited at writing.
+  COMMITS: 9e3c0eba (the clearing's foot scan skips columns whose ground cells hold no tree matter - exact: 155,390 /
+    52,478 / 158,145 tree voxels as the full scan; the test world's tree-cell rule is the engine's; the lab-world test
+    re-pinned to the editor), b5754e7c (REHEARSAL comments reworded in engine / editor code).
+  EDITOR (Release, fresh LazyLab copies, lazy realizer):
+    hamlet, pin6 (binary 13:05 on beeff96b), region [6,4,6] 36/36: before 44b6dcb9d2bc61b4 / 99,551,865 (= the rig; moved
+      from pin4 by 3daee8cf - this recipe has siteGroundGate on); BUILT, 3 buildings, gate 8/0, 3 doors of 3; after
+      1bd09ca9c3dd10c3 / 98,879,298 (= the rig); main's flora re-stamp ~40 s later (swap, 26 chunks, 1,397,580 voxels
+      changed); saved 57abd22f2a21e28c / 98,370,541; RESTART reads the same, 36 objects, registry 3.
+    village, pin7 (13:05) and pin8 (binary 14:37 on b5754e7c), region [10,2,6] 40/40 missing: before eaeca0184de3ff39 /
+      160,898,409; BUILT, 9 buildings, gate 30/0, 9 doors of 9, residents' graph 0/0; after a16568f2494871a8 /
+      161,832,063; saved 6c5e6d0237fb4c84 / 161,811,864 - identical in both runs.
+  KNOWN OPEN DEFECTS (stage 2, first items):
+    - REOPENING A SAVED VILLAGE IN THE EDITOR EXHAUSTS MEMORY. Every restart of a saved village died (pin5, pin7, pin8:
+      13.3 GB private, 1.2 GB free). pin8c (saved copy, boot only, 2 s sampler, my 8 GB stop): private 5.2 -> 8.0 GB in
+      ~10 s about 20 s after "boot mode", nothing logged. NOT the flora re-stamp (a start-log line showed no job had
+      begun), NOT the resident spawner (its ground was not resident). A fresh boot of the same world stays ~5 GB; the
+      saved HAMLET reopens at 4.4 GB. Candidates: the saved placed objects (159), structure records (9, 30 lights, 91
+      fixtures), the far-terrain rebuild for the saved massing / tree exclusions.
+    - Main's flora re-stamp after a build is what is saved; the headless rig runs none. Whether it can regrow a tree on
+      a street the build cleared (the ways' clears are not flora records) is unmeasured.
+    - 'clearing parcels' is one 9.3 s job unit in the editor (3.3 s headless); suspected main's clear_lot forging every
+      plant within 32 m of each of 16 rects - not timed.
+    - AtlasManagerTest peaks at ~2 GB (the full shipped atlas).
+  FINAL RUN on b5754e7c (test binary 14:43), predictions written first (scratch final_predictions.txt) - all held:
+    fast pass 4,352 run, 3 failed (FloraForge parity x2, CharacterStanding barrow - all red before the merge), 35 s,
+      shard peaks sum 3,471 MB; live 25 passed (10 stage-1 SettlementMapLiveSite + FarTerrainMesher 15/15), 4 failed
+      (generated terraces / ways with the opt-in gates, ground restore, legacy control - all red before the merge).
