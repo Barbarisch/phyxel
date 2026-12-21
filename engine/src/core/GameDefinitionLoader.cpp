@@ -474,6 +474,26 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
                 VoxFound::HeightfieldSpec spec;
                 const std::string e = VoxFound::parseHeightfield(probe, {}, spec);
                 if (!e.empty()) return {false, e + " (structure at index " + std::to_string(i) + ")"};
+                // its footprint must lie in the editable region world.from/to declares (inclusive chunks of 256
+                // voxels): outside it the whole field is refused at load and the player falls (feedback 2026-12-20)
+                int fx, fy, fz, tx, ty, tz;
+                if (definition.contains("world") && definition["world"].is_object() &&
+                    definition["world"].contains("from") && definition["world"].contains("to") &&
+                    intXyz(definition["world"]["from"], fx, fy, fz) && intXyz(definition["world"]["to"], tx, ty, tz)) {
+                    const int rx0 = std::min(fx, tx) * 256, rx1 = (std::max(fx, tx) + 1) * 256 - 1;
+                    const int ry0 = std::min(fy, ty) * 256, ry1 = (std::max(fy, ty) + 1) * 256 - 1;
+                    const int rz0 = std::min(fz, tz) * 256, rz1 = (std::max(fz, tz) + 1) * 256 - 1;
+                    const int hx0 = spec.origin.x, hx1 = spec.origin.x + spec.w * spec.cell - 1;
+                    const int hz0 = spec.origin.y, hz1 = spec.origin.y + spec.d * spec.cell - 1;
+                    if (hx0 < rx0 || hx1 > rx1 || hz0 < rz0 || hz1 > rz1 || spec.baseY < ry0 || spec.baseY > ry1)
+                        return {false, "heightfield at index " + std::to_string(i) + " spans voxels x [" +
+                                std::to_string(hx0) + ", " + std::to_string(hx1) + "] z [" + std::to_string(hz0) +
+                                ", " + std::to_string(hz1) + "] from base_y " + std::to_string(spec.baseY) +
+                                ", outside the editable region world.from/to declares: voxels x [" +
+                                std::to_string(rx0) + ", " + std::to_string(rx1) + "] y [" + std::to_string(ry0) +
+                                ", " + std::to_string(ry1) + "] z [" + std::to_string(rz0) + ", " +
+                                std::to_string(rz1) + "] (one chunk = 256 voxels = 32 m) - widen world.from/to"};
+                }
             }
             // Unknown material names render as a magenta missing-texture
             // checkerboard at runtime — catch them here instead. Skipped when
@@ -1835,10 +1855,11 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
                     // silently dropped them).
                     animChar->setAppearance(visual.appearance);
                     animChar->rebuildWithAppearance(visual.appearance);
-                } else {
+                } else if (!playerDef.contains("animFile")) {
                     animChar->setAppearance(Scene::CharacterAppearance{});
                     animChar->recolorFromAppearance();
-                }
+                }   // an authored animFile keeps its own colours: the default palette repainted a custom rig red/blue
+                    // by bone name, so it read as the generic humanoid (feedback 2026-12-20, EndarSpire2)
             }
         }
 

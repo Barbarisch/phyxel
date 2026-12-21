@@ -6,6 +6,7 @@
 #include <map>
 #include <tuple>
 
+#include "core/GameDefinitionLoader.h"
 #include "core/voxfound/Heightfield.h"
 
 using namespace Phyxel::Core::VoxFound;
@@ -153,4 +154,32 @@ TEST(Heightfield, TheSameEntryGivesTheSameCells) {
     j["cell"] = 3;
     j["clear_above"] = 2;
     EXPECT_EQ(run(j), run(j));
+}
+
+// Feedback 2026-12-20 (skytest): a field outside world.from/to passed validation, then was refused whole at load and
+// the player fell through the missing ground. Validation now names the field's span and the region.
+TEST(Heightfield, ValidationRefusesAFieldOutsideTheDeclaredRegion) {
+    json hf = base();
+    hf["origin"] = {{"x", 1020}, {"z", 1509}};
+    hf["size"] = {2, 1};
+    hf["base_y"] = 410;
+    json def = {{"name", "t"}, {"world", {{"type", "Flat"}, {"from", {4, 1, 5}}, {"to", {4, 1, 5}}}},
+                {"structures", json::array({hf})}};
+    auto [ok, err] = Phyxel::Core::GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(ok);
+    EXPECT_NE(err.find("outside the editable region world.from/to declares"), std::string::npos) << err;
+    EXPECT_NE(err.find("z [1509, 1509]"), std::string::npos) << err;
+    def["world"]["to"] = {4, 1, 6};   // chunk z 6 = voxels 1536..1791 covers it
+    def["world"]["from"] = {3, 1, 5};
+    auto [ok2, err2] = Phyxel::Core::GameDefinitionLoader::validate(def);
+    EXPECT_TRUE(ok2) << err2;
+}
+
+TEST(Heightfield, VoxelBoxCoversTheTallestColumn) {
+    HeightfieldSpec s;
+    ASSERT_EQ(parseHeightfield(base(), {}, s), "");
+    glm::ivec3 lo, hi;
+    ASSERT_TRUE(heightfieldVoxelBox(s, lo, hi));
+    EXPECT_EQ(lo, glm::ivec3(10, 0, -4));
+    EXPECT_EQ(hi, glm::ivec3(11, 3, -4));   // tops 4 and 2 are exclusive
 }

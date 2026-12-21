@@ -48,6 +48,16 @@ std::string readJsonArray(const fs::path& p, nlohmann::json& out) {
 
 }  // namespace
 
+bool heightfieldVoxelBox(const HeightfieldSpec& s, glm::ivec3& lo, glm::ivec3& hi) {
+    int32_t topMax = HeightfieldSpec::kNoColumn;
+    for (int32_t t : s.tops) if (t != HeightfieldSpec::kNoColumn) topMax = std::max(topMax, t);
+    if (topMax == HeightfieldSpec::kNoColumn) return false;
+    lo = glm::ivec3(s.origin.x, s.baseY, s.origin.y);
+    hi = glm::ivec3(s.origin.x + s.w * s.cell - 1, std::max(s.baseY, topMax + s.clearAbove) - 1,
+                    s.origin.y + s.d * s.cell - 1);
+    return true;
+}
+
 std::string parseHeightfield(const nlohmann::json& j, const std::vector<fs::path>& baseDirs, HeightfieldSpec& s) {
     s = HeightfieldSpec{};
     if (!j.is_object()) return "heightfield: not an object";

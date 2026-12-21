@@ -57,6 +57,9 @@ constexpr uint64_t kHeightfieldMaxSamples = 4096ull * 4096;
 std::string parseHeightfield(const nlohmann::json& j, const std::vector<std::filesystem::path>& baseDirs,
                              HeightfieldSpec& out);
 
+/// The voxel box a parsed field writes (solid + clear_above air), inclusive. False when no column has a top.
+bool heightfieldVoxelBox(const HeightfieldSpec& s, glm::ivec3& lo, glm::ivec3& hi);
+
 /// Cells written, counted without generating them (solid + clear_above air).
 uint64_t heightfieldCellCount(const HeightfieldSpec& s);
 

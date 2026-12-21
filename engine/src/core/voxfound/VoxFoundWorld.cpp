@@ -1954,12 +1954,8 @@ nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& par
         return {{"success", false}, {"world", "voxfound"}, {"error", e}};
     const bool dry = params.value("dry_run", false);
     if (!dry) {   // refuse the whole entry before painting: a partly placed field is not in the ledger, so never removed
-        int32_t topMax = HeightfieldSpec::kNoColumn;
-        for (int32_t t : spec.tops) if (t != HeightfieldSpec::kNoColumn) topMax = std::max(topMax, t);
-        if (topMax != HeightfieldSpec::kNoColumn) {
-            const glm::ivec3 lo(spec.origin.x, spec.baseY, spec.origin.y);
-            const glm::ivec3 hi(spec.origin.x + spec.w * spec.cell - 1, std::max(spec.baseY, topMax + spec.clearAbove) - 1,
-                                spec.origin.y + spec.d * spec.cell - 1);
+        glm::ivec3 lo, hi;
+        if (heightfieldVoxelBox(spec, lo, hi)) {
             const glm::ivec3 rlo = voxFoundEdit.voxelLo(), rhi = voxFoundEdit.voxelHi();
             if (glm::any(glm::lessThan(lo, rlo)) || glm::any(glm::greaterThan(hi, rhi))) {
                 char buf[320];
@@ -2534,7 +2530,29 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
         if (!topOptOut && !g.contains("scenes") && (noWorld || !g["world"].contains("voxfound"))) {
             nlohmann::json w = defaultBootConfig(noWorld ? nlohmann::json() : g["world"]);
             int clo[3], chi[3];   // a DB-only world also covers its authored content (BootConfig.h)
-            if (noWorld && Core::VoxFound::authoredContentChunkBox(g, clo, chi))
+            bool haveBox = noWorld && Core::VoxFound::authoredContentChunkBox(g, clo, chi);
+            if (noWorld && g.contains("structures") && g["structures"].is_array()) {
+                // ...including each heightfield's true extent, read from its files as the loader will (a field outside
+                // the box was refused whole and the player fell through the missing ground, feedback 2026-12-20 skytest)
+                const std::filesystem::path root = std::filesystem::path(gameJsonPath).parent_path();
+                const std::vector<std::filesystem::path> dirs = {root, root / "resources"};
+                for (const auto& s : g["structures"]) {
+                    if (!s.is_object() || s.value("type", std::string()) != "heightfield") continue;
+                    Core::VoxFound::HeightfieldSpec spec;
+                    glm::ivec3 vlo, vhi;
+                    if (!Core::VoxFound::parseHeightfield(s, dirs, spec).empty() ||
+                        !Core::VoxFound::heightfieldVoxelBox(spec, vlo, vhi)) continue;   // the loader reports it
+                    auto chunkOf = [](int v) { return v >= 0 ? v / 256 : -((-v + 255) / 256); };   // 32 m = 256 voxels
+                    const int a[3] = {chunkOf(vlo.x), chunkOf(vlo.y), chunkOf(vlo.z)};
+                    const int b[3] = {chunkOf(vhi.x), chunkOf(vhi.y), chunkOf(vhi.z)};
+                    for (int k = 0; k < 3; ++k) {
+                        clo[k] = haveBox ? std::min(clo[k], a[k]) : a[k];
+                        chi[k] = haveBox ? std::max(chi[k], b[k]) : b[k];
+                    }
+                    haveBox = true;
+                }
+            }
+            if (haveBox)
                 w["voxfound"]["content_box"] = {{"from", {clo[0], clo[1], clo[2]}}, {"to", {chi[0], chi[1], chi[2]}}};
             voxFoundBootConfig = w;
             voxFoundTodayKeep = false;   // D3b: no A/B -- today's world never loads
