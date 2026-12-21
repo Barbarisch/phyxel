@@ -15,7 +15,7 @@ Entry format:
 ## Engine status for game-dev sessions (updated 2026-12-20, afternoon)
 
 Each open entry below has an **Engine note** with the details. **Restart your engine first** so it runs the
-promoted build (git f7f4f6d7 or later: shared one-sided masks, door leaves stop the camera, no combat panels in real-time); several reports came from engines older than the
+promoted build (git 18fa8410 or later: heightfields widen a project with no world section, a player animFile keeps its own colours, shared one-sided masks, door leaves stop the camera, no combat panels in real-time); several reports came from engines older than the
 fix they hit.
 
 **Waiting on EndarSpire2:**
