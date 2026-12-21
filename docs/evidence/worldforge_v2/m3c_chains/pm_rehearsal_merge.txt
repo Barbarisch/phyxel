@@ -903,3 +903,46 @@ STOPPING POINT (written 2026-12-08 13:07; the owner asked for one, to discuss br
     - Towns: not in this stage (two taverns refused, lab town stoop riser, lights count).
   Logs: the agent scratchpad (strip_village.txt, strip_hamlet.txt, strip_farterrain.txt, pin4/persist_run2.txt,
     pin4/run.txt, pin5/run.txt, village_*.txt, hamlet_*.txt, stage1_shard*.txt, rest_*.txt, build1-21 logs).
+
+2026-12-21 - STAGE 1, continued: the live-site triage, test cost, and what moves to stage 2 (NOT audited)
+  COMMITS since f16accc1: 9326bf48 (removeVoxels clears each cube once), ed29bc8b (tools/run_fast_tests.py),
+    3daee8cf (one terrace ground for generation's plan / its mask / the build; no lot on a creek channel), a51b3d6b
+    (parcel and croft clearing ported), 9d22c001 (three builds on the editor's path; the 'buried street' diagnostic at
+    the world's resolution), ad634aac (one water read per site; fast runner sharded by suite with memory peaks),
+    beeff96b (the lab creek test's containment control restated).
+  TEST COST (measured):
+    - removeVoxels: 2 cubes listed 730 times gave 373,760 write entries before, 1,024 after; the live test that
+      peaked over 8.3 GB (TheMapsDoorIsTheForgesDoorOnEveryPlannedLot) peaked at 236 MB. Live set max 691 MB after.
+    - Legacy site analysis asked the generator's whole water-body pass per column (~90 ms x 6,656 columns = 599 of
+      the ground-restore test's 697 s). One block read per site: 697 s -> 99 s, same counts.
+      TheSingleColumnWaterIsTheBlocksWater: 25 wet / 39 dry, 0 of 64 differ.
+    - Fast pass: 4,352 tests, 32-40 s on 6 shards; shards now whole suites. Combined peak 8,970 MB -> 3,481 MB
+      (AtlasManagerTest's ~2 GB full-atlas build was made in four shards at once). OPEN: AtlasManagerTest itself
+      peaks at 2,021 MB (it asserts the full shipped atlas); the runner flags it on every pass.
+  LIVE SET (one at a time on 9326bf48, then 14 on 3daee8cf/a51b3d6b/9d22c001): no test that passed before the merge
+    fails. Passing for stage 1: lab hamlet nav (1 door unreachable -> 0), generation emits the site's terraces
+    (21 disagreements -> 0), hamlet three, map door = forge door on every lot, seat on the map's pad, first village,
+    the village clears and fences its crofts (a51b3d6b: flora inside the 6 crofts 603,197 -> 0, shared-side fence
+    micros 44 -> 0; crofts2.txt OK 92 s, first village OK in the same run), the village fences and terraces its parcels
+    not its tofts (a51b3d6b: the 189 'fence' micros in lot 2's toft were tree trunks - Log is also the fence material;
+    after the parcel clearing 0, control 3,382; fences2.txt OK 206 s), the lab creek test (restated, see beeff96b: the containment direction reads 0 of 0 on this site now - WEAKER here,
+    still asserted with its control on the creek city).
+  STILL RED, all also red before the merge:
+    - ground restore (after the premise restatement in ad634aac - flagged for audit: the thin floor reads
+      as the column top on the 1/8 m ground, so the fixture is no longer a pit - four checks fail: 2 flora pits left
+      low, 1 pit with other content changed, a Log-only fixture turned to ground, 130 other sampled columns moved).
+    - lab-world equals the editor's sums: the lab hamlet builds 3 houses now (was 4); re-pinned only from a new editor
+      run.
+  MOVED TO STAGE 2 (stage2/worldforge-towns):
+    - Packaged games build settlements on the OLD place path: tools/create_project.py's WorldForgeRuntimeHost::Parts
+      wires no canvasSink, so 1-micro door pinches refuse the gate (AHostWithoutAnEditorBuildsASite; the legacy hamlet
+      control keeps that path on purpose). GameShell's VoxFoundWorld could provide the sink. Stage 1 claims
+      EDITOR-built settlements only.
+    - The opt-in generation gates (siteGroundGate / siteWayGate / siteFloraGate, default off, no shipped recipe uses
+      them): the village on generated terraces / ways is refused on 1-2 routes with the gates on; 1,111 columns read
+      one cube above their target. With the gates off it builds (11 buildings, gate passed; buried 25,420 -> 0).
+    - The riser question (gate step 0.444 m vs the live graph's 0.375 m; no character walk yet).
+    - PlayerTurnControllerTest.AreaSpellHitsMultipleTargetsInRadius fails 1 run in 5 alone (flaky, 0 ms).
+    - FurniturePlacerTest.OversizedSecondPieceSkippedNotOverlapped failed once in parallel, not since (order?).
+    - FloraForge parity x2: main's gitignored p1a_python_stats.json is absent.
+    - Towns, taverns refused, eave spacing, relocated residents, the shipped region size.
