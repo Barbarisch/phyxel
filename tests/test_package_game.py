@@ -495,3 +495,57 @@ def test_package_fails_when_required_runtime_resource_is_missing(tmp_path, monke
 
     assert not result["success"]
     assert "Required resource missing: resources/required.json" in result["errors"]
+
+
+def _material_project(tmp_path, monkeypatch, project_textures):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCES", ["resources/materials.json"])
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png", b"engine-stone")
+    _write(engine_root / "resources" / "materials.json", json.dumps({"version": 1, "materials": [
+        {"name": "Stone", "textures": {"all": "stone.png"}},
+        {"name": "Glass", "textures": {"all": "stone.png"}, "alpha": 0.2},
+    ]}).encode())
+    for name, data in project_textures.items():
+        _write(project / "resources" / "textures" / "source" / name, data)
+    _write(project / "resources" / "materials.json", json.dumps({"materials": [
+        {"name": "Glass", "textures": {"all": "stone.png"}, "alpha": 0.05},
+        {"name": "SnowNeedles", "textures": {"side": "snow_needles.png", "top": "snow_needles_top.png"}},
+    ]}).encode())
+    _write(project / "build" / "Debug" / "MatGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(project / "build" / "CMakeCache.txt",
+           f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode())
+    return project
+
+
+def test_package_carries_project_materials_and_textures(tmp_path, monkeypatch):
+    # A project's resources/materials.json is merged over the engine's in the editor (same name = replaced at the
+    # same ID, new names appended); a packaged game must ship the same catalog and the project's textures, or its
+    # materials draw as the missing-texture checker (feedback 2026-12-21, skytest).
+    project = _material_project(tmp_path, monkeypatch, {
+        "snow_needles.png": b"p-side", "snow_needles_top.png": b"p-top", "snow_needles_nr.png": b"p-nr",
+    })
+    output = tmp_path / "dist"
+    result = package_game.package_game("MatGame", output, project_dir=project)
+    assert result["success"], result
+    mats = json.loads((output / "resources/materials.json").read_text())["materials"]
+    assert [m["name"] for m in mats] == ["Stone", "Glass", "SnowNeedles"]   # engine order kept, new names appended
+    assert mats[1]["alpha"] == 0.05                                           # the project's Glass wins
+    src = output / "resources/textures/source"
+    assert (src / "stone.png").read_bytes() == b"engine-stone"
+    assert (src / "snow_needles_top.png").read_bytes() == b"p-top"
+    assert (src / "snow_needles_nr.png").read_bytes() == b"p-nr"            # normal+roughness sidecar too
+
+
+def test_package_refuses_a_project_material_whose_texture_is_missing(tmp_path, monkeypatch):
+    project = _material_project(tmp_path, monkeypatch, {"snow_needles.png": b"p-side"})
+    result = package_game.package_game("MatGame", tmp_path / "dist", project_dir=project)
+    assert not result["success"]
+    assert any("SnowNeedles" in e and "snow_needles_top.png" in e for e in result["errors"]), result["errors"]

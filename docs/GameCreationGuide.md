@@ -840,8 +840,12 @@ biome soundscape around the listener is separate: `resources/sounds/ambience.jso
 
 A project's `resources/materials.json` (same format as the engine's) is merged over the engine's at load: new names are
 added, a same-name entry (e.g. `Glass`) replaces the engine's for this project only. Its textures are looked up in the
-project's `resources/textures` first. `GET /api/materials` reports each material's `alpha`, `alpha_source`,
-`transparent` and what the live world drew from it (`world`).
+project's `resources/textures/source` first, so a project never edits the engine's catalog. Each face names its albedo
+PNG; an optional `<albedo>_nr.png` beside it supplies that face's normal (RGB) + roughness (A) map, and `physics`
+carries mass/friction/`metallic`/`roughness`/`colorTint`. Ids are deterministic: engine order, then the project's new
+names in file order. `GET /api/materials` (MCP `list_materials`) reports each material's `alpha`, `alpha_source`,
+`transparent` and what the live world drew from it (`world`). `package_game` ships the same merged catalog and the
+project's textures, and refuses a project material whose texture file exists in neither place.
 
 - `alpha` < 0.99 makes a material transparent (blended, see-through).
 - `"alphaSource": "material"` makes a transparent face's coverage exactly `alpha`. By default (`"texture"`) the

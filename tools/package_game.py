@@ -389,6 +389,59 @@ def overlay_project_sounds(project_dir: Path, output_dir: Path) -> int:
     return copied
 
 
+def overlay_project_materials(project_dir: Path, output_dir: Path) -> tuple[int, list[str], str]:
+    """Ship a project's own materials the way the editor loads them.
+
+    The editor merges ``<project>/resources/materials.json`` over the engine's
+    (MaterialRegistry::mergeFromJson): a same-name entry replaces the engine's
+    at the SAME id, a new name is appended, in file order -- so ids stay
+    deterministic. Textures resolve from ``<project>/resources/textures/source``
+    first (AtlasManager::sourcePath), including ``<albedo>_nr.png``
+    normal+roughness sidecars. A package that skipped this drew every project
+    material as the missing-texture checker (feedback 2026-12-21, skytest).
+
+    Returns (files copied, errors, summary). A project material naming a
+    texture that neither the project nor the engine has is an error.
+    """
+    project_mats = project_dir / "resources" / "materials.json"
+    project_src = project_dir / "resources" / "textures" / "source"
+    copied = 0
+    if project_src.is_dir():
+        for src in project_src.rglob("*"):
+            if src.is_file() and copy_file_safe(src, output_dir / "resources" / "textures" / "source" / src.relative_to(project_src)):
+                copied += 1
+    if not project_mats.is_file():
+        return copied, [], ""
+    overlay = json.loads(project_mats.read_text(encoding="utf-8"))
+    if not isinstance(overlay.get("materials"), list):
+        return copied, [f"{project_mats}: missing 'materials' array"], ""
+    target = output_dir / "resources" / "materials.json"
+    base = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {"materials": []}
+    mats = base.setdefault("materials", [])
+    index = {m.get("name"): i for i, m in enumerate(mats) if isinstance(m, dict)}
+    added = replaced = 0
+    errors: list[str] = []
+    shipped_src = output_dir / "resources" / "textures" / "source"
+    for m in overlay["materials"]:
+        if not isinstance(m, dict) or not m.get("name"):
+            errors.append(f"{project_mats}: a material entry has no name")
+            continue
+        for face, tex in (m.get("textures") or {}).items():
+            if isinstance(tex, str) and not (shipped_src / tex).is_file():
+                errors.append(f"project material '{m['name']}' face '{face}': texture '{tex}' is in neither "
+                              f"{project_src} nor the engine's textures/source")
+        if m["name"] in index:
+            mats[index[m["name"]]] = m
+            replaced += 1
+        else:
+            index[m["name"]] = len(mats)
+            mats.append(m)
+            added += 1
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return copied + 1, errors, f"project materials: {added} added, {replaced} replaced"
+
+
 def find_template_asset(name: str, project_dir: Path | None,
                         preferred_library: str | None = None) -> tuple[Path, Path] | None:
     """Resolve one referenced template and its path relative to resources/.
@@ -873,6 +926,17 @@ def package_game(
                 dst = output_dir / rel
                 if copy_file_safe(src, dst):
                     files_copied += 1
+
+    # Project materials + textures: merged over the engine's exactly as the editor loads them.
+    if is_game_project and project_dir:
+        try:
+            n, mat_errors, summary = overlay_project_materials(Path(project_dir), output_dir)
+            files_copied += n
+            result["errors"].extend(mat_errors)
+            if summary:
+                result.setdefault("notes", []).append(summary)
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError) as exc:
+            result["errors"].append(f"Invalid project materials: {exc}")
 
     # Project audio is an overlay, not a replacement: private recordings or
     # commissioned music add events while built-in interaction sounds survive.
