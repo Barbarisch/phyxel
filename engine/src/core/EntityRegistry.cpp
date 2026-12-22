@@ -3,6 +3,7 @@
 #include "core/HealthComponent.h"
 #include "core/Uuid.h"
 #include "utils/Logger.h"
+#include <cmath>
 
 namespace Phyxel {
 namespace Core {
@@ -229,6 +230,11 @@ json EntityRegistry::entityToJson(const std::string& idOrUuid) const {
         obj["scale"] = {{"x", scale.x}, {"y", scale.y}, {"z", scale.z}};
         auto rot = it->second.entity->getRotation();
         obj["rotation"] = {{"w", rot.w}, {"x", rot.x}, {"y", rot.y}, {"z", rot.z}};
+        // The way the entity faces (its swings and "in front" go this way). For a character `rotation` is not its
+        // body yaw, so a harness placing a target "in front" from `rotation` got it wrong (feedback 2026-12-21).
+        const glm::vec3 f = it->second.entity->getFacing();
+        obj["facing"] = {{"x", f.x}, {"y", f.y}, {"z", f.z}};
+        obj["facing_yaw_deg"] = glm::degrees(std::atan2(f.x, f.z));   // 0 = +Z, 90 = +X
         auto color = it->second.entity->debugColor;
         obj["debugColor"] = {{"r", color.r}, {"g", color.g}, {"b", color.b}, {"a", color.a}};
         auto* health = it->second.entity->getHealthComponent();

@@ -65,6 +65,8 @@ public:
     // Position delegates to inner character
     void setPosition(const glm::vec3& pos) override;
     glm::vec3 getPosition() const override;
+    /// The NPC faces the way its character does (the default rotation is never turned for an animated NPC).
+    glm::vec3 getFacing() const override;
     void setMoveVelocity(const glm::vec3& velocity) override;
     void applyKnockback(const glm::vec3& velocity) override;
 

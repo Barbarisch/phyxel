@@ -675,3 +675,46 @@ TEST(CombatSystemTest, UnalignedAttackerStillHitsUnalignedNeighbour) {
     params.coneAngleDeg = 90.0f;
     EXPECT_EQ(combat.performAttack(params, registry).size(), 1u);
 }
+
+// An attack with no given direction swings the way the attacker FACES -- the direction a physical swing goes -- and the
+// entity readback reports that facing, so a harness placing a target "in front" puts it where a swing reaches
+// (feedback 2026-12-21: the API attack defaulted to -Z, hit a target behind the player that a real click missed).
+TEST(CombatSystemTest, FacingDrivesTheDefaultSwingAndIsReported) {
+    CombatSystem combat;
+    EntityRegistry registry;
+    auto attacker = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    attacker->setRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(0, 1, 0)));   // turned to face +X
+    auto ahead  = std::make_unique<TestEntity>(glm::vec3(1.0f, 0, 0));
+    auto behind = std::make_unique<TestEntity>(glm::vec3(0, 0, -1.0f));
+    auto* aheadPtr = ahead.get();
+    auto* behindPtr = behind.get();
+    auto* attackerPtr = attacker.get();
+    registry.registerEntity(attackerPtr, "attacker", "test");
+    registry.registerEntity(aheadPtr, "ahead", "test");
+    registry.registerEntity(behindPtr, "behind", "test");
+
+    const glm::vec3 f = attackerPtr->getFacing();
+    EXPECT_NEAR(f.x, 1.0f, 1e-4f);
+    EXPECT_NEAR(f.z, 0.0f, 1e-4f);
+    const auto j = registry.entityToJson("attacker");
+    ASSERT_TRUE(j.contains("facing"));
+    EXPECT_NEAR(j["facing"]["x"].get<float>(), 1.0f, 1e-4f);
+    EXPECT_NEAR(j["facing_yaw_deg"].get<float>(), 90.0f, 1e-3f);
+
+    CombatSystem::AttackParams p;
+    p.attackerId = "attacker";
+    p.attackerEntity = attackerPtr;
+    p.attackerPos = attackerPtr->getPosition();
+    p.attackerForward = attackerPtr->getFacing();
+    p.damage = 5.0f;
+    p.reach = 1.5f;
+    p.coneAngleDeg = 90.0f;
+    const auto hits = combat.performAttack(p, registry);
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_EQ(hits[0].targetId, "ahead");
+    EXPECT_FLOAT_EQ(behindPtr->getHealthComponent()->getHealth(), 100.0f);
+
+    registry.unregisterEntity("attacker");
+    registry.unregisterEntity("ahead");
+    registry.unregisterEntity("behind");
+}

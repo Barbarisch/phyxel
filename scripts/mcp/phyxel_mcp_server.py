@@ -3661,7 +3661,7 @@ def _all_tools() -> list[Tool]:
                     "attackerId": {"type": "string", "description": "Entity ID of the attacker"},
                     "forward": {
                         "type": "object",
-                        "description": "Attack direction vector (default: entity forward)",
+                        "description": "Attack direction vector (default: the way the attacker faces -- the same direction a physical swing goes; get_entity reports it as facing / facing_yaw_deg, 0 = +Z). The result echoes the direction used.",
                         "properties": {
                             "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}
                         }
@@ -4347,14 +4347,19 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="play_entity_animation",
-            description="Play a named animation clip on an animated entity. Puts the entity into Preview mode and plays the clip.",
+            description=("Play a named animation clip on an animated entity. Puts the entity into Preview mode and plays the clip; "
+                         "it STAYS in Preview (gameplay input, attacks included, is ignored until the next movement/jump/attack "
+                         "input) unless you pass then='gameplay' (a one-shot that hands back to the state machine when it ends) "
+                         "or end it with stop=true. Moving the entity or inject_input release_all does not end a Preview."),
             inputSchema={
                 "type": "object",
                 "properties": {
                     "id": {"type": "string", "description": "Entity ID"},
-                    "animation": {"type": "string", "description": "Animation clip name (e.g. 'walk', 'run', 'idle')"}
+                    "animation": {"type": "string", "description": "Animation clip name (e.g. 'walk', 'run', 'idle'); not needed with stop"},
+                    "then": {"type": "string", "enum": ["gameplay", "hold"], "description": "'gameplay' = play once, then return to the gameplay state machine; 'hold' (default) = stay in Preview"},
+                    "stop": {"type": "boolean", "description": "Leave Preview now and return to gameplay (Idle). Returns stopped:false if the entity was not in Preview."}
                 },
-                "required": ["id", "animation"]
+                "required": ["id"]
             }
         ),
         Tool(
@@ -6764,10 +6769,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_get("/api/animation/list", {"id": args["id"]})
 
     elif name == "play_entity_animation":
-        return await api_post("/api/animation/play", {
-            "id": args["id"],
-            "animation": args["animation"]
-        })
+        body = {"id": args["id"]}
+        for k in ("animation", "then", "stop"):
+            if k in args:
+                body[k] = args[k]
+        return await api_post("/api/animation/play", body)
 
     elif name == "animation_record":
         return await api_post("/api/animation/record", {

@@ -28,6 +28,15 @@ public:
     virtual void setRotation(const glm::quat& rot) { rotation = rot; }
     virtual glm::quat getRotation() const { return rotation; }
 
+    /// The horizontal direction the entity faces -- the way its swings, casts and "in front" go. Characters override
+    /// this with their real body yaw (model face = +Z at yaw 0); the default turns +Z by the entity's rotation.
+    virtual glm::vec3 getFacing() const {
+        glm::vec3 f = rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+        f.y = 0.0f;
+        const float len = glm::length(f);
+        return len > 1e-5f ? f / len : glm::vec3(0.0f, 0.0f, 1.0f);
+    }
+
     virtual void setScale(const glm::vec3& s) { scale = s; }
     virtual glm::vec3 getScale() const { return scale; }
 

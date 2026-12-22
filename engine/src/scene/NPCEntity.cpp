@@ -112,6 +112,10 @@ void NPCEntity::setPosition(const glm::vec3& pos) {
     if (m_character) m_character->setPosition(pos);
 }
 
+glm::vec3 NPCEntity::getFacing() const {
+    return m_character ? m_character->getFacing() : Entity::getFacing();
+}
+
 glm::vec3 NPCEntity::getPosition() const {
     if (m_character) return m_character->getPosition();
     return position;

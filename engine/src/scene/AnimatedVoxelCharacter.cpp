@@ -2544,6 +2544,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
         m_previewPlaybackLoop = loop;
         m_previewPlaybackComplete = false;
         m_previewOwnedByOverride = false;
+        m_previewReturnToGameplay = false;
         if (currentClipIndex == clipIndex) {
             seekToClip(clipIndex, 0.0f);
         } else {
@@ -2551,6 +2552,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
             animTime = 0.0f; // semantic one-shots always begin at their authored start
             m_prevAnimTime = 0.0f;
         }
+        return true;
+    }
+
+    bool AnimatedVoxelCharacter::stopPreview() {
+        if (currentState != AnimatedCharacterState::Preview) return false;
+        m_previewOwnedByOverride = false;
+        m_previewReturnToGameplay = false;
+        setAnimationState(AnimatedCharacterState::Idle);   // clears the managed-playback flags too
         return true;
     }
 
@@ -4198,6 +4207,15 @@ static constexpr float kControllerHeadClearance = 0.05f;
                     m_previewOwnedByOverride = false;
                     currentState = AnimatedCharacterState::Idle;
                     stateTimer   = 0.0f;
+                    break;
+                }
+                // A one-shot played with "then": "gameplay" hands back to the FSM when it finishes.
+                if (m_previewReturnToGameplay && m_previewPlaybackManaged && m_previewPlaybackComplete) {
+                    m_previewReturnToGameplay = false;
+                    currentState = AnimatedCharacterState::Idle;
+                    stateTimer   = 0.0f;
+                    m_previewPlaybackManaged = false;
+                    m_previewPlaybackComplete = false;
                     break;
                 }
                 // Exit preview if any input is detected

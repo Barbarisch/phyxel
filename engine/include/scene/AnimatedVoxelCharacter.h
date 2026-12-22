@@ -151,6 +151,12 @@ namespace Scene {
             return m_previewPlaybackManaged && m_previewPlaybackComplete;
         }
         bool previewAnimationLoops() const { return m_previewPlaybackManaged && m_previewPlaybackLoop; }
+        /// A one-shot Preview clip that hands the character back to its gameplay state machine when it finishes.
+        void setPreviewReturnsToGameplay(bool on) { m_previewReturnToGameplay = on; }
+        /// Leave a direct clip Preview and go back to gameplay (Idle, the FSM takes over from there). Returns false
+        /// when the character was not in Preview. Moving a previewing actor by API, or releasing injected input, did
+        /// not do this: it stayed in Preview until a gameplay input arrived (feedback 2026-12-21).
+        bool stopPreview();
         std::vector<std::string> getAnimationNames() const;
         void cycleAnimation(bool next);
         void setPosition(const glm::vec3& pos);
@@ -434,6 +440,7 @@ namespace Scene {
             return static_cast<float>(h % 10007u) / 10007.0f;
         }
         glm::vec3 getForwardDirection() const;
+        glm::vec3 getFacing() const override { return getForwardDirection(); }
 
         // Animation playback control (for editor scrubbing / pause)
         void setAnimationPaused(bool paused) {
@@ -1164,6 +1171,7 @@ namespace Scene {
         bool      m_previewPlaybackManaged = false;
         bool      m_previewPlaybackLoop = true;
         bool      m_previewPlaybackComplete = false;
+        bool      m_previewReturnToGameplay = false;
     public:
         // Returns true if a mantle was successfully started.
         bool beginMantle(const glm::vec3& start, const glm::vec3& end,

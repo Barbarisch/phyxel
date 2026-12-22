@@ -11215,14 +11215,40 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
     if (action == "play_animation") {
         std::string id = cmd.params.value("id", "");
         std::string animName = cmd.params.value("animation", "");
-        if (animName.empty()) { response = {{"error", "Animation name required"}}; return true; }
+        // {"stop": true}: leave the Preview and hand the actor back to its gameplay state machine.
+        if (cmd.params.value("stop", false)) {
+            auto* character = resolveCharacter(id);
+            if (!character) { response = {{"error", "No animated character found for: " + id}}; return true; }
+            const std::string before = character->stateToString(character->getAnimationState());
+            const bool stopped = character->stopPreview();
+            response = {{"success", true}, {"id", id}, {"stopped", stopped}, {"state_before", before},
+                        {"state", character->stateToString(character->getAnimationState())}};
+            if (!stopped) response["note"] = "not in Preview - nothing to stop";
+            return true;
+        }
+        if (animName.empty()) { response = {{"error", "Animation name required (or \"stop\": true)"}}; return true; }
+        const std::string then = cmd.params.value("then", "");
+        if (!then.empty() && then != "gameplay" && then != "hold") {
+            response = {{"error", "then must be \"gameplay\" (return to the state machine when the clip ends) or \"hold\""}};
+            return true;
+        }
         auto* character = resolveCharacter(id);
         if (!character) {
             response = {{"error", "No animated character found for: " + id}};
+        } else if (then == "gameplay") {
+            // One-shot that returns to gameplay when it ends.
+            if (!character->playPreviewAnimation(animName, /*loop=*/false)) {
+                response = {{"error", "No clip '" + animName + "' on " + id}};
+                return true;
+            }
+            character->setPreviewReturnsToGameplay(true);
+            response = {{"success", true}, {"id", id}, {"animation", animName}, {"then", "gameplay"}};
         } else {
             character->setAnimationState(Scene::AnimatedCharacterState::Preview);
             character->playAnimation(animName);
-            response = {{"success", true}, {"id", id}, {"animation", animName}};
+            response = {{"success", true}, {"id", id}, {"animation", animName},
+                        {"note", "the actor stays in Preview until a gameplay input; end it with {\"stop\": true} "
+                                 "or play with \"then\": \"gameplay\""}};
         }
         return true;
     }
@@ -19943,14 +19969,17 @@ void Application::processAPICommands() {
                         Core::CombatSystem::AttackParams params;
                         params.attackerId = attackerId;
                         params.attackerPos = entity->getPosition();
-                        // Use entity forward direction if available, else use params
+                        params.attackerEntity = entity;
+                        // The given direction, else the way the attacker FACES -- the same direction a physical
+                        // swing goes. It used to default to -Z whatever the facing, so an API attack hit a target
+                        // BEHIND the player that a real click (correctly) missed (feedback 2026-12-21).
                         if (cmd.params.contains("forward")) {
                             params.attackerForward = glm::vec3(
                                 cmd.params["forward"].value("x", 0.0f),
                                 cmd.params["forward"].value("y", 0.0f),
-                                cmd.params["forward"].value("z", -1.0f));
+                                cmd.params["forward"].value("z", 1.0f));
                         } else {
-                            params.attackerForward = glm::vec3(0, 0, -1);
+                            params.attackerForward = entity->getFacing();
                         }
 
                         // Get weapon stats from equipment if NPC
@@ -19974,6 +20003,7 @@ void Application::processAPICommands() {
                             }
                         }
                         response = {{"success", true}, {"attackerId", attackerId},
+                                    {"forward", {{"x", params.attackerForward.x}, {"y", params.attackerForward.y}, {"z", params.attackerForward.z}}},
                                     {"hitCount", events.size()}, {"hits", hits}};
                     }
                 }

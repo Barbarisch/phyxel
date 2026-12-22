@@ -77,3 +77,25 @@ TEST(SemanticAnimationResolverTest, RangedSequenceHasRigIndependentBuiltins) {
     EXPECT_NE(resolver.definition("ranged_aim"), nullptr);
     EXPECT_NE(resolver.definition("ranged_release"), nullptr);
 }
+
+// A direct clip Preview must be leavable without a gameplay input: stopPreview() hands the actor back to the state
+// machine, and a one-shot played to "return to gameplay" does so by itself when it ends (feedback 2026-12-21: moving
+// the actor or releasing injected input left it in Preview indefinitely).
+TEST(SemanticAnimationResolverTest, PreviewCanBeStoppedOrReturnToGameplayOnItsOwn) {
+    auto character = humanoid();
+    ASSERT_TRUE(character->playPreviewAnimation("point", /*loop=*/false));
+    character->update(character->getAnimationDuration() + 0.1f);
+    character->update(0.1f);
+    EXPECT_EQ(character->getAnimationState(), AnimatedCharacterState::Preview);   // a plain one-shot holds
+    EXPECT_TRUE(character->stopPreview());
+    EXPECT_EQ(character->getAnimationState(), AnimatedCharacterState::Idle);
+    EXPECT_FALSE(character->stopPreview());                                        // nothing left to stop
+
+    ASSERT_TRUE(character->playPreviewAnimation("point", /*loop=*/false));
+    character->setPreviewReturnsToGameplay(true);
+    character->update(0.05f);
+    EXPECT_EQ(character->getAnimationState(), AnimatedCharacterState::Preview);   // still playing
+    character->update(character->getAnimationDuration() + 0.1f);
+    character->update(0.1f);
+    EXPECT_EQ(character->getAnimationState(), AnimatedCharacterState::Idle);      // handed back by itself
+}
