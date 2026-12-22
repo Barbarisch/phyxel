@@ -13,6 +13,9 @@
 #endif
 
 #include "core/EngineAPIServer.h"
+#include "core/DiceSystem.h"
+#include "core/ItemRegistry.h"
+#include "core/WeaponStrike.h"
 #include "core/StructureBriefSchema.h"
 #include "core/StructureBrief.h"
 #include "core/StructureBriefValidator.h"
@@ -4513,6 +4516,45 @@ void EngineAPIServer::setupRoutes() {
     });
 
     // GET /api/items/:id — Get a single item definition
+    // Roll an item's weapon against a described target, N times: the resolver every combat path uses, without a fight
+    // (docs/WeaponProperties.md). Body: {"context": {targetAC, targetTags, resistances: {resistant: [...]}, ...},
+    // "count": N (1..10000), "seed": S (0 = random)}. Returns the first strikes in full plus hit/crit/damage stats.
+    srv.Post(R"(/api/items/([^/]+)/strike)", [](const httplib::Request& req, httplib::Response& res) {
+        auto reply = [&](int status, const json& j) { res.status = status; res.set_content(j.dump(), "application/json"); };
+        const std::string itemId = req.matches[1];
+        const ItemDefinition* def = ItemRegistry::instance().getItem(itemId);
+        if (!def) return reply(404, {{"error", "no item '" + itemId + "'"}});
+        json body = json::object();
+        if (!req.body.empty()) {
+            body = json::parse(req.body, nullptr, false);
+            if (body.is_discarded() || !body.is_object()) return reply(400, {{"error", "body must be a JSON object"}});
+        }
+        const WeaponProfile profile = WeaponProfile::forItem(*def);
+        if (!profile.isWeapon()) return reply(400, {{"error", "item '" + itemId + "' has no weapon damage"},
+                                                    {"weapon_profile", profile.toJson()}});
+        DamageResistances resistances;
+        std::vector<std::string> ignored;
+        const StrikeContext ctx = WeaponStrike::contextFromJson(body.value("context", json::object()), resistances, &ignored);
+        const int count = std::clamp(body.value("count", 1), 1, 10000);
+        const uint64_t seed = body.value("seed", uint64_t(0));
+        if (seed) DiceSystem::setSeed(seed);
+        json strikes = json::array();
+        int hits = 0, crits = 0;
+        long long damage = 0;
+        for (int i = 0; i < count; ++i) {
+            const StrikeResult r = WeaponStrike::resolve(profile, ctx);
+            hits += r.hit; crits += r.critical; damage += r.total;
+            if (i < 5) strikes.push_back(r.toJson());
+        }
+        if (seed) DiceSystem::setSeed(0);
+        json out = {{"item", itemId}, {"source", profile.source}, {"count", count}, {"strikes", strikes},
+                    {"hit_rate", double(hits) / count}, {"crit_rate", double(crits) / count},
+                    {"mean_damage", double(damage) / count}};
+        if (!ignored.empty()) out["ignored_context_keys"] = ignored;
+        if (!profile.unsupported.empty()) out["unsupported"] = profile.unsupported;
+        reply(200, out);
+    });
+
     srv.Get(R"(/api/items/([^/]+))", [this](const httplib::Request& req, httplib::Response& res) {
         if (m_itemDetailHandler) {
             std::string itemId = req.matches[1];

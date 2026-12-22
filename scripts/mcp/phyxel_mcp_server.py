@@ -3614,6 +3614,29 @@ def _all_tools() -> list[Tool]:
                 "required": ["id"]
             }
         ),
+        Tool(
+            name="simulate_weapon_strike",
+            description=(
+                "Roll an item's weapon against a described target without a fight, through the one strike resolver "
+                "every combat path uses (docs/WeaponProperties.md). Returns up to 5 full strikes (d20, hit, critical, "
+                "each damage part with its dice/rolls/type/resistance, on-hit outcomes, reasons) plus hit_rate, "
+                "crit_rate and mean_damage over `count` strikes. Use it to check a weapon block's mechanics."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Item ID"},
+                    "context": {"type": "object", "description": (
+                        "The strike: mode ('realtime' = the weapon's realTimeToHit decides | 'turn' = always roll), "
+                        "attackBonus, damageBonus, wielderAlignment, twoHanded, advantage, disadvantage, targetAC, "
+                        "targetTags, targetConditions, targetFaction, targetSpecies, resistances {resistant|vulnerable|"
+                        "immune: [type names, custom types too]}, saves {CON: 2}. Unknown keys come back in "
+                        "ignored_context_keys.")},
+                    "count": {"type": "integer", "description": "Strikes to roll, 1-10000 (default 1)"},
+                    "seed": {"type": "integer", "description": "Fixed dice seed for a repeatable result (0 = random)"}
+                },
+                "required": ["id"]
+            }
+        ),
 
         # ================================================================
         # EQUIPMENT & COMBAT
@@ -6565,6 +6588,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     elif name == "get_item":
         item_id = args["id"]
         return await api_get(f"/api/items/{item_id}")
+
+    elif name == "simulate_weapon_strike":
+        body = {k: args[k] for k in ("context", "count", "seed") if k in args}
+        return await api_post(f"/api/items/{args['id']}/strike", body)
 
     # --- Equipment & Combat ---
     elif name == "get_equipment":

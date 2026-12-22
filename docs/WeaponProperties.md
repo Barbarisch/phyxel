@@ -104,3 +104,9 @@ carried exactly in every event and readback, resisted by name once W2 extends `D
 | W3 | Route all four paths through it (editor + generated game hit frame, NPC melee, RTwP queue, turn-based) | live: same weapon, same dummy, each path's event shows the profile's dice; RTwP no longer uses its own 1d6+2 when a weapon is held |
 | W4 | On-hit effects, regeneration, equip restrictions | unit + live: Stunned applied on hit; restricted equip refused with reason |
 | W5 | Upgrade sockets + socket API | unit + live: socketing a lens changes the readback and the next hit |
+
+## Status
+
+- **W1 shipped (b5a92cb4):** `WeaponProfile` parse/validate/readback, `unsupported` kept + reported, rpg_items and legacy bridges.
+- **W2 shipped:** `WeaponStrike::resolve` (engine/core/WeaponStrike.h) -- to-hit modes (realtime `always`/`roll`, turn always rolls; natural 1 misses; a d20 in the threat range hits and crits), advantage/disadvantage, crit multiplier on dice only, multi-part typed damage, conditional parts + bonuses, versatile two-handed dice, per-part resistances (5e types and custom types by exact name), on-hit chance + save + extra damage (decided, not yet applied). `POST /api/items/<id>/strike` / MCP `simulate_weapon_strike` rolls N strikes against a described target. 11 scripted-dice unit tests (`WeaponStrikeTest`); live: test saber vs AC 10 measured hit 0.551 / crit 0.101 / mean 5.84 against predicted 0.55 / 0.10 / 5.85, vs an Ion-vulnerable droid 10.50 against 10.40.
+- **Next: W3** -- route the player swing, NPC melee, the real-time-with-pause queue and turn-based attacks through it (the red test: today's paths ignore the block).
