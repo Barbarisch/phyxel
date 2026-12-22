@@ -1,0 +1,476 @@
+# Look Quality Plan — lighting, reflections, atmosphere
+
+**Status: PLAN (2026-12-22). Nothing built.** Written against `origin/main` `d4542a43`; the work
+branch `feat/look-quality` (worktree `../phyxel-look`) starts at `706a9622`, 19 commits later, none of
+which change lighting or shaders.
+Source of the comparison: a source-level read of JoakimCarlsson/voxel at `8500a96` ("JC Voxel" below).
+Neither engine was built or run for that read; every JC Voxel number here is a starting value to tune,
+never a target.
+
+**Owner's brief (2026-12-22):** improve the look, above all lighting, reflections and atmosphere,
+without damaging performance or features.
+
+Related, and not replaced by this plan: [`LightingPipeline.md`](LightingPipeline.md) (current state and
+rules R1-R11), [`PerformanceTiers.md`](PerformanceTiers.md), [`FeatureDesignKeys.md`](FeatureDesignKeys.md),
+[`RayTracingPlan.md`](RayTracingPlan.md), [`WorldRenderV2Plan.md`](WorldRenderV2Plan.md).
+
+### Picking this up in a new session
+
+- **Work only in this worktree** (`C:/Users/bpete/Documents/GitHub/phyxel-look`, branch
+  `feat/look-quality`, no upstream set). Other sessions are working in
+  `C:/Users/bpete/Documents/GitHub/phyxel`; do not edit, build or launch from there, and do not stop
+  an engine this session did not start. Use a port of your own for the engine.
+- **Standing owner rules and environment notes** are in the main checkout's session memory. A session
+  started here may not load them, so read the index first:
+  `C:/Users/bpete/.claude/projects/C--Users-bpete-Documents-GitHub-phyxel/memory/MEMORY.md`.
+- **Read before touching lighting:** `docs/LightingPipeline.md` section 0, `docs/PerformanceTiers.md`,
+  `docs/FeatureDesignKeys.md`.
+- **The comparison this plan came from** (feature tables, the other engine's constants, the static
+  and dynamic voxel section): <https://claude.ai/artifact/NNEtj8bBoo1MU6Q8fKK7ao>. The other engine's
+  source may still be at
+  `C:/Users/bpete/AppData/Local/Temp/claude/s/840897695220/scratchpad/jc_voxel/repo`; if not, clone
+  `https://github.com/JoakimCarlsson/voxel` at `8500a96` into a scratch folder. Read it, do not run it.
+- **State of the copy (2026-12-22):** `build/` holds a Release editor and Release unit tests. CMake
+  finds the wrong Python from a Git Bash shell; configure with
+  `-DPYTHON_EXECUTABLE=C:/Users/bpete/AppData/Local/Programs/Python/Python313/python.exe`.
+  Build with raw `cmake --build build --config Release --target phyxel` (or `phyxel_tests`).
+- **Launch the engine by hand, not through the MCP `launch_engine` tool** (that tool belongs to
+  the main checkout): from this folder, `build/editor/Release/phyxel.exe --project <dir> --port 8470
+  --skip-videos`, output to a file. The tools here take `--api` / `--base http://127.0.0.1:8470`.
+- **The world is the 1/8 m voxel world.** `generate_world` jobs are refused and `/api/world/scan`
+  returns nothing; fill with `"units":"voxel"` and read back with `POST /api/world/scan_micro`.
+  The Flat ground surface is at y = 16.5 m.
+- **One heavy job at a time on the laptop.** Do not time anything while a build runs.
+- **P0 is done except for four reference scenes** (`docs/evidence/look/p0/README.md`). Next step is
+  P1. The ledger in section 8 is the record of what is done.
+
+---
+
+## 0. The decision
+
+Phyxel keeps rasterised faces for what the camera sees, keeps the shadow-map cascades for the sun, and
+keeps the probe field as the one ambient owner. The look gap is closed by adding the part of the frame
+Phyxel does not have:
+
+1. a temporal resolve (anti-aliasing),
+2. contact shading and soft local-light shadows,
+3. fog that carries light, and weather,
+4. reflections on ordinary surfaces,
+5. a working bloom and metered exposure,
+6. ambient that reaches past 48 u and follows edits.
+
+None of this needs a ray-marched primary pass. Phyxel already traces through a GPU occupancy pool at
+8 cells per metre over a 1024 x 512 x 1024 box that follows the viewer, which is the same scale as the
+structure JC Voxel traces its lighting through.
+
+**Not in this plan, on purpose:**
+- Ray-marched primary visibility. `RayTracingPlan.md` Phase 1 stays the place for that experiment.
+- Traced sun shadows. The cascades already serve every caster, including grass, leaf cards and moving
+  bodies, none of which are in the occupancy pool. Their cost is a performance topic, not a look topic.
+- Hardware ray tracing.
+- Any change to what a voxel stores.
+
+---
+
+## 1. Every kind of surface, and what each phase does to it
+
+The engine draws eleven kinds of lit surface. A phase is not done until every row has an answer, even
+when the answer is "unchanged, and here is why".
+
+| Surface | Shader today | In occupancy pool | In depth prepass today |
+|---|---|---|---|
+| Static voxel faces (1/8 m world) | `voxfound_face_mdi.vert` + `voxel.frag` | yes | yes |
+| Kinematic groups: doors, active furniture, held and dropped items | `kinematic_voxel.vert` + `voxel.frag` | no while moving; baked furniture yes | no |
+| GPU debris (legacy single boxes) | `dynamic_voxel.vert` + `voxel.frag` | no | no |
+| Fracture bodies | `voxfound_body.vert` + `voxel.frag` | no (plan F7.5: "not yet") | no |
+| Characters | `character.frag` | no | no |
+| Grass blades | `grass.vert/.frag` | no | no |
+| Leaf cards and coarse leaf mass | `foliage.frag`, `voxfound_leafmass.frag` | no | leaf cards yes (own prepass) |
+| Far terrain, far trees, impostors, structure proxies | `far_terrain.frag`, `far_tree*.frag` | no | no |
+| Glass | `transparent_voxel.frag` (OIT) | not as an occluder | no (transparent) |
+| Water | `water_surface.frag` | no | no (transparent) |
+| VFX particles | `vfx.frag` (unlit, additive) | no | no |
+
+What each phase gives each surface (`full` = receives and contributes, `receives` = is affected but
+does not affect others, `-` = unchanged):
+
+| Surface | P2 anti-aliasing | P3 contact shade | P3 tiled lights, soft shadows | P4 fog and shafts | P5 reflections (shows / appears in) | P6 far ambient | P7 wetness, snow |
+|---|---|---|---|---|---|---|---|
+| Static faces | full | full | full | full | shows / appears | full | full |
+| Kinematic groups | full, true motion in P2b | receives | full | full | shows / on-screen only | receives | receives |
+| GPU debris | reactive in P2a, true motion in P2b | receives | full | full | no / on-screen only | receives | - |
+| Fracture bodies | reactive in P2a, true motion in P2b | receives | full | full | shows / on-screen only | receives | receives |
+| Characters | reactive in P2a, true motion in P2b | receives | full | full | no / on-screen only | receives | - |
+| Grass | full, sway not tracked | - (keeps `phxAmbientUp`) | tiled list only | full | no / on-screen only | receives | snow tint later |
+| Leaf cards, leaf mass | full, sway not tracked | - | tiled list only | full | no / on-screen only | receives | - |
+| Far tiers | full | - | - (no local lights there today) | full | no / on-screen only | - | - |
+| Glass | resolved after OIT composite | - | tiled list | per fragment | sky and sun as today | receives | - |
+| Water | reactive | - | - | per fragment | shows (P5b) / no | - | rain rings later |
+| VFX particles | reactive | - | - | per fragment | no / on-screen only | - | - |
+
+"On-screen only" means the surface appears in a reflection only when the reflected ray lands on a
+pixel that is on screen. The off-screen fallback traces the occupancy pool, which holds static voxels.
+
+**The static and dynamic split is respected in one specific way.** Static voxels both receive and cast
+every new effect, because they are in the occupancy pool. Dynamic voxels receive every effect and cast
+only what a shadow map or the screen can see. Putting bodies into the pool is plan entry F7.5 of
+`VoxelFoundationPlan.md`; when it lands, every "receives" in the contact-shade column becomes "full"
+with no change here.
+
+---
+
+## 2. Guardrails — how performance and features are protected
+
+These apply to every phase.
+
+**G1. Off costs nothing.** Each effect has a debug route and a quality-setting field. With the effect
+off, whole-frame time on the reference poses must equal the baseline within measurement noise (paired
+runs, `tools/perf_harness.py`). An effect that costs time while off does not merge.
+
+**G2. Default off until the gate passes.** A phase lands dark. It is switched on by default only after
+its gate in section 4 is met and the owner has seen it in motion. This is the order `PerformanceTiers.md`
+sets: build the best look, measure it whole-frame, then fit it to the tiers.
+
+**G3. Tiers change cost and look, never outcome.** Every effect here is appearance only. None changes
+where anything is, what collides, or what a game reads back.
+
+**G4. Each effect carries its tier table** (`PerformanceTiers.md` 4a) with its knobs named before it is
+built and its numbers filled in when measured. Phase 0 builds the engine-wide tier setting those knobs
+hang from, which `PerformanceTiers.md` section 5 item 1 already owes.
+
+**G5. Measurement stays possible.** Temporal effects make frames depend on history. So:
+- `POST /api/debug/tonemap {"curve":0}` and every debug view (`/api/debug/shadow` modes) bypass the
+  temporal resolve, bloom and auto exposure.
+- A capture can pin the jitter index and wait for convergence (`settle_frames`), so two captures of
+  one pose are equal.
+- `tools/lighting_stats.py`, `tools/ambient_model_check.py` and the Lighting Lab keep reading the
+  pre-resolve scene image by default.
+
+**G6. The lighting rules hold.** `LightingPipeline.md` section 0 is updated in the same commit as each
+change, the receiver matrix gains the new columns, `tools/lighting_doc_check.py --update` is run, and
+`build_shaders.bat` output is committed. Two rule clarifications this plan needs are in section 5.
+
+**G7. Both hosts draw the same frame.** The editor inlines the post sequence instead of calling
+`PostProcessor::draw()`. Every new pass is owned by `compositeToGrade()` or a function both call sites
+share, so the editor viewport and a packaged game cannot diverge. Each phase is verified in a packaged
+game once, not only in the editor.
+
+**G8. Chunks stay invisible.** Every new quantity is a function of world position, screen position and
+persistent state. Nothing is keyed on a chunk.
+
+**G9. Every phase ships a before and after pack the owner signs off on** (owner, 2026-12-22).
+- Stills: the same fixed poses before and after, defect in frame, joined side by side
+  (`tools/look_capture.py`; poses are files under `docs/evidence/look/`).
+- Video: the same scripted camera path (`POST /api/camera/path`) recorded in real time from the
+  engine window before and after, joined side by side. Real time, because trails and shimmer only
+  show in motion.
+- The P0 baseline is the "before" for every phase. A phase whose change invalidates it (a new rig
+  station, a new pose) re-captures the before on the commit just ahead of its own.
+- One pack per phase under `docs/evidence/look/<phase>/` with an index naming each pair, its pose
+  and what to look for. The ledger says "awaiting sign-off" until the owner has seen it; only then
+  "done", and only then may a default change (G2).
+
+**Features that each phase must show still work:** the planar mirror pass, glass through the OIT pass,
+water refraction capture, the 36-index shadow draw, the depth prepass and its shared discards in
+`voxel_surface.glsl`, LOD dither fades on all tiers, masked emission, damage cracks, camera-relative
+rendering at far coordinates, screenshots and `get_visual_diagnostic`.
+
+---
+
+## 3. Reference scenes
+
+Design key: a small test world for the mechanism, the real scene for the cost.
+
+| Scene | Purpose |
+|---|---|
+| **Lighting Lab** (StructGenTest, one chunk, five one-variable rooms) | mechanism checks with written predictions and controls |
+| **Look Lab** (new, one chunk): a corridor of posts for aliasing, a row of lamps of rising size for penumbra, a strip of materials from rough to polished and metal, a roofed and an open bay for weather, one door on a hinge, one dropped item, one character | every surface kind of section 1 in frame for each effect |
+| **Ravenmere town**, the three recorded poses | real interior and street cost, many local lights |
+| **Dense forest** pose | vegetation cost and shimmer |
+| **A WorldForge settlement from a hill** | far tiers, fog depth, sky |
+| **A lake shore** | water, reflections |
+
+**State on 2026-12-22** (`docs/evidence/look/p0/README.md`): the Look Lab and Ravenmere are captured. The
+Lighting Lab's builder does not work against the 1/8 m world yet, the dense-forest project is not on the
+laptop, and the WorldForge world did not come up on this branch there. The Look Lab holds no Mirror: one
+Mirror voxel turns on the planar reflection pass at 6 to 20 ms on the laptop.
+
+Cost is reported as `engine_timing` CPU frame, `gpu_timing` GPU frame, fps and the pass's own scope, on
+the RTX 4090 and on the RTX 1000 Ada laptop, Release.
+
+---
+
+## 4. Phases
+
+Order is by look gained per unit of risk. P1 and P2 are independent of each other. P3, P4b and P5
+depend on P2, because their noise is resolved by the temporal pass.
+
+### P0 — Baseline, tier setting, Look Lab
+
+- Record the baseline on the six scenes: timings, raw responses, and stills with the defects in frame
+  (stair-stepped edges, dither on an LOD fade, a flat interior corner, a lamp with no shadow softness,
+  a dark metal, haze missing on grass).
+- Build the Look Lab.
+- Build the tier setting: one struct, one route that echoes the resulting knob values, read by every
+  effect below.
+
+- Record the motion clips of G9 on the same scenes, so later phases have a "before" in motion.
+
+**Done when:** the baseline file exists under `docs/evidence/look/`, the Look Lab loads, and the tier
+route round-trips.
+
+### P1 — Finish the frame: bloom, exposure, dither
+
+No new geometry work; every surface is affected alike.
+
+- **Bloom.** `LightingPipeline.md` section 6 names the suspect (single very bright pixels) and the first
+  thing to try (clamp each bright-pass tap). JC Voxel's extraction is that clamp:
+  `color * clamp(peak - threshold, 0, 0.5 / exposure) / peak * 3`, taking the brightest of each 2 x 2.
+  One pixel can then add only a bounded amount. Diagnose as the doc requires: measure where the
+  bloom-on minus bloom-off difference lands, against a control.
+- **Metered exposure.** Five patches (centre weighted), mean luminance, eased toward a key value, read
+  back a frame late. Clamped to a range around today's fixed 8 so no scene the engine has now gets
+  darker or brighter than a stated bound. Manual stays the default for the editor and for every rig.
+- **Tone-map dither** at one output step, to remove banding in sky and fog gradients.
+
+**Red before green:** bloom spot count on the star field and on grass, before and after the clamp.
+**Gate:** no spots at the reference poses at the chosen intensity; clipped-pixel fraction unchanged.
+
+### P2 — Surface prepass and temporal anti-aliasing
+
+The largest single change in how the image reads. It also hides three recorded defects (character and
+grass speckle, residual T-junction pixels, visible dither on every LOD fade) and is what lets P3 to P5
+run at half resolution with few samples.
+
+**P2a — surface prepass.** The depth prepass gains one thin attachment and covers every opaque surface
+that later phases shade by screen position:
+
+- Contents per pixel: a surface class (the rows of section 1) and a normal. For static faces the normal
+  is the face's axis and direction, a flat value the vertex shader already has. This is exact, which is
+  what the disabled SSAO lacked ("depth-derivative normals draw a dark band").
+- Coverage: static faces (already there), then kinematic groups, fracture bodies, GPU debris and
+  characters, each through its own small prepass shader, with the normal rotated by the body transform.
+  Grass and leaf cards are classed but write no normal.
+- Every discard stays shared through `voxel_surface.glsl`.
+
+**P2a — the resolve.** After the OIT composite and before bloom:
+
+- Sub-pixel jitter on the projection, an 8-sample Halton sequence.
+- History fetched with a Catmull-Rom filter, clamped to the neighbourhood range in proportion to
+  motion, so a still image is not clamped at all and keeps full sharpness.
+- Reprojection from depth and last frame's camera. That is exact for everything that does not move.
+- **Movers are handled by class, not by guesswork.** A pixel whose class is kinematic, body, debris,
+  character, water or particle is "reactive": it keeps little history, so it cannot ghost. It is
+  anti-aliased less than the static world until P2b.
+- Sky pixels reproject by rotation only.
+
+**P2b — true motion for movers.** Each mover prepass shader also writes screen velocity from its
+previous transform (previous bone matrices for characters, previous pose for bodies, debris and
+kinematic groups). Classes come over one at a time, in the order ghosting or shimmer is worst in the
+Look Lab. Vegetation sway is not tracked, as in JC Voxel; it stays on the neighbourhood clamp.
+
+**Knobs:** history weight, jitter count, reactive weight per class, off.
+**Red before green:** edge-gradient energy on the post corridor while the camera pans; changed-pixel
+fraction on a still frame of grass and of a character (the speckle measure already used in
+`RenderOptimization.md`).
+**Stress:** a 360 degree spin, a fast strafe past the posts, a door swinging, a blast with bodies in
+flight, a camera cut and a scene transition (history must reset), far coordinates.
+**Gate:** no visible trail on any mover class in the stress clips; still-frame sharpness not below the
+baseline; cost stated whole-frame on both machines.
+
+### P3 — Contact shading and local lights
+
+**P3a — ambient occlusion from the occupancy pool.** A half-resolution pass between the prepass and
+the main pass:
+
+- Two cosine-weighted rays per pixel from the prepass position and normal, through
+  `occupancy.glsl`, to a short reach (JC Voxel's default is 2.4 m; tune in the Lighting Lab).
+- The result is not hit or miss. It is the hit distance over the reach, so a near blocker darkens and a
+  far one barely does.
+- Blurred across pixels of the same class and plane, blended with reprojected history.
+- Consumed inside `phxAmbient`, as a multiplier on the ambient term only, through one shared function.
+  A forward shader uses the value only where its own depth matches the prepass depth; otherwise 1.
+- Static voxels cast and receive. Dynamic surfaces receive from the static world. Grass keeps
+  `phxAmbientUp` unchanged.
+
+This also answers a gap the probe field cannot: pockets narrower than the 2 u lattice currently get
+the ambient floor alone.
+
+**P3b — tiled light lists.** One compute pass builds a bitmask of lights per 8 x 8 pixel tile from the
+prepass depth range. The forward loop in every receiver walks its tile's bits instead of the nearest
+32 + 16. The fixed cap goes away, and receivers stop paying for lights that cannot reach them. On the
+laptop the forward light loop was once 79 to 91% of the Ravenmere frame, so this phase is expected to
+return time. Measure it; do not assume it.
+
+**P3c — soft shadows from every light.** Today one area light per fragment gets a two-endpoint
+visibility. Instead, each light's visibility segment ends at a point jittered inside the emitter's
+extent, a different point each frame, and the temporal resolve averages them. The number of marches per
+light does not rise. Dim lights are sampled with probability proportional to their contribution and
+reweighted, so many faint lamps cost little.
+
+**Knobs:** rays per pixel, reach, resolution, per-tile light budget, penumbra on or off.
+**Red before green:** `ambient_model_check.py` five numbers unchanged with the effect off; with it on,
+a written prediction per Lighting Lab room (the sealed room's corners darken, the open bay's floor
+centre does not move). Lamp row: penumbra width rises with emitter size and is zero for a point.
+**Stress:** 200 lights in one room; a light inside its own fixture; a lamp behind a one-voxel wall;
+the 1-wide doorway room.
+**Gate:** no black wall anywhere in Ravenmere (the G-141 defect class); whole-frame cost with P3b alone
+not above baseline.
+
+### P4 — Atmosphere
+
+**P4a — one fog owner.** Aerial perspective is applied per fragment today and is missing on grass,
+foliage, characters and glass. Move it to the composite, applied by depth to every opaque pixel with
+the same closed-form function, and have the transparent passes call that function per fragment. Add a
+height term: density falling off exponentially above a base height, integrated in closed form along
+the view ray, so valleys hold mist. No noise, no samples.
+
+**P4b — sun shafts.** Per half-resolution pixel, one point chosen along the view ray with an
+exponential distribution, one lookup in the existing mid and near shadow maps at that point, a forward
+scattering phase toward the sun, then a spatial blur keyed on depth and a blend with history. Shafts
+through canopies, windows and doorways come from shadow maps the frame already has, so vegetation and
+moving bodies cut shafts correctly.
+
+**P4c — local-light glow.** The same sample, placed by equi-angular sampling toward each tile light and
+tested with `phxLightVisibility`. A tier knob; the moonshot setting.
+
+**P4d — sky.** A multiple-scattering lookup table, which is the recorded fix for the blue-hour gap
+(`DISABLED_TwilightZenithIsBlue_NeedsMultipleScattering`). Built for accuracy, not speed: the sky pass
+measures 0.1 ms.
+
+**Knobs:** fog density and height (per world, in the recipe or `game.json`), shaft resolution and
+sample count, local glow on or off.
+**Red before green:** haze on grass and characters at 300 u equals haze on the ground beside them;
+a shaft is present below a roof hole in the Look Lab and absent below a closed roof.
+**Gate:** the hilltop settlement still, judged by the owner; far-tier seams no more visible than today.
+
+### P5 — Reflections
+
+**P5a — an environment term.** Metals read dark outside direct light because nothing supplies a
+reflection. For glossy and metallic surfaces, add the sky radiance along the reflected direction from
+the atmosphere model, scaled by the probe field's enclosure gate `phxSkyAccessOf`, so a metal object
+indoors does not reflect open sky. One function in `lighting.glsl`, used by `voxel.frag` and
+`character.frag`. No new pass.
+
+**P5b — screen-space reflections.** Half resolution, for surfaces under a roughness limit (JC Voxel
+traces below 0.4 and fades to the environment term from 0.25):
+
+- March the reflected ray against prepass depth, read last frame's resolved colour at the hit.
+- Fade by roughness, by screen edge, and by distance; fall back to P5a on a miss.
+- Turn on the march that already exists in `water_common.glsl` (`inp.ssr` is fixed at 0 today), so water
+  reflects the shore.
+- The planar Mirror pass is untouched.
+
+**P5c — off-screen fallback.** On a screen miss, trace the reflected ray through the occupancy pool
+and shade the hit with the probe field's irradiance there plus the sun through the shadow map. The
+hit needs a material; the pool stores none. The same missing id is the recorded cause of the constant
+0.30 bounce albedo. So P5c starts with a design step: carry a material id for surface cells, or read
+it from the GPU block data the face builder already holds. Go or no-go after that step is measured.
+
+**Knobs:** roughness limit, range, resolution, fallback on or off.
+**Red before green:** the material strip under a lamp and under open sky; a metal block indoors and
+outdoors; the lake shore.
+**Gate:** no reflection of things that are behind the reflecting surface; no swimming on a still frame.
+
+### P6 — Ambient that reaches and responds
+
+The three defects are recorded in `LightingPipeline.md` section 8, with the fix named for the first.
+
+- **A second cascade.** The same probe grid at four times the spacing around the first. A first-cascade
+  ray that leaves its reach takes the coarse field's value at its end instead of open sky. A receiver
+  beyond the first grid samples the coarse one. The boundary becomes a change in resolution instead of
+  a brightness error (measured today: a sealed room 2.11 times too bright, an exterior wall 0.23 times).
+- **Edit-driven refresh.** The occupancy already carries a per-chunk edit revision. Probes within reach
+  of an edit are re-traced that frame, up to a budget, ahead of the round-robin. Today an edit takes
+  about 160 frames to reach two thirds of its effect.
+- **More directions for small openings.** 36 rays at 1/16 of the grid per frame costs what 18 at 1/8
+  does; the doc already names this as the fix for the doorway flicker.
+
+**Red before green:** `tools/coverage_gap.py` ratios; frames to two thirds after breaking a roof;
+drift on the doorway wall.
+**Gate:** all five `ambient_model_check.py` numbers green; probe pass scope not above today's.
+
+### P7 — Weather
+
+- **Cover map.** A 256 x 256 height texture around the viewer, one downward trace per texel through
+  the occupancy pool, storing the highest solid voxel. Rebuilt on a cadence and when edits land.
+- **Wetness, puddles, snow** as a material-state treatment at shading time, in the same class as the
+  existing damage-crack and wet-state modifiers: darker and glossier where wet, near-mirror patches on
+  exposed up-facing ground, white on exposed tops. Skipped where the cover map says "under a roof".
+  P5 makes wet ground reflect.
+- **Rain and snow** as stateless particles: position is a closed-form function of index and time in
+  the vertex shader, in a box that follows the camera, culled against the cover map.
+- **State** is a small weather record (wetness, snow, wind, intensity) set over the API and by
+  `game.json`, persisted with the world. The engine does not decide the weather.
+
+Limits to state, not hide: leaves and moving bodies are not in the pool, so a tree does not shelter
+the ground and a fallen slab does not either, until F7.5.
+
+**Gate:** dry under every roof in Ravenmere; a broken roof wets the floor within the stated cadence.
+
+### P8 — Clouds (decide after P4)
+
+Volumetric clouds with a ground shadow map are the largest single item and the least certain in cost.
+Decide after P4 has been seen: a cloud shadow map that modulates the sun and the fog may give most of
+the mood for a fraction of the work.
+
+---
+
+## 5. Two rule clarifications for `LightingPipeline.md`
+
+**R2 (one ambient owner).** The occlusion factor of P3a is part of `phxAmbient`, applied by one shared
+function. No receiver computes its own.
+
+**R9 (no receiver traces its own sky).** P3a is not a sky estimate. It is short-range, measured in
+distance instead of hit or miss, and computed once per pixel by a shared pass. The black-wall defect
+came from horizon-hugging rays with a 16 u reach being read as sky access; a neighbour 13 u away must
+have no effect on P3a, and the Lighting Lab pins that with a wall-facing-a-wall case.
+
+---
+
+## 6. Feature design keys
+
+| Key | Answer |
+|---|---|
+| Procedural pipeline | Appearance only. P4 fog parameters and P7 weather state are world settings stored with the recipe; no generation stage changes. |
+| API | One tier route; one debug route per effect returning its knobs and its scope timing; weather and fog settable per world. |
+| Visual test | The Look Lab, with a written prediction and a control per effect, plus the before and after stills at fixed poses with the defect in frame. |
+| Small test world | Lighting Lab and Look Lab, one chunk each. |
+| Performance tiers | Section 2 (G1 to G4). Each phase fills the 4a table when measured. |
+| Chunks invisible | G8. |
+| Validation depth | L2 for every pass (a measured invariant on the real image), L4 in the live engine and in one packaged game per phase. |
+
+---
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Ghosting or smear on movers | Reactive class in P2a, true motion per class in P2b, stress clips as the gate |
+| Vegetation turns soft under the temporal pass | Motion-scaled clamp, sharpness measured against baseline, weight is a knob |
+| The prepass grows and costs more than it saves | Added class by class, each measured; the static prepass alone saved 7 to 8 ms |
+| Occlusion darkens walls the way the old sky trace did | Section 5, the wall-facing-a-wall case, `ambient_model_check.py` |
+| Jittered light visibility is noisy where history is thin | Off by knob falls back to today's two-endpoint filter |
+| Rigs and tests read a different image than before | G5 |
+| Editor and packaged game diverge | G7 |
+| Fog applied twice during the move to the composite | One commit removes the per-fragment call and adds the composite call; haze equality is the red test |
+| Laptop cannot afford the moonshot | That is what the tier knobs are for; the 30 tier is defined by what the laptop shows |
+
+---
+
+## 8. Ledger
+
+| Phase | State | Evidence |
+|---|---|---|
+| P0 baseline, tier setting, Look Lab | **done on the laptop, four scenes owed** (2026-12-22). Tier setting: `Core::QualitySettings`, `GET`/`POST /api/quality`, both hosts. Look Lab: `tools/look_lab.py` + `LookLab` project, loads from its saved world and verifies cube for cube. Baseline: Look Lab (14 poses, 5 clips) and Ravenmere town (3 poses, 2 clips), laptop only. Owed: RTX 4090 numbers; Lighting Lab, forest, WorldForge hill and lake-shore scenes; the tier saved in `GameSettings` and shown in the settings UI; one packaged-game check of the route (G7) | `docs/evidence/look/p0/README.md`; `QualitySettingsTest` (9) |
+| P1 bloom, exposure, dither | not started | |
+| P2a surface prepass, temporal resolve | not started | |
+| P2b mover motion | not started | |
+| P3a occlusion | not started | |
+| P3b tiled lights | not started | |
+| P3c soft local shadows | not started | |
+| P4 fog, shafts, sky | not started | |
+| P5 reflections | not started | |
+| P6 ambient cascade, edit refresh | not started | |
+| P7 weather | not started | |
+| P8 clouds | undecided | |

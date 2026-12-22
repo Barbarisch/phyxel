@@ -3,6 +3,7 @@
 #include "core/AmbientEmitters.h"
 #include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
+#include "core/QualitySettings.h"
 #include "ui/DialogueSystem.h"
 
 #include "core/APICommandQueue.h"
@@ -1724,6 +1725,12 @@ void GameApiService::registerCommands() {
     });
     reg.on("set_gi_probe_options", [this](const APICommand& cmd, json& r) {
         r = PerfApi::setGiProbeOptions(renderCoordinator, cmd.params);
+    });
+    reg.on("get_quality", [](const APICommand&, json& r) {
+        r = QualitySettings::instance().describe();
+    });
+    reg.on("set_quality", [](const APICommand& cmd, json& r) {
+        r = QualitySettings::instance().apply(cmd.params);
     });
     reg.on("set_effect_time", [this](const APICommand& cmd, json& r) {
         r = PerfApi::setEffectTime(renderCoordinator, cmd.params);

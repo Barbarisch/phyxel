@@ -1286,6 +1286,23 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_depth_prepass", params).dump(), "application/json");
     });
 
+    // GET / POST /api/quality - the engine-wide quality tier and the knobs every effect reads
+    // (core/QualitySettings.h, docs/PerformanceTiers.md section 5 item 1). GET echoes the tier and
+    // every knob's resolved value and source. POST {tier, overrides{name: value|null},
+    // clear_overrides}: each optional, all-or-nothing, echoes the same state plus applied / clamped.
+    srv.Get("/api/quality", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("get_quality", json::object()).dump(), "application/json");
+    });
+    srv.Post("/api/quality", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = req.body.empty() ? json::object() : json::parse(req.body, nullptr, false);
+        if (params.is_discarded()) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"applied", false}}.dump(), "application/json");
+            return;
+        }
+        res.set_content(queueAndWait("set_quality", params).dump(), "application/json");
+    });
+
     // POST /api/debug/effect_time {frozen: bool} - hold the effect clocks for frozen pixel gates
     // that must NOT pause the game (PerfProgram 17.2 step 2). Omitted = unchanged. Echoes state.
     srv.Post("/api/debug/effect_time", [this](const httplib::Request& req, httplib::Response& res) {

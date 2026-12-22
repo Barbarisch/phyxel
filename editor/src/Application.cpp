@@ -46,6 +46,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "graphics/DeferredBufferReclaim.h"  // B1 deferred buffer free (docs/archive/ChunkUpdateHitchPlan.md)
 #include "core/MaterialRegistry.h"
 #include "core/PerfApi.h"
+#include "core/QualitySettings.h"
 #include "core/TraversalProbe.h"
 #include "core/GameSettings.h"   // Core::stringToKey for inject_input
 #include "core/AtlasManager.h"
@@ -17288,6 +17289,10 @@ void Application::registerDoorCommands() {
         }
         std::string poId = cmd.params.value("placed_object_id", "");
         std::string tmplName = cmd.params.value("template_name", "");
+        // The global template library is loaded lazily (a blank project never needs it). The door leaf is built
+        // from a library template, so without this a swing door on such a project was refused with
+        // "Template '<name>' not found" (LookLab, 2026-12-22).
+        ensureTemplateLibraryLoaded();
         int baseRot = cmd.params.value("base_rotation", 0);
         float openAngle = cmd.params.value("open_angle", 90.0f);
         float swingSpeed = cmd.params.value("swing_speed", 120.0f);
@@ -17913,6 +17918,12 @@ void Application::registerEffectsCommands() {
     });
     reg.on("set_depth_prepass", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         r = Core::PerfApi::setDepthPrepass(renderCoordinator.get(), cmd.params);
+    });
+    reg.on("get_quality", [](const Core::APICommand&, nlohmann::json& r) {
+        r = Core::QualitySettings::instance().describe();
+    });
+    reg.on("set_quality", [](const Core::APICommand& cmd, nlohmann::json& r) {
+        r = Core::QualitySettings::instance().apply(cmd.params);
     });
     reg.on("set_effect_time", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         r = Core::PerfApi::setEffectTime(renderCoordinator.get(), cmd.params);

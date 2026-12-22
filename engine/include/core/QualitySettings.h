@@ -1,0 +1,124 @@
+#pragma once
+
+// The engine-wide quality tier (docs/PerformanceTiers.md section 5 item 1, docs/LookQualityPlan.md P0).
+//
+// One setting -- moonshot / 30 / 60 / 120 / above -- and one table of knobs. Every effect reads its
+// knobs from QualitySettings::instance().knobs(); nothing else decides how much an effect does.
+//
+//   value of a knob = its override if one is set, else the table's value for the current tier.
+//
+// Rules this file keeps (PerformanceTiers.md section 4, LookQualityPlan.md section 2):
+//   * A knob changes cost and appearance, never an outcome (where things are, what collides, what a
+//     game reads back). Do not add a knob that does.
+//   * A knob is a function of the setting alone -- never of a chunk.
+//   * G2: an effect's `enabled` knob is false in EVERY tier until its gate has passed. The pin is
+//     QualitySettingsTest.EveryEffectIsOffInEveryTier; change it in the same commit as the table.
+//   * `wired` says whether any code reads the knob yet. A knob with wired = false does nothing, and
+//     the route says so instead of letting a caller believe it took effect.
+//
+// Main thread only (API commands are drained on the main thread, the renderer reads there too).
+//
+// Route: GET / POST /api/quality (both hosts, through QualitySettings::describe / apply).
+
+#include <array>
+#include <cstdint>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
+namespace Phyxel::Core {
+
+enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
+
+// X(type, field, "json.name", lo, hi, moonshot, t30, t60, t120, above, "unit", "phase", wired, "doc")
+// lo / hi clamp numeric knobs where a value enters (ignored for bool). Numbers marked "start" are
+// the starting values LookQualityPlan.md names; they are tuned when the effect is measured.
+#define PHX_QUALITY_KNOBS(X)                                                                                             \
+    X(bool,  bloomEnabled,        "bloom.enabled",           0, 1,   false, false, false, false, false, "",     "P1",  false, \
+      "Bloom with the per-tap clamp. Off = today's frame (bloom intensity 0).")                                          \
+    X(bool,  exposureAuto,        "exposure.auto",           0, 1,   false, false, false, false, false, "",     "P1",  false, \
+      "Metered exposure. Off = the fixed manual exposure.")                                                              \
+    X(bool,  tonemapDither,       "tonemap.dither",          0, 1,   false, false, false, false, false, "",     "P1",  false, \
+      "One output step of dither after the tone map.")                                                                   \
+    X(bool,  taaEnabled,          "taa.enabled",             0, 1,   false, false, false, false, false, "",     "P2a", false, \
+      "Temporal resolve (jitter + history). Off = no jitter, no history.")                                               \
+    X(int,   taaJitterCount,      "taa.jitter_count",        1, 64,  8,     8,     8,     8,     8,     "samples", "P2a", false, \
+      "Length of the Halton jitter sequence (start: 8).")                                                                \
+    X(bool,  aoEnabled,           "ao.enabled",              0, 1,   false, false, false, false, false, "",     "P3a", false, \
+      "Occupancy-traced ambient occlusion inside phxAmbient.")                                                           \
+    X(int,   aoRays,              "ao.rays",                 1, 16,  2,     2,     2,     2,     2,     "rays/pixel", "P3a", false, \
+      "Cosine-weighted rays per half-resolution pixel (start: 2).")                                                      \
+    X(float, aoReach,             "ao.reach",                0.25f, 8.0f, 2.4f, 2.4f, 2.4f, 2.4f, 2.4f, "world units (m)", "P3a", false, \
+      "Occlusion ray reach (start: 2.4).")                                                                               \
+    X(bool,  lightsTiled,         "lights.tiled",            0, 1,   false, false, false, false, false, "",     "P3b", false, \
+      "Per-tile light lists. Off = the nearest 32 point + 16 spot forward loop.")                                        \
+    X(bool,  lightsSoftShadows,   "lights.soft_shadows",     0, 1,   false, false, false, false, false, "",     "P3c", false, \
+      "Jittered emitter-extent visibility for every light. Off = the two-endpoint filter on one light.")                 \
+    X(bool,  shaftsEnabled,       "shafts.enabled",          0, 1,   false, false, false, false, false, "",     "P4b", false, \
+      "Sun shafts from the shadow maps.")                                                                                \
+    X(bool,  localGlow,           "shafts.local_glow",       0, 1,   false, false, false, false, false, "",     "P4c", false, \
+      "In-scatter around local lights.")                                                                                 \
+    X(bool,  reflectEnvironment,  "reflect.environment",     0, 1,   false, false, false, false, false, "",     "P5a", false, \
+      "Sky radiance along the reflected ray for glossy and metal surfaces.")                                             \
+    X(bool,  reflectScreen,       "reflect.screen",          0, 1,   false, false, false, false, false, "",     "P5b", false, \
+      "Screen-space reflections.")                                                                                       \
+    X(float, reflectRoughnessMax, "reflect.roughness_max",   0.0f, 1.0f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, "roughness", "P5b", false, \
+      "Surfaces rougher than this are not traced (start: 0.4).")                                                         \
+    X(bool,  reflectFallback,     "reflect.fallback",        0, 1,   false, false, false, false, false, "",     "P5c", false, \
+      "Occupancy-traced reflection where the screen misses.")
+
+struct QualityKnobs {
+#define PHX_Q_FIELD(type, field, name, lo, hi, m, a, b, c, d, unit, phase, wired, doc) type field = m;
+    PHX_QUALITY_KNOBS(PHX_Q_FIELD)
+#undef PHX_Q_FIELD
+};
+
+class QualitySettings {
+public:
+    // The tier a fresh engine runs: "60", the standard tier of PerformanceTiers.md section 2.
+    static constexpr QualityTier kDefaultTier = QualityTier::T60;
+
+    static QualitySettings& instance();
+
+    QualityTier tier() const { return m_tier; }
+    // Resolved values: the tier's column with the overrides laid over it.
+    const QualityKnobs& knobs() const { return m_resolved; }
+
+    void setTier(QualityTier t);
+    // Back to kDefaultTier with no overrides.
+    void reset();
+
+    // GET /api/quality: {tier, default_tier, tiers[], overrides{}, knobs{name: {value, source,
+    // tier_value, type, unit, phase, wired, doc, min?, max?}}}.
+    nlohmann::json describe() const;
+
+    // POST /api/quality {"tier": "moonshot|30|60|120|above", "overrides": {name: value | null},
+    // "clear_overrides": bool}. Every field optional (omitted = unchanged); a null override value
+    // clears that override. All-or-nothing: an unknown tier, unknown knob, or a value of the wrong
+    // type refuses the whole request ({"error", "applied": false} plus the unchanged state). A
+    // numeric value outside [min, max] is clamped and its name listed in "clamped". Order within one
+    // request: clear_overrides, then tier, then overrides. Returns describe() plus "applied": true.
+    nlohmann::json apply(const nlohmann::json& params);
+
+    // The table itself, for tests and for tier tables in docs.
+    static QualityKnobs tierValues(QualityTier t);
+    static const char* tierName(QualityTier t);
+    static bool parseTier(const std::string& s, QualityTier& out);
+
+    static constexpr int kKnobCount = 0
+#define PHX_Q_COUNT(...) +1
+        PHX_QUALITY_KNOBS(PHX_Q_COUNT)
+#undef PHX_Q_COUNT
+        ;
+
+private:
+    QualitySettings() { resolve(); }
+    void resolve();
+
+    QualityTier m_tier = kDefaultTier;
+    std::array<bool, kKnobCount> m_hasOverride{};
+    std::array<double, kKnobCount> m_override{};
+    QualityKnobs m_resolved;
+};
+
+}  // namespace Phyxel::Core

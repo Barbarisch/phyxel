@@ -1,7 +1,11 @@
 # Performance Tiers — aesthetics first, then fit the tiers
 
 > **Status (2026-10-24): STANDING PRINCIPLE (owner) + PLAN.** Every design in the engine states where it fits in the tiers
-> below. The engine has **no quality-tier setting yet** (searched 2026-10-24: none in `engine/`); building one is item 1 of §5.
+> below. **The tier setting exists since 2026-12-22** (`core/QualitySettings.h`, `GET`/`POST /api/quality`; item 1 of §5): one
+> knob table, five columns (moonshot / 30 / 60 / 120 / above), per-knob overrides. It holds the knobs of the look-quality
+> effects only (`LookQualityPlan.md`), every one off and marked `wired: false` until its effect is built. The older systems
+> (shadows, LOD, grass, water) do not read it yet (item 2), it is not saved with the player's settings, and there is no
+> settings-UI entry.
 > Gate: [`FeatureDesignKeys.md`](FeatureDesignKeys.md) ("Where does it fit in the performance tiers?").
 
 ## 1. The owner's words (2026-10-24)
@@ -69,6 +73,10 @@ accepted on 2026-10-11; it is superseded by this document.)
 
 1. **The tier setting** - one engine-wide setting (30 / 60 / 120 / above) every system reads its knobs from, exposed over the
    API (with the resulting knob values echoed back) and in the settings UI. Design first (Feature Design Keys gate).
+   **Built 2026-12-22, in part:** `Core::QualitySettings` + `GET`/`POST /api/quality` on both hosts (editor and the packaged
+   game's `--test` API), pinned by `QualitySettingsTest`. A knob's value = its override, else the current tier's column. The
+   route refuses a bad request whole, clamps and reports out-of-range numbers, and says per knob whether any code reads it.
+   **Still owed:** saving the tier in `GameSettings`, the settings-UI entry, and an MCP tool.
 2. **Per system, as each is next worked on** - write its tier table: water first (`WaterCore.md` §30), then the systems with
    existing distance knobs (shadows `NearShadowCascade.md`, LOD tiers `LodTierLedger.md`, grass/foliage, characters).
 3. **A realistic play scene per system** to measure in, beside its stress case (water: a player wading across a lake and

@@ -1,0 +1,9 @@
+expected 2235 cubes / 617952 rig voxels; world has 2235 cubes / 617952 rig voxels: 0 missing, 0 extra, 0 wrong
+ground layer y=16: 1024 of 1024 cells carry 256 Grass voxels
+RIG OK
+wildlife off: {"active": 0, "configured": true, "despawned": 0, "enabled": true, "fauna": false, "fauna_active": 0, "fauna_despawned": 1, "success": true}
+point light: {"id": 4, "success": true, "type": "point"}
+door register: {"placed_object_id": "looklab_door", "success": true}
+doors: {"count": 1, "doors": [{"base_rotation": 0, "current_angle": 0.0, "hinge": {"x": 27.0, "y": 16.5, "z": 22.0}, "is_open": false, "locked": false, "motion": "swing", "open_angle": 90.0, "placed_object_id": "looklab_door", "settled": true, "swing_speed": 60.0}]}
+item: {"base_y": 18.003000259399414, "dynamic": false, "instance_uuid": "4b79c82b-20bd-479e-961d-aeed3be1b119", "item": "iron_sword", "position": {"x": 30, "y": 18, "z": 24}, "prop_id": "item_iron_sword_3", "success": true}
+npc: {"behavior": "idle", "driveMode": "animated", "name": "looklab_figure", "position": {"x": 28.5, "y": 17.0, "z": 27.5}, "procedural": false, "role": "", "success": true}
