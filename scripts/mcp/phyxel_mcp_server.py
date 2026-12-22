@@ -2813,7 +2813,8 @@ def _all_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Which build config to launch (default: Debug)"},
-                    "args": {"type": "array", "items": {"type": "string"}, "description": "Additional command-line arguments"}
+                    "args": {"type": "array", "items": {"type": "string"}, "description": "Additional command-line arguments"},
+                    "skip_videos": {"type": "boolean", "description": "Development relaunch: end every skippable movie on its first frame (adds --skip-videos; on_complete actions still run). Default false."}
                 }
             }
         ),
@@ -2859,7 +2860,8 @@ def _all_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Build config to launch (default: same as previous launch, or Debug)"},
-                    "args": {"type": "array", "items": {"type": "string"}, "description": "Command-line args (default: same as previous launch)"}
+                    "args": {"type": "array", "items": {"type": "string"}, "description": "Command-line args (default: same as previous launch)"},
+                    "skip_videos": {"type": "boolean", "description": "Development relaunch: end every skippable movie on its first frame (adds --skip-videos; on_complete actions still run). Default: same as previous launch."}
                 }
             }
         ),
@@ -8738,6 +8740,11 @@ async def _launch_engine(args: dict) -> dict:
     global _engine_process, _engine_launch_args
     config = args.get("config", "Debug")
     extra_args = list(args.get("args", []))
+    # Options the tool does not know are reported, never silently dropped: a caller's skip_videos used to
+    # vanish and the movie played (feedback 2026-12-22).
+    ignored = sorted(k for k in args if k not in ("config", "args", "skip_videos"))
+    if args.get("skip_videos") and "--skip-videos" not in extra_args:
+        extra_args.append("--skip-videos")
 
     # Check if already running
     if _engine_process and _engine_process.poll() is None:
@@ -8808,6 +8815,9 @@ async def _launch_engine(args: dict) -> dict:
         _engine_launch_args = dict(args)  # remember for restart
         result = {"success": True, "pid": _engine_process.pid, "executable": str(exe_path),
                   "args": extra_args}
+        if ignored:
+            result["ignored_options"] = ignored
+            result.setdefault("note", "ignored_options are not launch_engine options (known: config, args, skip_videos)")
         rec = _promoted_record()
         if rec and Path(rec.get("binary", "")).resolve() == exe_path.resolve():
             # Which engine build this is, to compare with docs/feedback/inbox.md's status block.
