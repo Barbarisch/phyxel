@@ -205,6 +205,7 @@ def create_project(
     extra_includes.append('#include "core/PlayerTurnController.h"')
     extra_includes.append('#include "core/RealTimePlayerCombat.h"')
     extra_includes.append('#include "core/CombatSystem.h"')
+    extra_includes.append('#include "core/WeaponRequirements.h"')
     extra_includes.append('#include "core/RangedWeaponSystem.h"')
     extra_includes.append('#include "core/RangedWeaponHost.h"')
     extra_includes.append('#include "core/VfxSystem.h"')
@@ -1743,6 +1744,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // combatant leaves the initiative; when no enemy-side combatant
             // remains, combat ends and "combat_victory" fires (the player's
             // death fires "player_died" for game-over wiring instead).
+            // On-hit conditions (docs/WeaponProperties.md W4) reach triggers as an event.
+            combatSystem_->setOnCondition([this](const nlohmann::json& e) {{
+                triggers_.onEvent("condition_applied", e);
+            }});
             combatSystem_->setOnDamage([this](const Phyxel::Core::DamageEvent& ev) {{
                 if (!entityRegistry_) return;
                 Phyxel::Scene::Entity* tgt = entityRegistry_->getEntity(ev.targetId);
@@ -4588,7 +4593,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // delivery path. Advance it exactly once on each unpaused gameplay
             // frame; omitting this left the first damaged target invulnerable
             // forever in standalone real-time combat.
-            if (combatSystem_) combatSystem_->update(dt);
+            if (combatSystem_) {{
+                combatSystem_->update(dt);
+                // The equipped weapon's regeneration (docs/WeaponProperties.md W4).
+                if (playerCharacter_ && !playerWeaponId_.empty())
+                    combatSystem_->tickItemRegeneration(playerCharacter_, playerWeaponId_, dt);
+            }}
             combatAI_.tick(dt);
             if (playerCharacter_ && entityRegistry_) {{
                 const std::string pid = entityRegistry_->getEntityId(playerCharacter_);
@@ -6061,6 +6071,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (!item || (item->type != Phyxel::Core::ItemType::Weapon &&
                           item->equipSlot != Phyxel::Core::EquipSlot::MainHand))
                 return false;
+            // The weapon's `requires` (docs/WeaponProperties.md W4): refused with every unmet requirement named.
+            {{
+                const auto rq = Phyxel::Core::checkItemRequirements(itemId, playerCharacter_, &playerSheet_);
+                if (rq.refuse) {{
+                    std::string why;
+                    for (const auto& u : rq.unmet) why += (why.empty() ? "" : "; ") + u;
+                    LOG_WARN("{class_name}", "Player cannot wield '{{}}': {{}}", itemId, why);
+                    triggers_.onEvent("player_equip_refused", {{{{"item", itemId}}, {{"unmet", rq.unmet}}}});
+                    return false;
+                }}
+            }}
             playerWeaponId_ = itemId;
             if (playerHeldItem_) playerHeldItem_->setItem(playerWeaponId_);
             triggers_.onEvent("player_equipped_item", {{{{"item", itemId}}}});

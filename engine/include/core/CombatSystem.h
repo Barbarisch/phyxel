@@ -2,8 +2,10 @@
 
 #include "core/DamageTypes.h"
 #include "core/WeaponStrike.h"
+#include "core/ConditionSystem.h"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <functional>
 #include <glm/glm.hpp>
@@ -73,6 +75,7 @@ public:
         // parts, resistances, to-hit), read against the target's combat traits; `damage` is then ignored. Null =
         // the flat `damage` (unchanged behaviour). Owned by the caller for the call.
         const WeaponProfile* weapon = nullptr;
+        std::string weaponItemId;          // which item the profile came from (event / condition source)
         bool twoHanded = false;
         float damageScale = 1.0f;          // e.g. a heavy swing; applied to the resolved total
         // Every resolved strike, hits AND misses, in cone order: {"targetId", ...StrikeResult}. Optional.
@@ -130,8 +133,37 @@ public:
     /// weapons need the same post-hit and dodge i-frames as performAttack().
     bool canDamage(const Scene::Entity* target, const std::string& entityId) const;
 
-    /// Update invulnerability timers. Call each frame.
+    /// Update invulnerability timers and condition durations. Call each frame.
     void update(float dt);
+
+    // --- Conditions (docs/WeaponProperties.md W4) -------------------------------------------------------
+    /// The live conditions every combat path reads and writes (on-hit Stunned, ...). Timed ones expire in update().
+    ConditionSystem&       conditions()       { return m_conditions; }
+    const ConditionSystem& conditions() const { return m_conditions; }
+    /// True while a condition strips the entity's actions (Stunned, Paralyzed, Unconscious, Petrified,
+    /// Incapacitated): its attacks and moves are skipped by the combat behaviors and the player's attack input.
+    bool isActionBlocked(const std::string& entityId) const { return m_conditions.isIncapacitated(entityId); }
+    /// An entity's live conditions: [{type, durationRemaining, sourceEntityId, description}] ([] = none).
+    nlohmann::json conditionsJson(const std::string& entityId) const;
+    /// The condition-driven part of a strike: the target's conditions (for `when` gates) and melee
+    /// advantage/disadvantage from both sides' conditions.
+    void decorateStrikeContext(StrikeContext& ctx, const std::string& attackerId,
+                               const std::string& targetId) const;
+    /// Apply a delivered hit's triggered on-hit conditions to the target. Returns the applied list
+    /// [{condition, seconds, targetId, sourceId, item}] (also sent to the condition callback).
+    nlohmann::json applyOnHit(const StrikeResult& strike, const std::string& attackerId,
+                              const std::string& targetId, const std::string& itemId);
+    using OnConditionCallback = std::function<void(const nlohmann::json&)>;
+    void setOnCondition(OnConditionCallback cb) { m_onCondition = std::move(cb); }
+    /// While equipped: heal the wielder at the weapon's regeneration.wielderHealthPerSecond (alive, below max).
+    /// Returns the health restored this tick.
+    static float tickWielderRegeneration(Scene::Entity* wielder, const WeaponProfile& weapon, float dt);
+    /// `requiresMode: "penalty"` weapon in an unqualified hand: the strike rolls at disadvantage. Returns the unmet
+    /// requirements (empty = none / not a penalty weapon); the callers put them on the strike as requirementPenalty.
+    static std::vector<std::string> applyRequirementPenalty(StrikeContext& ctx, const WeaponProfile& weapon,
+                                                            const Scene::Entity* wielder);
+    /// The same for an item id (the held / equipped weapon): its profile's rate is read once per item and cached.
+    float tickItemRegeneration(Scene::Entity* wielder, const std::string& itemId, float dt);
 
     /// Callback for damage events (for game events, sound, VFX, etc.)
     using OnDamageCallback = std::function<void(const DamageEvent&)>;
@@ -161,6 +193,9 @@ private:
     OnDamageCallback m_onDamage;
     InvulnerabilityQuery m_invulnQuery;
     SoundRegistry* m_soundRegistry = nullptr;
+    ConditionSystem m_conditions;
+    std::unordered_map<std::string, float> m_regenRateByItem;   // itemId -> wielderHealthPerSecond (0 = none)
+    OnConditionCallback m_onCondition;
 };
 
 } // namespace Core

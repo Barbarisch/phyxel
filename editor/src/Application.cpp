@@ -146,6 +146,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "core/ProjectInfo.h"
 #include "core/LauncherState.h"
 #include "core/ItemRegistry.h"
+#include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
 #include "core/SpawnGrounding.h"
 #include "core/Uuid.h"
@@ -1179,7 +1180,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     });
 
     apiServer->setEntityDetailHandler([this](const std::string& id) -> nlohmann::json {
-        return entityRegistry->entityToJson(id);
+        nlohmann::json j = entityRegistry->entityToJson(id);
+        // Live conditions (on-hit Stunned, ... docs/WeaponProperties.md W4) and whether they block its actions.
+        if (combatSystem && j.is_object() && !j.contains("error")) {
+            j["conditions"] = combatSystem->conditionsJson(id);
+            j["actionBlocked"] = combatSystem->isActionBlocked(id);
+        }
+        return j;
     });
 
     apiServer->setCameraHandler([this]() -> nlohmann::json {
@@ -2504,6 +2511,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // damage to the player already flows into the HUD/respawn store and fires
     // its death->respawn callback. No separate decrement here (that was the old
     // dual-store bug â€” see docs/TurnBasedCombat.md S2).
+    // On-hit conditions (docs/WeaponProperties.md W4) reach scripts, triggers and harnesses as an event.
+    combatSystem->setOnCondition([this](const nlohmann::json& e) {
+        if (gameEventLog) gameEventLog->emit("condition_applied", e);
+    });
     combatSystem->setOnDamage([this](const Core::DamageEvent& ev) {
         if (!entityRegistry) return;
         Scene::Entity* tgt = entityRegistry->getEntity(ev.targetId);
@@ -5033,6 +5044,9 @@ void Application::update(float deltaTime) {
     // Update combat system (invulnerability timers)
     if (combatSystem) {
         combatSystem->update(deltaTime);
+        // The held weapon's regeneration (docs/WeaponProperties.md W4), only while it is in the hand.
+        if (animatedCharacter && !m_heldItemId.empty())
+            combatSystem->tickItemRegeneration(animatedCharacter, m_heldItemId, deltaTime);
     }
     if (m_rangedWeapons) m_rangedWeapons->update(deltaTime);   // travelling shots (RangedWeaponHost)
 
@@ -7238,6 +7252,10 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         // resolves attacks itself (d20 vs AC via AttackResolver), so the
         // animation hit frame must NOT also deal cone damage. (See S4.)
         if (m_combatDirector.isTurnBased()) return;
+        if (combatSystem->isActionBlocked("player")) {   // stunned by an on-hit condition (W4): the blow never lands
+            if (gameEventLog) gameEventLog->emit("player_action_blocked", {{"conditions", combatSystem->conditionsJson("player")}});
+            return;
+        }
         float damage = 2.0f, reach = 1.6f;  // unarmed fists
         // An item with a "weapon" block resolves through WeaponStrike (dice, crits, typed/conditional parts, to-hit
         // against the target's combat traits; docs/WeaponProperties.md). Without one, its flat damage as before.
@@ -7272,6 +7290,7 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         std::vector<nlohmann::json> strikes;
         if (useWeapon) {
             p.weapon = &weapon;
+            p.weaponItemId = m_heldItemId;
             p.damageScale = heavy ? 1.6f : 1.0f;
             p.strikeLog = &strikes;
         }
@@ -10698,6 +10717,23 @@ void Application::updateHeldItem() {
     const Core::ItemDefinition* def =
         itemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(itemId);
     if (!def || !def->holdable || def->templateFile.empty()) itemId.clear();
+    // A weapon whose `requires` refuses this wielder is not taken in hand (docs/WeaponProperties.md W4);
+    // the refusal is reported once per selection, with every unmet requirement named.
+    if (!itemId.empty()) {
+        const auto rq = Core::checkItemRequirements(itemId, animatedCharacter, nullptr);
+        if (rq.refuse) {
+            if (m_refusedHoldItem != itemId) {
+                m_refusedHoldItem = itemId;
+                std::string why;
+                for (const auto& u : rq.unmet) why += (why.empty() ? "" : "; ") + u;
+                LOG_WARN("Items", "Player cannot wield '{}': {}", itemId, why);
+                if (gameEventLog) gameEventLog->emit("player_equip_refused", {{"item", itemId}, {"unmet", rq.unmet}});
+            }
+            itemId.clear();
+        } else {
+            m_refusedHoldItem.clear();
+        }
+    }
 
     // Selection changed: rebuild the held visual. (First pass also runs so the
     // attack combo gets initialized for the boot-state hand.)
@@ -20034,6 +20070,11 @@ void Application::processAPICommands() {
                                 weapon = Core::WeaponProfile::parse(def->weapon);
                                 if (weapon.isWeapon()) {
                                     params.weapon = &weapon;
+                                    params.weaponItemId = itemId;
+                                    const auto rq = Core::checkItemRequirements(itemId, entity, Core::characterSheetOf(entity));
+                                    if (!rq.met) weaponNote = std::string(rq.refuse ? "requirements unmet (this wielder would be refused the equip; resolved anyway for the API): "
+                                                                                    : "requirements unmet, strikes at disadvantage: ") + [&] {
+                                        std::string w; for (const auto& u : rq.unmet) w += (w.empty() ? "" : "; ") + u; return w; }();
                                     params.twoHanded = cmd.params.value("twoHanded", false);
                                     params.strikeLog = &strikes;
                                     if (!npc && !cmd.params.contains("reach") && def->reach > 0.0f) params.reach = def->reach;

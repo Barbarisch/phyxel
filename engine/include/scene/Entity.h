@@ -103,6 +103,9 @@ public:
         int armorClass = -1;
         std::vector<std::string> resistant, vulnerable, immune;
         std::vector<std::pair<std::string, int>> saves;   // {"CON", 2}
+        // What a weapon's `requires` reads when the wielder has no character sheet (WeaponRequirements.h).
+        std::vector<std::string> feats, classes;
+        std::vector<std::pair<std::string, int>> abilities;   // {"STR", 14}
     };
     CombatTraits& combatTraits() { return combatTraits_; }
     const CombatTraits& combatTraits() const { return combatTraits_; }

@@ -89,7 +89,9 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
             if (parsed->isWeapon()) weapon = std::move(parsed);
         }
     if (combat && reg && self) {
-        character->setOnHitFrame([combat, reg, character, self, selfId, dmg, reach, weapon]() {
+        const std::string weaponId = m_weaponId;
+        character->setOnHitFrame([combat, reg, character, self, selfId, dmg, reach, weapon, weaponId]() {
+            if (combat->isActionBlocked(selfId)) return;   // stunned mid-swing: the blow never lands
             Core::CombatSystem::AttackParams p;
             p.attackerId     = selfId;
             p.attackerEntity = self;
@@ -101,6 +103,7 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
             p.reach  = reach;
             p.coneAngleDeg = 150.0f;  // origin already at the hand
             p.weapon = weapon.get();
+            if (weapon) p.weaponItemId = weaponId;
             auto events = combat->performAttack(p, *reg);
             for (const auto& ev : events) {
                 // Plain {} only — the logger prints printf specs literally and
@@ -175,6 +178,13 @@ void CombatBehavior::update(float dt, NPCContext& ctx) {
 
     // Dead or knocked out — stop fighting; the death/KO state owns the character.
     if (character && character->isIncapacitated()) return;
+    // Stunned / paralyzed / ... by a condition (an on-hit, docs/WeaponProperties.md W4): no moving, no attacking.
+    if (ctx.combatSystem && ctx.combatSystem->isActionBlocked(ctx.selfId)) {
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return;
+    }
+    // The equipped weapon's regeneration (docs/WeaponProperties.md W4), only while this behaviour wields it.
+    if (ctx.combatSystem && !m_weaponId.empty()) ctx.combatSystem->tickItemRegeneration(ctx.self, m_weaponId, dt);
 
     if (m_cooldownTimer > 0.0f) m_cooldownTimer -= dt;
 

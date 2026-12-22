@@ -227,8 +227,11 @@ void RealTimePlayerCombat::finishAttack(Scene::Entity* target) {
                 StrikeContext ctx = CombatSystem::strikeContextFor(entity(playerId_), *target, false, resistances);
                 ctx.mode = "turn";                       // a queued attack always rolls (KOTOR)
                 ctx.attackerAttackBonus = attackBonus_;
+                if (combat_) combat_->decorateStrikeContext(ctx, playerId_, current_.targetId);
+                const auto penalty = CombatSystem::applyRequirementPenalty(ctx, weapon, entity(playerId_));
                 const StrikeResult strike = WeaponStrike::resolve(weapon, ctx);
                 nlohmann::json sj = strike.toJson();
+                if (!penalty.empty()) sj["requirementPenalty"] = penalty;
                 sj["item"] = itemId;
                 if (!strike.hit) {
                     emit("miss", current_.targetId);
@@ -250,6 +253,7 @@ void RealTimePlayerCombat::finishAttack(Scene::Entity* target) {
                     health->takeDamage(float(strike.total));
                     dealt = before - health->getHealth();
                 }
+                if (combat_) sj["conditionsApplied"] = combat_->applyOnHit(strike, playerId_, current_.targetId, itemId);
                 emit("hit", current_.targetId, dealt);
                 events_.back().strike = sj;
                 return;

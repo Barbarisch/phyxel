@@ -4,6 +4,7 @@
 #include "core/SoundRegistry.h"
 #include "core/HealthComponent.h"
 #include "core/ItemRegistry.h"
+#include "core/WeaponRequirements.h"
 #include "scene/Entity.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/NPCEntity.h"
@@ -48,6 +49,77 @@ StrikeContext CombatSystem::strikeContextFor(const Scene::Entity* attacker, cons
     return c;
 }
 
+nlohmann::json CombatSystem::conditionsJson(const std::string& entityId) const {
+    nlohmann::json out = nlohmann::json::array();
+    if (const auto* list = m_conditions.getInstances(entityId))
+        for (const auto& ci : *list) out.push_back(ci.toJson());
+    return out;
+}
+
+void CombatSystem::decorateStrikeContext(StrikeContext& ctx, const std::string& attackerId,
+                                         const std::string& targetId) const {
+    for (Condition c : m_conditions.getConditions(targetId)) ctx.targetConditions.push_back(conditionName(c));
+    if (!attackerId.empty()) {
+        if (m_conditions.attackerHasAdvantageOn(attackerId, targetId, AttackContext::Melee)) ctx.advantage = true;
+        if (m_conditions.attackerHasDisadvantageOn(attackerId, targetId, AttackContext::Melee)) ctx.disadvantage = true;
+    }
+}
+
+nlohmann::json CombatSystem::applyOnHit(const StrikeResult& strike, const std::string& attackerId,
+                                        const std::string& targetId, const std::string& itemId) {
+    nlohmann::json applied = nlohmann::json::array();
+    if (!strike.hit || targetId.empty()) return applied;
+    for (const auto& h : strike.onHit) {
+        if (!h.triggered || h.condition.empty()) continue;
+        Condition type;
+        try { type = conditionFromString(h.condition.c_str()); }
+        catch (...) { continue; }   // the profile parser already refused unknown conditions
+        ConditionInstance inst;
+        inst.type = type;
+        inst.durationRemaining = h.seconds;
+        inst.sourceEntityId = attackerId;
+        inst.description = itemId.empty() ? std::string("on-hit") : "on-hit: " + itemId;
+        m_conditions.applyCondition(targetId, inst);
+        nlohmann::json e = {{"condition", conditionName(type)}, {"seconds", h.seconds}, {"targetId", targetId},
+                            {"sourceId", attackerId}, {"item", itemId}};
+        LOG_INFO("Combat", "'{}' is {} ({}s) from {}'s {}", targetId, conditionName(type), h.seconds,
+                 attackerId, itemId.empty() ? std::string("hit") : itemId);
+        if (m_onCondition) m_onCondition(e);
+        applied.push_back(std::move(e));
+    }
+    return applied;
+}
+
+float CombatSystem::tickWielderRegeneration(Scene::Entity* wielder, const WeaponProfile& weapon, float dt) {
+    if (!wielder || weapon.wielderHealthPerSecond <= 0.0f || dt <= 0.0f) return 0.0f;
+    auto* hc = wielder->getHealthComponent();
+    if (!hc || !hc->isAlive() || hc->getHealth() >= hc->getMaxHealth()) return 0.0f;
+    return hc->heal(weapon.wielderHealthPerSecond * dt);
+}
+
+std::vector<std::string> CombatSystem::applyRequirementPenalty(StrikeContext& ctx, const WeaponProfile& weapon,
+                                                             const Scene::Entity* wielder) {
+    if (weapon.requiresMode != "penalty") return {};
+    const auto rq = checkWeaponRequirements(weapon, wielder, characterSheetOf(wielder));
+    if (rq.penalty) ctx.disadvantage = true;
+    return rq.penalty ? rq.unmet : std::vector<std::string>{};
+}
+
+float CombatSystem::tickItemRegeneration(Scene::Entity* wielder, const std::string& itemId, float dt) {
+    if (!wielder || itemId.empty()) return 0.0f;
+    auto it = m_regenRateByItem.find(itemId);
+    if (it == m_regenRateByItem.end()) {
+        float rate = 0.0f;
+        if (const ItemDefinition* def = ItemRegistry::instance().getItem(itemId); def && def->weapon.is_object())
+            rate = WeaponProfile::parse(def->weapon).wielderHealthPerSecond;
+        it = m_regenRateByItem.emplace(itemId, rate).first;
+    }
+    if (it->second <= 0.0f) return 0.0f;
+    WeaponProfile p;
+    p.wielderHealthPerSecond = it->second;
+    return tickWielderRegeneration(wielder, p, dt);
+}
+
 nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::string& itemId,
                                             const Scene::Entity* attacker, const std::string& attackerId,
                                             Scene::Entity* target, const std::string& targetId,
@@ -62,8 +134,11 @@ nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::str
     ctx.mode = "turn";
     ctx.attackerAttackBonus = attackBonus;
     if (target->combatTraits().armorClass < 0) ctx.targetAC = targetAC;
+    if (combat) combat->decorateStrikeContext(ctx, attackerId, targetId);
+    const auto penalty = applyRequirementPenalty(ctx, weapon, attacker);
     const StrikeResult strike = WeaponStrike::resolve(weapon, ctx);
     nlohmann::json sj = strike.toJson();
+    if (!penalty.empty()) sj["requirementPenalty"] = penalty;
     sj["item"] = itemId;
     sj["targetId"] = targetId;
     if (!strike.hit) return sj;
@@ -81,6 +156,7 @@ nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::str
         dealt = before - hc->getHealth();
     }
     sj["dealt"] = dealt;
+    if (combat) sj["conditionsApplied"] = combat->applyOnHit(strike, attackerId, targetId, itemId);
     return sj;
 }
 
@@ -181,14 +257,20 @@ std::vector<DamageEvent> CombatSystem::performAttack(
         float amount = params.damage;
         DamageType type = params.damageType;
         nlohmann::json strikeJson;
+        StrikeResult strike;
         if (params.weapon) {
             DamageResistances resistances;
-            const StrikeContext ctx = strikeContextFor(attacker, *entity, params.twoHanded, resistances);
-            const StrikeResult strike = WeaponStrike::resolve(*params.weapon, ctx);
+            StrikeContext ctx = strikeContextFor(attacker, *entity, params.twoHanded, resistances);
+            decorateStrikeContext(ctx, params.attackerId, entityId);
+            const auto penalty = applyRequirementPenalty(ctx, *params.weapon, attacker);
+            strike = WeaponStrike::resolve(*params.weapon, ctx);
             strikeJson = strike.toJson();
+            if (!penalty.empty()) strikeJson["requirementPenalty"] = penalty;
             strikeJson["targetId"] = entityId;
-            if (params.strikeLog) params.strikeLog->push_back(strikeJson);
-            if (!strike.hit) continue;
+            if (!strike.hit) {
+                if (params.strikeLog) params.strikeLog->push_back(strikeJson);
+                continue;
+            }
             amount = float(strike.total) * params.damageScale;
             for (const auto& part : strike.parts) {      // the event is keyed by the first 5e-typed part
                 if (!part.knownType) continue;
@@ -201,6 +283,10 @@ std::vector<DamageEvent> CombatSystem::performAttack(
         DamageEvent event = applyDamage(entity, entityId, amount,
                                         params.attackerId, type,
                                         knockback, hitBoneName, clash);
+        if (params.weapon) {
+            strikeJson["conditionsApplied"] = applyOnHit(strike, params.attackerId, entityId, params.weaponItemId);
+            if (params.strikeLog) params.strikeLog->push_back(strikeJson);
+        }
         event.strike = std::move(strikeJson);
         events.push_back(event);
     }
@@ -303,6 +389,7 @@ bool CombatSystem::canDamage(const Scene::Entity* target,
 }
 
 void CombatSystem::update(float dt) {
+    m_conditions.update(dt);
     auto it = m_invulnTimers.begin();
     while (it != m_invulnTimers.end()) {
         it->second -= dt;

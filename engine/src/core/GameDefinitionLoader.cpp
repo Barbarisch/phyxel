@@ -1,3 +1,4 @@
+#include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
 #include <unordered_map>
 #include "core/Decals.h"
@@ -2179,9 +2180,17 @@ std::vector<std::string> GameDefinitionLoader::applyCombatTraits(Scene::Entity* 
                 if (sv->is_number_integer()) t.saves.emplace_back(sv.key(), sv->get<int>());
                 else warnings.push_back("combat.saves." + sv.key() + " must be an integer");
             }
+        } else if (k == "feats") strs(v, k, t.feats);
+        else if (k == "classes") strs(v, k, t.classes);
+        else if (k == "abilities" && v.is_object()) {
+            t.abilities.clear();
+            for (auto a = v.begin(); a != v.end(); ++a) {
+                if (a->is_number_integer()) t.abilities.emplace_back(a.key(), a->get<int>());
+                else warnings.push_back("combat.abilities." + a.key() + " must be an integer");
+            }
         } else {
             warnings.push_back("combat." + k + " is unknown or has the wrong type (known: tags, species, alignment, "
-                               "armorClass, resistances, saves) - not applied");
+                               "armorClass, resistances, saves, feats, classes, abilities) - not applied");
         }
     }
     return warnings;
@@ -2219,8 +2228,19 @@ void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehavior
             // holding a sword. Aliasing in the loader means the moveset AND the
             // visible model resolve from the same id — two mapping layers that can
             // disagree is what produced that split in the first place.
-            if (npcDef.contains("weapon"))
-                cb->setWeapon(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
+            if (npcDef.contains("weapon")) {
+                const std::string wid = canonicalWeaponId(npcDef["weapon"].get<std::string>());
+                // The weapon's `requires` (docs/WeaponProperties.md W4): a refused wielder fights unarmed.
+                const auto rq = checkItemRequirements(wid, npc, npc->getCharacterSheet());
+                if (rq.refuse) {
+                    std::string why;
+                    for (const auto& u : rq.unmet) why += (why.empty() ? "" : "; ") + u;
+                    LOG_WARN("GameDefinition", "NPC '{}' cannot wield '{}': {} - not equipped",
+                             npcDef.value("name", std::string("?")), wid, why);
+                } else {
+                    cb->setWeapon(wid);
+                }
+            }
             // TACTICAL: "intelligence" (3-18) drives reaction speed, cover
             // discipline, obedience and target choice; the chunk manager
             // gives it line-of-sight so it can find cover at all.
