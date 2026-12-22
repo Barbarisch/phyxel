@@ -347,6 +347,7 @@ TEST(GameDefinitionTest, StaticTemplateUsesTheSwitchedWorldGrid8Path) {
     GameDefinitionLoader::setSwitchedReady(true);
     GameDefinitionLoader::setSwitchedEdit(
         [&](const std::string& a, const json& p, json& response) {
+            if (a.rfind("island_", 0) == 0) { response = {{"success", true}}; return true; }   // the island check
             action = a;
             captured = p;
             response = {{"success", true}};
@@ -397,7 +398,8 @@ TEST(GameDefinitionTest, StaticTemplateUsesProjectLocalGrid8RootWithoutAuthoredP
     Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
     GameDefinitionLoader::setSwitchedReady(true);
     GameDefinitionLoader::setSwitchedEdit(
-        [&](const std::string&, const json& p, json& response) {
+        [&](const std::string& a, const json& p, json& response) {
+            if (a.rfind("island_", 0) == 0) { response = {{"success", true}}; return true; }   // the island check
             captured = p;
             response = {{"success", true}};
             return true;

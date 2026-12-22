@@ -94,6 +94,7 @@ json GameDefinitionResult::toJson() const {
     if (dayNightLoaded) j["day_night"] = dayNight.toJson();
     j["play_bounds_authored"] = playBoundsAuthored;
     j["streaming"] = streaming;
+    if (!islandCheck.is_null()) j["island_check"] = islandCheck;
     return j;
 }
 
@@ -101,6 +102,7 @@ namespace {
 struct Deferred {
     bool has = false;
     json structures;
+    json islandCheck;   // game.json "island_check"
     json doors;
     json triggers;
     // Decals are placed at load (they need no world), but their "inside solid geometry" check cannot see structures
@@ -439,6 +441,8 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         auto [ok, err] = PlayBounds::validate(definition["playBounds"]);
         if (!ok) return {false, err};
     }
+    if (definition.contains("island_check"))
+        if (std::string err = validateIslandCheck(definition["island_check"]); !err.empty()) return {false, err};
     // Authored ambient VFX (docs/AmbientVfx.md): the same rules the load applies.
     if (definition.contains("ambient_vfx"))
         if (std::string err = AmbientVfx::validate(definition["ambient_vfx"]); !err.empty()) return {false, err};
@@ -802,6 +806,13 @@ std::string templateNameOf(const json& s) {
     return name;
 }
 }
+/// A structure's name in island-check reports: its id, else template@position.
+static std::string islandLabel(const json& s, const std::string& name, float x, float y, float z) {
+    if (s.contains("id") && s["id"].is_string()) return s["id"].get<std::string>();
+    char b[64];
+    std::snprintf(b, sizeof(b), "@(%g, %g, %g)", x, y, z);
+    return name + b;
+}
 void GameDefinitionLoader::setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn) {
     s_switchedEditFn = std::move(fn);
 }
@@ -811,7 +822,7 @@ json GameDefinitionLoader::applyDeferred() {
     Deferred d = std::move(s_deferred);
     s_deferred = Deferred{};
     GameDefinitionResult r;
-    if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
+    if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r, d.islandCheck);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
     int decalsRemoved = 0;
@@ -922,10 +933,11 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
         if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {   // D3c-1: placed once the world is up
             s_deferred.has = true;
             s_deferred.structures = definition["structures"];
+            s_deferred.islandCheck = definition.value("island_check", json());
             s_deferred.sub = subsystems;
             LOG_INFO("GameDefinitionLoader", "Structures deferred until the switched world is up");
         } else {
-            loadStructures(definition["structures"], subsystems, result);
+            loadStructures(definition["structures"], subsystems, result, definition.value("island_check", json()));
             if (!result.error.empty()) return result;
         }
     }
@@ -1371,11 +1383,62 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
 // Structures
 // ============================================================================
 
-void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result) {
+std::string GameDefinitionLoader::validateIslandCheck(const json& v) {
+    if (v.is_null() || v.is_boolean()) return {};
+    if (!v.is_object()) return "island_check must be false, true or {min_cells, max_listed}";
+    for (auto it = v.begin(); it != v.end(); ++it) {
+        if (it.key() != "min_cells" && it.key() != "max_listed")
+            return "island_check: unknown key '" + it.key() + "' (known: min_cells, max_listed)";
+        if (!it.value().is_number_integer() || it.value().get<int>() < (it.key() == "min_cells" ? 1 : 0))
+            return "island_check." + it.key() + " must be an integer >= " + (it.key() == "min_cells" ? "1" : "0");
+    }
+    return {};
+}
+
+void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result,
+                                          const json& islandCfg) {
     if (!sub.chunkManager) {
         result.error = "ChunkManager not available for structure placement";
         return;
     }
+    // ISLAND CHECK (core/voxfound/IslandCheck.h, feedback 2026-12-22 skytest): every grid-8 template this load places
+    // (or finds already placed) records its cells; afterwards the pieces that touch nothing but air are reported.
+    // On by default; game.json "island_check": false turns it off. Never refuses anything.
+    const bool islandOn = ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn &&
+                          !(islandCfg.is_boolean() && !islandCfg.get<bool>()) &&
+                          validateIslandCheck(islandCfg).empty();
+    if (islandOn) { json ir; s_switchedEditFn("island_record", {{"on", true}}, ir); }
+    struct IslandRun {
+        bool on; const json& cfg; GameDefinitionResult& res;
+        ~IslandRun() {
+            if (!on) return;
+            json p = {{"min_cells", 1}, {"max_listed", 50}};
+            if (cfg.is_object()) for (auto it = cfg.begin(); it != cfg.end(); ++it) p[it.key()] = it.value();
+            json r;
+            if (!s_switchedEditFn("island_check", p, r) || !r.value("success", false)) return;
+            if (r.value("templates_recorded", 0) == 0) return;
+            res.islandCheck = r;
+            const int n = r.value("islands", 0);
+            LOG_INFO("GameDefinitionLoader", "Island check: {} template(s), {} cells, {} component(s), {} island(s), "
+                     "{} allowed ({} ms)", r.value("templates_recorded", 0), r.value("cells_checked", 0),
+                     r.value("components", 0), n, r.value("allowed_islands", 0), int(r.value("check_ms", 0.0)));
+            if (n > 0) {
+                std::string w = "Island check: " + std::to_string(n) + " template piece(s) touch nothing solid "
+                                "(floating). Largest: ";
+                for (const auto& i : r["listed"]) {
+                    if (i.value("allowed", false)) continue;
+                    w += std::to_string(i.value("cells", 0)) + " cells of " +
+                         (i["templates"].empty() ? std::string("?") : i["templates"][0].get<std::string>()) +
+                         ([&] { char b[64]; const json& g = i["gap_below_m"];
+                            if (g.is_number()) std::snprintf(b, sizeof(b), ", %.2f m above solid", g.get<float>()); else std::snprintf(b, sizeof(b), ", nothing solid below within 64 m"); return std::string(b); })() +
+                         ". Full list in island_check; allow_islands: true on a structure accepts its pieces.";
+                    break;
+                }
+                res.warnings.push_back(w);
+                LOG_WARN("GameDefinitionLoader", "{}", w);
+            }
+        }
+    } islandRun{islandOn, islandCfg, result};
 
     // The definition ledger (switched world): each entry's key is its JSON (plus its occurrence, for identical
     // entries). Entries the saved world holds that game.json no longer has are removed first; the rest that it already
@@ -1555,6 +1618,20 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // the switched command consumes quarter turns.
             if (ChunkStreamingManager::todayWorldDisabled() && isStatic && !ledgerKey.empty() &&
                 ledgerPresent.count(ledgerKey)) {   // the saved world already holds it (same entry, same template file)
+                if (islandOn) {   // not painted again, but its cells still count for the island check
+                    const int degrees = s.value("rotation", 0);
+                    json p = {{"name", templateName}, {"position", {{"x", x}, {"y", y}, {"z", z}}},
+                              {"rotation", (((degrees % 360) + 360) % 360) / 90}, {"snap", s.value("snap", true)},
+                              {"reuse_existing", true}, {"dry_run", true}, {"island_record_dry", true},
+                              {"island_label", islandLabel(s, templateName, x, y, z)},
+                              {"allow_islands", s.value("allow_islands", false)}};
+                    for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance"})
+                        if (s.contains(k)) p[k] = s[k];
+                    const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
+                    if (!resolvedPath.empty()) p["path"] = resolvedPath;
+                    json r;
+                    s_switchedEditFn("spawn_template", p, r);
+                }
                 result.structuresPlaced++;
                 result.structuresAlreadyPresent++;
                 registerStructureNavigation(s, sub);
@@ -1575,8 +1652,9 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 };
                 if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 // Grounding (core/voxfound/TemplateSnap.h, feedback 2026-12-21): passed through as authored.
-                for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance"})
+                for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance", "allow_islands"})
                     if (s.contains(k)) p[k] = s[k];
+                p["island_label"] = islandLabel(s, templateName, x, y, z);
                 const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
                 if (!resolvedPath.empty()) p["path"] = resolvedPath;
                 const bool ok = s_switchedEditFn &&

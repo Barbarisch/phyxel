@@ -1,0 +1,135 @@
+// core/voxfound/IslandCheck.h: disconnected / unsupported template pieces (feedback 2026-12-22 skytest).
+#include <gtest/gtest.h>
+
+#include "core/voxfound/IslandCheck.h"
+
+#include <set>
+
+using namespace Phyxel::Core::VoxFound;
+
+namespace {
+void box(std::vector<IslandCell>& out, glm::ivec3 lo, glm::ivec3 hi, uint8_t mat, uint32_t owner) {
+    for (int x = lo.x; x <= hi.x; ++x)
+        for (int y = lo.y; y <= hi.y; ++y)
+            for (int z = lo.z; z <= hi.z; ++z) out.push_back({{x, y, z}, mat, owner});
+}
+// Terrain the templates did not paint: solid at y < 0.
+IslandQuery groundBelowZero() {
+    IslandQuery q;
+    q.solid = [](const glm::ivec3& p) { return p.y < 0; };
+    return q;
+}
+} // namespace
+
+TEST(IslandCheck, AFloatingPieceIsReportedWithItsGapAndTemplate) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {3, 3, 3}, 1, 0);      // a crate on the ground
+    box(c, {10, 8, 10}, {11, 8, 11}, 2, 1);  // a lantern 8 voxels up, touching nothing
+    const auto r = findIslands(c, {{"crate", false}, {"lantern", false}}, groundBelowZero());
+    EXPECT_EQ(r.components, 2u);
+    EXPECT_EQ(r.supported, 1u);
+    ASSERT_EQ(r.islands.size(), 1u);
+    EXPECT_EQ(r.islands[0].cells, 4u);
+    EXPECT_EQ(r.islands[0].gapBelow, 8) << "y 8 down to the terrain top at y -1: 8 empty cells";
+    EXPECT_EQ(r.islands[0].owners, std::vector<uint32_t>{1});
+    EXPECT_EQ(r.islands[0].materials[0].first, 2);
+    EXPECT_FALSE(r.islands[0].allowed);
+}
+
+TEST(IslandCheck, PiecesSupportedThroughANeighbouringTemplateAreNotIslands) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {3, 0, 3}, 1, 0);   // tile A: floor on the ground
+    box(c, {4, 0, 0}, {7, 0, 3}, 1, 1);   // tile B touches A's edge
+    box(c, {5, 1, 1}, {5, 5, 1}, 3, 1);   // a post on B
+    box(c, {5, 6, 1}, {9, 6, 1}, 3, 2);   // a beam from tile C resting on B's post, overhanging into the air
+    const auto r = findIslands(c, {{"A", false}, {"B", false}, {"C", false}}, groundBelowZero());
+    EXPECT_EQ(r.components, 1u) << "touching tiles join one component across templates";
+    EXPECT_TRUE(r.islands.empty()) << "an overhang connected to supported geometry is not floating";
+}
+
+TEST(IslandCheck, AnIslandSpanningTemplatesNamesAllOfThem) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {3, 0, 3}, 1, 0);
+    box(c, {0, 10, 0}, {1, 10, 0}, 4, 1);
+    box(c, {2, 10, 0}, {3, 10, 0}, 4, 2);   // continues the first piece in another tile
+    const auto r = findIslands(c, {{"ground", false}, {"roofA", false}, {"roofB", false}}, groundBelowZero());
+    ASSERT_EQ(r.islands.size(), 1u);
+    EXPECT_EQ(r.islands[0].owners, (std::vector<uint32_t>{1, 2}));
+    EXPECT_EQ(r.islands[0].gapBelow, 9) << "lands on the ground tile at y 0";
+}
+
+TEST(IslandCheck, AllowIslandsAcceptsDeliberateSuspension) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {1, 0, 1}, 1, 0);
+    box(c, {0, 20, 0}, {0, 20, 0}, 5, 1);   // a hanging sign, deliberate
+    box(c, {5, 20, 5}, {5, 20, 5}, 5, 2);   // an accident
+    const auto r = findIslands(c, {{"ground", false}, {"sign", true}, {"oops", false}}, groundBelowZero());
+    ASSERT_EQ(r.islands.size(), 2u);
+    int allowed = 0;
+    for (const auto& i : r.islands) allowed += i.allowed;
+    EXPECT_EQ(allowed, 1);
+    const auto j = islandReportJson(r, {{"ground", false}, {"sign", true}, {"oops", false}}, 8, nullptr, 1, 50);
+    EXPECT_EQ(j["islands"].get<int>(), 1);
+    EXPECT_EQ(j["allowed_islands"].get<int>(), 1);
+}
+
+TEST(IslandCheck, AWorldOfOnlyTemplatesTakesTheLargestPieceAsGround) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {15, 1, 15}, 1, 0);   // terrain tile, nothing outside the templates
+    box(c, {3, 6, 3}, {3, 6, 3}, 2, 1);     // a floating stone
+    IslandQuery q;                         // no outside geometry at all
+    q.solid = [](const glm::ivec3&) { return false; };
+    const auto r = findIslands(c, {{"terrain", false}, {"stone", false}}, q);
+    EXPECT_TRUE(r.groundIsLargest);
+    ASSERT_EQ(r.islands.size(), 1u);
+    EXPECT_EQ(r.islands[0].owners, std::vector<uint32_t>{1});
+    EXPECT_EQ(r.islands[0].gapBelow, 4);
+}
+
+TEST(IslandCheck, RegionFloorCountsAsSupport) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {0, 0, 0}, 1, 0);
+    box(c, {4, 0, 4}, {4, 0, 4}, 1, 1);
+    IslandQuery q;
+    q.solid = [](const glm::ivec3&) { return false; };
+    q.floorY = 0;
+    const auto r = findIslands(c, {{"a", false}, {"b", false}}, q);
+    EXPECT_TRUE(r.islands.empty());
+    EXPECT_FALSE(r.groundIsLargest);
+}
+
+TEST(IslandCheck, OverlappingCellsBelongToTheLastWriter) {
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {0, 0, 0}, 1, 0);
+    box(c, {0, 5, 0}, {0, 5, 0}, 1, 1);
+    box(c, {0, 5, 0}, {0, 5, 0}, 7, 2);   // overwrites the same cell
+    const auto r = findIslands(c, {{"g", false}, {"x", false}, {"y", false}}, groundBelowZero());
+    EXPECT_EQ(r.totalCells, 2u);
+    ASSERT_EQ(r.islands.size(), 1u);
+    EXPECT_EQ(r.islands[0].owners, std::vector<uint32_t>{2});
+    EXPECT_EQ(r.islands[0].materials[0].first, 7);
+}
+
+TEST(IslandCheck, EdgeAndCornerContactJoinPieces) {
+    // An imported surface shell: a staircase whose steps meet only at edges, then a corner-only touch.
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {0, 0, 0}, 1, 0);           // on the ground
+    for (int i = 1; i < 12; ++i) c.push_back({{i, i, 0}, 1, 1});   // edge-diagonal steps, a second template
+    c.push_back({{12, 12, 1}, 1, 2});             // corner-only touch, a third template
+    const auto r = findIslands(c, {{"a", false}, {"b", false}, {"c", false}}, groundBelowZero());
+    EXPECT_EQ(r.components, 1u);
+    EXPECT_TRUE(r.islands.empty());
+}
+
+TEST(IslandCheck, ManyCellsAcrossBricksStayConsistent) {
+    // 40^3 slab with a hole layer: cells cross many 8^3 bricks, including negative coordinates.
+    std::vector<IslandCell> c;
+    box(c, {-20, 0, -20}, {19, 3, 19}, 1, 0);
+    box(c, {-20, 6, -20}, {19, 7, 19}, 2, 1);   // a second slab 2 cells above, not touching
+    const auto r = findIslands(c, {{"lo", false}, {"hi", false}}, groundBelowZero());
+    EXPECT_EQ(r.totalCells, 40u * 40u * 4u + 40u * 40u * 2u);
+    EXPECT_EQ(r.components, 2u);
+    ASSERT_EQ(r.islands.size(), 1u);
+    EXPECT_EQ(r.islands[0].cells, 40u * 40u * 2u);
+    EXPECT_EQ(r.islands[0].gapBelow, 2);
+}

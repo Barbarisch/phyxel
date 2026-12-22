@@ -120,6 +120,7 @@ struct GameDefinitionResult {
     /// Non-fatal omissions are explicit: callers must not mistake a partial load
     /// for a complete one merely because later definition sections continued.
     std::vector<std::string> warnings;
+    json islandCheck;   ///< disconnected / unsupported template pieces (core/voxfound/IslandCheck.h), when run
     std::vector<std::string> skippedSections;
 
     // Counts of what was created
@@ -308,7 +309,10 @@ private:
     /// Persisted with the recipe; a stored recipe's value wins (the terrain was carved for it).
     static void loadWorld(const json& worldDef, float bakeSeaLevelY, GameSubsystems& sub,
                           GameDefinitionResult& result);
-    static void loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result);
+    static void loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result,
+                               const json& islandCheck = json());
+    /// game.json "island_check": false | {min_cells, max_listed}. Returns "" or the reason it is malformed.
+    static std::string validateIslandCheck(const json& v);
     static void loadDoors(const json& doors, GameSubsystems& sub, GameDefinitionResult& result);
     /// Every transition trigger's visible marker (factored out of load(); deferred with the structures, D3c-1).
     static void placeTransitionMarkers(const json& triggers, GameSubsystems& sub);

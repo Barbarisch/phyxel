@@ -1,0 +1,64 @@
+#pragma once
+// ============================================================================
+// IslandCheck -- find disconnected / unsupported pieces among the cells a level's templates painted
+// (feedback 2026-12-22 skytest: 123 tiled templates all needed allow_floating, and nothing warned about pieces that
+// were really airborne). docs/IslandCheck.md.
+//
+// Input: every cell painted by each template (its owner = the template's label). The cells are split into
+// 6-connected components (across templates: neighbouring tiles that touch join one component). A component is
+// SUPPORTED when any of its cells has a solid world neighbour that no template painted (terrain, a heightfield, a
+// fill) or sits on the editable region's floor. When nothing is supported (a world built only from templates), the
+// largest component is the ground. Every other component is an ISLAND, reported with its cell count, bounds,
+// materials, the templates it spans and its gap to the first solid cell below. An island whose every template set
+// allow_islands is reported as allowed, never warned about.
+// ============================================================================
+#include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace Phyxel::Core::VoxFound {
+
+struct IslandOwner {
+    std::string label;
+    bool allowIslands = false;
+};
+
+struct IslandCell {
+    glm::ivec3 p;
+    uint8_t material;
+    uint32_t owner;
+};
+
+struct IslandReport {
+    struct Island {
+        size_t cells = 0;
+        glm::ivec3 lo{0}, hi{0};
+        std::vector<std::pair<uint8_t, size_t>> materials;   ///< most common first
+        std::vector<uint32_t> owners;                          ///< templates whose cells it holds
+        int gapBelow = -1;                                     ///< voxels from its lowest cells down to solid; -1 none
+        bool allowed = false;
+    };
+    size_t totalCells = 0, components = 0, supported = 0;
+    bool groundIsLargest = false;   ///< nothing touched outside geometry; the largest component counted as ground
+    std::vector<Island> islands;    ///< largest first
+};
+
+struct IslandQuery {
+    /// Is this cell solid in the world? Called only for cells no template painted, and below islands.
+    std::function<bool(const glm::ivec3&)> solid;
+    int floorY = INT32_MIN;   ///< a component with a cell at this y rests on the region floor
+    int maxGapScan = 512;     ///< voxels scanned below an island for its gap (64 m)
+};
+
+/// Cells may repeat (overlapping templates); the last one wins the cell.
+IslandReport findIslands(std::vector<IslandCell> cells, const std::vector<IslandOwner>& owners, const IslandQuery& q);
+
+/// Readable report: metres, material names via `materialName`, labels via `owners`. `maxListed` caps the list.
+nlohmann::json islandReportJson(const IslandReport& r, const std::vector<IslandOwner>& owners, int voxelsPerM,
+                                const std::function<std::string(uint8_t)>& materialName, size_t minCells,
+                                size_t maxListed);
+
+} // namespace Phyxel::Core::VoxFound

@@ -3,6 +3,7 @@
 #endif
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
+#include "core/voxfound/IslandCheck.h"
 #include "core/voxfound/Heightfield.h"
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/MaterialFaceFlags.h"
@@ -2272,6 +2273,11 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
         }
     }
     if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
+        if (voxFoundIslandRecording && params.value("island_record_dry", false)) {   // already placed: still checked
+            const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
+            voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
+            for (const auto& [p, m] : cells) voxFoundIslandCells.emplace_back(p, m, owner);
+        }
         voxFoundDryCells = std::move(cells);
         return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},
                 {"template", path.empty() ? legacyPath : path}, {"origin", {origin.x, origin.y, origin.z}},
@@ -2309,6 +2315,11 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
                           {"microcubes", csm.microcubes}, {"tints_dropped", csm.tintsDropped},
                           {"other_lines", csm.otherLines}, {"rescued", csm.rescued}, {"voxels", t.cells}};
     r["template_cells"] = local.size();
+    if (voxFoundIslandRecording && r["success"].get<bool>()) {   // island check input (IslandCheck.h)
+        const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
+        voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
+        for (const auto& [p, m] : cells) voxFoundIslandCells.emplace_back(p, m, owner);
+    }
     if (!cells.empty()) {   // the painted box, so a viewer can frame the template (feedback 2026-12-18, inspect_template)
         glm::ivec3 lo = cells.front().first, hi = lo;
         for (const auto& c : cells) { lo = glm::min(lo, c.first); hi = glm::max(hi, c.first); }
@@ -4134,6 +4145,38 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
                                       {"sig", voxFoundFileSig(path)}, {"rotation", p.value("rotation", 0)},
                                       {"origin", o}, {"cells", response.value("template_cells", size_t(0))}};
         }
+        return true;
+    }
+    if (action == "island_record") {   // start (clears) / stop recording placed templates' cells
+        voxFoundIslandRecording = p.value("on", false);
+        if (voxFoundIslandRecording) { voxFoundIslandOwners.clear(); voxFoundIslandCells.clear(); }
+        response = {{"success", true}, {"recording", voxFoundIslandRecording}};
+        return true;
+    }
+    if (action == "island_check") {   // report disconnected / unsupported pieces of the recorded templates
+        std::vector<Core::VoxFound::IslandOwner> owners;
+        for (const auto& [l, a] : voxFoundIslandOwners) owners.push_back({l, a});
+        std::vector<Core::VoxFound::IslandCell> cells;
+        cells.reserve(voxFoundIslandCells.size());
+        for (const auto& [pp, m, o] : voxFoundIslandCells) cells.push_back({pp, m, o});
+        Core::VoxFound::IslandQuery q;
+        // Support = a COLLIDING cell: a lamp hanging in a bush's leaves is still floating (plants are passable).
+        const std::vector<uint8_t> collides = Core::VoxFound::collidesTable(voxFoundPalette);
+        q.solid = [this, &collides](const glm::ivec3& v) {
+            const uint8_t m = voxFoundEdit.voxelAt(v);
+            return m != 0 && (m >= collides.size() || collides[m]);
+        };
+        q.floorY = voxFoundEdit.voxelLo().y;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto rep = Core::VoxFound::findIslands(std::move(cells), owners, q);
+        response = Core::VoxFound::islandReportJson(
+            rep, owners, Core::VoxFound::kVoxelsPerM,
+            [this](uint8_t m) { return m < voxFoundPalette.size() ? voxFoundPalette[m] : std::string("?"); },
+            size_t(std::max(1, p.value("min_cells", 1))), size_t(std::max(0, p.value("max_listed", 50))));
+        response["templates_recorded"] = owners.size();
+        response["check_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        response["success"] = true;
+        if (p.value("clear", true)) { voxFoundIslandOwners.clear(); voxFoundIslandCells.clear(); voxFoundIslandRecording = false; }
         return true;
     }
     if (action == "paint_heightfield") {

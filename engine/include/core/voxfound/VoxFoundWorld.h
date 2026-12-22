@@ -1,4 +1,5 @@
 #pragma once
+#include <tuple>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -332,6 +333,11 @@ public:
     // already holds and clears the cells of entries game.json no longer has (back to the generated world).
     nlohmann::json voxFoundDefLedger = nlohmann::json::object();
     std::vector<std::pair<glm::ivec3, uint8_t>> voxFoundDryCells;   // spawn_template dry_run output
+    // Island check (core/voxfound/IslandCheck.h): while recording, every placed template's cells are kept with
+    // its label so the loader can report disconnected / unsupported pieces once the level is placed.
+    bool voxFoundIslandRecording = false;
+    std::vector<std::pair<std::string, bool>> voxFoundIslandOwners;   // label, allow_islands
+    std::vector<std::tuple<glm::ivec3, uint8_t, uint32_t>> voxFoundIslandCells;
     nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
     /// A game.json "heightfield" structure (core/voxfound/Heightfield.h): params {def, base_dirs, ledger_key, dry_run}.
     /// dry_run fills voxFoundDryCells instead of painting.
