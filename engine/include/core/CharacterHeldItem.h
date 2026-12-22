@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include <functional>
 #include <cstdint>
@@ -76,6 +77,7 @@ private:
     PoseTelemetry poseTelemetry_;
     glm::vec3 previousLongAxis_{0.0f, 1.0f, 0.0f};
     bool hasPreviousLongAxis_ = false;
+    std::optional<glm::vec3> secondGrip_;   // H1: where the other hand holds the item; none = one hand
 };
 
 } // namespace Core

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include <functional>
 #include <string>
@@ -91,6 +92,7 @@ private:
         bool effects = false;
         std::string failed;   ///< an item that could not be drawn; not retried until the want changes
         const void* body = nullptr;   ///< the character the anchor belongs to (a same-named NPC after a reload is a different body)
+        std::optional<glm::vec3> secondGrip;   ///< H1: where the other hand holds the item (template frame); none = one hand
     };
     void drop(const std::string& npcName, Held& held, Scene::NPCEntity* npc);
 

@@ -1,6 +1,7 @@
 #include "core/NpcHeldItems.h"
 
 #include "core/EquipmentSystem.h"
+#include "core/HeldHands.h"
 #include "core/ItemDefinition.h"
 #include "core/ItemEffectSystem.h"
 #include "core/MeleeAnimMapper.h"
@@ -103,6 +104,7 @@ void NpcHeldItems::drop(const std::string& npcName, Held& held, Scene::NPCEntity
     if (held.effects && m_effects) m_effects->unregisterInstance(effectInstanceId(npcName));
     if (npc && npc->getAnimatedCharacter()) npc->getAnimatedCharacter()->clearOffHandTarget();
     held.effects = false;
+    held.secondGrip.reset();
     if (!held.kinId.empty() && m_kin) m_kin->remove(held.kinId);
     held.kinId.clear();
     if (held.anchorId >= 0 && npc && npc->getAnimatedCharacter())
@@ -137,6 +139,13 @@ void NpcHeldItems::update(NPCManager& npcs) {
                 std::vector<KinematicVoxel> voxels;
                 if (tmpl) voxels = ItemPropManager::voxelsFromTemplate(*tmpl);
                 if (!voxels.empty()) {
+                    {
+                        auto& melee = MeleeAnimMapper::instance();
+                        if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                        const std::string grip =
+                            melee.resolveGripFactors(def, npc.getEquipment().getItem(EquipSlot::OffHand)).grip;
+                        held.secondGrip = HeldHands::secondGripPoint(*def, grip, voxels);
+                    }
                     held.kinId = m_kin->add("npcheld_" + name, std::move(voxels));
                     m_kin->setPushesDebris(held.kinId, true);   // a swung weapon shoves debris (3b)
                     held.anchorId = character->attachToBone(def->held.gripBone, glm::vec3(0.02f),
@@ -179,9 +188,8 @@ void NpcHeldItems::update(NPCManager& npcs) {
                 const glm::mat4 t = gripTransform(pos, rot, *def);
                 m_kin->setTransform(held.kinId, t);
                 // A3 off-hand pin: a two-handed item's second grip holds the other hand.
-                const std::string& grip = character->compositionFactors().grip;
-                if (def->held.hasSecondGrip && (grip == "2h_heavy" || grip == "2h_light" || grip == "staff"))
-                    character->setOffHandTarget(glm::vec3(t * glm::vec4(def->held.secondGrip, 1.0f)));
+                if (held.secondGrip)
+                    character->setOffHandTarget(glm::vec3(t * glm::vec4(*held.secondGrip, 1.0f)));
                 else
                     character->clearOffHandTarget();
             } else {

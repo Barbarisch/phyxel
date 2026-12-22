@@ -1,4 +1,5 @@
 #include "core/MeleeAnimMapper.h"
+#include "core/HeldHands.h"
 
 #include "core/RpgItem.h"
 #include "utils/Logger.h"
@@ -100,6 +101,14 @@ std::string MeleeAnimMapper::resolveFamily(const ItemDefinition* item) const {
 
 MeleeAnimMapper::GripFactors MeleeAnimMapper::resolveGripFactors(const ItemDefinition* mainHand,
                                                                  const ItemDefinition* offHand) const {
+    GripFactors out = resolveGripFactorsFromData(mainHand, offHand);
+    // An item authored one-handed (held.hands 1) is carried one-handed whatever its data says.
+    if (mainHand && mainHand->held.hands == 1 && HeldHands::isTwoHandedGrip(out.grip)) out.grip = "1h";
+    return out;
+}
+
+MeleeAnimMapper::GripFactors MeleeAnimMapper::resolveGripFactorsFromData(const ItemDefinition* mainHand,
+                                                                         const ItemDefinition* offHand) const {
     GripFactors out;
     if (!mainHand) return out;                                  // empty hand, no load
     auto lower = [](std::string s) {
@@ -126,9 +135,19 @@ MeleeAnimMapper::GripFactors MeleeAnimMapper::resolveGripFactors(const ItemDefin
         if (twoHanded && heavy) { out.grip = "2h_heavy"; return out; }
         if (twoHanded)          { out.grip = "2h_light"; return out; }
         if (heavy)              { out.grip = "2h_heavy"; return out; }
+    } else if (mainHand->weapon.is_object() && mainHand->weapon.contains("properties")) {
+        // A project weapon block (docs/HandAttachments.md H1): its own properties set the grip.
+        const bool twoHanded = HeldHands::weaponBlockHas(*mainHand, "TwoHanded");
+        const bool heavy     = HeldHands::weaponBlockHas(*mainHand, "Heavy");
+        const bool ammo      = HeldHands::weaponBlockHas(*mainHand, "Ammunition");
+        if (twoHanded && heavy) { out.grip = "2h_heavy"; return out; }
+        if (twoHanded)          { out.grip = "2h_light"; return out; }   // a rifle too: no rifle carry pose yet
+        if (ammo)               { out.grip = "bow"; return out; }
+        if (heavy)              { out.grip = "2h_heavy"; return out; }
     } else if (id.find("bow") != std::string::npos && id.find("bowl") == std::string::npos) {
         out.grip = "bow"; return out;                              // gameplay bow/crossbow without RPG data
     }
+    if (mainHand->held.hands == 2) { out.grip = "2h_light"; return out; }
     out.grip = "1h";
     if (offHand) {
         if (const auto* offRpg = RpgItemRegistry::instance().getItem(offHand->id))

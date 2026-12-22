@@ -622,6 +622,7 @@ private:
     std::string m_refusedHoldItem;       // selected but its weapon `requires` refuses this player (reported once)
     std::string m_heldKinId;             // kinematic group id of the held visual
     int         m_heldAnchorId = -1;     // invisible grip-bone attachment id
+    std::optional<glm::vec3> m_heldSecondGrip;   // H1: the other hand's grip point (template frame); none = one hand
     bool        m_heldComboInit = false; // attack combo initialized for the boot-state hand
     void updateHeldItem();               // per-frame: sync held visual with selected hotbar slot
     void dropHeldItem();                 // drop one of the selected item as a world prop

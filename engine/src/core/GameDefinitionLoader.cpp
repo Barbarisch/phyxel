@@ -349,6 +349,13 @@ std::vector<std::string> GameDefinitionLoader::weaponWarnings(const json& defini
         for (const auto& w : WeaponProfile::parse(item["weapon"]).warnings)
             out.push_back("item '" + item.value("id", std::string("?")) + "': " + w);
     }
+    for (const auto& item : definition["items"]) {   // H1: a second grip on a one-handed item is never used
+        if (!item.is_object() || !item.contains("held") || !item["held"].is_object()) continue;
+        const auto& h = item["held"];
+        if (h.value("hands", 0) == 1 && h.contains("secondGrip"))
+            out.push_back("item '" + item.value("id", std::string("?")) +
+                          "': held.secondGrip is ignored because held.hands is 1");
+    }
     return out;
 }
 
@@ -367,6 +374,26 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!wp.errors.empty())
                 return {false, "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) +
                                "'): " + wp.errors.front()};
+        }
+        // H1 hands keys (docs/HandAttachments.md): a malformed value is refused with the reason.
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].is_object() || !items[i].contains("held") || !items[i]["held"].is_object()) continue;
+            const auto& h = items[i]["held"];
+            const std::string at = "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) + "'): ";
+            if (h.contains("hands") && !(h["hands"].is_number_integer() &&
+                                         (h["hands"].get<int>() == 1 || h["hands"].get<int>() == 2)))
+                return {false, at + "held.hands must be 1 or 2 (got " + h["hands"].dump() + ")"};
+            if (h.contains("secondGrip")) {
+                const auto& g = h["secondGrip"];
+                const bool ok = (g.is_string() && g.get<std::string>() == "auto") ||
+                                (g.is_array() && g.size() == 3 && g[0].is_number() && g[1].is_number() && g[2].is_number());
+                if (!ok) return {false, at + "held.secondGrip must be [x, y, z] (metres, template frame) or \"auto\" (got " +
+                                        g.dump() + ")"};
+            }
+            if (h.contains("secondGripDistance") &&
+                !(h["secondGripDistance"].is_number() && h["secondGripDistance"].get<double>() > 0.0))
+                return {false, at + "held.secondGripDistance must be a positive number of metres (got " +
+                                h["secondGripDistance"].dump() + ")"};
         }
     }
 

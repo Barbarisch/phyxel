@@ -56,6 +56,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/SpellDefinition.h"
 #include "core/SpellAnimMapper.h"
 #include "core/MeleeAnimMapper.h"
+#include "core/HeldHands.h"
 #include "core/RpgItem.h"
 #include "core/DamageSystem.h"
 #include "core/DamageStage.h"
@@ -2164,6 +2165,19 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // The effective weapon mechanics every combat path resolves from (docs/WeaponProperties.md).
             const Core::WeaponProfile wp = Core::WeaponProfile::forItem(*def);
             if (wp.isWeapon() || def->weapon.is_object()) j["weapon_profile"] = wp.toJson();
+            // H1 (docs/HandAttachments.md): how many hands the item is held with, and why.
+            {
+                auto& melee = Core::MeleeAnimMapper::instance();
+                if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                const std::string grip = melee.resolveGripFactors(def, nullptr).grip;
+                const int hands = Core::HeldHands::handsFor(*def, grip);
+                j["hands"] = {{"count", hands}, {"grip_class", grip},
+                              {"source", (def->held.hands == 1 || def->held.hands == 2) ? "held.hands"
+                                         : Core::HeldHands::weaponBlockHas(*def, "TwoHanded") ? "weapon.properties TwoHanded"
+                                         : Core::HeldHands::isTwoHandedGrip(grip) ? "grip class" : "default"},
+                              {"second_grip", def->held.hasSecondGrip ? "authored"
+                                              : hands == 2 ? "auto (from the template when held)" : "none"}};
+            }
             return j;
         }
         return nlohmann::json{{"error", "Item not found"}, {"id", id}};
@@ -10774,6 +10788,12 @@ void Application::updateHeldItem() {
             const VoxelTemplate* tmpl = itemPropManager->resolveItemTemplate(def->templateFile);
             if (tmpl) {
                 auto voxels = Core::ItemPropManager::voxelsFromTemplate(*tmpl);
+                {
+                    auto& melee = Core::MeleeAnimMapper::instance();
+                    if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                    m_heldSecondGrip = Core::HeldHands::secondGripPoint(
+                        *def, melee.resolveGripFactors(def, nullptr).grip, voxels);
+                }
                 m_heldKinId = kinematicVoxelManager->add("held_" + itemId, std::move(voxels));
                 kinematicVoxelManager->setPushesDebris(m_heldKinId, true);   // a swung weapon shoves debris (3b)
                 m_heldAnchorId = animatedCharacter->attachToBone(
@@ -10840,9 +10860,8 @@ void Application::updateHeldItem() {
             kinematicVoxelManager->setTransform(m_heldKinId, t);
             // A3: two-handed carry â€” pin the off-hand to the item's second grip (template frame
             // point through the same transform the voxels use). One frame behind the main hand.
-            const std::string& grip = animatedCharacter->compositionFactors().grip;
-            if (h.hasSecondGrip && (grip == "2h_heavy" || grip == "2h_light" || grip == "staff"))
-                animatedCharacter->setOffHandTarget(glm::vec3(t * glm::vec4(h.secondGrip, 1.0f)));
+            if (m_heldSecondGrip)
+                animatedCharacter->setOffHandTarget(glm::vec3(t * glm::vec4(*m_heldSecondGrip, 1.0f)));
             else
                 animatedCharacter->clearOffHandTarget();
         } else {
@@ -11509,7 +11528,9 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                                       {"additive", L.additive}, {"weight", L.weight}});
             response["layers"] = layers;
             // A3 two-handed carry: is the off-hand pinned to the item's second grip, and how well.
+            const glm::vec3 oht = character->offHandTarget();
             response["off_hand"] = {{"active", character->offHandPinActive()},
+                                    {"target", {oht.x, oht.y, oht.z}},
                                     {"error_units", character->offHandError()},
                                     {"chain_resolved", character->offHandChain()[0] >= 0}};
             // A5 grounding readback (world units / degrees); zero when the solve did not run.

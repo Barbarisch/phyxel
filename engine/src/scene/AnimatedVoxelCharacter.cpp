@@ -1421,6 +1421,44 @@ static constexpr float kControllerHeadClearance = 0.05f;
             m_offHandChain = {upper, mid, hand};
             return;
         }
+        // Fallback (H1, docs/HandAttachments.md): a rig whose arms the body plan does not resolve
+        // (imported names such as lbicep_g / LbicepL_g / Lforearm_g / Lhand_g). The off hand is the
+        // grip bone's mirror by name; the elbow is its parent; the shoulder is the elbow's parent,
+        // skipping twist bones named after their own parent (LbicepL_g under lbicep_g).
+        if (gripId < 0) return;
+        std::string mirror = m_bodyPlan.gripBone.empty() ? std::string("RightHand") : m_bodyPlan.gripBone;
+        {
+            std::string low = mirror;
+            std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+            const auto r = low.find("right");
+            if (r != std::string::npos) mirror = mirror.substr(0, r) + "Left" + mirror.substr(r + 5);
+            else if (low.find("left") != std::string::npos) return;   // the grip is already the left hand
+            else mirror = "LeftHand";
+        }
+        const int hand = resolveBoneId(mirror);
+        if (hand < 0 || hand == gripId) return;
+        const int mid = skeleton.bones[hand].parentId;
+        if (mid < 0 || mid >= n) return;
+        int upper = skeleton.bones[mid].parentId;
+        auto canon = [](const std::string& s) {
+            std::string out;
+            for (char c : s) if (std::isalnum((unsigned char)c)) out += (char)std::tolower((unsigned char)c);
+            return out;
+        };
+        for (int guard = 0; guard < 4 && upper >= 0 && upper < n; ++guard) {
+            const int up = skeleton.bones[upper].parentId;
+            if (up < 0 || up >= n) break;
+            const std::string a = canon(skeleton.bones[upper].name), b = canon(skeleton.bones[up].name);
+            std::size_t k = 0;
+            while (k < a.size() && k < b.size() && a[k] == b[k]) ++k;
+            const std::size_t shorter = std::min(a.size(), b.size());
+            if (k >= 5 && shorter > 0 && k * 10 >= shorter * 7) upper = up;   // a twist bone of `up`
+            else break;
+        }
+        if (upper < 0 || upper >= n) return;
+        for (int b = gripId; b >= 0 && b < n; b = skeleton.bones[b].parentId)
+            if (b == upper || b == mid) return;   // that is the main arm
+        m_offHandChain = {upper, mid, hand};
     }
 
     void AnimatedVoxelCharacter::setOffHandTarget(const glm::vec3& worldPoint) {
@@ -5410,7 +5448,12 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
         if (glm::dot(oldFootDir, newFootDir) < 0.9999f) {
             glm::quat deltaLeg         = glm::rotation(oldFootDir, newFootDir);
-            glm::quat legParentNewRot  = glm::normalize(deltaUpLeg * upLegWorldRot);
+            // The mid bone's own parent, rotated with the upper bone: the same as the upper bone on a
+            // plain chain, and right when a twist bone sits between them (KotOR rigs, H1 2026-12-22).
+            const int legParent = leg.parentId;
+            const glm::quat legParentOldRot = (legParent >= 0 && legParent < N && legParent != upLegId)
+                ? glm::normalize(glm::quat_cast(skeleton.bones[legParent].globalTransform)) : upLegWorldRot;
+            glm::quat legParentNewRot  = glm::normalize(deltaUpLeg * legParentOldRot);
             leg.currentRotation = glm::normalize(
                 glm::inverse(legParentNewRot) * deltaLeg * legParentNewRot * leg.currentRotation);
         }

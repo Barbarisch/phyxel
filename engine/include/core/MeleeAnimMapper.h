@@ -62,6 +62,9 @@ public:
     };
     GripFactors resolveGripFactors(const ItemDefinition* mainHand,
                                    const ItemDefinition* offHand = nullptr) const;
+private:
+    GripFactors resolveGripFactorsFromData(const ItemDefinition* mainHand, const ItemDefinition* offHand) const;
+public:
 
     /// Attack clip cycle for a family (empty if unknown family/config).
     std::vector<std::string> familyAttacks(const std::string& family) const;

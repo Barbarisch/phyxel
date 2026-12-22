@@ -347,6 +347,7 @@ namespace Scene {
         void setOffHandTarget(const glm::vec3& worldPoint);
         void clearOffHandTarget();
         bool  offHandPinActive() const { return m_offHandActive; }
+        glm::vec3 offHandTarget() const { return m_offHandTarget; }
         /// World distance hand → target after the solve (readback / grip-distance check).
         float offHandError() const { return m_offHandError; }
         /// Resolved off-hand chain ids {upper, mid, hand}; -1 when the plan has no second arm.

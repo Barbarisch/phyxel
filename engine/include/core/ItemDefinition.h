@@ -180,6 +180,11 @@ struct HeldItemInfo {
     // IK-pins the off-hand to `itemTransform * secondGrip` when the grip class is two-handed.
     bool hasSecondGrip = false;
     glm::vec3 secondGrip{0.0f};
+    // H1 (docs/HandAttachments.md): 0 = decide from the item's data, 1 or 2 = authored.
+    // "secondGrip": "auto" asks for the derived point; secondGripDistance (m) tunes it.
+    int hands = 0;
+    bool secondGripAuto = false;
+    float secondGripDistance = 0.0f;
 
     // Optional held light (torch, lantern)
     glm::vec3 lightColor{1.0f, 0.8f, 0.5f};
@@ -195,6 +200,9 @@ struct HeldItemInfo {
         j["gripEulerDeg"] = {gripEulerDeg.x, gripEulerDeg.y, gripEulerDeg.z};
         j["scale"] = scale;
         if (hasSecondGrip) j["secondGrip"] = {secondGrip.x, secondGrip.y, secondGrip.z};
+        else if (secondGripAuto) j["secondGrip"] = "auto";
+        if (hands == 1 || hands == 2) j["hands"] = hands;
+        if (secondGripDistance > 0.0f) j["secondGripDistance"] = secondGripDistance;
         if (hasLight()) {
             j["light"] = {
                 {"color", {lightColor.r, lightColor.g, lightColor.b}},
@@ -219,7 +227,13 @@ struct HeldItemInfo {
         if (j.contains("secondGrip") && j["secondGrip"].is_array() && j["secondGrip"].size() == 3) {
             h.hasSecondGrip = true;
             h.secondGrip = vec3("secondGrip", glm::vec3(0.0f));
+        } else if (j.contains("secondGrip") && j["secondGrip"].is_string() &&
+                   j["secondGrip"].get<std::string>() == "auto") {
+            h.secondGripAuto = true;
         }
+        if (j.contains("hands") && j["hands"].is_number_integer()) h.hands = j["hands"].get<int>();
+        if (j.contains("secondGripDistance") && j["secondGripDistance"].is_number())
+            h.secondGripDistance = j["secondGripDistance"].get<float>();
         if (j.contains("light")) {
             const auto& l = j["light"];
             if (l.contains("color") && l["color"].is_array() && l["color"].size() == 3)

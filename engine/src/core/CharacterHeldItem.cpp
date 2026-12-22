@@ -1,5 +1,6 @@
 #include "core/CharacterHeldItem.h"
 
+#include "core/HeldHands.h"
 #include "core/ItemDefinition.h"
 #include "core/ItemEffectSystem.h"
 #include "core/ItemPropManager.h"
@@ -92,6 +93,11 @@ void CharacterHeldItem::rebuild() {
     const VoxelTemplate* voxelTemplate = resolver_ ? resolver_(*definition) : nullptr;
     std::vector<KinematicVoxel> voxels;
     if (voxelTemplate) voxels = ItemPropManager::voxelsFromTemplate(*voxelTemplate);
+    {
+        auto& melee = MeleeAnimMapper::instance();
+        if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+        secondGrip_ = HeldHands::secondGripPoint(*definition, melee.resolveGripFactors(definition, nullptr).grip, voxels);
+    }
     if (voxels.empty()) {
         failedItemId_ = desiredItemId_;
         LOG_WARN("CharacterHeldItem", "'{}' cannot load item template for '{}'",
@@ -168,11 +174,8 @@ void CharacterHeldItem::update() {
     } else {
         poseTelemetry_.valid = false;
     }
-    const std::string& grip = character_->compositionFactors().grip;
-    if (definition->held.hasSecondGrip &&
-        (grip == "2h_heavy" || grip == "2h_light" || grip == "staff"))
-        character_->setOffHandTarget(glm::vec3(
-            transform * glm::vec4(definition->held.secondGrip, 1.0f)));
+    if (secondGrip_)
+        character_->setOffHandTarget(glm::vec3(transform * glm::vec4(*secondGrip_, 1.0f)));
     else
         character_->clearOffHandTarget();
 }
