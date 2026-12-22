@@ -9,7 +9,9 @@
 namespace Phyxel {
 class ChunkManager;
 class VfxSystem;
+struct VfxBurstParams;
 namespace Core {
+struct RangedWeaponInfo;
 class RangedWeaponSystem;
 class EntityRegistry;
 class SoundRegistry;
@@ -29,6 +31,13 @@ void wireLaunchVisual(RangedWeaponSystem& system, std::function<VfxSystem*()> vf
 bool fire(RangedWeaponSystem& system, EntityRegistry& registry, VfxSystem* vfx, SoundRegistry* sound,
           const std::string& sourceId, const std::string& weaponId, const std::string& targetId,
           const std::function<bool(const glm::vec3& anchor, glm::vec3& origin)>& muzzle = {});
+
+/// The burst a weapon's shot spawns where it lands: the `impact` preset (or `arrivalEffect`) with the authored
+/// overrides applied. False when the impact is disabled. Shared by the editor and the standalone.
+bool impactBurst(const RangedWeaponInfo& ranged, VfxBurstParams* out);
+
+/// The muzzle-flash burst (derived from the projectile's color/size/light unless overridden). False when disabled.
+bool muzzleFlashBurst(const RangedWeaponInfo& ranged, VfxBurstParams* out);
 
 }  // namespace RangedWeaponHost
 }  // namespace Core

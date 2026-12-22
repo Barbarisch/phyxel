@@ -1,4 +1,5 @@
 #include "core/CombatSystem.h"
+#include <algorithm>
 #include "core/EntityRegistry.h"
 #include "core/SoundRegistry.h"
 #include "core/HealthComponent.h"
@@ -19,8 +20,12 @@ std::vector<DamageEvent> CombatSystem::performAttack(
 {
     std::vector<DamageEvent> events;
 
-    // Find entities within reach
-    auto nearby = registry.getEntitiesNear(params.attackerPos, params.reach);
+    // Find entities within reach of the target's BODY, not its feet. An entity's position is its feet, and a real
+    // swing starts at the hand or chest about a metre up, so a feet-point query dropped a target standing one metre
+    // ahead (1.41 m away from a 1 m reach) before the body test ever ran: physical player attacks played their clip
+    // and dealt nothing while the feet-origin API attack hit (feedback 2026-12-21). Gather generously, then measure
+    // the swing against the standing body column (animated targets: their bone boxes, below).
+    auto nearby = registry.getEntitiesNear(params.attackerPos, params.reach + kBodyColumnHeight);
 
     float coneThreshold = std::cos(glm::radians(params.coneAngleDeg * 0.5f));
 
@@ -74,6 +79,13 @@ std::vector<DamageEvent> CombatSystem::performAttack(
                 }
             }
             if (!boneHit) continue; // Attack didn't reach any bone
+        } else {
+            // No bones: the target is a standing column from its feet up kBodyColumnHeight.
+            const glm::vec3 feet = entity->getPosition();
+            glm::vec3 closest = feet;
+            closest.y = std::clamp(params.attackerPos.y, feet.y, feet.y + kBodyColumnHeight);
+            const glm::vec3 d = closest - params.attackerPos;
+            if (glm::dot(d, d) > params.reach * params.reach) continue;   // out of reach
         }
 
         // Skip targets with no usable health component (the cone/bone tests
@@ -135,7 +147,7 @@ DamageEvent CombatSystem::applyDamage(
 
     // Apply knockback via velocity if any was requested.
     if (knockback != glm::vec3(0.0f))
-        target->setMoveVelocity(knockback);
+        target->applyKnockback(knockback);
 
     // Plain {} only — this logger prints printf-style specs LITERALLY and then
     // shifts the remaining args, so "{:.1f}" produced

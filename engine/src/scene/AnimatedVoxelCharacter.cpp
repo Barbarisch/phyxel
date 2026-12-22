@@ -2,6 +2,7 @@
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/motion/MotionOracleSampling.h"
 #include "graphics/ClipMetaSchema.h"
+#include <cctype>
 #include <cfloat>
 #include <set>
 #include "physics/VoxelDynamicsWorld.h"
@@ -2142,8 +2143,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
         glm::vec3 best = chest;
         bool found = false;
         for (const auto& seg : m_segmentBoxes) {
-            if (seg.boneName.find("ForeArm") == std::string::npos &&
-                seg.boneName.find("Hand")    == std::string::npos)
+            // Case-insensitive: imported rigs name the arm "Rhand_g" / "Rforearm_g", and a case-sensitive
+            // "Hand"/"ForeArm" match sent their swings from the chest, ~0.4 m short (feedback 2026-12-21).
+            std::string lower = seg.boneName;
+            for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (lower.find("forearm") == std::string::npos && lower.find("hand") == std::string::npos)
                 continue;
             const float proj = glm::dot(seg.center - chest, fwd);  // how far forward the limb is
             if (proj > bestProj) { bestProj = proj; best = seg.center; found = true; }
@@ -3176,6 +3180,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
     void AnimatedVoxelCharacter::setMoveVelocity(const glm::vec3& velocity) {
         externalVelocity = velocity;
         hasExternalVelocity = true;
+    }
+
+    void AnimatedVoxelCharacter::applyKnockback(const glm::vec3& velocity) {
+        const glm::vec2 dv(velocity.x, velocity.z);
+        if (!std::isfinite(dv.x) || !std::isfinite(dv.y)) return;
+        m_pushVel += dv;
+        const float s = glm::length(m_pushVel);
+        if (s > DEBRIS_PUSH_MAX_SPEED) m_pushVel *= DEBRIS_PUSH_MAX_SPEED / s;
     }
 
     void AnimatedVoxelCharacter::jump() {

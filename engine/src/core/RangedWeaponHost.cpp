@@ -13,6 +13,50 @@
 
 namespace Phyxel::Core::RangedWeaponHost {
 
+namespace {
+void applyOverride(const RangedWeaponInfo::BurstOverride& o, VfxBurstParams& p) {
+    if (o.count >= 0) p.count = o.count;
+    if (o.size >= 0.0f) { p.sizeVar = p.size > 0.0f ? p.sizeVar * (o.size / p.size) : 0.0f; p.size = o.size; }
+    if (o.lifetime >= 0.0f) { p.lifetimeVar = p.lifetime > 0.0f ? p.lifetimeVar * (o.lifetime / p.lifetime) : 0.0f; p.lifetime = o.lifetime; }
+    if (o.speed >= 0.0f) { p.speedVar = p.speed > 0.0f ? p.speedVar * (o.speed / p.speed) : 0.0f; p.speed = o.speed; }
+    if (o.intensity >= 0.0f) p.intensity = o.intensity;
+    if (o.hasGravity) p.gravity = o.gravity;
+    if (o.hasColor) p.color = o.color;
+}
+}  // namespace
+
+bool impactBurst(const RangedWeaponInfo& ranged, VfxBurstParams* out) {
+    if (!ranged.impact.enabled) return false;
+    const std::string& effect = !ranged.impact.effect.empty() ? ranged.impact.effect : ranged.arrivalEffect;
+    if (effect.empty() && !ranged.impact.set) return false;   // legacy: arrivalEffect "" = no impact
+    VfxBurstParams p;
+    if (!VfxSystem::burstPreset(effect.empty() ? std::string("spark") : effect, &p)) VfxSystem::burstPreset("spark", &p);
+    applyOverride(ranged.impact, p);
+    if (out) *out = p;
+    return p.count > 0;
+}
+
+bool muzzleFlashBurst(const RangedWeaponInfo& ranged, VfxBurstParams* out) {
+    if (!ranged.muzzleFlash.enabled) return false;
+    VfxBurstParams flash;
+    flash.count = 10;
+    flash.speed = 2.2f;
+    flash.speedVar = 0.8f;
+    flash.lifetime = 0.09f;
+    flash.lifetimeVar = 0.03f;
+    flash.size = std::max(0.035f, ranged.coreSize * 0.65f);
+    flash.sizeVar = flash.size * 0.35f;
+    flash.color = ranged.color;
+    flash.intensity = ranged.intensity * 1.35f;
+    flash.light = ranged.light;
+    flash.lightRadius = std::max(1.0f, ranged.lightRadius * 0.65f);
+    flash.lightIntensity = ranged.lightIntensity * 1.25f;
+    flash.lightDuration = 0.10f;
+    applyOverride(ranged.muzzleFlash, flash);
+    if (out) *out = flash;
+    return flash.count > 0;
+}
+
 void wireLineOfSight(RangedWeaponSystem& system, std::function<ChunkManager*()> chunks) {
     system.setSegmentClearQuery([chunks = std::move(chunks)](const glm::vec3& from, const glm::vec3& to) {
         ChunkManager* cm = chunks ? chunks() : nullptr;
@@ -53,6 +97,14 @@ void wireLaunchVisual(RangedWeaponSystem& system, std::function<VfxSystem*()> vf
         p.lightRadius = shot.lightRadius;
         p.lightIntensity = shot.lightIntensity;
         p.arrivalEffect = shot.arrivalEffect;
+        // The weapon's presentation block: hide the bolt, and the authored impact burst instead of the preset.
+        if (const auto* item = ItemRegistry::instance().getItem(shot.weaponId); item && item->ranged.enabled) {
+            p.visible = item->ranged.projectileVisible;
+            if (item->ranged.impact.set) {
+                p.arrivalEffect.clear();
+                p.hasArrivalBurst = impactBurst(item->ranged, &p.arrivalBurst);
+            }
+        }
         return v->spawnProjectile(shot.position, p);
     });
 }
@@ -94,20 +146,7 @@ bool fire(RangedWeaponSystem& system, EntityRegistry& registry, VfxSystem* vfx, 
     if (system.fire(std::move(shot)).empty()) return false;
     if (vfx) {
         VfxBurstParams flash;
-        flash.count = 10;
-        flash.speed = 2.2f;
-        flash.speedVar = 0.8f;
-        flash.lifetime = 0.09f;
-        flash.lifetimeVar = 0.03f;
-        flash.size = std::max(0.035f, item->ranged.coreSize * 0.65f);
-        flash.sizeVar = flash.size * 0.35f;
-        flash.color = item->ranged.color;
-        flash.intensity = item->ranged.intensity * 1.35f;
-        flash.light = item->ranged.light;
-        flash.lightRadius = std::max(1.0f, item->ranged.lightRadius * 0.65f);
-        flash.lightIntensity = item->ranged.lightIntensity * 1.25f;
-        flash.lightDuration = 0.10f;
-        vfx->spawnBurst(origin, flash);
+        if (muzzleFlashBurst(item->ranged, &flash)) vfx->spawnBurst(origin, flash);
     }
     system.recordCue(sourceId, targetId, weaponId, "muzzle_flash", origin);
     if (sound) {

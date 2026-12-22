@@ -188,6 +188,31 @@ NavSurfacePolicy navPolicy(const json& value) {
     return NavSurfacePolicy::Inherit;
 }
 
+// A position as {x, y, z} (a missing component keeps its default) or [x, y, z]. Anything else keeps the defaults
+// and warns: positions were read with json::value(), which THROWS on an array, so one "position": [x, y, z] aborted
+// the whole game definition (feedback 2026-12-21, found while testing). `what` names the field in the warning.
+void readXyz(const json& j, float& x, float& y, float& z, const char* what) {
+    if (j.is_array() && j.size() == 3 && j[0].is_number() && j[1].is_number() && j[2].is_number()) {
+        x = j[0].get<float>(); y = j[1].get<float>(); z = j[2].get<float>();
+        return;
+    }
+    if (j.is_object()) {
+        auto num = [&](const char* k, float& out) {
+            if (!j.contains(k)) return;
+            if (j[k].is_number()) out = j[k].get<float>();
+            else LOG_WARN("GameDefinitionLoader", "{}.{} must be a number - default kept", what, k);
+        };
+        num("x", x); num("y", y); num("z", z);
+        return;
+    }
+    LOG_WARN("GameDefinitionLoader", "{} must be {{x, y, z}} or [x, y, z] - default kept", what);
+}
+
+glm::vec3 xyzOr(const json& j, glm::vec3 v, const char* what) {
+    readXyz(j, v.x, v.y, v.z, what);
+    return v;
+}
+
 // An integer point as {x, y, z} or [x, y, z]. "world" from/to have always been written as arrays in the docs and the
 // fill loader only read objects: an array fill placed nothing and never said so (2026-12-19).
 bool intXyz(const json& j, int& x, int& y, int& z) {
@@ -938,8 +963,9 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
             const json pos = pd.value("position", json::object());
             s_deferred.has = true;
             s_deferred.sub = subsystems;
-            s_deferred.restage.push_back({true, pd.value("id", std::string("player")),
-                                          glm::vec3(pos.value("x", 16.0f), pos.value("y", 20.0f), pos.value("z", 16.0f))});
+            float px = 16.0f, py = 20.0f, pz = 16.0f;
+            readXyz(pos, px, py, pz, "player.position");
+            s_deferred.restage.push_back({true, pd.value("id", std::string("player")), glm::vec3(px, py, pz)});
         }
     }
 
@@ -1000,8 +1026,9 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
                 const json pos = nd.value("position", json::object());
                 s_deferred.has = true;
                 s_deferred.sub = subsystems;
-                s_deferred.restage.push_back({false, nd["name"].get<std::string>(),
-                                              glm::vec3(pos.value("x", 0.0f), pos.value("y", 20.0f), pos.value("z", 0.0f))});
+                float px = 0.0f, py = 20.0f, pz = 0.0f;
+                readXyz(pos, px, py, pz, "npcs[].position");
+                s_deferred.restage.push_back({false, nd["name"].get<std::string>(), glm::vec3(px, py, pz)});
             }
         }
     }
@@ -1475,9 +1502,8 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 result.structuresFailed++;
                 continue;
             }
-            float x = s["position"].value("x", 0.0f);
-            float y = s["position"].value("y", 0.0f);
-            float z = s["position"].value("z", 0.0f);
+            float x = 0.0f, y = 0.0f, z = 0.0f;
+            if (s.contains("position")) readXyz(s["position"], x, y, z, "structures[].position");
             bool isStatic = !s.value("dynamic", false);
 
             // The live 1/8 m world owns static structural templates. Route them
@@ -1809,9 +1835,7 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
     std::string type = playerDef.value("type", "animated");
     float x = 16.0f, y = 20.0f, z = 16.0f;
     if (playerDef.contains("position")) {
-        x = playerDef["position"].value("x", 16.0f);
-        y = playerDef["position"].value("y", 20.0f);
-        z = playerDef["position"].value("z", 16.0f);
+        readXyz(playerDef["position"], x, y, z, "player.position");
     }
     // The respawn point: player.spawnPoint (validated as {x,y,z}), else where the player starts.
     result.playerSpawnPointSet = true;
@@ -1906,9 +1930,8 @@ void GameDefinitionLoader::loadCamera(const json& cameraDef, GameSubsystems& sub
     }
 
     if (cameraDef.contains("position")) {
-        float x = cameraDef["position"].value("x", 50.0f);
-        float y = cameraDef["position"].value("y", 50.0f);
-        float z = cameraDef["position"].value("z", 50.0f);
+        float x = 50.0f, y = 50.0f, z = 50.0f;
+        readXyz(cameraDef["position"], x, y, z, "camera.position");
         sub.camera->setPosition(glm::vec3(x, y, z));
     }
 
@@ -2060,7 +2083,7 @@ bool GameDefinitionLoader::setNpcBehavior(Scene::NPCEntity* npc, const json& par
     std::vector<glm::vec3> waypoints;
     if (def.contains("waypoints") && def["waypoints"].is_array())
         for (const auto& wp : def["waypoints"])
-            waypoints.emplace_back(wp.value("x", 0.0f), wp.value("y", 0.0f), wp.value("z", 0.0f));
+            waypoints.push_back(xyzOr(wp, glm::vec3(0.0f), "npcs[].waypoints[]"));
     auto behavior = sub.npcManager->makeBehavior(type, waypoints, def.value("walkSpeed", 2.0f),
                                                  def.value("waitTime", 2.0f), npc->getPosition());
     if (!behavior) return fail("set_npc_behavior: could not build '" + behaviorStr + "'");
@@ -2192,9 +2215,7 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
 
         float x = 0.0f, y = 20.0f, z = 0.0f;
         if (npcDef.contains("position")) {
-            x = npcDef["position"].value("x", 0.0f);
-            y = npcDef["position"].value("y", 20.0f);
-            z = npcDef["position"].value("z", 0.0f);
+            readXyz(npcDef["position"], x, y, z, "npcs[].position");
         }
 
         std::string behaviorStr = npcDef.value("behavior", "idle");
@@ -2207,7 +2228,7 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             behaviorType = NPCBehaviorType::Patrol;
             if (npcDef.contains("waypoints")) {
                 for (const auto& wp : npcDef["waypoints"]) {
-                    waypoints.emplace_back(wp.value("x", 0.0f), wp.value("y", 0.0f), wp.value("z", 0.0f));
+                    waypoints.push_back(xyzOr(wp, glm::vec3(0.0f), "npcs[].waypoints[]"));
                 }
             }
         } else if (behaviorStr == "wander") {

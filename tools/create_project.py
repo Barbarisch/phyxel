@@ -206,6 +206,7 @@ def create_project(
     extra_includes.append('#include "core/RealTimePlayerCombat.h"')
     extra_includes.append('#include "core/CombatSystem.h"')
     extra_includes.append('#include "core/RangedWeaponSystem.h"')
+    extra_includes.append('#include "core/RangedWeaponHost.h"')
     extra_includes.append('#include "core/VfxSystem.h"')
     # Spellcasting (shipped-game parity with the editor's cast path)
     extra_includes.append('#include "core/VfxDirector.h"')
@@ -1828,38 +1829,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 return !chunks || Phyxel::AI::TacticalSpace::hasLineOfSight(
                     *chunks, from, to, 0.125f);
             }});
-            rangedWeapons_->setLaunchCallback([this](const Phyxel::Core::RangedShot& shot) -> std::string {{
-                auto* vfx = renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr;
-                if (!vfx) return {{}};
-                Phyxel::VfxProjectileParams p;
-                p.target = shot.initialTarget;
-                p.useTarget = true;
-                p.homing = shot.trackTarget;
-                p.homingStrength = 20.0f;
-                if (shot.trackTarget) {{
-                    const std::string targetId = shot.targetId;
-                    const glm::vec3 targetOffset = shot.targetOffset;
-                    p.anchorTarget = [this, targetId, targetOffset](glm::vec3& out) {{
-                        auto* target = entityRegistry_ ? entityRegistry_->getEntity(targetId) : nullptr;
-                        if (!target) return false;
-                        out = target->getPosition() + targetOffset;
-                        return true;
-                    }};
-                }}
-                p.speed = shot.speed;
-                p.maxDistance = shot.maxDistance;
-                p.coreSize = shot.coreSize;
-                p.trailRate = shot.trailRate;
-                p.trailLifetime = shot.trailLifetime;
-                p.trailSize = shot.trailSize;
-                p.intensity = shot.intensity;
-                p.color = shot.color;
-                p.light = shot.light;
-                p.lightRadius = shot.lightRadius;
-                p.lightIntensity = shot.lightIntensity;
-                p.arrivalEffect = shot.arrivalEffect;
-                return vfx->spawnProjectile(shot.position, p);
-            }});
+            // The projectile's look (incl. the weapon's projectileVisible / impact presentation) is the engine's shared
+            // RangedWeaponHost, the same code the editor runs.
+            Phyxel::Core::RangedWeaponHost::wireLaunchVisual(*rangedWeapons_, [this]() -> Phyxel::VfxSystem* {{
+                return renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr;
+            }}, entityRegistry_.get());
             auto bodyProvider = [this](Phyxel::Scene::Entity* e) -> Phyxel::Core::ITurnActorBody* {{
                 Phyxel::Scene::AnimatedVoxelCharacter* ch = nullptr;
                 if (auto* npc = dynamic_cast<Phyxel::Scene::NPCEntity*>(e)) ch = npc->getAnimatedCharacter();
@@ -6022,69 +5996,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                              const std::string& weaponId,
                                              const std::string& targetId) {{
             if (!rangedWeapons_ || !entityRegistry_) return false;
-            const auto* item = Phyxel::Core::ItemRegistry::instance().getItem(weaponId);
-            auto* target = entityRegistry_->getEntity(targetId);
-            auto* source = entityRegistry_->getEntity(sourceId);
-            if (!item || !item->ranged.enabled || !target || !source) return false;
-
-            glm::vec3 origin = source->getPosition() + glm::vec3(0.0f, 1.15f, 0.0f);
-            if (sourceId == "player" && playerHeldItem_) {{
-                playerHeldItem_->worldPoint(item->ranged.muzzleAnchor, origin);
-            }} else {{
-                std::string npcName = sourceId;
-                if (npcName.rfind("npc_", 0) == 0) npcName.erase(0, 4);
-                if (npcHeldItems_)
-                    npcHeldItems_->heldWorldPoint(npcName, item->ranged.muzzleAnchor, origin);
-            }}
-
-            Phyxel::Core::RangedShot shot;
-            shot.sourceId = sourceId;
-            shot.targetId = targetId;
-            shot.weaponId = weaponId;
-            shot.position = origin;
-            shot.targetOffset = glm::vec3(0.0f, 0.9f, 0.0f);
-            shot.initialTarget = target->getPosition() + shot.targetOffset;
-            shot.speed = item->ranged.projectileSpeed;
-            shot.maxDistance = item->ranged.range;
-            shot.impactRadius = item->ranged.impactRadius;
-            shot.damage = item->damage;
-            shot.damageType = Phyxel::Core::damageTypeFromString(item->ranged.damageType.c_str());
-            shot.color = item->ranged.color;
-            shot.coreSize = item->ranged.coreSize;
-            shot.trailRate = item->ranged.trailRate;
-            shot.trailLifetime = item->ranged.trailLifetime;
-            shot.trailSize = item->ranged.trailSize;
-            shot.intensity = item->ranged.intensity;
-            shot.light = item->ranged.light;
-            shot.lightRadius = item->ranged.lightRadius;
-            shot.lightIntensity = item->ranged.lightIntensity;
-            shot.arrivalEffect = item->ranged.arrivalEffect;
-
-            const std::string shotId = rangedWeapons_->fire(std::move(shot));
-            if (shotId.empty()) return false;
-            if (auto* vfx = renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr) {{
-                Phyxel::VfxBurstParams flash;
-                flash.count = 10;
-                flash.speed = 2.2f;
-                flash.speedVar = 0.8f;
-                flash.lifetime = 0.09f;
-                flash.lifetimeVar = 0.03f;
-                flash.size = std::max(0.035f, item->ranged.coreSize * 0.65f);
-                flash.sizeVar = flash.size * 0.35f;
-                flash.color = item->ranged.color;
-                flash.intensity = item->ranged.intensity * 1.35f;
-                flash.light = item->ranged.light;
-                flash.lightRadius = std::max(1.0f, item->ranged.lightRadius * 0.65f);
-                flash.lightIntensity = item->ranged.lightIntensity * 1.25f;
-                flash.lightDuration = 0.10f;
-                vfx->spawnBurst(origin, flash);
-            }}
-            rangedWeapons_->recordCue(sourceId, targetId, weaponId, "muzzle_flash", origin);
-            if (auto* sound = combatSystem_ ? combatSystem_->getSoundRegistry() : nullptr) {{
-                sound->playEventOr("combat.fire." + weaponId, "combat.fire", origin);
-                rangedWeapons_->recordCue(sourceId, targetId, weaponId, "firearm_audio", origin);
-            }}
-            return true;
+            // One shot implementation with the editor (RangedWeaponHost::fire): travel, damage, muzzle flash and the
+            // weapon's authored presentation (muzzleFlash / impact / projectileVisible). Only the muzzle lookup is
+            // this game's: the player's held model or the NPC's.
+            auto* vfx = renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr;
+            auto* sound = combatSystem_ ? combatSystem_->getSoundRegistry() : nullptr;
+            return Phyxel::Core::RangedWeaponHost::fire(*rangedWeapons_, *entityRegistry_, vfx, sound,
+                sourceId, weaponId, targetId,
+                [this, sourceId](const glm::vec3& anchor, glm::vec3& origin) {{
+                    if (sourceId == "player" && playerHeldItem_) return playerHeldItem_->worldPoint(anchor, origin);
+                    std::string npcName = sourceId;
+                    if (npcName.rfind("npc_", 0) == 0) npcName.erase(0, 4);
+                    return npcHeldItems_ ? npcHeldItems_->heldWorldPoint(npcName, anchor, origin) : false;
+                }});
         }}
 
         void {class_name}::faceCombatants() {{

@@ -81,6 +81,7 @@ int ItemRegistry::loadFromJson(const nlohmann::json& itemsArray) {
     for (const auto& itemJson : itemsArray) {
         try {
             ItemDefinition def = ItemDefinition::fromJson(itemJson);
+            for (const auto& w : def.ranged.warnings) LOG_WARN("ItemRegistry", "item '{}': {}", def.id, w);
             if (registerItem(def)) {
                 ++loaded;
             }
@@ -123,6 +124,7 @@ int ItemRegistry::applyProjectItems(const nlohmann::json& items, std::vector<std
             warn("items[" + std::to_string(i) + "] ('" + j["id"].get<std::string>() + "'): " + e.what());
             continue;
         }
+        for (const auto& w : def.ranged.warnings) warn("item '" + def.id + "': " + w);
         if (std::find(m_projectIds.begin(), m_projectIds.end(), def.id) != m_projectIds.end()) {
             warn("items[" + std::to_string(i) + "]: duplicate id '" + def.id + "' - the first definition is kept");
             continue;

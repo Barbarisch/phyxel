@@ -966,6 +966,32 @@ An item no definition covers stacks to 1. A container never holds a stack above 
 definition). A project item may override an engine item of the same id; the engine's comes back when the project
 stops defining it.
 
+**Ranged weapons** - an item with a `"ranged"` block is fired by NPCs whose behavior is `combat` or `ranged` (and by
+the player's ranged attack). Damage stays on the item's `damage`; the block is travel plus presentation, and every
+key is optional (the engine's `energy_pistol` in `resources/items.json` is a complete example):
+
+```json
+"ranged": {
+  "muzzleAnchor": [0.07, 0.44, 0.04],          // template-local point the bolt leaves from
+  "range": 24, "projectileSpeed": 34, "cooldown": 0.72, "impactRadius": 0.6, "damageType": "Fire",
+  "projectileVisible": true,                    // false: no bolt, trail or light (travel and damage unchanged)
+  "color": [1.0, 0.12, 0.06], "coreSize": 0.095, "intensity": 2.7,
+  "trailRate": 80, "trailLifetime": 0.1, "trailSize": 0.045,
+  "light": true, "lightRadius": 3.8, "lightIntensity": 2.3,
+  "impact": {"effect": "spark", "count": 6, "size": 0.03, "lifetime": 0.25, "speed": 1.5,
+             "color": [0.3, 0.6, 1.0], "intensity": 2.0, "gravity": -5},
+  "muzzleFlash": {"count": 3, "size": 0.02, "lifetime": 0.09, "color": [1, 1, 1]}
+}
+```
+
+`impact` is the burst where a shot lands. `effect` names a preset (`spark` - the default - `flash`, `smoke`,
+`fireball`, `explosion`, `magic_missile`, `eldritch_blast`, `heal`, `shield`) and the other keys override it: `size`
+in metres per cube, `lifetime` in seconds, `speed` in m/s. The default `spark` impact is 40 cubes of 0.18 m thrown at
+~6 m/s - large next to a camera, so a close third-person fight usually wants a smaller `count` and `size`.
+`"impact": false` (or `{"enabled": false}`) spawns nothing; the older `"arrivalEffect": ""` still means the same.
+`muzzleFlash` takes the same keys except `effect`; by default it is 10 cubes in the bolt's color at 0.65 x
+`coreSize`. An unknown key or a wrong type is reported in the load log (with the valid keys) and the default kept.
+
 **Containers** - a lootable chest, crate or locker at a position (an interaction point; the visible box is ordinary
 world geometry or a placed template):
 

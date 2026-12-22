@@ -29,6 +29,11 @@ and volume (0.0–1.0). Persists via `save_player`/`load_player`. State: `get_mu
 ## Combat & equipment
 `attack` (sphere+cone hit + knockback), `damage_entity` / `heal_entity`, `equip_item` /
 `unequip_item` (6 slots), `get_equipment`. Health on any entity: `set_entity_health`.
+A player's attack click lands at the clip's hit frame from the swinging hand, with the held item's
+`damage`/`reach` (a hit is measured to the target's body, not its feet); knockback is a short shove that settles.
+Ranged weapons are items with a `"ranged"` block (travel, `projectileVisible`, `color`/`coreSize`/trail/light,
+`impact` and `muzzleFlash` bursts with `count`/`size`/`lifetime`/`speed`/`color`) - see "Ranged weapons" in
+`docs/GameCreationGuide.md`.
 
 ## Crafting & inventory
 `add_recipe` (ingredients → output), `craft_item`; `give_item` / `get_inventory` /

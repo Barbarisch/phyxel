@@ -109,6 +109,9 @@ struct VfxProjectileParams {
     float lightIntensity = 2.5f;
     std::string arrivalEffect = "fireball"; // burst preset spawned on arrival ("" = none)
     VfxPositionProvider anchorTarget; // optional live target; keeps visual and gameplay aim aligned
+    bool  visible = true;            // false: no core, trail or light (it still travels and reports arrival)
+    bool  hasArrivalBurst = false;   // true: spawn arrivalBurst on arrival instead of the arrivalEffect preset
+    VfxBurstParams arrivalBurst;
 };
 
 // Parameters for a sustained beam (Phase 2): a flickering line of glowing
@@ -264,6 +267,9 @@ private:
         int   lightId = -1;
         std::string arrivalEffect;
         VfxPositionProvider anchorTarget;
+        bool  visible = true;
+        bool  hasArrivalBurst = false;
+        VfxBurstParams arrivalBurst;
         bool  active = false;
     };
 

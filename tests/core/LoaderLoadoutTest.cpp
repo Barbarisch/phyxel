@@ -117,3 +117,28 @@ TEST(LoaderLoadout, AGripBoneNamedRightHandFindsAnImportedRigsShortHandBone) {
     EXPECT_GE(ch.attachToBone("RightHand", glm::vec3(0.02f), glm::vec3(0.0f), glm::vec4(0.0f), "t"), 0);
     std::filesystem::remove(path);
 }
+
+// Positions may be written [x, y, z] (as world from/to always are). They were read with json::value(), which throws on
+// an array, so one "position": [x, y, z] aborted the WHOLE definition (found 2026-12-21 while testing feedback).
+TEST(LoaderLoadout, ArrayPositionsLoadInsteadOfAbortingTheDefinition) {
+    Physics::PhysicsWorld physics;
+    std::vector<std::unique_ptr<Scene::AnimatedVoxelCharacter>> bodies;
+    std::vector<glm::vec3> spawnedAt;
+    Core::GameSubsystems subs;
+    subs.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string& anim) -> Scene::Entity* {
+        auto ch = std::make_unique<Scene::AnimatedVoxelCharacter>(&physics, pos);
+        if (!ch->loadModel(anim.empty() ? "resources/animated_characters/humanoid.anim" : anim)) return nullptr;
+        spawnedAt.push_back(pos);
+        bodies.push_back(std::move(ch));
+        return bodies.back().get();
+    };
+    const json def = {{"player", {{"type", "animated"},
+                                  {"animFile", "resources/animated_characters/humanoid.anim"},
+                                  {"position", json::array({3.5, 21, -4})}}},
+                      {"camera", {{"position", json::array({19, 18.2, 13})}, {"yaw", 120}, {"pitch", -12}}}};
+    const auto r = Core::GameDefinitionLoader::load(def, subs);
+    ASSERT_TRUE(r.success) << r.error;
+    ASSERT_EQ(spawnedAt.size(), 1u);
+    EXPECT_FLOAT_EQ(spawnedAt[0].x, 3.5f);
+    EXPECT_FLOAT_EQ(spawnedAt[0].z, -4.0f);
+}

@@ -48,6 +48,9 @@ struct DamageEvent {
 // ============================================================================
 class CombatSystem {
 public:
+    /// Height of the standing body a swing is measured against, from the target's feet (its position).
+    static constexpr float kBodyColumnHeight = 1.8f;
+
     /// Attack parameters for a single strike.
     struct AttackParams {
         std::string attackerId;

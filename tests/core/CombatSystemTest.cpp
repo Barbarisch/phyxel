@@ -125,6 +125,56 @@ TEST(CombatSystemTest, AttackMissesOutOfRange) {
     EXPECT_EQ(events.size(), 0u);
 }
 
+// A real swing starts at the hand or chest, about a metre above the attacker's feet; the target's position is its
+// feet. A target one metre ahead must be hit by a 1 m reach from chest height (feedback 2026-12-21: the physical
+// player attack played its clip and dealt nothing while the feet-origin API attack killed the same target).
+TEST(CombatSystemTest, ChestHeightSwingReachesTheBodyNotTheFeet) {
+    CombatSystem combat;
+    EntityRegistry registry;
+    auto attacker = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    auto target = std::make_unique<TestEntity>(glm::vec3(0, 0, 1.0f), 10.0f);
+    auto* targetPtr = target.get();
+    registry.registerEntity(attacker.get(), "player", "test");
+    registry.registerEntity(target.get(), "hostile", "test");
+
+    CombatSystem::AttackParams params;
+    params.attackerId = "player";
+    params.attackerEntity = attacker.get();
+    params.attackerPos = glm::vec3(0, 1.0f, 0);   // chest height, as the player's hit frame sends it
+    params.attackerForward = glm::vec3(0, 0, 1);
+    params.damage = 10.0f;
+    params.reach = 1.0f;
+    params.coneAngleDeg = 150.0f;
+
+    auto events = combat.performAttack(params, registry);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_TRUE(events[0].killed);
+    EXPECT_FLOAT_EQ(targetPtr->m_health.getHealth(), 0.0f);
+}
+
+// The body column must not stretch reach: the same swing still misses a target 1.5 m ahead, and one standing on a
+// ledge whose feet are 3 m above the swing.
+TEST(CombatSystemTest, BodyColumnDoesNotStretchReach) {
+    CombatSystem combat;
+    EntityRegistry registry;
+    auto attacker = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    auto far = std::make_unique<TestEntity>(glm::vec3(0, 0, 1.5f));
+    auto high = std::make_unique<TestEntity>(glm::vec3(0, 4.0f, 0.5f));
+    registry.registerEntity(attacker.get(), "player", "test");
+    registry.registerEntity(far.get(), "far", "test");
+    registry.registerEntity(high.get(), "high", "test");
+
+    CombatSystem::AttackParams params;
+    params.attackerId = "player";
+    params.attackerEntity = attacker.get();
+    params.attackerPos = glm::vec3(0, 1.0f, 0);
+    params.attackerForward = glm::vec3(0, 0, 1);
+    params.damage = 10.0f;
+    params.reach = 1.0f;
+    params.coneAngleDeg = 150.0f;
+    EXPECT_TRUE(combat.performAttack(params, registry).empty());
+}
+
 // ============================================================================
 // Invulnerability
 // ============================================================================

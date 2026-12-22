@@ -5,6 +5,7 @@
 
 #include "CubeWorldReads.h"
 #include "core/AssetManager.h"
+#include "core/CombatSystem.h"
 #include "core/ChunkManager.h"
 #include "core/EntityRegistry.h"
 #include "core/NPCManager.h"
@@ -318,4 +319,29 @@ TEST(NpcMoveOrders, AGoalOffItsColumnsCentreIsReachedWithinTheRadius) {
         EXPECT_LE(distXZ(npc->getPosition(), goal), 0.6f);
     }
     EXPECT_EQ(r.count("npc_move_failed"), 0);
+}
+
+// Combat knockback is a shove that settles, not a walk order (feedback 2026-12-21): a knocked-back idle NPC used to take
+// the knockback as its walking velocity, which also set its walk input, and with no behaviour writing input again it
+// walked away at ~2 m/s for good (30 m and counting in the live repro). It must slide a little and stop.
+TEST(NpcMoveOrders, CombatKnockbackOnAnIdleNpcSettlesInsteadOfWalkingAway) {
+    Rig r;
+    auto* dummy = r.spawn("Dummy", glm::vec3(16.0f, 16.0f, 16.0f));
+    ASSERT_NE(dummy, nullptr);
+    dummy->getHealthComponent()->setMaxHealth(100.0f);
+    dummy->getHealthComponent()->setHealth(100.0f);
+    r.run(1.5f);                                   // stand on the floor
+    const glm::vec3 before = dummy->getPosition();
+
+    CombatSystem combat;
+    combat.applyDamage(dummy, "npc_Dummy", 8.0f, "player", DamageType::Physical, glm::vec3(0.0f, 0.6f, 2.0f));
+    r.run(2.0f);
+    const glm::vec3 mid = dummy->getPosition();
+    r.run(3.0f);
+    const glm::vec3 after = dummy->getPosition();
+
+    EXPECT_GT(distXZ(before, mid), 0.05f) << "the hit still shoves the body";
+    EXPECT_LT(distXZ(before, after), 1.0f) << "it slid " << distXZ(before, after) << " m: it kept walking";
+    EXPECT_LT(distXZ(mid, after), 0.02f) << "still moving 2 s after the hit";
+    EXPECT_NEAR(after.y, 16.0f, 0.5f) << "standing on the floor";
 }

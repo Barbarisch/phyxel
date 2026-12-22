@@ -624,6 +624,10 @@ namespace Scene {
 
         /// Set horizontal movement velocity (XZ), preserving vertical velocity (gravity).
         void setMoveVelocity(const glm::vec3& velocity);
+        /// Combat knockback: rides the decaying push channel (walls block it, decays at DEBRIS_PUSH_DECAY,
+        /// capped at DEBRIS_PUSH_MAX_SPEED); never touches move input or facing.
+        void applyKnockback(const glm::vec3& velocity) override;
+        glm::vec2 pushVelocity() const { return m_pushVel; }
 
         // ---- Water hooks (small-scale water plan Phase 4.3) ----
         // Injected so the scene class never links Core's water/VfxSystem. All optional;

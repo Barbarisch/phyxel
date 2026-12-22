@@ -260,6 +260,96 @@ struct RangedWeaponInfo {
     std::string arrivalEffect = "spark";
     std::string damageType = "Physical";
 
+    // Presentation controls (feedback 2026-12-21). Every field is optional; an unset one keeps today's look.
+    // `projectileVisible: false` hides the bolt and its trail (gameplay travel and damage are unchanged).
+    bool projectileVisible = true;
+    // Burst overrides: a value < 0 (or hasColor false) means "the preset's / the derived default".
+    struct BurstOverride {
+        bool enabled = true;
+        std::string effect;          // impact only: a VfxSystem preset name; empty = arrivalEffect
+        int   count = -1;
+        float size = -1.0f;
+        float lifetime = -1.0f;
+        float speed = -1.0f;
+        float intensity = -1.0f;
+        float gravity = 0.0f; bool hasGravity = false;
+        glm::vec3 color{1.0f}; bool hasColor = false;
+        bool set = false;            // the block was authored
+    };
+    BurstOverride impact;            // the burst where the shot lands
+    BurstOverride muzzleFlash;       // the burst at the muzzle when it fires
+    std::vector<std::string> warnings;   // parse problems (unknown keys, wrong types); not serialized
+
+    static nlohmann::json burstJson(const BurstOverride& b, bool withEffect) {
+        nlohmann::json o = {{"enabled", b.enabled}};
+        if (withEffect && !b.effect.empty()) o["effect"] = b.effect;
+        if (b.count >= 0) o["count"] = b.count;
+        if (b.size >= 0.0f) o["size"] = b.size;
+        if (b.lifetime >= 0.0f) o["lifetime"] = b.lifetime;
+        if (b.speed >= 0.0f) o["speed"] = b.speed;
+        if (b.intensity >= 0.0f) o["intensity"] = b.intensity;
+        if (b.hasGravity) o["gravity"] = b.gravity;
+        if (b.hasColor) o["color"] = {b.color.r, b.color.g, b.color.b};
+        return o;
+    }
+    static BurstOverride parseBurst(const nlohmann::json& j, const char* block, bool withEffect,
+                                    std::vector<std::string>& warnings) {
+        BurstOverride b;
+        const std::string pre = std::string("ranged.") + block;
+        if (j.is_boolean()) { b.enabled = j.get<bool>(); b.set = true; return b; }
+        if (!j.is_object()) { warnings.push_back(pre + " must be an object or a boolean"); return b; }
+        b.set = true;
+        static const char* kKeys[] = {"enabled", "effect", "count", "size", "lifetime", "speed", "intensity",
+                                      "gravity", "color"};
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            bool known = false;
+            for (const char* k : kKeys) known = known || it.key() == k;
+            if (!withEffect && it.key() == "effect") known = false;
+            if (known) continue;
+            std::string list;
+            for (const char* k : kKeys) {
+                if (!withEffect && std::string(k) == "effect") continue;
+                list += (list.empty() ? "" : ", ") + std::string(k);
+            }
+            warnings.push_back(pre + ": unknown key '" + it.key() + "' (valid: " + list +
+                               "; size in metres, lifetime in seconds, speed in m/s)");
+        }
+        auto num = [&](const char* key, float& out, float lo) {
+            if (!j.contains(key)) return false;
+            if (!j[key].is_number()) { warnings.push_back(pre + "." + key + " must be a number"); return false; }
+            out = std::max(lo, j[key].get<float>());
+            return true;
+        };
+        if (j.contains("enabled")) {
+            if (j["enabled"].is_boolean()) b.enabled = j["enabled"].get<bool>();
+            else warnings.push_back(pre + ".enabled must be a boolean");
+        }
+        if (withEffect && j.contains("effect")) {
+            if (j["effect"].is_string()) b.effect = j["effect"].get<std::string>();
+            else warnings.push_back(pre + ".effect must be a preset name string");
+        }
+        float c = 0.0f;
+        if (num("count", c, 0.0f)) b.count = static_cast<int>(std::min(c, 400.0f));
+        num("size", b.size, 0.005f);
+        num("lifetime", b.lifetime, 0.01f);
+        num("speed", b.speed, 0.0f);
+        num("intensity", b.intensity, 0.0f);
+        if (j.contains("gravity")) {
+            if (j["gravity"].is_number()) { b.gravity = j["gravity"].get<float>(); b.hasGravity = true; }
+            else warnings.push_back(pre + ".gravity must be a number");
+        }
+        if (j.contains("color")) {
+            const auto& cj = j["color"];
+            if (cj.is_array() && cj.size() == 3 && cj[0].is_number() && cj[1].is_number() && cj[2].is_number()) {
+                b.color = glm::vec3(cj[0].get<float>(), cj[1].get<float>(), cj[2].get<float>());
+                b.hasColor = true;
+            } else {
+                warnings.push_back(pre + ".color must be [r, g, b]");
+            }
+        }
+        return b;
+    }
+
     nlohmann::json toJson() const {
         if (!enabled) return nlohmann::json::object();
         return {
@@ -279,6 +369,9 @@ struct RangedWeaponInfo {
             {"lightIntensity", lightIntensity},
             {"arrivalEffect", arrivalEffect},
             {"damageType", damageType},
+            {"projectileVisible", projectileVisible},
+            {"impact", burstJson(impact, true)},
+            {"muzzleFlash", burstJson(muzzleFlash, false)},
         };
     }
 
@@ -308,6 +401,12 @@ struct RangedWeaponInfo {
         r.lightIntensity = std::max(0.0f, j.value("lightIntensity", r.lightIntensity));
         r.arrivalEffect = j.value("arrivalEffect", r.arrivalEffect);
         r.damageType = j.value("damageType", r.damageType);
+        if (j.contains("projectileVisible")) {
+            if (j["projectileVisible"].is_boolean()) r.projectileVisible = j["projectileVisible"].get<bool>();
+            else r.warnings.push_back("ranged.projectileVisible must be a boolean");
+        }
+        if (j.contains("impact")) r.impact = parseBurst(j["impact"], "impact", true, r.warnings);
+        if (j.contains("muzzleFlash")) r.muzzleFlash = parseBurst(j["muzzleFlash"], "muzzleFlash", false, r.warnings);
         return r;
     }
 };

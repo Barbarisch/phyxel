@@ -121,6 +121,10 @@ void NPCEntity::setMoveVelocity(const glm::vec3& velocity) {
     if (m_character) m_character->setMoveVelocity(velocity);
 }
 
+void NPCEntity::applyKnockback(const glm::vec3& velocity) {
+    if (m_character) m_character->applyKnockback(velocity);
+}
+
 RagdollCharacter* NPCEntity::getRenderableCharacter() const {
     return m_character.get();
 }

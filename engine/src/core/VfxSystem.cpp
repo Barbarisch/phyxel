@@ -405,11 +405,14 @@ std::string VfxSystem::spawnProjectile(const glm::vec3& origin, const VfxProject
     pr.trailColor     = params.color * params.intensity;
     pr.arrivalEffect  = params.arrivalEffect;
     pr.anchorTarget   = params.anchorTarget;
+    pr.visible        = params.visible;
+    pr.hasArrivalBurst = params.hasArrivalBurst;
+    pr.arrivalBurst   = params.arrivalBurst;
     pr.active         = true;
 
     // Transient point light (follows the projectile).
     pr.lightId = -1;
-    if (params.light && m_addLight) {
+    if (params.light && params.visible && m_addLight) {
         pr.lightId = m_addLight(origin, params.color, params.lightIntensity, params.lightRadius);
     }
 
@@ -448,11 +451,12 @@ void VfxSystem::updateProjectiles(float dt) {
         pr.traveled += glm::length(step);
 
         // Bright leading core (short life so it rides with the projectile).
-        emitParticle(pr.position, glm::vec3(0.0f), pr.coreSize, pr.coreColor,
-                     0.10f, 0.0f, 2.0f);
+        if (pr.visible)
+            emitParticle(pr.position, glm::vec3(0.0f), pr.coreSize, pr.coreColor,
+                         0.10f, 0.0f, 2.0f);
 
         // Trail: drop fading particles along the path at a fixed rate.
-        pr.trailAccum += pr.trailRate * dt;
+        pr.trailAccum += pr.visible ? pr.trailRate * dt : 0.0f;
         while (pr.trailAccum >= 1.0f) {
             pr.trailAccum -= 1.0f;
             glm::vec3 jitter(frand(-1.0f, 1.0f), frand(-1.0f, 1.0f), frand(-1.0f, 1.0f));
@@ -476,7 +480,8 @@ void VfxSystem::updateProjectiles(float dt) {
             // Decoupling seam: report the impact; the composition layer (VfxDirector)
             // decides what spawns there. arrivalEffect is kept only for legacy presets.
             emitEvent(VfxEvent::Type::Impact, pr.id, pr.position);
-            if (!pr.arrivalEffect.empty()) spawnEffect(pr.arrivalEffect, pr.position);
+            if (pr.hasArrivalBurst) spawnBurst(pr.position, pr.arrivalBurst);
+            else if (!pr.arrivalEffect.empty()) spawnEffect(pr.arrivalEffect, pr.position);
             if (pr.lightId >= 0 && m_removeLight) m_removeLight(pr.lightId);
             pr.lightId = -1;
             pr.active = false;

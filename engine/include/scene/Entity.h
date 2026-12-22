@@ -35,6 +35,11 @@ public:
     /// Default is a no-op; physics-backed entities override this.
     virtual void setMoveVelocity(const glm::vec3& /*velocity*/) {}
 
+    /// A one-off shove (combat knockback): a velocity added on top of whatever the entity is doing, which then
+    /// decays. Never the entity's own movement: an idle NPC knocked through setMoveVelocity kept walking away
+    /// forever (feedback 2026-12-21). Default forwards to setMoveVelocity for simple entities.
+    virtual void applyKnockback(const glm::vec3& velocity) { setMoveVelocity(velocity); }
+
     /// Trigger a jump impulse. Default is a no-op; physics-backed entities override this.
     virtual void jump() {}
 
