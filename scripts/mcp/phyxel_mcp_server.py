@@ -2941,6 +2941,26 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="search_templates",
+            description="Search the generated template catalog by name or prompt keyword. Returns matching templates with their metadata (prompt, material, size, primitive counts). Only searches AI-generated templates, not hand-crafted ones.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search term to match against template names and generation prompts"}
+                },
+                "required": ["query"]
+            }
+        ),
+        Tool(
+            name="list_generated_templates",
+            description="List all AI-generated templates from the catalog with their prompts, materials, sizes, and primitive counts.",
+            inputSchema={
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        ),
+        Tool(
             name="inspect_template",
             description=(
                 "Take multi-angle screenshots of a .voxel template in the asset editor and return "
@@ -6207,6 +6227,37 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     elif name == "reload_asset_editor":
         return await _reload_asset_editor(args)
 
+    elif name == "search_templates":
+        catalog_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "resources", "templates", "template_catalog.json")
+        if not os.path.exists(catalog_path):
+            return {"results": [], "message": "No catalog found"}
+        with open(catalog_path, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
+        query = str(args.get("query") or "").lower()
+        results = []
+        # Catalog fields can be null (feedback 2026-12-17: '"NoneType" object has no attribute lower' on every
+        # query); match the name and every text field that is present.
+        for name_key, info in catalog.items():
+            if not isinstance(info, dict):
+                continue
+            hay = [name_key] + [info.get(k) for k in ("display_name", "description", "prompt", "category", "file")]
+            if any(query in str(h).lower() for h in hay if h):
+                results.append({"name": name_key, **info})
+        return {"results": results, "count": len(results)}
+
+    elif name == "list_generated_templates":
+        catalog_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "resources", "templates", "template_catalog.json")
+        if not os.path.exists(catalog_path):
+            return {"templates": [], "count": 0}
+        with open(catalog_path, "r", encoding="utf-8") as f:
+            catalog = json.load(f)
+        templates = [{"name": k, **v} for k, v in catalog.items()]
+        return {"templates": templates, "count": len(templates)}
+
+    # build_building (BlockSmith LLM buildings) was REMOVED — use build_structure
+    # (schema v2) / build_settlement: the engine's procedural generators, not an LLM.
+
+    # --- Template Save ---
     elif name == "inspect_template":
         return await _inspect_template(args)
 

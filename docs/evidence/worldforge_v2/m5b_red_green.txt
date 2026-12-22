@@ -3343,3 +3343,29 @@ D6 PARTIAL: the open list is honest on the 2 taverns ("room_unreachable_realized
 NOT MEASURED: shipped-default region; a character-controller walk; upper floors; the ~50 other live-site tests;
   TheTownBuilds red on the editor-like world; recordsAreStandingShells in the editor; whether 4-micro risers pass
   the real 0.41 vs 0.444 m step-up.
+
+=== 35th AUDIT (2026-12-22) - WorldForge v2 STAGE 1 at f41f6358, before a pull request (solution-auditor, read only; it ran StructureGeneratorTest.RemoveVoxelsClearsEachCubeOnceHoweverOftenItIsListed and tests/test_phyxel_toolsets.py itself) ===
+Per claim: 1 removeVoxels memory fix CONFIRMED (raw red output not kept; the fix covers only the voxFoundWrite branch).
+2 single water read PARTIAL (one 8x8 patch on one seed; production rectangle 104x64 unmeasured; 697 s -> 99 s real).
+3 croft/parcel clearing CONFIRMED for flora + shared side, PARTIAL for "fence" (the Log metric cannot tell a trunk
+  from a fence; the red->green delta mixes in 3daee8cf).
+4 pre-check exactness CONFIRMED on sampled counts; the lab-rig re-pin is a legitimate independent editor measurement;
+  the hamlet editor run predates 9e3c0eba; the pin6 before-sum prediction was wrong and explained after the fact.
+5 creek containment control PARTIAL - honest, coverage lost; the creek-city fallback it points to is not in the run.
+6 ground-restore restated premise PARTIAL and still FAILED (2 pits left low, 1 pit with other content changed, a
+  Log-only fixture's top 99 -> 100, 130 other columns moved).
+7 editor L4 CONFIRMED for the hamlet and the village twice; the village restart unmeasured (0 voxels, 80 missing, killed).
+8 final run PARTIAL: pre-merge matches prediction; the 77 slow suites were not re-run; post-merge fast pass 4,516 run,
+  5 failed - prediction of 3 FALSIFIED (+ Matrix.TheShippedHudHasNoOverlapOrOverflowInAnyStateAtAnyPlayableSize,
+  + FurniturePlacerTest.OversizedSecondPieceSkippedNotOverlapped); shard 5 2,101 MB (OffHandPin...); the post-merge
+  live run was incomplete at audit time.
+9 MCP merge resolution PARTIAL: also dropped generate_template, search_templates, list_generated_templates (the
+  branch's own 3349e86c removal); search_templates / list_generated_templates do NOT call BlockSmith and main's
+  2026-12-17 null-field fix to search_templates went with them; stale names in engine_identity.py:27,30 and
+  phyxel_mcp_server.py:5081,5113-5115; test edit honest; origin/main is now 19 commits further (706a9622).
+10 blocking items: village reopen exhausts memory (undiagnosed, editor path); TheLegacyControlBuildsHamletThree fails
+  its gate and the branch changed that path - regression vs main not ruled out; "pre-existing on main" asserted, never
+  measured on a main binary; the opt-in gates refuse villages while the lab recipe has siteGroundGate on.
+VERDICT: FAIL. Fixes 1, 3, 4, 7 have real red-to-green evidence. Not a PASS until: the post-merge run completes; the
+  slow suites run on the final code; every failing test is shown red or green on a d4542a43 build too; the village
+  reopen stays under ~6 GB; the creek-containment control asserts on a site with a channel cell in the same run.
