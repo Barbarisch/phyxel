@@ -830,3 +830,39 @@ TEST(GameDefinitionTest, FillCornersAcceptArraysAndObjectsAlikeAndRefuseOtherSha
     EXPECT_EQ(badRes.structuresFailed, 1) << "malformed corners are a counted failure, never a box at the origin";
     EXPECT_TRUE(boxes(badCalls).empty()) << "nothing is placed for malformed corners";
 }
+
+// A destructive reload pre-flights its templates (feedback 2026-12-21 skytest): every static template is sent as a DRY
+// RUN (nothing painted) and each refusal is reported with its reason, so the reload can refuse before clearing.
+TEST(GameDefinitionTest, PreflightDryRunsEveryStaticTemplateAndReportsRefusals) {
+    Phyxel::ChunkManager chunks;
+    GameSubsystems subs;
+    subs.chunkManager = &chunks;
+    std::vector<json> seen;
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedEdit([&](const std::string& a, const json& p, json& response) {
+        EXPECT_EQ(a, "spawn_template");
+        seen.push_back(p);
+        if (p.value("name", std::string()) == "too_big")
+            response = {{"success", false}, {"fits", false}, {"error", "template extends outside the editable region"}};
+        else
+            response = {{"success", true}, {"dry_run", true}};
+        return true;
+    });
+    const json def = {{"structures", json::array({
+        {{"type", "template"}, {"name", "fits.voxel"}, {"position", json::array({1, 2, 3})}, {"snap", false}},
+        {{"type", "template"}, {"template", "too_big"}, {"position", {{"x", 400}, {"y", 0}, {"z", 0}}}},
+        {{"type", "template"}, {"template", "moving"}, {"dynamic", true}},
+        {{"type", "fill"}, {"from", json::array({0, 0, 0})}, {"to", json::array({1, 1, 1})}, {"material", "Stone"}}
+    })}};
+    const auto problems = GameDefinitionLoader::preflightTemplates(def, subs);
+    GameDefinitionLoader::setSwitchedEdit({});
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+
+    ASSERT_EQ(seen.size(), 2u) << "static templates only";
+    for (const auto& p : seen) EXPECT_TRUE(p.value("dry_run", false)) << p.dump();
+    EXPECT_EQ(seen[0]["name"], "fits");
+    EXPECT_FLOAT_EQ(seen[0]["position"]["z"].get<float>(), 3.0f) << "array positions are read";
+    ASSERT_EQ(problems.size(), 1u);
+    EXPECT_NE(problems[0].find("too_big"), std::string::npos);
+    EXPECT_NE(problems[0].find("outside the editable region"), std::string::npos);
+}

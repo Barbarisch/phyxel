@@ -2247,6 +2247,30 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     cells.reserve(local.size());
     for (const auto& [p, m] : local) cells.push_back({origin + p, m});
     lap("snap");
+    // ATOMIC: a template that does not fit the editable region is refused before any cell is painted. It used to paint
+    // the in-region part and then report failure, so a failed load left clipped fragments in the world (feedback
+    // 2026-12-21 skytest). A dry run reports the same verdict, so a reload can check every template first.
+    if (!cells.empty()) {
+        glm::ivec3 clo = cells.front().first, chi = clo;
+        for (const auto& c : cells) { clo = glm::min(clo, c.first); chi = glm::max(chi, c.first); }
+        const glm::ivec3 rlo = voxFoundEdit.voxelLo(), rhi = voxFoundEdit.voxelHi();
+        if (glm::any(glm::lessThan(clo, rlo)) || glm::any(glm::greaterThan(chi, rhi))) {
+            const glm::vec3 tlo = glm::vec3(clo) / float(kVoxelsPerM), thi = glm::vec3(chi + glm::ivec3(1)) / float(kVoxelsPerM);
+            const glm::vec3 mlo = glm::vec3(rlo) / float(kVoxelsPerM), mhi = glm::vec3(rhi + glm::ivec3(1)) / float(kVoxelsPerM);
+            char buf[320];
+            std::snprintf(buf, sizeof(buf),
+                          "template spans x [%g, %g) y [%g, %g) z [%g, %g) m; editable region x [%g, %g) y [%g, %g) "
+                          "z [%g, %g) m", tlo.x, thi.x, tlo.y, thi.y, tlo.z, thi.z, mlo.x, mhi.x, mlo.y, mhi.y, mlo.z,
+                          mhi.z);
+            return {{"success", false}, {"world", "voxfound"}, {"fits", false}, {"painted", 0},
+                    {"template", path.empty() ? legacyPath : path},
+                    {"template_box", {{"min", {tlo.x, tlo.y, tlo.z}}, {"max", {thi.x, thi.y, thi.z}}}},
+                    {"editable_region", {{"min", {mlo.x, mlo.y, mlo.z}}, {"max", {mhi.x, mhi.y, mhi.z}}}},
+                    {"error", std::string("template extends outside the editable region - nothing placed (") + buf +
+                                  "). Widen game.json world.from/to, or for a world without a world block restart "
+                                  "the engine so the region is sized to the template)"}};
+        }
+    }
     if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
         voxFoundDryCells = std::move(cells);
         return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},

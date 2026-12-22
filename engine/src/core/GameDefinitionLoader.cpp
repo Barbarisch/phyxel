@@ -761,6 +761,16 @@ void GameDefinitionLoader::placeTransitionMarkers(const json& triggers, GameSubs
 // D3c-1: the switched world's edit path (bound by VoxFoundWorld), its readiness, and the content deferred until it is up
 namespace {
 std::function<bool(const std::string&, const json&, json&)> s_switchedEditFn;
+std::string templateNameOf(const json& s) {
+    std::string name = s.value("template", "");
+    if (name.empty() && s.contains("name") && s["name"].is_string()) {
+        name = s["name"].get<std::string>();
+        if (name.size() > 6 && name.compare(name.size() - 6, 6, ".voxel") == 0) name.resize(name.size() - 6);
+    }
+    if (name.empty() && s.contains("path") && s["path"].is_string())
+        name = std::filesystem::path(s["path"].get<std::string>()).stem().string();
+    return name;
+}
 }
 void GameDefinitionLoader::setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn) {
     s_switchedEditFn = std::move(fn);
@@ -2745,5 +2755,36 @@ SceneManifest GameDefinitionLoader::parseManifest(const json& definition) {
     return SceneManifest::fromJson(definition);
 }
 
+std::vector<std::string> GameDefinitionLoader::preflightTemplates(const json& definition,
+                                                                  const GameSubsystems& subsystems) {
+    std::vector<std::string> problems;
+    if (!ChunkStreamingManager::todayWorldDisabled() || !s_switchedEditFn) return problems;
+    if (!definition.contains("structures") || !definition["structures"].is_array()) return problems;
+    for (const auto& s : definition["structures"]) {
+        if (!s.is_object() || s.value("type", std::string()) != "template" || s.value("dynamic", false)) continue;
+        const std::string name = templateNameOf(s);
+        if (name.empty()) continue;   // the load reports it
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (s.contains("position")) readXyz(s["position"], x, y, z, "structures[].position");
+        const int degrees = s.value("rotation", 0);
+        json p = {{"name", name},
+                  {"position", {{"x", x}, {"y", y}, {"z", z}}},
+                  {"rotation", (((degrees % 360) + 360) % 360) / 90},
+                  {"snap", s.value("snap", true)},
+                  {"reuse_existing", true},
+                  {"dry_run", true}};
+        for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance"})
+            if (s.contains(k)) p[k] = s[k];
+        const std::string resolvedPath = resolveGrid8TemplatePath(s, subsystems);
+        if (!resolvedPath.empty()) p["path"] = resolvedPath;
+        json r;
+        if (!s_switchedEditFn("spawn_template", p, r) || !r.value("success", false))
+            problems.push_back("Template structure '" + name + "': " +
+                               r.value("error", std::string("switched-world placement failed")));
+    }
+    return problems;
+}
+
 } // namespace Core
+
 } // namespace Phyxel

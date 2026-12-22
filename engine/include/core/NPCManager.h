@@ -194,6 +194,11 @@ public:
     /// Remove an NPC by name. Returns false if not found.
     bool removeNPC(const std::string& name);
 
+    /// Runs just before an NPC is destroyed (removeNPC, a reload's clear), so anything holding a raw
+    /// NPCEntity* drops it. A reload left the interaction prompt pointing at a freed NPC and the next
+    /// frame's prompt label crashed the editor (2026-12-21).
+    void setOnNpcRemoved(std::function<void(Scene::NPCEntity*)> fn) { m_onNpcRemoved = std::move(fn); }
+
     /// Get an NPC by name. Returns nullptr if not found.
     Scene::NPCEntity* getNPC(const std::string& name) const;
 
@@ -318,6 +323,7 @@ private:
 
     /// Owns all NPC entities. Key = NPC name.
     std::unordered_map<std::string, std::unique_ptr<Scene::NPCEntity>> m_npcs;
+    std::function<void(Scene::NPCEntity*)> m_onNpcRemoved;
     CasterCastHook m_casterCastHook;   ///< handed to RangedCasterBehavior on spawn
     RangedWeaponFireHook m_rangedWeaponFireHook;
     RangedWeaponPoseHook m_rangedWeaponPoseHook;

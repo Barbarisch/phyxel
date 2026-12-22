@@ -255,6 +255,11 @@ public:
 
     /// Validate a game definition without loading it.
     static std::pair<bool, std::string> validate(const json& definition);
+
+    /// Dry-run every static grid-8 template structure of `definition` against the switched world (nothing painted):
+    /// one line per template that would not be placed (outside the editable region, unreadable, ...). Empty = all
+    /// fit, or nothing to check. A destructive reload runs this BEFORE clearing the scene (feedback 2026-12-21).
+    static std::vector<std::string> preflightTemplates(const json& definition, const GameSubsystems& subsystems);
     /// The top-level "lights" array (Graphics::SceneLights applies it). "" = valid, else the first problem.
     static std::string validateLights(const json& lights);
 

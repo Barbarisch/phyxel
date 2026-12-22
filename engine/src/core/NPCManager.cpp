@@ -253,6 +253,7 @@ Scene::NPCEntity* NPCManager::spawnNPCWithBehavior(const std::string& name, cons
 bool NPCManager::removeNPC(const std::string& name) {
     auto it = m_npcs.find(name);
     if (it == m_npcs.end()) return false;
+    if (m_onNpcRemoved) m_onNpcRemoved(it->second.get());
 
     // Unregister from EntityRegistry
     std::string entityId = "npc_" + name;

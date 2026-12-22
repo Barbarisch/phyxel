@@ -127,3 +127,18 @@ TEST(InteractionTargetingTest, NonInteractableNpcIsNeverATarget) {
     rig.interactions.update(1.0f / 60.0f, glm::vec3(11.0f, 1.35f, 10.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     EXPECT_EQ(rig.interactions.getSelectedTargetId(), "npc_companion");
 }
+
+// A removed NPC must not stay the prompt target: a reload destroyed the NPC under the prompt and the
+// editor's next prompt label read the freed NPC and crashed (2026-12-21). NPCManager::setOnNpcRemoved
+// routes every removal to forgetNPC.
+TEST(InteractionTargetingTest, ForgetNpcDropsTheDestroyedPromptTarget) {
+    TargetingRig rig;
+    rig.interactions.update(1.0f / 60.0f, glm::vec3(11.0f, 1.35f, 10.6f), glm::vec3(0.0f, 0.0f, -1.0f));
+    ASSERT_EQ(rig.interactions.getNearestInteractableNPC(), &rig.companion) << "rig must select the NPC first";
+    rig.interactions.forgetNPC(nullptr);
+    EXPECT_EQ(rig.interactions.getNearestInteractableNPC(), &rig.companion) << "null is a no-op";
+    rig.interactions.forgetNPC(&rig.companion);
+    EXPECT_EQ(rig.interactions.getNearestInteractableNPC(), nullptr);
+    rig.interactions.tryInteract(nullptr);
+    EXPECT_EQ(rig.npcInteractions, 0) << "interact must not reach the forgotten NPC";
+}

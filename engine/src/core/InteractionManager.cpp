@@ -289,6 +289,13 @@ void InteractionManager::clearCache() {
     applyCandidate(nullptr);
 }
 
+void InteractionManager::forgetNPC(const Scene::NPCEntity* npc) {
+    if (!npc) return;
+    bool held = m_nearestNPC == npc;
+    for (const auto& c : m_candidates) held = held || c.npc == npc;
+    if (held) clearCache();   // the next update re-selects from the live NPCs
+}
+
 void InteractionManager::tryInteract(Scene::Entity* playerEntity) {
     // NOTE: plain {} only — this logger prints "{:.3f}"-style specs literally
     // and then MISALIGNS the remaining args (burned us twice).

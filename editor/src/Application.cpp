@@ -2372,6 +2372,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Initialize Interaction Manager
     interactionManager = std::make_unique<Core::InteractionManager>();
     interactionManager->setEntityRegistry(entityRegistry.get());
+    // A removed NPC (remove_npc, a reload) leaves no dangling prompt target behind.
+    if (npcManager) npcManager->setOnNpcRemoved([this](Scene::NPCEntity* npc) {
+        if (interactionManager) interactionManager->forgetNPC(npc);
+    });
     interactionManager->setPlacedObjectManager(placedObjectManager.get());
 
     // Initialize Interaction Profile Manager (per-archetype tuning data)
@@ -19453,8 +19457,42 @@ void Application::processAPICommands() {
                 }
 
             } else if (cmd.action == "reload_game_definition") {
-                // Destructive reload: clear entities, NPCs, story, then load fresh
-                if (!chunkManager) {
+                // Destructive reload: clear entities, NPCs, story, then load fresh. Everything that can refuse the new
+                // definition runs FIRST, so a refused reload leaves the scene as it was: it used to clear the scene
+                // and then refuse (an empty body, or templates that no longer fit), leaving an empty world
+                // (feedback 2026-12-21 skytest).
+                std::string preflightError;
+                nlohmann::json preflightProblems = nlohmann::json::array();
+                {
+                    const std::string body = cmd.params.value("definition", "");
+                    if (body.empty()) {
+                        preflightError = "No definition provided - nothing was changed";
+                    } else {
+                        try {
+                            const auto def = nlohmann::json::parse(body);
+                            const auto [valid, why] = Core::GameDefinitionLoader::validate(def);
+                            if (!valid) {
+                                preflightError = "Invalid definition - nothing was changed: " + why;
+                            } else {
+                                Core::GameSubsystems probe;
+                                probe.chunkManager = chunkManager;
+                                setDefinitionAssetRoots(probe, projectDir_, engineConfig.gameDefinitionFile);
+                                for (const auto& p : Core::GameDefinitionLoader::preflightTemplates(def, probe))
+                                    preflightProblems.push_back(p);
+                                if (!preflightProblems.empty())
+                                    preflightError = std::to_string(preflightProblems.size()) +
+                                                     " template structure(s) would not be placed - nothing was "
+                                                     "changed (see problems)";
+                            }
+                        } catch (const std::exception& ex) {
+                            preflightError = std::string("Definition is not valid JSON - nothing was changed: ") + ex.what();
+                        }
+                    }
+                }
+                if (!preflightError.empty()) {
+                    response = {{"success", false}, {"reloaded", false}, {"error", preflightError}};
+                    if (!preflightProblems.empty()) response["problems"] = preflightProblems;
+                } else if (!chunkManager) {
                     response = {{"error", "ChunkManager not available"}};
                 } else {
                     // Clear entities

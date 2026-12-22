@@ -1416,6 +1416,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             interactionManager_ = std::make_unique<Phyxel::Core::InteractionManager>();
             interactionManager_->setEntityRegistry(entityRegistry_.get());
             interactionManager_->setPlacedObjectManager(placedObjects_.get());
+            // A removed NPC (a reload, a scene change) leaves no dangling prompt target behind.
+            if (npcManager_) npcManager_->setOnNpcRemoved([this](Phyxel::Scene::NPCEntity* npc) {{
+                if (interactionManager_) interactionManager_->forgetNPC(npc);
+            }});
             interactionHandlers_.registerHandler("npc",
                 std::make_unique<Phyxel::Core::NPCInteractionHandler>(entityRegistry_.get()));
             interactionHandlers_.registerHandler("door_handle",

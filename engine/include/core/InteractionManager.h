@@ -96,6 +96,8 @@ public:
     /// and the next update the cached NPCEntity* dangled and the interact prompt called
     /// into freed memory - the "died, New Game, crash" of 2026-09-16 (G-130).
     void clearCache();
+    /// The NPC is about to be destroyed: forget every reference to it (the prompt target and the candidates).
+    void forgetNPC(const Scene::NPCEntity* npc);
 
     /// Get the prompt text for the currently active interaction.
     const std::string& getActivePromptText() const { return m_activePromptText; }
