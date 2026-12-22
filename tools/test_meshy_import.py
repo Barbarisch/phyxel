@@ -1309,6 +1309,92 @@ def main():
     return 1 if failed else 0
 
 
+# --------------------------------------------------------------------------
+# fine items: grip point + alpha / emissive (feedback 2026-12-21 EndarSpire2)
+# --------------------------------------------------------------------------
+
+SABER_HILT = 0.25      # m, opaque grey hilt along +Y from 0
+SABER_BLADE = 1.0      # m, blade above the hilt
+SABER_W = 0.12         # m, full width of each crossed blade plane
+SABER_CORE = 0.4       # opaque, glowing fraction of the plane's width
+
+
+def make_saber(path):
+    """A hilt (opaque grey box) + two crossed blade planes whose RGBA texture is transparent except a glowing red
+    core, alphaMode BLEND, emissive red - how saber / energy-weapon GLBs are commonly built."""
+    import trimesh
+    from PIL import Image
+    hilt = trimesh.creation.box(extents=[0.05, SABER_HILT, 0.05])
+    hilt.apply_translation([0, SABER_HILT / 2, 0])
+    hilt.visual = trimesh.visual.ColorVisuals(hilt, face_colors=[90, 90, 95, 255])
+    w = 64
+    img = np.zeros((8, w, 4), np.uint8)
+    lo, hi = int(w * (0.5 - SABER_CORE / 2)), int(w * (0.5 + SABER_CORE / 2))
+    img[:, :, :3] = (255, 60, 60)
+    img[:, lo:hi, 3] = 255             # opaque core; the rest alpha 0
+    emis = np.zeros((8, w, 3), np.uint8)
+    emis[:, lo:hi] = 255
+    y0, y1, h = SABER_HILT, SABER_HILT + SABER_BLADE, SABER_W / 2
+    planes = []
+    for axis in (0, 2):
+        q = np.array([[-h, y0, 0], [h, y0, 0], [h, y1, 0], [-h, y1, 0]], float)
+        if axis == 2:
+            q = q[:, [2, 1, 0]]
+        planes.append(q)
+    v, f, uv = [], [], []
+    for q in planes:
+        b = len(v)
+        v += list(q)
+        uv += [(0, 0), (1, 0), (1, 1), (0, 1)]
+        f += [[b, b + 1, b + 2], [b, b + 2, b + 3], [b, b + 2, b + 1], [b, b + 3, b + 2]]   # both sides
+    blade = trimesh.Trimesh(vertices=np.array(v, float), faces=np.array(f), process=False)
+    mat = trimesh.visual.material.PBRMaterial(baseColorTexture=Image.fromarray(img, "RGBA"),
+                                              baseColorFactor=[255, 255, 255, 255], alphaMode="BLEND",
+                                              emissiveTexture=Image.fromarray(emis, "RGB"),
+                                              emissiveFactor=[1.0, 0.2, 0.2])
+    blade.visual = trimesh.visual.TextureVisuals(uv=np.array(uv, float), material=mat)
+    scene = trimesh.Scene()
+    scene.add_geometry(hilt, geom_name="hilt")
+    scene.add_geometry(blade, geom_name="blade")
+    scene.export(path)
+
+
+@noted
+def test_fine_item_grip_and_alpha_emissive():
+    """An imported fine item carries a grip point at its handle (written to the template, returned as a ready
+    items.json `held` block), transparent texels make no cells, and the glowing core maps to a glow material
+    instead of a thick opaque rectangle."""
+    os.makedirs(MESH_DIR, exist_ok=True)
+    p = os.path.join(MESH_DIR, "saber.glb")
+    make_saber(p)
+    r = mi.import_mesh(p, "saber_fine", kind="item", size=SABER_HILT + SABER_BLADE, out_dir=OUT_DIR,
+                       default_material="Metal", log=lambda *a: None)
+    grid, res = r["grid"], r["res"]
+    mats = {c["id"]: c["material"] for c in r["clusters"]}
+    # blade width at mid-blade, across X, in the plane z ~ centre
+    ymid = int(round((SABER_HILT + SABER_BLADE / 2) * res))
+    xs = np.nonzero((grid[:, ymid, :] >= 0).any(axis=1))[0]
+    width_m = (xs.max() - xs.min() + 1) / res
+    assert width_m <= SABER_W * SABER_CORE + 3.0 / res, \
+        f"blade {width_m:.3f} m wide: transparent texels made cells (core {SABER_W * SABER_CORE:.3f} m)"
+    blade_mats = {mats[int(g)] for g in grid[:, ymid, :].ravel() if g >= 0}
+    assert blade_mats and all(m.startswith("glow") for m in blade_mats), f"blade materials {blade_mats}"
+    hilt_mats = {mats[int(g)] for g in grid[:, int(0.1 * res), :].ravel() if g >= 0}
+    assert hilt_mats and not any(m.startswith("glow") for m in hilt_mats), f"hilt materials {hilt_mats}"
+    g = r.get("grip")
+    assert g, "no grip returned"
+    gx, gy, gz = g["point_m"]
+    assert 0.0 < gy < SABER_HILT, f"grip y {gy} is not on the hilt"
+    assert g["held"]["gripOffset"] == [round(-gx, 4), round(-gy, 4), round(-gz, 4)], g["held"]
+    assert g["held"]["gripEulerDeg"] == [0, 0, 0], g["held"]
+    text = open(r["files"]["voxel"], encoding="utf-8").read()
+    assert "# grip_point_m:" in text, "grip point not persisted in the template"
+    return f"blade {width_m:.3f} m wide in {sorted(blade_mats)}, grip {g['point_m']} ({g['basis']})"
+
+
+TESTS.append(test_fine_item_grip_and_alpha_emissive)
+
+
 if __name__ == "__main__":
     sys.exit(main())
 

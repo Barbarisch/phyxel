@@ -3075,7 +3075,9 @@ def _all_tools() -> list[Tool]:
                 "PROJECT-LOCAL .voxel template: scaled to an exact size, colours/textures clustered to engine "
                 "materials, solid or shell. Default tier g8 writes <project>/resources/templates_g8/imported/<stem>.voxel "
                 "(placeable from game.json structures by stem); provenance, preview and the source copy go to "
-                "<project>/resources/meshy/<stem>/. No network, no credits. Look at the result with inspect_template."
+                "<project>/resources/meshy/<stem>/. glTF alpha: MASK/BLEND texels below the cutoff make no cells; emissive "
+                "surfaces map to glow materials. kind item returns grip {point_m, held}. No network, no credits. Look at the "
+                "result with inspect_template."
             ),
             inputSchema={"type": "object", "properties": {
                     "path": {"type": "string", "description": "Mesh file path"},
@@ -3092,6 +3094,7 @@ def _all_tools() -> list[Tool]:
                     "default_material": {"type": "string", "description": "Material for untextured / uncoloured surfaces"},
                     "preview": {"type": "boolean", "description": "Write preview PNG + ASCII views into the work dir (default true)"},
                     "size_basis": {"type": "string", "description": "Where the size came from (recorded in provenance)"},
+                    "grip": {"description": "kind item: where the hand holds it - \"auto\" (default: the handle end, away from glowing cells, else the min end of the longest axis) or [x, y, z] metres in the template frame. The result's grip.held is the items.json \"held\" block; the template records # grip_point_m"},
                     "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"}
                 }, "required": ["path", "size"]}
         ),

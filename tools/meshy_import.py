@@ -303,10 +303,31 @@ class PartColour:
         vis = mesh.visual
         kind = getattr(vis, "kind", None)
         self.faces = np.asarray(mesh.faces)
+        # glTF alpha (feedback 2026-12-21): MASK / BLEND materials make no cells where the texel's alpha is below the
+        # cutoff (glTF's alphaCutoff, 0.5 when unset), so crossed transparent planes keep only their opaque part.
+        # OPAQUE ignores alpha, as the spec says. Emissive: emissiveFactor x emissiveTexture, 0..1.
+        self.alpha_mode, self.alpha_cutoff = "OPAQUE", 0.5
+        self.alpha_img = None
+        self.alpha_const = 1.0
+        self.emis_img, self.emis_factor = None, None
         if kind == "texture":
             mat = getattr(vis, "material", None)
             img = None
             factor = None
+            if mat is not None:
+                self.alpha_mode = str(getattr(mat, "alphaMode", None) or "OPAQUE").upper()
+                cut = getattr(mat, "alphaCutoff", None)
+                self.alpha_cutoff = float(cut) if cut is not None else 0.5
+                ef = getattr(mat, "emissiveFactor", None)
+                if ef is not None:
+                    ef = np.asarray(ef, dtype=np.float64).ravel()[:3]
+                    if ef.max() > 1.0:
+                        ef = ef / 255.0
+                    if ef.max() > 0.0:
+                        self.emis_factor = ef
+                        et = getattr(mat, "emissiveTexture", None)
+                        if et is not None:
+                            self.emis_img = np.asarray(et.convert("RGB"), dtype=np.float64) / 255.0
             if mat is not None:
                 img = getattr(mat, "baseColorTexture", None)
                 if img is None:
@@ -317,11 +338,18 @@ class PartColour:
             uv = getattr(vis, "uv", None)
             fac = None
             if factor is not None:
-                fac = np.asarray(factor, dtype=np.float64).ravel()[:3]
-                if fac.max() > 1.0:          # 0..255 form
+                full = np.asarray(factor, dtype=np.float64).ravel()
+                fac = full[:3]
+                big = fac.max() > 1.0
+                if big:                      # 0..255 form
                     fac = fac / 255.0
-            if img is not None and uv is not None and len(uv) == len(mesh.vertices):
+                if len(full) > 3:
+                    self.alpha_const = float(full[3]) / (255.0 if big or full[3] > 1.0 else 1.0)
+            self.uv = np.asarray(uv, dtype=np.float64) if uv is not None and len(uv) == len(mesh.vertices) else None
+            if img is not None and self.uv is not None:
                 self.mode = "texture"
+                if self.alpha_mode in ("MASK", "BLEND") and img.mode in ("RGBA", "LA", "PA"):
+                    self.alpha_img = np.asarray(img.convert("RGBA"), dtype=np.float64)[:, :, 3] / 255.0
                 self.img = np.asarray(img.convert("RGB"), dtype=np.float64)
                 self.uv = np.asarray(uv, dtype=np.float64)
                 self.factor = fac if fac is not None else np.ones(3)
@@ -335,6 +363,37 @@ class PartColour:
             else:
                 self.mode = "face"
                 self.fc = np.asarray(vis.face_colors, dtype=np.float64)[:, :3]
+
+    def _texel(self, fidx, bary, img):
+        uv = self.uv[self.faces[fidx]]                         # (f,3,2)
+        uvp = np.einsum("pk,fkc->fpc", bary, uv).reshape(-1, 2)
+        h, w = img.shape[:2]
+        u, v = uvp[:, 0], uvp[:, 1]            # wrap only outside [0,1] (1.0 stays 1.0)
+        u = np.where((u < 0) | (u > 1), u % 1.0, u)
+        v = np.where((v < 0) | (v > 1), v % 1.0, v)
+        x = np.clip(np.round(u * (w - 1)).astype(np.int64), 0, w - 1)
+        y = np.clip(np.round((1.0 - v) * (h - 1)).astype(np.int64), 0, h - 1)
+        return img[y, x]
+
+    def keep(self, fidx, bary):
+        """Per sample: does this point make a cell? None = every point does (opaque)."""
+        if self.alpha_mode not in ("MASK", "BLEND"):
+            return None
+        n = len(fidx) * len(bary)
+        a = np.full(n, self.alpha_const)
+        if self.alpha_img is not None and self.uv is not None:
+            a = a * self._texel(fidx, bary, self.alpha_img)
+        return a >= self.alpha_cutoff
+
+    def emissive(self, fidx, bary):
+        """Per sample emissive RGB 0..1, or None when the material emits nothing."""
+        if self.emis_factor is None:
+            return None
+        n = len(fidx) * len(bary)
+        e = np.broadcast_to(self.emis_factor, (n, 3)).copy()
+        if self.emis_img is not None and self.uv is not None:
+            e = e * self._texel(fidx, bary, self.emis_img)
+        return e
 
     def sample(self, fidx, bary):
         f, P = len(fidx), len(bary)
@@ -402,8 +461,9 @@ def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
             f"{MAX_GRID_CELLS:,} cap; use a coarser --tier or a smaller --size")
     step = pitch / 2.0   # lattice spacing; covering radius step/sqrt(3) < half a voxel
 
-    lins, rgbs, hass, face_lin = [], [], [], []
+    lins, rgbs, hass, face_lin, emis, ergb = [], [], [], [], [], []
     total = 0
+    dropped = 0
     for part, tri_all, sel in zip(parts, tris, sels):
         fl = np.full(len(tri_all), -1, np.int64)
         face_lin.append(fl)
@@ -427,24 +487,44 @@ def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
                         f"--tier or a smaller --size")
                 ijk = np.clip(np.floor(pts / pitch).astype(np.int64), 0, dims - 1)
                 lin = (ijk[:, 0] * dims[1] + ijk[:, 1]) * dims[2] + ijk[:, 2]
-                lins.append(lin)
-                fl[sel[fi]] = lin.reshape(len(fi), len(B))[:, 0]
-                c = col.sample(sel[fi], B)
-                if c is None:
-                    rgbs.append(np.zeros((len(pts), 3), np.uint8))
-                    hass.append(np.zeros(len(pts), bool))
+                keep = col.keep(sel[fi], B)
+                first = lin.reshape(len(fi), len(B))[:, 0]
+                if keep is not None:
+                    fl[sel[fi]] = np.where(keep.reshape(len(fi), len(B))[:, 0], first, -1)
+                    dropped += int((~keep).sum())
                 else:
-                    rgbs.append(np.clip(np.round(c), 0, 255).astype(np.uint8))
-                    hass.append(np.ones(len(pts), bool))
+                    fl[sel[fi]] = first
+                c = col.sample(sel[fi], B)
+                e = col.emissive(sel[fi], B)
+                if c is None:
+                    c = np.zeros((len(pts), 3))
+                    h = np.zeros(len(pts), bool)
+                else:
+                    h = np.ones(len(pts), bool)
+                em = np.zeros(len(pts), bool) if e is None else e.max(axis=1) >= EMISSIVE_MIN
+                er = np.zeros((len(pts), 3), np.uint8) if e is None else \
+                    np.clip(np.round(e / np.maximum(e.max(axis=1, keepdims=True), 1e-6) * 255), 0, 255).astype(np.uint8)
+                h = h | em                      # an emitting point is coloured by its emission
+                if keep is not None:
+                    lin, c, h, em, er = lin[keep], c[keep], h[keep], em[keep], er[keep]
+                lins.append(lin)
+                rgbs.append(np.clip(np.round(c), 0, 255).astype(np.uint8))
+                hass.append(h)
+                emis.append(em)
+                ergb.append(er)
+    if not lins or not sum(len(x) for x in lins):
+        raise ImportError_("every surface sample is transparent (glTF alpha below the cutoff): nothing to voxelize")
     return {
         "dims": dims, "lin": np.concatenate(lins), "rgb": np.concatenate(rgbs),
-        "has": np.concatenate(hass), "scale": float(scale),
+        "has": np.concatenate(hass), "emis": np.concatenate(emis), "ergb": np.concatenate(ergb),
+        "alpha_dropped_samples": dropped, "scale": float(scale),
         "extent_m": [float(v) for v in ext_m], "size_axis": "xyz"[ax],
         "face_lin": face_lin,
     }
 
 
 DEFAULT_ISLAND_FRACTION = 0.05
+EMISSIVE_MIN = 0.5   # a sample whose emission (0..1, any channel) reaches this is a glowing cell
 
 
 def find_islands(vox, min_fraction=DEFAULT_ISLAND_FRACTION):
@@ -550,16 +630,25 @@ def build_label_grid(vox, k, merge_dist):
     dict(rgb, voxels, coloured)), ids ordered by voxel count descending."""
     dims = vox["dims"]
     has = vox["has"]
+    em = vox.get("emis")
+    em = np.zeros(len(has), bool) if em is None else em
     lab = np.full(len(has), -1, np.int64)
     centres = np.zeros((0, 3))
-    if has.any():
-        centres, l = cluster_colours(vox["rgb"][has], k, merge_dist)
-        lab[has] = l
+    plain = has & ~em
+    if plain.any():
+        centres, l = cluster_colours(vox["rgb"][plain], k, merge_dist)
+        lab[plain] = l
     K = len(centres)
-    uncol = K if (~has).any() else None       # one extra cluster for colourless samples
+    ecentres = np.zeros((0, 3))
+    if em.any():                               # glowing samples cluster apart, by their emitted colour
+        ecentres, le = cluster_colours(vox["ergb"][em], min(2, k), merge_dist)
+        lab[em] = K + le
+    KE = len(ecentres)
+    centres = np.concatenate([centres, ecentres]) if KE else centres
+    uncol = K + KE if (~has).any() else None   # one extra cluster for colourless samples
     if uncol is not None:
-        lab[~has] = K
-    nlab = K + (1 if uncol is not None else 0)
+        lab[~has] = uncol
+    nlab = K + KE + (1 if uncol is not None else 0)
 
     key = vox["lin"] * nlab + lab
     uk, cnt = np.unique(key, return_counts=True)
@@ -582,6 +671,7 @@ def build_label_grid(vox, k, merge_dist):
             "rgb": [int(round(v)) for v in centres[old]] if coloured else None,
             "surface_voxels": int(counts[old]),
             "coloured": coloured,
+            **({"emissive": True} if K <= old < K + KE else {}),
         })
     grid = np.full(int(dims.prod()), -1, np.int16)
     grid[vlin] = remap[vlab]
@@ -620,8 +710,79 @@ def parse_map_string(s):
     return out
 
 
+_AXIS_UP = {   # (axis, handle at the min end?) -> gripEulerDeg turning the handle->tip direction onto +Y
+    (1, True): (0, 0, 0), (1, False): (180, 0, 0),
+    (0, True): (0, 0, 90), (0, False): (0, 0, -90),
+    (2, True): (-90, 0, 0), (2, False): (90, 0, 0),
+}
+
+
+def _euler_matrix(deg):
+    """The engine's gripTransform order: rotate X, then Y, then Z (intrinsic), degrees."""
+    def rx(a): c, s = np.cos(a), np.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+    def ry(a): c, s = np.cos(a), np.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    def rz(a): c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    x, y, z = (np.radians(v) for v in deg)
+    return rx(x) @ ry(y) @ rz(z)
+
+
+def item_grip(grid, clusters, res, grip=None):
+    """Where a hand holds an imported fine item, in the template frame (metres), and the items.json `held` block
+    that puts that point in the hand with the item's handle->tip direction along +Y (feedback 2026-12-21).
+
+    grip: [x, y, z] metres (stated by the caller), or None / "auto": along the longest axis, the handle is the end
+    FARTHER from the glowing cells (a saber's hilt) or, with nothing glowing, the min end (an upright weapon);
+    the point is the centre of the non-glowing cells 5-20 % of the length in from that end."""
+    filled = np.argwhere(grid >= 0)
+    if not len(filled):
+        return None
+    glow_ids = {c["id"] for c in clusters if c.get("emissive")}
+    centres = (filled + 0.5) / res
+    ext = np.array(grid.shape, float) / res
+    axis = int(np.argmax(ext))
+    glowing = np.isin(grid[tuple(filled.T)], list(glow_ids)) if glow_ids else np.zeros(len(filled), bool)
+    if glowing.any():
+        mid = ext[axis] / 2
+        handle_min = centres[glowing, axis].mean() > mid
+        basis = "auto: handle = the end away from the glowing cells"
+    else:
+        handle_min = True
+        basis = f"auto: handle = the min-{'xyz'[axis]} end (nothing glows)"
+    if grip is not None and not isinstance(grip, str):
+        g = np.asarray(grip, float).ravel()
+        if g.shape != (3,) or not np.all(np.isfinite(g)):
+            raise ImportError_(f"grip must be [x, y, z] metres in the template frame, got {grip!r}")
+        point = g
+        handle_min = point[axis] <= ext[axis] / 2
+        basis = "stated by the caller"
+    else:
+        d = centres[:, axis] if handle_min else ext[axis] - centres[:, axis]
+        band = (d >= 0.05 * ext[axis]) & (d <= 0.20 * ext[axis]) & ~glowing
+        if not band.any():
+            band = ~glowing if (~glowing).any() else np.ones(len(filled), bool)
+            basis += "; no cells 5-20 % in, centre of all non-glowing cells"
+        point = centres[band].mean(axis=0)
+    euler = _AXIS_UP[(axis, bool(handle_min))]
+    offset = -(_euler_matrix(euler) @ point)
+    r4 = lambda v: [round(float(x), 4) + 0.0 for x in v]
+    return {"point_m": r4(point), "basis": basis, "axis": "xyz"[axis],
+            "handle_end": ("min" if handle_min else "max") + "-" + "xyz"[axis],
+            "held": {"gripBone": "RightHand", "gripOffset": r4(offset), "gripEulerDeg": list(euler)}}
+
+
+def glow_material_table(color_table="tint"):
+    """The emissive building-block materials an emitting cluster maps to (glow, glow_red, glow_blue ...);
+    plant glows (LeafGlow*) and burning_wood are not glow blocks."""
+    with open(MATERIALS_JSON, encoding="utf-8") as f:
+        data = json.load(f)
+    mats = data.get("materials", data) if isinstance(data, dict) else data
+    names = [m["name"] for m in mats if isinstance(m, dict) and m.get("emissive") and
+             str(m.get("name", "")).lower().startswith("glow")]
+    return load_material_table(color_table=color_table, only=names) if names else None
+
+
 def map_clusters(clusters, table, overrides, default_material, all_names,
-                 metric="rgb", role_tables=None):
+                 metric="rgb", role_tables=None, glow_table=None):
     """Fill cluster['material'] / ['how'] / ['tint']. overrides: {"<id>"|"#hex": Mat}.
     role_tables: {"roof": table, "wall": table} - a cluster carrying c['role'] is
     matched within that role's table (buildings); otherwise within `table`."""
@@ -652,6 +813,11 @@ def map_clusters(clusters, table, overrides, default_material, all_names,
                     "is nothing to map by colour. Pass --default-material <Name> (or "
                     f"--map \"{c['id']}=<Name>\") - the tool will not pick one for you.")
             c["material"], c["how"] = default_material, "default-material (no colour in mesh)"
+        elif c.get("emissive") and glow_table:
+            name, d = nearest_material(c["rgb"], glow_table, "rgb")
+            c["material"] = name
+            c["how"] = f"emissive -> nearest glow colour (rgb distance {d:.0f})"
+            c["distance"] = round(float(d), 1)
         else:
             role = c.get("role")
             tbl = (role_tables or {}).get(role) or table
@@ -1766,7 +1932,7 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
                 meshy_info=None, stem_prefix=True, check_library=True,
                 all_materials=False, color_metric=None, keep_islands=False,
                 island_fraction=DEFAULT_ISLAND_FRACTION, era=None, note=None,
-                size_basis=None, log=print):
+                size_basis=None, grip=None, log=print):
     """Run the whole offline import. Returns a result dict (paths, counts, clusters,
     massing). Raises ImportError_ on a refusal."""
     if size is None or size <= 0:
@@ -1843,13 +2009,20 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
     n_surface = int((grid >= 0).sum())
     if n_surface == 0:
         raise ImportError_("voxelization produced no voxels")
+    if vox.get("alpha_dropped_samples"):
+        # transparent texels set the triangle box but made no cells: crop to what is left, so the template's origin
+        # is the item's corner, not the corner of its invisible planes
+        nz = np.argwhere(grid >= 0)
+        lo, hi = nz.min(axis=0), nz.max(axis=0) + 1
+        grid = np.ascontiguousarray(grid[lo[0]:hi[0], lo[1]:hi[1], lo[2]:hi[2]])
     geo = None
     if kind == "building":
         geo = massing_geometry(grid)
         if role_tables:
             assign_roles(grid, cl, geo)
     cl = map_clusters(cl, table, map_overrides or {}, default_material, all_names,
-                      metric=color_metric, role_tables=role_tables)
+                      metric=color_metric, role_tables=role_tables,
+                      glow_table=glow_material_table(color_table))
 
     n_interior = 0
     if fill == "solid":
@@ -1860,6 +2033,7 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
     lines, counts = emit_lines(grid, cl, tier, emit == "tint", compact)
     dims = [int(d) for d in grid.shape]
     pitch = 1.0 / res
+    grip_info = item_grip(grid, cl, res, grip) if kind == "item" else None
     mats_used = sorted({c["material"] for c in cl if c["voxels"]})
     today = datetime.date.today().isoformat()
 
@@ -1900,6 +2074,12 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
         header += [
             "# REFERENCE ONLY: a Meshy building is a reference for the structure generator's",
             "# rules. It is never placed in a world as generator output (CLAUDE.md provenance).",
+        ]
+    if grip_info:
+        gp = grip_info["point_m"]
+        header += [
+            f"# grip_point_m: {gp[0]} {gp[1]} {gp[2]}   ({grip_info['basis']}; handle {grip_info['handle_end']})",
+            f"# grip_held:    {json.dumps(grip_info['held'])}   (paste into the item's items.json \"held\")",
         ]
     header.append("# ==========================================================")
     if tier == "fine":
@@ -2003,7 +2183,8 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
     return {"stem": stem, "files": files, "dims_cells": dims, "res": res, "pitch": pitch,
             "counts": counts, "voxels": provenance["voxels"], "clusters": cl,
             "massing": massing, "lint_problems": lint_problems, "preview_text": preview_text,
-            "provenance": provenance, "extent_m_mesh": vox["extent_m"], "grid": grid}
+            "provenance": provenance, "extent_m_mesh": vox["extent_m"], "grid": grid,
+            "grip": grip_info, "alpha_dropped_samples": vox.get("alpha_dropped_samples", 0)}
 
 
 # --------------------------------------------------------------------------
@@ -2064,7 +2245,7 @@ IMPORT_KEYS = ("kind", "tier", "size", "size_axis", "fill", "clusters", "merge_d
                "map_overrides", "default_material", "color_table", "only_materials",
                "exclude_materials", "emit", "compact", "up", "preview", "check_library",
                "all_materials", "color_metric", "keep_islands", "island_fraction",
-               "era", "note", "size_basis", "stem_prefix")
+               "era", "note", "size_basis", "stem_prefix", "grip")
 
 
 def import_all(input_path, name, out_dir, spec, source="local-mesh", prompt=None,

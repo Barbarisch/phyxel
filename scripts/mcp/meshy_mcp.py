@@ -68,6 +68,14 @@ def _spec(a: dict) -> dict:
             {str(k): v for k, v in dict(a["map"]).items()}
     if a.get("only_materials"):
         spec["only_materials"] = list(a["only_materials"])
+    if a.get("grip") is not None:
+        g = a["grip"]
+        if kind != "item":
+            raise mi.ImportError_("grip is for kind item only")
+        if not (g == "auto" or (isinstance(g, (list, tuple)) and len(g) == 3 and
+                                all(isinstance(v, (int, float)) for v in g))):
+            raise mi.ImportError_("grip must be \"auto\" or [x, y, z] metres in the template frame")
+        spec["grip"] = None if g == "auto" else [float(v) for v in g]
     return spec
 
 
@@ -101,6 +109,11 @@ def _publish(project_dir: str, r: dict, tier: str) -> dict:
         "files": {k: str(v) for k, v in r["files"].items()},
         "lint_problems": r.get("lint_problems", []),
         "tier_fallback": r.get("provenance", {}).get("tier_fallback"),
+        # items: where the hand holds it + the items.json "held" block that puts it there (also written to the
+        # template as # grip_point_m / # grip_held), and how many transparent samples made no cells
+        **({"grip": r["grip"]} if r.get("grip") else {}),
+        **({"alpha_dropped_samples": r["alpha_dropped_samples"]} if r.get("alpha_dropped_samples") else {}),
+        "emissive_clusters": [c["material"] for c in r.get("clusters", []) if c.get("emissive")],
         "next": (f"place it from game.json structures (template \"{r['stem']}\") or look at it with "
                  f"inspect_template {target}"),
     }
