@@ -462,6 +462,10 @@ struct ItemDefinition {
     // Declarative effects (particles/lights), active in both item states.
     std::vector<ItemEffectDef> effects;
 
+    // The data-authored weapon mechanics ("weapon" block, docs/WeaponProperties.md), kept as authored and
+    // interpreted by WeaponProfile::forItem -- unknown keys survive the round trip.
+    nlohmann::json weapon;
+
     // Serialization
     nlohmann::json toJson() const {
         nlohmann::json j;
@@ -484,6 +488,7 @@ struct ItemDefinition {
         if (fixed) j["fixed"] = fixed;
         if (holdable) j["held"] = held.toJson();
         if (ranged.enabled) j["ranged"] = ranged.toJson();
+        if (weapon.is_object()) j["weapon"] = weapon;
         if (!effects.empty()) {
             j["effects"] = nlohmann::json::array();
             for (const auto& e : effects) j["effects"].push_back(e.toJson());
@@ -516,6 +521,7 @@ struct ItemDefinition {
         def.fixed = j.value("fixed", false);   // scenery props: no pickup point
         if (j.contains("held")) def.held = HeldItemInfo::fromJson(j["held"]);
         if (j.contains("ranged")) def.ranged = RangedWeaponInfo::fromJson(j["ranged"]);
+        if (j.contains("weapon")) def.weapon = j["weapon"];
 
         if (j.contains("effects") && j["effects"].is_array()) {
             for (const auto& ej : j["effects"])

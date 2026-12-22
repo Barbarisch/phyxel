@@ -146,6 +146,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "core/ProjectInfo.h"
 #include "core/LauncherState.h"
 #include "core/ItemRegistry.h"
+#include "core/WeaponProfile.h"
 #include "core/SpawnGrounding.h"
 #include "core/Uuid.h"
 #include "core/EquipmentSystem.h"
@@ -2135,7 +2136,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     apiServer->setItemDetailHandler([](const std::string& id) -> nlohmann::json {
         auto& registry = Core::ItemRegistry::instance();
         if (auto* def = registry.getItem(id)) {
-            return def->toJson();
+            nlohmann::json j = def->toJson();
+            // The effective weapon mechanics every combat path resolves from (docs/WeaponProperties.md).
+            const Core::WeaponProfile wp = Core::WeaponProfile::forItem(*def);
+            if (wp.isWeapon() || def->weapon.is_object()) j["weapon_profile"] = wp.toJson();
+            return j;
         }
         return nlohmann::json{{"error", "Item not found"}, {"id", id}};
     });
@@ -21203,6 +21208,8 @@ void Application::processAPICommands() {
                 auto [valid, err] = Core::GameDefinitionLoader::validate(cmd.params);
                 response = {{"valid", valid}};
                 if (!err.empty()) response["error"] = err;
+                const auto weaponWarnings = Core::GameDefinitionLoader::weaponWarnings(cmd.params);
+                if (!weaponWarnings.empty()) response["warnings"] = weaponWarnings;
 
             } else if (cmd.action == "create_game_npc") {
                 // Composite NPC creation: spawn + dialogue + story character in one call

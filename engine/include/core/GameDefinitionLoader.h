@@ -255,6 +255,8 @@ public:
 
     /// Validate a game definition without loading it.
     static std::pair<bool, std::string> validate(const json& definition);
+    /// Unsupported keys in item "weapon" blocks: kept, not applied, reported (docs/WeaponProperties.md).
+    static std::vector<std::string> weaponWarnings(const json& definition);
 
     /// Dry-run every static grid-8 template structure of `definition` against the switched world (nothing painted):
     /// one line per template that would not be placed (outside the editable region, unreadable, ...). Empty = all

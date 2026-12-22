@@ -1,3 +1,4 @@
+#include "core/WeaponProfile.h"
 #include <unordered_map>
 #include "core/Decals.h"
 #include "core/Props.h"
@@ -336,9 +337,33 @@ std::string GameDefinitionLoader::validateLights(const json& lights) {
     return "";
 }
 
+std::vector<std::string> GameDefinitionLoader::weaponWarnings(const json& definition) {
+    std::vector<std::string> out;
+    if (!definition.is_object() || !definition.contains("items") || !definition["items"].is_array()) return out;
+    for (const auto& item : definition["items"]) {
+        if (!item.is_object() || !item.contains("weapon")) continue;
+        for (const auto& w : WeaponProfile::parse(item["weapon"]).warnings)
+            out.push_back("item '" + item.value("id", std::string("?")) + "': " + w);
+    }
+    return out;
+}
+
 std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definition) {
     if (!definition.is_object()) {
         return {false, "Game definition must be a JSON object"};
+    }
+
+    // Item weapon blocks: a bad value of an implemented key is an error (unknown keys are warnings, see
+    // weaponWarnings). docs/WeaponProperties.md.
+    if (definition.contains("items") && definition["items"].is_array()) {
+        const auto& items = definition["items"];
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].is_object() || !items[i].contains("weapon")) continue;
+            const WeaponProfile wp = WeaponProfile::parse(items[i]["weapon"]);
+            if (!wp.errors.empty())
+                return {false, "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) +
+                               "'): " + wp.errors.front()};
+        }
     }
 
     // Validate world section

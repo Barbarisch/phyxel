@@ -3603,7 +3603,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="get_item",
-            description="Get detailed information about a specific item by its ID.",
+            description="Get detailed information about a specific item by its ID. Weapons include `weapon_profile`: the effective mechanics every combat path resolves from (the item's items.json `weapon` block, else its rpg_items entry, else its flat damage; docs/WeaponProperties.md), with `unsupported` = authored keys kept but not applied.",
             inputSchema={
                 "type": "object",
                 "properties": {

@@ -1,3 +1,4 @@
+#include "core/WeaponProfile.h"
 #include <algorithm>
 #include "core/ItemRegistry.h"
 #include "core/MaterialRegistry.h"
@@ -125,6 +126,11 @@ int ItemRegistry::applyProjectItems(const nlohmann::json& items, std::vector<std
             continue;
         }
         for (const auto& w : def.ranged.warnings) warn("item '" + def.id + "': " + w);
+        if (def.weapon.is_object()) {   // docs/WeaponProperties.md: report, never silently flatten
+            const WeaponProfile wp = WeaponProfile::parse(def.weapon);
+            for (const auto& e : wp.errors) warn("item '" + def.id + "': " + e);
+            for (const auto& w : wp.warnings) warn("item '" + def.id + "': " + w);
+        }
         if (std::find(m_projectIds.begin(), m_projectIds.end(), def.id) != m_projectIds.end()) {
             warn("items[" + std::to_string(i) + "]: duplicate id '" + def.id + "' - the first definition is kept");
             continue;
