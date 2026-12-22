@@ -9009,9 +9009,38 @@ async def _package_game(args: dict) -> dict:
 # Entry Point
 # ============================================================================
 
+def _private_transport_stdin():
+    """Windows: read the client's stdin pipe through a PRIVATE duplicate and point fd 0 and the process
+    STD_INPUT_HANDLE at NUL.
+
+    The transport keeps a synchronous ReadFile pending on the stdin pipe for the whole session. On Windows any
+    other thread that then queries that handle -- every C runtime a newly loaded native module brings up does
+    (GetFileType on the std handles) -- blocks until the client writes again. A tool that lazily imports numpy /
+    trimesh / scipy (meshy_import) therefore hung forever under a plain anonymous-pipe client (a Python
+    subprocess.Popen batch driver), while Claude Code's overlapped pipes hid it (feedback 2026-12-22
+    EndarSpire2). Returns None when nothing was changed (non-Windows, or the swap failed)."""
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import ctypes
+        import io
+        import msvcrt
+        import anyio
+        private_fd = os.dup(0)
+        nul_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(nul_fd, 0)
+        os.close(nul_fd)
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))   # STD_INPUT_HANDLE -> NUL
+        raw = io.open(private_fd, "rb", buffering=0, closefd=True)
+        return anyio.wrap_file(io.TextIOWrapper(io.BufferedReader(raw), encoding="utf-8", errors="replace"))
+    except Exception as e:  # keep the old behaviour rather than fail to start
+        logger.warning(f"stdin isolation skipped: {e}")
+        return None
+
+
 async def main():
     logger.info(f"Starting Phyxel MCP server (engine API: {ENGINE_API_URL})")
-    async with stdio_server() as (read_stream, write_stream):
+    async with stdio_server(stdin=_private_transport_stdin()) as (read_stream, write_stream):
         init_options = server.create_initialization_options()
         await server.run(read_stream, write_stream, init_options)
 
