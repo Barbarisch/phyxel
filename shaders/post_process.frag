@@ -24,7 +24,28 @@ layout(push_constant) uniform GradePush {
     float exposure;
     int   curve;      // 0 = linear (A/B control), 1 = AgX
     float bloom;      // bloom intensity; 0 disables it entirely (the A/B control)
+    float dither;     // tone-map dither in 8-bit output steps; 0 = off
 } grade;
+
+// The EXACT sRGB transfer pair, matching the hardware encode of the swapchain. A pow(2.2) stand-in is
+// wrong by several steps near black (the curve has a linear toe), which is where banding shows most:
+// measured with pow, a dusk sky changed in 1.8% of its pixels and kept its 19 px bands.
+vec3 phxSrgbEncode(vec3 c) {
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+vec3 phxSrgbDecode(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+// Triangular noise in [-1, 1] per channel, fixed per pixel. Static on purpose: an animated pattern
+// would make two captures of one pose differ (guardrail G5).
+vec3 phxDitherNoise(vec2 p) {
+    vec3 a = fract(sin(vec3(dot(p, vec2(12.9898, 78.233)), dot(p, vec2(39.3468, 11.135)),
+                            dot(p, vec2(73.156, 52.235)))) * 43758.5453);
+    vec3 b = fract(sin(vec3(dot(p, vec2(26.651, 91.113)), dot(p, vec2(63.7264, 10.873)),
+                            dot(p, vec2(17.213, 87.719)))) * 24634.6345);
+    return a - b;
+}
 
 // EDITOR-PARITY COMPOSITE.
 //
@@ -62,11 +83,20 @@ void main()
     // Bloom is ADDED BEFORE the tone map, because bloom is light -- it has to go through the same
     // response curve as everything else. Adding it after would paste display-referred haze on top of
     // a tone-mapped image and blow the highlights straight back out.
-    // ⛔ BROKEN: bloom produces SPOTS/BLOTCHES, not a smooth glow (confirmed 2026-08-15). Ships with
-    //    grade.bloom == 0 so this branch never runs. See PostProcessor.h for the suspected cause.
     if (grade.bloom > 0.0) {
         color += texture(bloomBlur, inUV).rgb * grade.bloom;
     }
 
-    outColor = vec4(phxTonemap(color, grade.exposure, grade.curve), 1.0);
+    vec3 mapped = phxTonemap(color, grade.exposure, grade.curve);
+
+    // Dither at one OUTPUT step. The swapchain is 8-bit sRGB and the encode happens in hardware,
+    // so the noise has to be added in the encoded domain: a fixed linear amount would be far too
+    // large in the shadows. Skipped for the linear control curve, which exists to be measured.
+    if (grade.dither > 0.0 && grade.curve != 0) {
+        vec3 enc = phxSrgbEncode(clamp(mapped, 0.0, 1.0));
+        enc += phxDitherNoise(gl_FragCoord.xy) * (grade.dither / 255.0);
+        mapped = phxSrgbDecode(clamp(enc, 0.0, 1.0));
+    }
+
+    outColor = vec4(mapped, 1.0);
 }

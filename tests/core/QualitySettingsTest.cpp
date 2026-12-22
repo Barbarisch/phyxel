@@ -2,6 +2,7 @@
 // What is pinned here: the route's contract (round trip, all-or-nothing, clamp reported) and
 // guardrail G2 (every effect is off in every tier until its gate has passed).
 
+#include <set>
 #include "core/QualitySettings.h"
 
 #include <gtest/gtest.h>
@@ -61,11 +62,17 @@ TEST_F(QualitySettingsTest, EveryEffectIsOffInEveryTier) {
     EXPECT_GT(boolKnobs, 0);  // control: the loop looked at something
 }
 
-// No code reads a knob yet, and the route must say so.
-TEST_F(QualitySettingsTest, NoKnobClaimsToBeWiredYet) {
+// The route says which knobs some code reads. This list is the claim; adding a reader means
+// adding the knob here in the same change.
+TEST_F(QualitySettingsTest, WiredKnobsAreExactlyTheOnesWithAReader) {
+    const std::set<std::string> wired = {"bloom.enabled", "bloom.intensity", "exposure.auto", "tonemap.dither"};
     const json d = q().describe();
-    for (auto it = d["knobs"].begin(); it != d["knobs"].end(); ++it)
-        EXPECT_EQ(it.value()["wired"], false) << it.key();
+    size_t seen = 0;
+    for (auto it = d["knobs"].begin(); it != d["knobs"].end(); ++it) {
+        EXPECT_EQ(it.value()["wired"].get<bool>(), wired.count(it.key()) == 1) << it.key();
+        seen += wired.count(it.key());
+    }
+    EXPECT_EQ(seen, wired.size());   // control: every name in the list exists
 }
 
 TEST_F(QualitySettingsTest, TierRoundTripsThroughEveryValue) {

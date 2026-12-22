@@ -97,6 +97,9 @@ def record(args):
         paths = {k: v for k, v in paths.items() if k in args.only}
     if args.tod is not None:
         ph.call('POST', '/api/daynight/set', {'enabled': True, 'paused': True, 'timeOfDay': args.tod})
+        # A jump in the time of day leaves shadows and the probe field mid-change for a few seconds;
+        # a still taken at once is of that change (measured 2026-12-22: 46% of pixels off by > 3 steps).
+        time.sleep(12.0)
     title, wx, wy, ww, wh = find_window(args.window)
     # The part of the window to keep, as x:y:w:h inside its client area (default: the editor viewport
     # at the 1600x900 layout; 0:0:0:0 keeps the whole client area).
@@ -180,13 +183,22 @@ def join(args):
                 f"box=1:boxcolor=black@0.6:boxborderw=8:x=16:y=16")
 
     # The shorter input ends the pair; both are scaled to the first one's height.
-    flt = (f"[0:v]{label(la)}[l];[1:v][0:v]scale2ref=oh*mdar:ih[r0][l0];[r0]{label(lb)}[r];"
+    pre = f"crop={args.crop}," if args.crop else ""
+    flt = (f"[0:v]{pre}null[a];[1:v]{pre}null[b];[b][a]scale2ref=oh*mdar:ih[r0][l0];"
+           f"[l0]{label(la)}[l];[r0]{label(lb)}[r];"
            f"[l][r]hstack=inputs=2:shortest=1,crop=trunc(iw/2)*2:trunc(ih/2)*2")
     still = Path(args.out).suffix.lower() in ('.png', '.jpg')
     cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-i', a, '-i', b, '-filter_complex', flt]
     cmd += ['-frames:v', '1'] if still else ['-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p']
     cmd.append(args.out)
-    return subprocess.call(cmd)
+    rc = subprocess.call(cmd)
+    out = Path(args.out)
+    if rc != 0 or not out.exists() or out.stat().st_size < 1000:
+        if out.exists():
+            out.unlink()            # never leave an empty file that looks like a result
+        print(f'!! join FAILED for {args.out}', flush=True)
+        return 1
+    return 0
 
 
 def main():
@@ -208,6 +220,7 @@ def main():
     j.add_argument('inputs', nargs=2)
     j.add_argument('--out', required=True)
     j.add_argument('--labels', nargs=2, default=['before', 'after'])
+    j.add_argument('--crop', help='w:h:x:y applied to both inputs first (a full-window still: 950:625:245:45)')
     args = ap.parse_args()
     return record(args) if args.cmd == 'record' else join(args)
 

@@ -1,6 +1,7 @@
 #include <chrono>
 #include "graphics/DepthConvention.h"
 #include "graphics/RenderCoordinator.h"
+#include "core/QualitySettings.h"
 #include "core/voxfound/LightOccupancyFromStore.h"
 #include "core/ItemEffectSystem.h"
 
@@ -822,7 +823,7 @@ void RenderCoordinator::setBloomRadiusScale(float s) {
 }
 
 void RenderCoordinator::setBloomClampMul(float c) {
-    m_bloomClampMul = (c > 0.0f) ? c : 8.0f;
+    m_bloomClampMul = (c > 0.0f) ? c : 2.0f;
 }
 
 RenderCoordinator::~RenderCoordinator() {
@@ -1124,7 +1125,41 @@ float RenderCoordinator::cameraSubmergence(float& depthBelow) const {
     return 0.0f;
 }
 
+// The key is the post-exposure mean luminance the meter aims for. Calibrated 2026-12-22 on the Look
+// Lab: open daylight poses meter 0.20 to 0.25 at the authored exposure 8, so 0.22 leaves them near 8.
+static constexpr float kAutoExposureKeyDefault = 0.22f;
+static constexpr float kAutoExposureStops = 1.0f;      // clamp: this many stops either side of authored
+static constexpr float kAutoExposureTauS = 0.6f;       // easing time constant
+
+void RenderCoordinator::updateAutoExposure() {
+    if (!postProcessor) return;
+    if (m_autoExposureKey <= 0.0f) m_autoExposureKey = kAutoExposureKeyDefault;
+    static auto last = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = std::min(0.25f, std::chrono::duration<float>(now - last).count());
+    last = now;
+
+    const bool want = Core::QualitySettings::instance().knobs().exposureAuto && !m_exposureDebugOverride &&
+                      vulkanDevice->getDebugShadowMode() == 0;
+    postProcessor->setMetering(want);
+    if (!want) {
+        if (m_autoExposure.active && !m_exposureDebugOverride) m_exposure = m_authoredExposure;
+        m_autoExposure = AutoExposureState{};
+        return;
+    }
+    m_autoExposure.active = true;
+    m_autoExposure.lo = m_authoredExposure / std::exp2(kAutoExposureStops);
+    m_autoExposure.hi = m_authoredExposure * std::exp2(kAutoExposureStops);
+    float lum = 0.0f;
+    m_autoExposure.metered = postProcessor->readMeteredLuminance(lum);
+    if (!m_autoExposure.metered) return;                 // hold the current exposure until a reading exists
+    m_autoExposure.luminance = lum;
+    m_autoExposure.target = std::clamp(m_autoExposureKey / std::max(lum, 1e-6f), m_autoExposure.lo, m_autoExposure.hi);
+    m_exposure += (m_autoExposure.target - m_exposure) * (1.0f - std::exp(-dt / kAutoExposureTauS));
+}
+
 void RenderCoordinator::render() {
+    updateAutoExposure();
     drawFrame();
 }
 
@@ -5138,7 +5173,19 @@ void RenderCoordinator::drawFrame() {
         // Same exposure/curve the scene UBO got this frame -- one source, so the composite's tone
         // map can never drift from what the rest of the frame was lit for.
         postProcessor->setTonemap(m_exposure, m_tonemapCurve);
-        postProcessor->setBloom(m_bloomIntensity, m_bloomThreshold, m_bloomKnee);
+        {
+            // One place decides what the composite gets, for the editor and for a packaged game.
+            const auto& q = Core::QualitySettings::instance().knobs();
+            const bool measuring = (m_tonemapCurve == 0) || (vulkanDevice->getDebugShadowMode() != 0);
+            float bloom  = (q.bloomEnabled && !measuring) ? q.bloomIntensity : 0.0f;
+            float dither = (q.tonemapDither && !measuring) ? 1.0f : 0.0f;
+            if (m_bloomDebugOverride) bloom = m_bloomIntensity;
+            if (m_ditherOverride >= 0.0f) dither = m_ditherOverride;
+            m_appliedBloom = bloom;
+            m_appliedDither = dither;
+            postProcessor->setBloom(bloom, m_bloomThreshold, m_bloomKnee);
+            postProcessor->setDither(dither);
+        }
         postProcessor->setBloomRadiusScale(m_bloomRadiusScale);
         postProcessor->setBloomClampMul(m_bloomClampMul);
         postProcessor->compositeToGrade(vulkanDevice->getCommandBuffer(currentFrame));

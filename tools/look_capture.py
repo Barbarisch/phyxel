@@ -41,6 +41,9 @@ def main():
     poses = json.load(open(args.poses))
     if args.tod is not None:
         ph.call('POST', '/api/daynight/set', {'enabled': True, 'paused': True, 'timeOfDay': args.tod})
+        # A jump in the time of day leaves shadows and the probe field mid-change for a few seconds;
+        # a still taken at once is of that change (measured 2026-12-22: 46% of pixels off by > 3 steps).
+        time.sleep(12.0)
     try:
         daynight = ph.call('GET', '/api/daynight')
     except Exception as e:  # the route name differs between hosts; record the failure, do not guess

@@ -17812,43 +17812,7 @@ void Application::registerEffectsCommands() {
     });
 
     reg.on("set_tonemap", [this](const Core::APICommand& cmd, nlohmann::json& r) {
-        if (!renderCoordinator) { r = {{"success", false}, {"error", "no render coordinator"}}; return; }
-        if (cmd.params.contains("exposure"))
-            renderCoordinator->setExposure(cmd.params["exposure"].get<float>());
-        if (cmd.params.contains("curve"))
-            renderCoordinator->setTonemapCurve(cmd.params["curve"].get<int>());
-        // Bloom rides on this endpoint because it is the same question -- how the frame is graded --
-        // and it wants the same look-then-tune loop rather than a rebuild per trial.
-        if (cmd.params.contains("bloom") || cmd.params.contains("bloomThreshold") ||
-            cmd.params.contains("bloomKnee")) {
-            float bi = cmd.params.value("bloom", renderCoordinator->getBloomIntensity());
-            float bt = cmd.params.value("bloomThreshold", renderCoordinator->getBloomThreshold());
-            float bk = cmd.params.value("bloomKnee", renderCoordinator->getBloomKnee());
-            renderCoordinator->setBloom(bi, bt, bk);
-        }
-        // Live blur-width A/B for the blotching diagnosis (see PostProcessor::BlurPush).
-        if (cmd.params.contains("bloomRadius"))
-            renderCoordinator->setBloomRadiusScale(cmd.params["bloomRadius"].get<float>());
-        if (cmd.params.contains("bloomClamp"))
-            renderCoordinator->setBloomClampMul(cmd.params["bloomClamp"].get<float>());
-        r = {{"success", true},
-             {"exposure", renderCoordinator->getExposure()},
-             {"authoredExposure", renderCoordinator->getAuthoredExposure()},
-             {"authoredCurve", renderCoordinator->getAuthoredTonemapCurve()},
-             {"debugOverride", renderCoordinator->hasExposureDebugOverride()},
-             {"curve", renderCoordinator->getTonemapCurve()},
-             {"bloom", renderCoordinator->getBloomIntensity()},
-             {"bloomThreshold", renderCoordinator->getBloomThreshold()},
-             {"bloomKnee", renderCoordinator->getBloomKnee()},
-             {"bloomRadius", renderCoordinator->getBloomRadiusScale()},
-             {"bloomClamp", renderCoordinator->getBloomClampMul()}};
-        // Bloom is knowingly broken (spots/blotches, not a glow). The knob still works so it can be
-        // debugged, but anything that turns it on gets told, rather than discovering it in a frame.
-        if (renderCoordinator->getBloomIntensity() > 0.0f) {
-            r["warning"] = "BLOOM IS BROKEN: produces spots/blotches, not a smooth glow. "
-                           "Enabled here for debugging only -- do not ship it on. "
-                           "See docs/LightingPipeline.md.";
-        }
+        r = Core::PerfApi::setTonemap(renderCoordinator.get(), cmd.params);
     });
 
     // Celestial bodies, live. "Multiple moons" and "make them bigger" are the two things this

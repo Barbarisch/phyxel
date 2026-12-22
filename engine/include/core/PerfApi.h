@@ -68,6 +68,13 @@ nlohmann::json setGiProbeOptions(Graphics::RenderCoordinator* rc, const nlohmann
 /// s_effectTimeFrozen). Omitted = unchanged; non-boolean refused. Echoes frozen + held_at_s.
 nlohmann::json setEffectTime(Graphics::RenderCoordinator* rc, const nlohmann::json& params);
 
+/// GET/POST /api/debug/tonemap, for the editor AND the packaged-game test host (LookQualityPlan G7).
+/// Fields, all optional: exposure, curve (0 linear control, 1 AgX), bloom (number = debug override,
+/// null = follow the quality setting again), bloomThreshold, bloomKnee, bloomRadius, bloomClamp,
+/// dither (8-bit steps; null or negative = follow the quality setting). Echoes the state and what
+/// the last composite applied.
+nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json& params);
+
 // GET /api/debug/cpu_timing?frames=N (I7). CPU scopes of drawFrame, same statistics as gpu_timing:
 // drawFrame > LOD Update, Light Occupancy, Dirty Chunk Flush (includes meshing), Fence Wait, Acquire,
 // Frame Setup (> Light Select+Upload), Record (> Shadow Pass, Scene Pass > Static Geometry > Occlusion

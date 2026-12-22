@@ -1,3 +1,4 @@
+#include <cmath>
 #include "graphics/DepthConvention.h"
 #include "graphics/PostProcessor.h"
 #include "vulkan/VulkanDevice.h"
@@ -160,24 +161,12 @@ void PostProcessor::cleanup() {
         blurRenderPass = VK_NULL_HANDLE;
     }
     
-    // Cleanup Bloom Resources
-    for (size_t i = 0; i < 2; i++) {
-        if (blurFramebuffers[i] != VK_NULL_HANDLE) {
-            vkDestroyFramebuffer(vkDevice, blurFramebuffers[i], nullptr);
-            blurFramebuffers[i] = VK_NULL_HANDLE;
-        }
-        if (blurImageViews[i] != VK_NULL_HANDLE) {
-            vkDestroyImageView(vkDevice, blurImageViews[i], nullptr);
-            blurImageViews[i] = VK_NULL_HANDLE;
-        }
-        if (blurImages[i] != VK_NULL_HANDLE) {
-            vkDestroyImage(vkDevice, blurImages[i], nullptr);
-            blurImages[i] = VK_NULL_HANDLE;
-        }
-        if (blurImageMemory[i] != VK_NULL_HANDLE) {
-            vkFreeMemory(vkDevice, blurImageMemory[i], nullptr);
-            blurImageMemory[i] = VK_NULL_HANDLE;
-        }
+    destroyBloomLevels();
+    if (meterBuffer != VK_NULL_HANDLE) {
+        vkUnmapMemory(vkDevice, meterMemory);
+        vkDestroyBuffer(vkDevice, meterBuffer, nullptr);
+        vkFreeMemory(vkDevice, meterMemory, nullptr);
+        meterBuffer = VK_NULL_HANDLE; meterMemory = VK_NULL_HANDLE; meterMapped = nullptr;
     }
 
     if (offscreenSampler != VK_NULL_HANDLE) {
@@ -252,13 +241,7 @@ void PostProcessor::resize(uint32_t newWidth, uint32_t newHeight) {
     vkDestroyImage(vkDevice, depthImage, nullptr);
     vkFreeMemory(vkDevice, depthImageMemory, nullptr);
     
-    // Cleanup Bloom Resources
-    for (size_t i = 0; i < 2; i++) {
-        vkDestroyFramebuffer(vkDevice, blurFramebuffers[i], nullptr);
-        vkDestroyImageView(vkDevice, blurImageViews[i], nullptr);
-        vkDestroyImage(vkDevice, blurImages[i], nullptr);
-        vkFreeMemory(vkDevice, blurImageMemory[i], nullptr);
-    }
+    destroyBloomLevels();
     
     // Recreate
     createOffscreenResources();
@@ -691,13 +674,13 @@ bool PostProcessor::createPipeline() {
 bool PostProcessor::createDescriptorPool() {
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = 10;
+    poolSize.descriptorCount = 64;   // composite 5 + blit 1 + SSAO 3 + bloom pyramid 22, with room
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     poolInfo.poolSizeCount = 1;
     poolInfo.pPoolSizes = &poolSize;
-    poolInfo.maxSets = 10;
+    poolInfo.maxSets = 32;
 
     if (vkCreateDescriptorPool(device->getDevice(), &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS) {
         return false;
@@ -726,25 +709,25 @@ void PostProcessor::updateDescriptorSet() {
 
     VkDescriptorImageInfo bloomImageInfo{};
     bloomImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    // Use the first blur image as the result (assuming even number of passes ending in 0)
-    bloomImageInfo.imageView = blurImageViews[0];
+    // The top of the upsample chain is the bloom image.
+    bloomImageInfo.imageView = bloomUp[0].view;
     bloomImageInfo.sampler = offscreenSampler;
 
     // SSAO blurred result (binding 2) — use a white 1x1 fallback if not yet created
     VkDescriptorImageInfo ssaoImageInfo{};
     ssaoImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    ssaoImageInfo.imageView = (ssaoBlurImageView != VK_NULL_HANDLE) ? ssaoBlurImageView : blurImageViews[0];
+    ssaoImageInfo.imageView = (ssaoBlurImageView != VK_NULL_HANDLE) ? ssaoBlurImageView : bloomUp[0].view;
     ssaoImageInfo.sampler = (ssaoSampler != VK_NULL_HANDLE) ? ssaoSampler : offscreenSampler;
 
     // OIT accum (binding 3) and reveal (binding 4)
     VkDescriptorImageInfo oitAccumInfo{};
     oitAccumInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    oitAccumInfo.imageView = (oitAccumImageView != VK_NULL_HANDLE) ? oitAccumImageView : blurImageViews[0];
+    oitAccumInfo.imageView = (oitAccumImageView != VK_NULL_HANDLE) ? oitAccumImageView : bloomUp[0].view;
     oitAccumInfo.sampler   = (oitSampler != VK_NULL_HANDLE) ? oitSampler : offscreenSampler;
 
     VkDescriptorImageInfo oitRevealInfo{};
     oitRevealInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    oitRevealInfo.imageView = (oitRevealImageView != VK_NULL_HANDLE) ? oitRevealImageView : blurImageViews[0];
+    oitRevealInfo.imageView = (oitRevealImageView != VK_NULL_HANDLE) ? oitRevealImageView : bloomUp[0].view;
     oitRevealInfo.sampler   = (oitSampler != VK_NULL_HANDLE) ? oitSampler : offscreenSampler;
 
     std::array<VkWriteDescriptorSet, 5> descriptorWrites{};
@@ -868,7 +851,7 @@ void PostProcessor::drawQuad(VkCommandBuffer commandBuffer) {
 
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
 
-    GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity};
+    GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity, m_ditherAmount};
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
@@ -1114,8 +1097,8 @@ void PostProcessor::compositeToGrade(VkCommandBuffer commandBuffer) {
     // editor never calls -- so bloom silently composited stale blur targets and looked like a no-op
     // at ANY intensity. Exactly the trap that left the editor viewport blank earlier. Owning it here
     // means both call sites are correct by construction.
-    // Skipped entirely when bloom is off, so the 10 blur passes cost nothing at the default.
-    if (m_bloomIntensity > 0.0f) {
+    // Skipped entirely when bloom and metering are off, so the pyramid costs nothing at the default.
+    if (m_bloomIntensity > 0.0f || m_meterLuminance) {
         renderBloom(commandBuffer);
     }
 
@@ -1199,15 +1182,68 @@ static void insertImageMemoryBarrier(
 }
 
 bool PostProcessor::createBloomResources(uint32_t width, uint32_t height) {
-    // The parameters are the FULL frame size; the blur chain runs at bloomWidth/bloomHeight.
-    // Deliberately ignoring them rather than changing every caller.
-    (void)width; (void)height;
-    const uint32_t bw = bloomWidth(), bh = bloomHeight();
-    for (int i = 0; i < 2; i++) {
-        device->createImage(bw, bh, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, blurImages[i], blurImageMemory[i]);
-        blurImageViews[i] = device->createImageView(blurImages[i], VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT);
+    // Level i is the frame halved i+1 times. Images only; framebuffers need the render pass.
+    const VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    for (uint32_t i = 0; i < kBloomLevels; ++i) {
+        const uint32_t w = std::max(1u, width >> (i + 1)), h = std::max(1u, height >> (i + 1));
+        for (BloomLevel* lv : {&bloomDown[i], (i + 1 < kBloomLevels) ? &bloomUp[i] : nullptr}) {
+            if (!lv) continue;
+            lv->w = w; lv->h = h;
+            device->createImage(w, h, fmt, VK_IMAGE_TILING_OPTIMAL, usage,
+                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, lv->image, lv->memory);
+            lv->view = device->createImageView(lv->image, fmt, VK_IMAGE_ASPECT_COLOR_BIT);
+        }
     }
     return true;
+}
+
+namespace {
+// IEEE half -> float. The pyramid is RGBA16F; only finite non-negative values are expected.
+float phxHalfToFloat(uint16_t h) {
+    const uint32_t e = (h >> 10) & 0x1F, m = h & 0x3FF;
+    float v;
+    if (e == 0)       v = std::ldexp(static_cast<float>(m), -24);
+    else if (e == 31) v = 0.0f;                                   // inf / nan: ignore the texel
+    else              v = std::ldexp(static_cast<float>(m | 0x400), static_cast<int>(e) - 25);
+    return (h & 0x8000) ? -v : v;
+}
+}  // namespace
+
+bool PostProcessor::readMeteredLuminance(float& out) const {
+    // Wait a few recorded frames so the copy being read has certainly been executed. Reading while
+    // a later copy is in flight can mix two frames' texels; both are valid luminance, and the
+    // result is eased by the caller, so that is harmless.
+    if (!meterMapped || m_meterW == 0 || m_meterH == 0 || m_meterFramesRecorded < 4) return false;
+    const uint16_t* px = static_cast<const uint16_t*>(meterMapped);
+    const uint32_t w = m_meterW, h = m_meterH;
+    auto patch = [&](float x0, float y0, float x1, float y1) {
+        const uint32_t ax = static_cast<uint32_t>(x0 * w), bx = std::max(ax + 1, static_cast<uint32_t>(x1 * w));
+        const uint32_t ay = static_cast<uint32_t>(y0 * h), by = std::max(ay + 1, static_cast<uint32_t>(y1 * h));
+        double sum = 0.0; uint32_t n = 0;
+        for (uint32_t y = ay; y < std::min(by, h); ++y)
+            for (uint32_t x = ax; x < std::min(bx, w); ++x) { sum += std::max(0.0f, phxHalfToFloat(px[(y * w + x) * 4 + 3])); ++n; }
+        return n ? sum / n : 0.0;
+    };
+    const double centre = patch(0.3f, 0.3f, 0.7f, 0.7f);
+    const double q = patch(0.0f, 0.0f, 0.5f, 0.5f) + patch(0.5f, 0.0f, 1.0f, 0.5f) +
+                     patch(0.0f, 0.5f, 0.5f, 1.0f) + patch(0.5f, 0.5f, 1.0f, 1.0f);
+    out = static_cast<float>((centre * 4.0 + q) / 8.0);
+    return true;
+}
+
+void PostProcessor::destroyBloomLevels() {
+    VkDevice vkDevice = device->getDevice();
+    auto destroy = [&](BloomLevel& lv) {
+        if (lv.framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(vkDevice, lv.framebuffer, nullptr);
+        if (lv.view != VK_NULL_HANDLE) vkDestroyImageView(vkDevice, lv.view, nullptr);
+        if (lv.image != VK_NULL_HANDLE) vkDestroyImage(vkDevice, lv.image, nullptr);
+        if (lv.memory != VK_NULL_HANDLE) vkFreeMemory(vkDevice, lv.memory, nullptr);
+        lv = BloomLevel{};
+    };
+    for (auto& lv : bloomDown) destroy(lv);
+    for (auto& lv : bloomUp) destroy(lv);
 }
 
 bool PostProcessor::createBlurRenderPass() {
@@ -1232,8 +1268,9 @@ bool PostProcessor::createBlurRenderPass() {
 
     // U5 / docs/archive/UnifiedLightingPlan.md — READ-AFTER-WRITE ACROSS THE PING-PONG.
     //
-    // renderBlur() runs 10 passes that alternate between the two blur images: pass i WRITES
-    // blurImages[out] as a colour attachment, and pass i+1 SAMPLES that same image. There is no
+    // renderBloom() runs a chain of passes in which pass i WRITES one pyramid level as a colour
+    // attachment and pass i+1 SAMPLES that same image (it was a two-image ping-pong when this was
+    // found; the hazard is the same for the pyramid). There is no
     // barrier inside that loop, so this render pass's dependencies are the only synchronisation
     // there is.
     //
@@ -1286,42 +1323,38 @@ bool PostProcessor::createBlurRenderPass() {
 }
 
 bool PostProcessor::createBlurFramebuffers(uint32_t width, uint32_t height) {
-    // Must match the reduced-size blur images, not the frame.
-    (void)width; (void)height;
-    const uint32_t bw = bloomWidth(), bh = bloomHeight();
-    for (int i = 0; i < 2; i++) {
-        VkImageView attachments[] = {
-            blurImageViews[i]
-        };
-
+    (void)width; (void)height;   // each level carries its own size
+    auto make = [&](BloomLevel& lv) {
         VkFramebufferCreateInfo framebufferInfo{};
         framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         framebufferInfo.renderPass = blurRenderPass;
         framebufferInfo.attachmentCount = 1;
-        framebufferInfo.pAttachments = attachments;
-        framebufferInfo.width = bw;
-        framebufferInfo.height = bh;
+        framebufferInfo.pAttachments = &lv.view;
+        framebufferInfo.width = lv.w;
+        framebufferInfo.height = lv.h;
         framebufferInfo.layers = 1;
-
-        if (vkCreateFramebuffer(device->getDevice(), &framebufferInfo, nullptr, &blurFramebuffers[i]) != VK_SUCCESS) {
-            return false;
-        }
-    }
+        return vkCreateFramebuffer(device->getDevice(), &framebufferInfo, nullptr, &lv.framebuffer) == VK_SUCCESS;
+    };
+    for (auto& lv : bloomDown) if (!make(lv)) return false;
+    for (auto& lv : bloomUp) if (!make(lv)) return false;
     return true;
 }
 
 bool PostProcessor::createBlurDescriptorSetLayout() {
-    VkDescriptorSetLayoutBinding samplerLayoutBinding{};
-    samplerLayoutBinding.binding = 0;
-    samplerLayoutBinding.descriptorCount = 1;
-    samplerLayoutBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    samplerLayoutBinding.pImmutableSamplers = nullptr;
-    samplerLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // binding 0: the source (or, when upsampling, the level below). binding 1: this level's
+    // downsample, read only by the upsample; the downsample sets bind their source there again.
+    std::array<VkDescriptorSetLayoutBinding, 2> bindings{};
+    for (uint32_t b = 0; b < 2; ++b) {
+        bindings[b].binding = b;
+        bindings[b].descriptorCount = 1;
+        bindings[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[b].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
 
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    layoutInfo.bindingCount = 1;
-    layoutInfo.pBindings = &samplerLayoutBinding;
+    layoutInfo.bindingCount = static_cast<uint32_t>(bindings.size());
+    layoutInfo.pBindings = bindings.data();
 
     if (vkCreateDescriptorSetLayout(device->getDevice(), &layoutInfo, nullptr, &blurDescriptorSetLayout) != VK_SUCCESS) {
         return false;
@@ -1331,7 +1364,7 @@ bool PostProcessor::createBlurDescriptorSetLayout() {
 
 bool PostProcessor::createBlurPipeline() {
     auto vertShaderCode = Utils::readFile(Core::AssetManager::instance().resolveShader("post_process.vert.spv"));
-    auto fragShaderCode = Utils::readFile(Core::AssetManager::instance().resolveShader("blur.frag.spv"));
+    auto fragShaderCode = Utils::readFile(Core::AssetManager::instance().resolveShader("bloom.frag.spv"));
 
     VkShaderModule vertShaderModule = createShaderModule(device->getDevice(), vertShaderCode);
     VkShaderModule fragShaderModule = createShaderModule(device->getDevice(), fragShaderCode);
@@ -1402,11 +1435,11 @@ bool PostProcessor::createBlurPipeline() {
     dynamicState.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
     dynamicState.pDynamicStates = dynamicStates.data();
 
-    // Must match the PushConstants block in blur.frag: {int horizontal; float threshold; float knee;}
+    // Must match the BloomPush block in bloom.frag.
     VkPushConstantRange pushConstantRange{};
     pushConstantRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     pushConstantRange.offset = 0;
-    pushConstantRange.size = sizeof(BlurPush);
+    pushConstantRange.size = sizeof(BloomPush);
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -1446,147 +1479,124 @@ bool PostProcessor::createBlurPipeline() {
 }
 
 bool PostProcessor::createBlurDescriptorSets() {
-    std::vector<VkDescriptorSetLayout> layouts(2, blurDescriptorSetLayout);
+    std::vector<VkDescriptorSetLayout> layouts(kBloomLevels, blurDescriptorSetLayout);
     VkDescriptorSetAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
     allocInfo.descriptorPool = descriptorPool;
-    allocInfo.descriptorSetCount = 2;
     allocInfo.pSetLayouts = layouts.data();
-
-    if (vkAllocateDescriptorSets(device->getDevice(), &allocInfo, blurDescriptorSets.data()) != VK_SUCCESS) {
-        return false;
-    }
+    allocInfo.descriptorSetCount = kBloomLevels;
+    if (vkAllocateDescriptorSets(device->getDevice(), &allocInfo, bloomDownSets.data()) != VK_SUCCESS) return false;
+    allocInfo.descriptorSetCount = kBloomLevels - 1;
+    if (vkAllocateDescriptorSets(device->getDevice(), &allocInfo, bloomUpSets.data()) != VK_SUCCESS) return false;
     return true;
 }
 
 void PostProcessor::updateBlurDescriptorSets() {
-    for (int i = 0; i < 2; i++) {
-        VkDescriptorImageInfo imageInfo{};
-        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        // Set 0 reads from Blur 1, Set 1 reads from Blur 0
-        imageInfo.imageView = blurImageViews[(i + 1) % 2];
-        imageInfo.sampler = offscreenSampler;
-
-        VkWriteDescriptorSet descriptorWrite{};
-        descriptorWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        descriptorWrite.dstSet = blurDescriptorSets[i];
-        descriptorWrite.dstBinding = 0;
-        descriptorWrite.dstArrayElement = 0;
-        descriptorWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        descriptorWrite.descriptorCount = 1;
-        descriptorWrite.pImageInfo = &imageInfo;
-
-        vkUpdateDescriptorSets(device->getDevice(), 1, &descriptorWrite, 0, nullptr);
+    auto write = [&](VkDescriptorSet set, VkImageView v0, VkImageView v1) {
+        std::array<VkDescriptorImageInfo, 2> info{};
+        info[0] = {offscreenSampler, v0, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        info[1] = {offscreenSampler, v1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        std::array<VkWriteDescriptorSet, 2> w{};
+        for (uint32_t b = 0; b < 2; ++b) {
+            w[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[b].dstSet = set;
+            w[b].dstBinding = b;
+            w[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            w[b].descriptorCount = 1;
+            w[b].pImageInfo = &info[b];
+        }
+        vkUpdateDescriptorSets(device->getDevice(), 2, w.data(), 0, nullptr);
+    };
+    // Downsample i reads the scene (i == 0) or level i-1.
+    for (uint32_t i = 0; i < kBloomLevels; ++i) {
+        VkImageView src = (i == 0) ? offscreenImageView : bloomDown[i - 1].view;
+        write(bloomDownSets[i], src, src);
+    }
+    // Upsample i reads the level below (the smallest downsample, or the upsample under it) and
+    // this level's downsample.
+    for (uint32_t i = 0; i + 1 < kBloomLevels; ++i) {
+        VkImageView below = (i + 2 == kBloomLevels) ? bloomDown[i + 1].view : bloomUp[i + 1].view;
+        write(bloomUpSets[i], below, bloomDown[i].view);
     }
 }
 
 void PostProcessor::renderBloom(VkCommandBuffer commandBuffer) {
-    // 1. Blit offscreen to blurImages[0]
-    insertImageMemoryBarrier(commandBuffer, blurImages[0], 
-        0, VK_ACCESS_TRANSFER_WRITE_BIT,
-        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
-        
-    insertImageMemoryBarrier(commandBuffer, offscreenImage,
-        VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
-        
-    VkImageBlit blit{};
-    blit.srcOffsets[0] = {0, 0, 0};
-    blit.srcOffsets[1] = {static_cast<int32_t>(width), static_cast<int32_t>(height), 1};
-    blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    blit.srcSubresource.mipLevel = 0;
-    blit.srcSubresource.baseArrayLayer = 0;
-    blit.srcSubresource.layerCount = 1;
-    // Downsampling blit: full-res source -> reduced-res blur target. VK_FILTER_LINEAR below makes
-    // this the prefilter, so no separate downsample pass is needed.
-    blit.dstOffsets[0] = {0, 0, 0};
-    blit.dstOffsets[1] = {static_cast<int32_t>(bloomWidth()), static_cast<int32_t>(bloomHeight()), 1};
-    blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    blit.dstSubresource.mipLevel = 0;
-    blit.dstSubresource.baseArrayLayer = 0;
-    blit.dstSubresource.layerCount = 1;
-    
-    vkCmdBlitImage(commandBuffer, offscreenImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, blurImages[0], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
-    
-    insertImageMemoryBarrier(commandBuffer, offscreenImage,
-        VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
-        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
-        
-    insertImageMemoryBarrier(commandBuffer, blurImages[0],
-        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-        VkImageSubresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
-        
+    // The scene image is SHADER_READ_ONLY here and the prefilter samples it directly. Every level
+    // is written once and then only read, and blurRenderPass's dependencies order each write
+    // before the read that follows it.
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, blurPipeline);
-    
-    bool horizontal = true;
-    int amount = 10;
-    
-    for (int i = 0; i < amount; i++) {
-        int inputIndex = horizontal ? 0 : 1; // Read from 0, Write to 1 (Horizontal)
-        int outputIndex = horizontal ? 1 : 0;
-        
+
+    const float exposureRel = (m_gradeExposure > 0.0f) ? m_gradeExposure : 1.0f;
+    auto pass = [&](BloomLevel& dst, VkDescriptorSet set, const BloomPush& bp) {
         VkRenderPassBeginInfo renderPassInfo{};
         renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         renderPassInfo.renderPass = blurRenderPass;
-        renderPassInfo.framebuffer = blurFramebuffers[outputIndex];
+        renderPassInfo.framebuffer = dst.framebuffer;
         renderPassInfo.renderArea.offset = {0, 0};
-        renderPassInfo.renderArea.extent = {bloomWidth(), bloomHeight()};
-        
-        VkClearValue clearValue = {{{0.0f, 0.0f, 0.0f, 1.0f}}};
+        renderPassInfo.renderArea.extent = {dst.w, dst.h};
+        VkClearValue clearValue = {{{0.0f, 0.0f, 0.0f, 0.0f}}};
         renderPassInfo.clearValueCount = 1;
         renderPassInfo.pClearValues = &clearValue;
-        
         vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
-        
-        VkViewport viewport{};
-        viewport.x = 0.0f;
-        viewport.y = 0.0f;
-        viewport.width = (float)bloomWidth();
-        viewport.height = (float)bloomHeight();
-        viewport.minDepth = 0.0f;
-        viewport.maxDepth = 1.0f;
-        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 
-        VkRect2D scissor{};
-        scissor.offset = {0, 0};
-        scissor.extent = {bloomWidth(), bloomHeight()};
+        VkViewport viewport{0.0f, 0.0f, (float)dst.w, (float)dst.h, 0.0f, 1.0f};
+        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        VkRect2D scissor{{0, 0}, {dst.w, dst.h}};
         vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-        
-        // Bind descriptor set that reads from inputIndex
-        // Set 0 reads 1, Set 1 reads 0.
-        // If inputIndex is 0, we want Set 1.
-        // If inputIndex is 1, we want Set 0.
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, blurPipelineLayout, 0, 1, &blurDescriptorSets[(inputIndex + 1) % 2], 0, nullptr);
-        
-        // Threshold on the FIRST iteration only. Re-thresholding every pass would eat the highlight
-        // away a little more each time and bloom would fade to nothing.
-        BlurPush bp{};
-        bp.horizontal = horizontal ? 1 : 0;
-        // The threshold is authored in POST-EXPOSURE units -- 1.0 means "this would clip" -- but the
-        // scene target holds PHYSICAL radiance, where a lit noon surface is ~0.02-0.2 and only the
-        // sun disc exceeds 1.0. Comparing an authored 1.0 against raw radiance would make bloom a
-        // no-op on everything except the sun. Convert here so the knob means what it says and stays
-        // stable when exposure is retuned.
-        const float exposureRel = (m_gradeExposure > 0.0f) ? m_gradeExposure : 1.0f;
-        bp.threshold  = (i == 0) ? (m_bloomThreshold / exposureRel) : 0.0f;
-        bp.knee       = m_bloomKnee / exposureRel;
-        bp.radiusScale = m_bloomRadiusScale;   // 1.0 = shipped; >1 widens the blur (see header)
-        bp.clampMul    = m_bloomClampMul;      // 8 = shipped firefly clamp; huge = disabled
+
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, blurPipelineLayout, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(commandBuffer, blurPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(bp), &bp);
-        
         vkCmdDraw(commandBuffer, 3, 1, 0, 0);
-        
         vkCmdEndRenderPass(commandBuffer);
-        
-        horizontal = !horizontal;
+    };
+
+    // The knobs are authored in post-exposure units; the scene image is physical radiance.
+    BloomPush bp{};
+    bp.threshold = m_bloomThreshold / exposureRel;
+    bp.knee      = m_bloomKnee / exposureRel;
+    bp.maxExcess = m_bloomClampMul / exposureRel;
+    bp.scale     = 1.0f;
+    bp.radius    = m_bloomRadiusScale;
+
+    for (uint32_t i = 0; i < kBloomLevels; ++i) {
+        bp.mode = (i == 0) ? 0 : 1;
+        pass(bloomDown[i], bloomDownSets[i], bp);
+    }
+    if (m_meterLuminance) {
+        BloomLevel& last = bloomDown[kBloomLevels - 1];
+        const VkDeviceSize bytes = static_cast<VkDeviceSize>(last.w) * last.h * 8;   // RGBA16F
+        if (meterBuffer == VK_NULL_HANDLE) {
+            device->createBuffer(kMeterBufferBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                 meterBuffer, meterMemory);
+            vkMapMemory(device->getDevice(), meterMemory, 0, kMeterBufferBytes, 0, &meterMapped);
+        }
+        if (meterMapped && bytes <= kMeterBufferBytes) {
+            const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            insertImageMemoryBarrier(commandBuffer, last.image,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, range);
+            VkBufferImageCopy region{};
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.imageExtent = {last.w, last.h, 1};
+            vkCmdCopyImageToBuffer(commandBuffer, last.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   meterBuffer, 1, &region);
+            insertImageMemoryBarrier(commandBuffer, last.image,
+                VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, range);
+            m_meterW = last.w; m_meterH = last.h;
+            ++m_meterFramesRecorded;
+        }
+    }
+
+    // Metering needs only the downsample chain.
+    if (m_bloomIntensity <= 0.0f) return;
+    bp.mode = 2;
+    for (int i = static_cast<int>(kBloomLevels) - 2; i >= 0; --i) {
+        bp.scale = (i == 0) ? (1.0f / static_cast<float>(kBloomLevels)) : 1.0f;
+        pass(bloomUp[i], bloomUpSets[i], bp);
     }
 }
 

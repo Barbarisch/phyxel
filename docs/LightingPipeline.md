@@ -450,34 +450,43 @@ it can slot ImGui into the swapchain pass, so the composite must be driven via
 `compositeToGrade()` therefore **owns** the bloom pass, so both call sites are correct by
 construction. Do not move it back out.
 
-### ⛔ Bloom is BROKEN — do not enable
+### Bloom, metered exposure, dither (LookQualityPlan P1, 2026-12-22) — built, default OFF
 
-Confirmed by the user 2026-08-15: at any visible intensity bloom produces **spots / blotches across
-the frame** rather than a smooth glow. It ships **off** (`bloom = 0.0`) and must stay off. The knob
-remains live purely so it can be debugged, and `POST /api/debug/tonemap` returns a `warning` field
-whenever intensity is set above zero.
+All three hang from the quality setting (`GET`/`POST /api/quality`: `bloom.enabled`, `bloom.intensity`,
+`exposure.auto`, `tonemap.dither`), are off in every tier until the owner signs off, and are decided in ONE
+place for both hosts (`RenderCoordinator`, just before `compositeToGrade`). `POST /api/debug/tonemap`
+(`PerfApi::setTonemap`, the same handler in the editor and the packaged-game test host) can override bloom
+and dither and echoes what the last composite applied.
 
-What *is* built and believed correct:
-- a soft-knee **bright-pass** on the first blur iteration only (re-thresholding every pass erodes the
-  highlight to nothing);
-- **R16F** blur targets — they were `R8G8B8A8_UNORM`, which clamped every highlight to 1.0 at the
-  seeding blit, so bloom could not tell the sun from a white wall;
-- the threshold is authored in **post-exposure** units (1.0 = "this would clip") and divided by
-  exposure before reaching the shader, because the scene target holds *physical radiance* where a lit
-  noon surface is ~0.02–0.2;
-- the blur chain runs at **half resolution** (`kBloomDownscale`), which took the cost from ~11% to
-  ~6% of frame time.
+**Measurement rule (G5).** While the tone curve is 0 or a debug view is on, bloom and dither from the
+quality setting are dropped and metered exposure does not run. A debug override of `bloom` is honoured.
 
-Suspected cause of the spots, **not yet confirmed**: isolated very bright pixels survive the
-bright-pass and each becomes a blob — classic **fireflies**. Candidate sources are the sky pass's
-stars/airglow (per-pixel hash noise) and the known grass/character sub-pixel speckle
-(`RenderOptimization.md:489,513`). The half-res blur doubles the width of every blob, which is why
-they read as *spots* rather than fine sparkle. First things to try: clamp each bright-pass tap so one
-pixel cannot dominate the kernel, and/or exclude the star/airglow term from what seeds bloom.
+**Bloom is a pyramid** (`shaders/bloom.frag`; `blur.frag` is deleted). Six levels, each half the one above:
+a prefilter from the full-resolution scene image to half resolution, 13-tap downsamples, then 3x3 tent
+upsamples that add each level back, the last multiplied by 1/6.
+- *What the old pass did wrong, measured:* ten gaussian passes at one resolution reach about 14 screen
+  pixels. At a 3 x 3 m emitter filling a third of the frame, the bloom-on minus bloom-off difference was 120
+  display steps 5 px from the emitter's edge and 0 at 20 px: a rim, which is the reported "spots, not a
+  glow". The pyramid at the same pose: 97 at 5 px, 61 at 20 px, 23 at 60 px, 2 at 120 px.
+- *The bright-pass* runs once, in the prefilter: soft knee, and each tap's excess over the threshold is
+  BOUNDED (`bloomClamp`, default 2.0 post-exposure units), with taps weighted by 1/(1 + luminance) inside
+  each 2x2. Measured on the Look Lab's firefly (one 1/8 m `glow` voxel seen from 56 m, about one pixel):
+  without the bound it raises 2,425 pixels within 30 px of itself; with it, 237.
+- Threshold, knee and bound are authored in post-exposure units and divided by exposure, as before.
+- Stars and grass speckle, the two suspects the old note named, do not clear the threshold at all: bloom-on
+  minus bloom-off is zero on the night sky and equals the control on grass.
+- The level images are RGBA16F. Alpha carries the scene's mean luminance (unthresholded) down the chain.
 
-**Diagnose it by measuring, not by looking.** An earlier claim that the spots were "only in the sky"
-came from eyeballing two screenshots and is unverified. Measure *where* the bloom-on vs bloom-off
-difference lands, per region — and always against a control, because this scene animates (see §7).
+**Metered exposure** reads that alpha. The smallest level (25 x 14 at 1600 x 900) is copied to a mapped
+buffer each metered frame and read a few frames late on the CPU: five patches, the centre one weighted 4
+and the four quadrants 1 each. Target exposure = key / luminance, key 0.22 (open daylight poses in the Look
+Lab meter 0.20 to 0.25 at the authored exposure 8), clamped to ONE STOP either side of the world's authored
+exposure, eased with a 0.6 s time constant. With the knob off the exposure is the authored value exactly.
+A debug exposure or curve (`/api/debug/tonemap`) holds it; `{"clearExposureOverride": true}` releases it.
+
+**Dither** adds triangular noise of one 8-bit step after the tone map, in the display-encoded domain (the
+swapchain encode is in hardware, so the composite encodes, adds, decodes). The pattern is fixed per pixel,
+not animated, so two captures of one pose are equal.
 
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
@@ -593,9 +602,9 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 |---|---|
 | **Blue hour** | Single scattering cannot produce it — the twilight zenith measures B/R = 0.94. Needs a multiple-scattering LUT. Pinned as `DISABLED_TwilightZenithIsBlue_NeedsMultipleScattering`. |
 | **Moon shadows** | Moonlight is unshadowed; the cascades are fitted to the sun. Fitting to the dominant body earns real moon shadows. |
-| ~~No stars / airglow~~ | SHIPPED — stars + airglow render. Note they are a *suspect* in the bloom spots (§6). |
+| ~~No stars / airglow~~ | SHIPPED — stars + airglow render. (Measured 2026-12-22: they do not clear the bloom threshold.) |
 | **No real AO** | The per-corner skylight nibbles that gave implicit AO are gone (U7); nothing replaced them. SSAO is disabled (§6). |
-| **Bloom produces spots** | ⛔ BROKEN, ships off. Spots/blotches instead of a glow; suspected fireflies from bright single pixels (sky star/airglow noise, grass speckle), widened by the half-res blur. See §6. |
+| ~~Bloom produces spots~~ | REBUILT 2026-12-22 as a pyramid with a bounded bright-pass (§6). Default off, awaiting owner sign-off. |
 | **No AA** | The grade pass now exists, so FXAA/TAA is unblocked but not built. |
 | **Point lights** | See §4 — occluded by a binary trace but no shadow maps, intensities π× dim since the Lambert fix, not persisted. |
 | ~~CPU debris reads the per-cell bake~~ | RESOLVED 2026-10-04 — the CPU `DebrisSystem` and its `DebrisRenderPipeline` were deleted (`docs/archive/DebrisInteractionPlan.md` D2); all debris is GPU debris, lit by `voxel.frag`. |
@@ -611,6 +620,13 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 | **T-junction cracks / character speckle** | Open render defects at greedy-merge borders; see `RenderOptimization.md`. |
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
+
+- 2026-12-22 - **post: bloom rebuilt as a pyramid, metered exposure, tone-map dither (LookQualityPlan P1); all default OFF.**
+  No change to `lighting.glsl` or to any receiver: the scene image is the same. `blur.frag` (ten gaussian passes at one
+  resolution, reach about 14 px) is replaced by `bloom.frag` (six-level downsample / upsample, bright-pass bounded per tap).
+  `post_process.frag` gains a dither term after the tone map. Exposure can follow a centre-weighted luminance meter within
+  one stop of the authored value. All read the quality setting; `/api/debug/tonemap` is now one handler for both hosts.
+  With the knobs off the composite is the old expression with bloom 0. Section 6; `docs/evidence/look/p1/README.md`.
 
 - 2026-12-17 - **glass: opt-in clear model (`"alphaSource": "material"`), `transparent_voxel.frag` only.** A material
   that sets it gets coverage = its own alpha (floor one alpha step, 1/255, instead of 0.01; the texture alpha adds nothing),

@@ -916,35 +916,46 @@ public:
     int getAuthoredTonemapCurve() const { return m_authoredTonemapCurve; }
     bool hasExposureDebugOverride() const { return m_exposureDebugOverride; }
     void setTonemapCurve(int c) { m_tonemapCurve = c; m_exposureDebugOverride = true; }
-// ⛔ BLOOM IS BROKEN -- DO NOT ENABLE. Confirmed by the user 2026-08-15: at any visible intensity it
-// produces SPOTS/BLOTCHES across the frame rather than a smooth glow. Default is 0 (off) and it must
-// stay that way until fixed.
-//
-// Suspected cause, NOT yet confirmed: isolated very bright pixels (the sky pass draws stars/airglow
-// from per-pixel hash noise; grass/character sub-pixel speckle is a known defect --
-// RenderOptimization.md:489,513) clear the bright-pass and each becomes a blob -- classic bloom
-// "fireflies". The half-res blur doubles the width of every blob, which is why they read as spots.
-// Likely fixes to try: clamp each bright-pass tap so one pixel cannot dominate the kernel; and/or
-// exclude the star/airglow term from what seeds bloom. Diagnose by measuring WHERE the on-vs-off
-// difference lands (per-region), not by eyeballing screenshots.
-    // Bloom. Threshold is SCENE-REFERRED (pre-exposure radiance), so only the sun, sky near it,
-    // emissives and specular hits clear it -- keep it above the diffuse range or bloom degenerates
-    // into a blurred copy of the whole frame, which is what got it disabled for years.
+    /// Back to the authored exposure and curve; metered exposure may run again.
+    void clearExposureOverride() { m_exposure = m_authoredExposure; m_tonemapCurve = m_authoredTonemapCurve;
+                                   m_exposureDebugOverride = false; }
+    // Bloom (shaders/bloom.frag, a downsample / upsample pyramid). Where the intensity comes from:
+    //   - the quality setting (`bloom.enabled`, `bloom.intensity`), unless
+    //   - POST /api/debug/tonemap set "bloom" (a debug override; "bloom": null clears it).
+    // The quality-sourced value is dropped while a debug view or the linear control curve is on,
+    // so measurements read the scene, not the glow (LookQualityPlan G5). A debug override is not.
+    // Threshold, knee and clamp are in POST-EXPOSURE units (1.0 = clips a linear display).
     void setBloom(float intensity, float threshold, float knee) {
-        m_bloomIntensity = (intensity >= 0.0f) ? intensity : 0.0f;
+        if (intensity >= 0.0f) { m_bloomIntensity = intensity; m_bloomDebugOverride = true; }
         if (threshold > 0.0f) m_bloomThreshold = threshold;
         if (knee >= 0.0f) m_bloomKnee = knee;
     }
+    void clearBloomOverride() { m_bloomDebugOverride = false; m_bloomIntensity = 0.0f; }
+    bool hasBloomOverride() const { return m_bloomDebugOverride; }
     float getBloomIntensity() const { return m_bloomIntensity; }
     float getBloomThreshold() const { return m_bloomThreshold; }
     float getBloomKnee() const { return m_bloomKnee; }
-    /// Live A/B for the "spots, not a glow" diagnosis: widen the blur without resizing buffers.
-    /// 1.0 = shipped width. See PostProcessor::BlurPush::radiusScale.
+    /// Upsample tent radius in texels of the level being upsampled. 1.0 = shipped.
     void  setBloomRadiusScale(float s);
     float getBloomRadiusScale() const { return m_bloomRadiusScale; }
-    /// Firefly clamp multiplier, live. 8 = shipped; a huge value disables the clamp.
+    /// The most one bright-pass tap may add above the threshold. A huge value removes the bound.
     void  setBloomClampMul(float c);
     float getBloomClampMul() const { return m_bloomClampMul; }
+    /// Tone-map dither override in 8-bit steps; negative = follow the quality setting.
+    void  setDitherOverride(float steps) { m_ditherOverride = steps; }
+    float getDitherOverride() const { return m_ditherOverride; }
+    /// Metered exposure (quality `exposure.auto`). Each frame: meter the scene's centre-weighted mean
+    /// luminance, aim for `key / luminance`, clamp to one stop either side of the AUTHORED exposure,
+    /// ease toward it. Inactive (and the exposure returned to the authored value) while the knob is
+    /// off, while POST /api/debug/tonemap holds an exposure or curve, or while a debug view is on.
+    struct AutoExposureState { bool active = false; bool metered = false; float luminance = 0.0f;
+                               float target = 0.0f; float lo = 0.0f; float hi = 0.0f; };
+    const AutoExposureState& getAutoExposureState() const { return m_autoExposure; }
+    void  setAutoExposureKey(float k) { if (k > 0.0f) m_autoExposureKey = k; }
+    float getAutoExposureKey() const { return m_autoExposureKey; }
+    /// What the last composite actually used (after the quality setting and the G5 bypass).
+    float getAppliedBloom() const { return m_appliedBloom; }
+    float getAppliedDither() const { return m_appliedDither; }
     int  getTonemapCurve() const { return m_tonemapCurve; }
 
     void setCachedViewMatrix(const glm::mat4& view) { cachedViewMatrix = view; }
@@ -1345,11 +1356,18 @@ private:
     // the moon at night. Using the latter renders a daylight sky at midnight.
     glm::vec3 m_skyStarDir{0.0f, 1.0f, 0.0f};
     bool m_skyEnabled = true;   ///< see setSkyEnabled (measurement instrument)
-    float m_bloomIntensity = 0.0f;   // DEFAULT OFF and MUST STAY OFF -- bloom is broken, see above
+    float m_bloomIntensity = 0.0f;     // the DEBUG value; used only while m_bloomDebugOverride
+    bool  m_bloomDebugOverride = false;
     float m_bloomThreshold = 1.0f;
     float m_bloomKnee = 0.5f;
-    float m_bloomRadiusScale = 1.0f;   // live blur-width A/B; 1.0 = shipped
-    float m_bloomClampMul = 8.0f;      // live firefly-clamp A/B; 8 = shipped
+    float m_bloomRadiusScale = 1.0f;
+    float m_bloomClampMul = 2.0f;
+    float m_ditherOverride = -1.0f;    // < 0 = follow the quality setting
+    AutoExposureState m_autoExposure;
+    float m_autoExposureKey = 0.0f;    // post-exposure mean luminance to aim for; set in the .cpp
+    void updateAutoExposure();
+    float m_appliedBloom = 0.0f;
+    float m_appliedDither = 0.0f;
     float m_exposure = 8.0f;   // calibrated: puts a noon lit surface near 0.16-0.19
                                // linear with 0.00% clipped (measured, exposure sweep)
     float m_authoredExposure = 8.0f;

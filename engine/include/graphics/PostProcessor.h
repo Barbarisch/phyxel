@@ -59,12 +59,26 @@ public:
     float getBloomIntensity() const { return m_bloomIntensity; }
     float getBloomThreshold() const { return m_bloomThreshold; }
     float getBloomKnee() const { return m_bloomKnee; }
-    /// Blur width multiplier. 1.0 = shipped. Live A/B for the blotching diagnosis.
+    /// Upsample tent radius in texels. 1.0 = shipped.
     void  setBloomRadiusScale(float s) { m_bloomRadiusScale = (s > 0.0f) ? s : 1.0f; }
     float getBloomRadiusScale() const { return m_bloomRadiusScale; }
-    /// Firefly clamp multiplier. 8 = shipped; a huge value disables the clamp entirely.
-    void  setBloomClampMul(float c) { m_bloomClampMul = (c > 0.0f) ? c : 8.0f; }
+    /// The most one bright-pass tap may contribute above the threshold, in post-exposure units.
+    /// A huge value disables the bound (the control for the firefly measurement).
+    void  setBloomClampMul(float c) { m_bloomClampMul = (c > 0.0f) ? c : 2.0f; }
     float getBloomClampMul() const { return m_bloomClampMul; }
+
+    /// Tone-map dither amplitude in 8-bit output steps (1.0 = one step, triangular). 0 = off.
+    void  setDither(float steps) { m_ditherAmount = (steps > 0.0f) ? steps : 0.0f; }
+    float getDither() const { return m_ditherAmount; }
+
+    /// Exposure metering. While on, the bloom downsample chain runs every frame (its alpha carries
+    /// the scene's mean luminance) and its smallest level is copied to a CPU-readable buffer.
+    void setMetering(bool on) { m_meterLuminance = on; }
+    bool getMetering() const { return m_meterLuminance; }
+    /// Centre-weighted mean scene luminance (pre-exposure radiance) from the last copy the GPU
+    /// finished: five patches, the centre one weighted 4, the four quadrants 1 each. Returns false
+    /// until a copy exists. A frame or two late by construction.
+    bool readMeteredLuminance(float& out) const;
 
     void compositeToGrade(VkCommandBuffer commandBuffer);
     void drawBlit(VkCommandBuffer commandBuffer);
@@ -144,16 +158,31 @@ private:
     VkFramebuffer sceneFramebuffer = VK_NULL_HANDLE;
     VkRenderPass sceneRenderPass = VK_NULL_HANDLE;
 
-    // Bloom Resources
-    std::array<VkImage, 2> blurImages = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    std::array<VkDeviceMemory, 2> blurImageMemory = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    std::array<VkImageView, 2> blurImageViews = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    std::array<VkFramebuffer, 2> blurFramebuffers = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    // Bloom pyramid (shaders/bloom.frag). Level i is the frame halved i+1 times. `bloomDown` is the
+    // downsample chain, `bloomUp` the upsample chain (one level shorter: the smallest level is only
+    // ever a source). post_process.frag samples bloomUp[0].
+    static constexpr uint32_t kBloomLevels = 6;
+    struct BloomLevel {
+        VkImage image = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImageView view = VK_NULL_HANDLE; VkFramebuffer framebuffer = VK_NULL_HANDLE;
+        uint32_t w = 1, h = 1;
+    };
+    std::array<BloomLevel, kBloomLevels> bloomDown;
+    std::array<BloomLevel, kBloomLevels - 1> bloomUp;
+    std::array<VkDescriptorSet, kBloomLevels> bloomDownSets{};      // [i]: source of downsample i
+    std::array<VkDescriptorSet, kBloomLevels - 1> bloomUpSets{};    // [i]: sources of upsample i
+    void destroyBloomLevels();
+    // Metering readback: the smallest downsample level, copied each metered frame.
+    static constexpr VkDeviceSize kMeterBufferBytes = 256 * 1024;
+    VkBuffer meterBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory meterMemory = VK_NULL_HANDLE;
+    void* meterMapped = nullptr;
+    uint32_t m_meterW = 0, m_meterH = 0;     // size of the level last recorded for copy
+    uint32_t m_meterFramesRecorded = 0;
     VkRenderPass blurRenderPass = VK_NULL_HANDLE;
     VkPipeline blurPipeline = VK_NULL_HANDLE;
     VkPipelineLayout blurPipelineLayout = VK_NULL_HANDLE;
     VkDescriptorSetLayout blurDescriptorSetLayout = VK_NULL_HANDLE;
-    std::array<VkDescriptorSet, 2> blurDescriptorSets = {VK_NULL_HANDLE, VK_NULL_HANDLE};
 
     // Grade Resources -- the composited, tone-mapped image.
     // post_process.frag renders HERE, not to the swapchain; the swapchain pass is then a plain
@@ -173,44 +202,22 @@ private:
     VkPipeline blitPipeline = VK_NULL_HANDLE;
 
     // Must match the GradePush block in post_process.frag.
-    struct GradePush { float exposure; int curve; float bloom; };
+    struct GradePush { float exposure; int curve; float bloom; float dither; };
     float m_gradeExposure = 8.0f;   // mirrors RenderCoordinator's calibrated default
     int   m_gradeCurve = 1;         // 1 = AgX
 
-    // Bloom blurs at REDUCED resolution. 10 full-res gaussian passes cost ~11% of frame time; the
-    // blur is a low-frequency effect, so running it at half res is visually near-free and quarters
-    // the fill. The bright-pass downsample happens in the vkCmdBlitImage that seeds blurImages[0]
-    // (VK_FILTER_LINEAR), so it doubles as the box prefilter.
-    static constexpr uint32_t kBloomDownscale = 2;
-    uint32_t bloomWidth()  const { return (width  / kBloomDownscale) > 0 ? (width  / kBloomDownscale) : 1u; }
-    uint32_t bloomHeight() const { return (height / kBloomDownscale) > 0 ? (height / kBloomDownscale) : 1u; }
-
-    // Must match the PushConstants block in blur.frag.
-    // `radiusScale` multiplies the gaussian's texel offsets, so the blur can be widened at runtime
-    // without resizing the bloom buffers. It exists to TEST the blotching hypothesis live: the
-    // chain is 5 passes per axis of a 9-tap gaussian at half res, which composes to sigma ~3.8
-    // texels ~ 7.6 screen px. A ~15 px halo cannot read as a glow — every bright thing keeps its
-    // shape and becomes a SPOT. 1.0 = shipped behaviour.
-    struct BlurPush { int horizontal; float threshold; float knee; float radiusScale; float clampMul; };
-// ⛔ BLOOM IS BROKEN -- DO NOT ENABLE. Confirmed by the user 2026-08-15: at any visible intensity it
-// produces SPOTS/BLOTCHES across the frame rather than a smooth glow. Default is 0 (off) and it must
-// stay that way until fixed.
-//
-// Suspected cause, NOT yet confirmed: isolated very bright pixels (the sky pass draws stars/airglow
-// from per-pixel hash noise; grass/character sub-pixel speckle is a known defect --
-// RenderOptimization.md:489,513) clear the bright-pass and each becomes a blob -- classic bloom
-// "fireflies". The half-res blur doubles the width of every blob, which is why they read as spots.
-// Likely fixes to try: clamp each bright-pass tap so one pixel cannot dominate the kernel; and/or
-// exclude the star/airglow term from what seeds bloom. Diagnose by measuring WHERE the on-vs-off
-// difference lands (per-region), not by eyeballing screenshots.
-    // Bloom. Threshold is in SCENE-REFERRED linear units, i.e. pre-exposure radiance -- only the sun,
-    // sky near it, emissives and specular hits clear 1.0. It has to sit above the diffuse range or
-    // bloom becomes the blurred-copy-of-everything that got it disabled the first time.
+    // Must match the BloomPush block in bloom.frag.
+    struct BloomPush { int mode; float threshold; float knee; float maxExcess; float scale; float radius; };
+    // Bloom. Threshold, knee and the per-tap bound are authored in POST-EXPOSURE units (1.0 = "this
+    // would clip a linear display") and divided by exposure before they reach the shader, because the
+    // scene target holds physical radiance. Intensity 0 skips the whole pyramid.
     float m_bloomThreshold = 1.0f;
     float m_bloomKnee = 0.5f;
-    float m_bloomIntensity = 0.0f;  // DEFAULT OFF and MUST STAY OFF -- see the banner above
-    float m_bloomRadiusScale = 1.0f;  // 1.0 = shipped blur width; see BlurPush::radiusScale
-    float m_bloomClampMul = 8.0f;     // firefly clamp; see BlurPush::clampMul
+    float m_bloomIntensity = 0.0f;
+    float m_bloomRadiusScale = 1.0f;  // upsample tent radius, in texels of the level being upsampled
+    float m_bloomClampMul = 2.0f;     // the most one tap may add above the threshold (see bloom.frag)
+    float m_ditherAmount = 0.0f;      // tone-map dither, in 8-bit output steps; 0 = off
+    bool  m_meterLuminance = false;   // run the downsample chain for metering even with bloom off
 
     // Post Process Resources
     VkRenderPass postProcessRenderPass = VK_NULL_HANDLE;

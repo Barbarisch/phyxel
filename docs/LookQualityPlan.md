@@ -41,8 +41,13 @@ rules R1-R11), [`PerformanceTiers.md`](PerformanceTiers.md), [`FeatureDesignKeys
   returns nothing; fill with `"units":"voxel"` and read back with `POST /api/world/scan_micro`.
   The Flat ground surface is at y = 16.5 m.
 - **One heavy job at a time on the laptop.** Do not time anything while a build runs.
-- **P0 is done except for four reference scenes** (`docs/evidence/look/p0/README.md`). Next step is
-  P1. The ledger in section 8 is the record of what is done.
+- **P0 is done except for four reference scenes** (`docs/evidence/look/p0/README.md`). **P1 is built,
+  default off, and waits for the owner to look at its pack** (`docs/evidence/look/p1/README.md`); do
+  not change a default before that. Next to build is P2. The ledger in section 8 is the record.
+- **Tools for a phase:** `tools/look_ab.py` (where a setting changes the frame, against an off-off
+  control; `--freeze` holds wind), `tools/look_capture.py` (stills), `tools/look_clip.py` (clips,
+  `join` for side-by-side). They wait 12 s after a time-of-day change: a still taken at once is of
+  the lighting mid-change. In Git Bash pass routes without the leading slash (`--route api/debug/tonemap`).
 
 ---
 
@@ -235,6 +240,12 @@ No new geometry work; every surface is affected alike.
 
 **Red before green:** bloom spot count on the star field and on grass, before and after the clamp.
 **Gate:** no spots at the reference poses at the chosen intensity; clipped-pixel fraction unchanged.
+
+**What was found (2026-12-22).** The star field and grass were not the cause: neither clears the
+threshold. The defect was reach (about 14 px at one resolution), so the fix is a pyramid, and the clamp
+was proven on a purpose-built source instead (the Look Lab's `firefly`, one glow voxel at 56 m).
+Clipped-pixel fraction: unchanged at 24 of 27 lab poses; up by 0.05 to 0.21 points at three
+night poses, from the exposure lift. See `docs/evidence/look/p1/README.md`.
 
 ### P2 — Surface prepass and temporal anti-aliasing
 
@@ -463,7 +474,7 @@ have no effect on P3a, and the Lighting Lab pins that with a wall-facing-a-wall 
 | Phase | State | Evidence |
 |---|---|---|
 | P0 baseline, tier setting, Look Lab | **done on the laptop, four scenes owed** (2026-12-22). Tier setting: `Core::QualitySettings`, `GET`/`POST /api/quality`, both hosts. Look Lab: `tools/look_lab.py` + `LookLab` project, loads from its saved world and verifies cube for cube. Baseline: Look Lab (14 poses, 5 clips) and Ravenmere town (3 poses, 2 clips), laptop only. Owed: RTX 4090 numbers; Lighting Lab, forest, WorldForge hill and lake-shore scenes; the tier saved in `GameSettings` and shown in the settings UI; one packaged-game check of the route (G7) | `docs/evidence/look/p0/README.md`; `QualitySettingsTest` (9) |
-| P1 bloom, exposure, dither | not started | |
+| P1 bloom, exposure, dither | **built, default off, AWAITING OWNER SIGN-OFF** (2026-12-22). Bloom is a six-level pyramid with a bounded bright-pass (`bloom.frag`; the old pass reached 14 px, which was the "spots"). Metered exposure within one stop of the authored value. One-step dither in the exact sRGB domain. All three read the quality setting; cost 0.16 ms together on the laptop. Owed: owner's look at the pack, a packaged-game check (G7), RTX 4090 numbers, a sun-in-frame pose, tuning of threshold / intensity / key | `docs/evidence/look/p1/README.md`; `LightingPipeline.md` section 6 |
 | P2a surface prepass, temporal resolve | not started | |
 | P2b mover motion | not started | |
 | P3a occlusion | not started | |

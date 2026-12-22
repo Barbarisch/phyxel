@@ -109,6 +109,61 @@ nlohmann::json setDepthPrepass(Graphics::RenderCoordinator* rc, const nlohmann::
             {"note", "applies from the next frame; skipped while a debug visualization pipeline is active"}};
 }
 
+nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json& params) {
+    if (!rc) return {{"success", false}, {"error", "RenderCoordinator not available"}};
+    // Validate everything first, so a half-valid request changes nothing.
+    for (const char* k : {"exposure", "bloomThreshold", "bloomKnee", "bloomRadius", "bloomClamp", "autoKey"})
+        if (params.contains(k) && !params[k].is_number())
+            return {{"success", false}, {"error", std::string("'") + k + "' must be a number"}, {"applied", false}};
+    for (const char* k : {"bloom", "dither"})
+        if (params.contains(k) && !params[k].is_number() && !params[k].is_null())
+            return {{"success", false}, {"error", std::string("'") + k + "' must be a number or null"}, {"applied", false}};
+    if (params.contains("curve") && !params["curve"].is_number_integer())
+        return {{"success", false}, {"error", "'curve' must be 0 or 1"}, {"applied", false}};
+
+    if (params.contains("exposure")) rc->setExposure(params["exposure"].get<float>());
+    if (params.contains("curve"))    rc->setTonemapCurve(params["curve"].get<int>());
+    if (params.contains("bloom") && params["bloom"].is_null()) rc->clearBloomOverride();
+    if ((params.contains("bloom") && params["bloom"].is_number()) || params.contains("bloomThreshold") ||
+        params.contains("bloomKnee")) {
+        const float bi = (params.contains("bloom") && params["bloom"].is_number()) ? params["bloom"].get<float>() : -1.0f;
+        rc->setBloom(bi, params.value("bloomThreshold", rc->getBloomThreshold()),
+                     params.value("bloomKnee", rc->getBloomKnee()));
+    }
+    if (params.contains("autoKey")) rc->setAutoExposureKey(params["autoKey"].get<float>());
+    if (params.contains("clearExposureOverride") && params["clearExposureOverride"].is_boolean() &&
+        params["clearExposureOverride"].get<bool>())
+        rc->clearExposureOverride();
+    if (params.contains("bloomRadius")) rc->setBloomRadiusScale(params["bloomRadius"].get<float>());
+    if (params.contains("bloomClamp"))  rc->setBloomClampMul(params["bloomClamp"].get<float>());
+    if (params.contains("dither"))
+        rc->setDitherOverride(params["dither"].is_null() ? -1.0f : params["dither"].get<float>());
+
+    return {{"success", true},
+            {"exposure", rc->getExposure()},
+            {"authoredExposure", rc->getAuthoredExposure()},
+            {"authoredCurve", rc->getAuthoredTonemapCurve()},
+            {"debugOverride", rc->hasExposureDebugOverride()},
+            {"curve", rc->getTonemapCurve()},
+            {"bloom", rc->hasBloomOverride() ? nlohmann::json(rc->getBloomIntensity()) : nlohmann::json(nullptr)},
+            {"bloomSource", rc->hasBloomOverride() ? "debug override" : "quality setting"},
+            {"bloomThreshold", rc->getBloomThreshold()},
+            {"bloomKnee", rc->getBloomKnee()},
+            {"bloomRadius", rc->getBloomRadiusScale()},
+            {"bloomClamp", rc->getBloomClampMul()},
+            {"dither", rc->getDitherOverride() >= 0.0f ? nlohmann::json(rc->getDitherOverride()) : nlohmann::json(nullptr)},
+            {"applied_last_frame", {{"bloom", rc->getAppliedBloom()}, {"dither", rc->getAppliedDither()}}},
+            {"auto_exposure", {{"active", rc->getAutoExposureState().active},
+                               {"metered", rc->getAutoExposureState().metered},
+                               {"luminance", rc->getAutoExposureState().luminance},
+                               {"target", rc->getAutoExposureState().target},
+                               {"min", rc->getAutoExposureState().lo},
+                               {"max", rc->getAutoExposureState().hi},
+                               {"key", rc->getAutoExposureKey()}}},
+            {"note", "bloom and dither from the quality setting are dropped while curve is 0 or a debug view is on; "
+                     "a debug override is not"}};
+}
+
 nlohmann::json setEffectTime(Graphics::RenderCoordinator* rc, const nlohmann::json& params) {
     if (!rc) return {{"success", false}, {"error", "RenderCoordinator not available"}};
     using RC = Graphics::RenderCoordinator;

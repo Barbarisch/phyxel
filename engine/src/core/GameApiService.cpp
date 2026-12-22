@@ -1646,11 +1646,7 @@ void GameApiService::registerCommands() {
     // Debug views must be read with the tone curve OFF: every screenshot otherwise passes
     // through exposure x8 + AgX, which makes a linear probe unreadable.
     reg.on("set_tonemap", [this](const APICommand& cmd, json& r) {
-        if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
-        if (cmd.params.contains("exposure")) renderCoordinator->setExposure(cmd.params.value("exposure", 1.0f));
-        if (cmd.params.contains("curve"))    renderCoordinator->setTonemapCurve(cmd.params.value("curve", 0));
-        r = {{"success", true}, {"curve", renderCoordinator->getTonemapCurve()},
-             {"exposure", renderCoordinator->getExposure()}};
+        r = PerfApi::setTonemap(renderCoordinator, cmd.params);
     });
 
     // G-18 MEASUREMENT: what is actually in the light buffer this frame - the 32 the

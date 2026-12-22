@@ -56,7 +56,7 @@ REQUIRED_SHADERS = [
     "character_instanced.vert.spv",
     "post_process.vert.spv",
     "post_process.frag.spv",
-    "blur.frag.spv",
+    "bloom.frag.spv",
     "shadow.vert.spv",
     "shadow.frag.spv",
 ]

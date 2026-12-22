@@ -103,9 +103,13 @@ NPC_AT = {"x": 28.5, "y": 17.0, "z": 27.5}
 V = 8                              # voxels per metre (the world's 1/8 m foundation)
 SURFACE_V = GROUND_Y * V + 4       # the Flat world's ground cell y=16 is solid for its lower half:
                                    # the walkable surface is y = 16.5 m. Everything stands on it.
-TOP_V = (ROOF_Y + 3) * V - 1       # top of the volume the rig owns (cleared on every build)
+TOP_CELL = 26                      # highest cell the rig owns (the firefly voxel sits in it)
+TOP_V = (TOP_CELL + 1) * V - 1     # top of the volume the rig owns (cleared on every build)
 THIN_POST_XS = list(range(1, 31))  # 0.25 m square posts, one per metre, at z = 0.375..0.625 m
 THIN_POST_Z = (3, 4)               # voxel z range
+
+
+FIREFLY = (31 * V + 4, TOP_CELL * V, 31 * V + 4)   # voxel coords of the single glow voxel
 
 
 def static_ops() -> list[tuple]:
@@ -133,6 +137,12 @@ def static_ops() -> list[tuple]:
     for x in THIN_POST_XS:
         ops.append(("fill", x * V + 3, SURFACE_V, THIN_POST_Z[0], x * V + 4, WALL_HI * V + V - 1,
                     THIN_POST_Z[1], "Stone"))
+
+    # firefly: ONE glow voxel (1/8 m) on a one-voxel pole, to be viewed from ~56 m where it covers
+    # about one pixel. The test source for anything that must not turn a lone hot pixel into a blob.
+    fx, fz = FIREFLY[0], FIREFLY[2]
+    ops.append(("fill", fx, SURFACE_V, fz, fx, FIREFLY[1] - 1, fz, "Stone"))
+    ops.append(("fill", fx, FIREFLY[1], fz, fx, FIREFLY[1], fz, "glow"))
 
     # lamp gallery: four walls, a roof, three dividers, a bar per bay, the emitters
     g = GALLERY
@@ -273,7 +283,7 @@ def build() -> None:
 def scan_cubes() -> dict[tuple[int, int, int], dict[str, int]]:
     """POST /api/world/scan_micro reads the 1/8 m world: per cube, voxel counts per material."""
     out: dict[tuple[int, int, int], dict[str, int]] = {}
-    for y in range(GROUND_Y, ROOF_Y + 3):          # one layer per request keeps each response small
+    for y in range(GROUND_Y, TOP_CELL + 1):          # one layer per request keeps each response small
         res = post("/api/world/scan_micro", {"x1": 0, "y1": y, "z1": 0, "x2": 31, "y2": y, "z2": 31})
         cells = res.get("cells")
         if cells is None:
@@ -338,6 +348,14 @@ def poses() -> list[tuple[str, dict]]:
     out.append(("posts_corridor", {"x": 0.5, "y": 18.6, "z": 4.0, "yaw": 0.0, "pitch": 0.0}))
     # Across the posts at a shallow angle: thin near-vertical edges, the worst case for stair-steps.
     out.append(("posts_oblique", {"x": 1.0, "y": 19.5, "z": -3.0, "yaw": 20.0, "pitch": -5.0}))
+    # Facing the 1x1 and 3x3 emitters from across their bays: what glows, and how far the glow reaches.
+    out.append(("glow_1x1", {"x": 12.0, "y": 18.5, "z": 13.0, "yaw": 270.0, "pitch": 0.0}))
+    out.append(("glow_3x3", {"x": 26.0, "y": 18.5, "z": 13.0, "yaw": 270.0, "pitch": 0.0}))
+    # The single glow voxel from 56 m: about one pixel of very bright source against sky.
+    out.append(("firefly", {"x": FIREFLY[0] / V + 0.0625, "y": FIREFLY[1] / V + 0.0625, "z": -25.0,
+                            "yaw": 90.0, "pitch": 0.0}))
+    # Low over open grass toward the tree line: speckle, and whatever is bright in the distance.
+    out.append(("grass_low", {"x": -6.0, "y": 17.3, "z": -6.0, "yaw": 225.0, "pitch": -4.0}))
     # Inside each lamp bay, back to the light wall, looking +Z at the bar's shadow on the far wall.
     for i, (bx0, bx1) in enumerate(LAMP_BAYS):
         out.append((f"lamp_bay{i}", {"x": (bx0 + bx1 + 1) / 2.0, "y": 18.5, "z": GALLERY["z0"] + 1.3,
@@ -375,6 +393,10 @@ def paths() -> dict:
         "posts_spin": {"speed": 3.0, "waypoints": orbit},
         # Along the material strip at grazing height.
         "materials_dolly": {"speed": 2.5, "waypoints": [[0.0, 17.6, 20.0, -4.0, -2.0], [24.0, 17.6, 20.0, -4.0, -2.0]]},
+        # Across the 3x3 emitter's bay, turning to face it: a large bright source entering the frame
+        # (bloom reach, exposure easing).
+        "glow_turn": {"speed": 1.2, "waypoints": [[23.5, 18.5, 13.4, 180.0, 0.0], [25.0, 18.5, 13.4, 225.0, 0.0],
+                                                  [26.5, 18.5, 13.4, 270.0, 0.0], [28.0, 18.5, 13.4, 300.0, 0.0]]},
         # The movers: the door swings open while the camera drifts; closed again afterwards.
         "movers_door": {"speed": 0.7, "waypoints": [[31.5, 18.4, 19.0, 122.0, -10.0], [29.5, 18.4, 18.0, 112.0, -10.0]],
                         "at_start": [["POST", "/api/door/open", door]],

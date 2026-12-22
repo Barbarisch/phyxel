@@ -3,7 +3,8 @@
 > **Status (2026-10-24): STANDING PRINCIPLE (owner) + PLAN.** Every design in the engine states where it fits in the tiers
 > below. **The tier setting exists since 2026-12-22** (`core/QualitySettings.h`, `GET`/`POST /api/quality`; item 1 of §5): one
 > knob table, five columns (moonshot / 30 / 60 / 120 / above), per-knob overrides. It holds the knobs of the look-quality
-> effects only (`LookQualityPlan.md`), every one off and marked `wired: false` until its effect is built. The older systems
+> effects only (`LookQualityPlan.md`), every one off; a knob is marked `wired: true` once code reads it (the P1 four since 2026-12-22: bloom, bloom
+> intensity, metered exposure, dither). The older systems
 > (shadows, LOD, grass, water) do not read it yet (item 2), it is not saved with the player's settings, and there is no
 > settings-UI entry.
 > Gate: [`FeatureDesignKeys.md`](FeatureDesignKeys.md) ("Where does it fit in the performance tiers?").

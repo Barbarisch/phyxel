@@ -34,11 +34,13 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
 // lo / hi clamp numeric knobs where a value enters (ignored for bool). Numbers marked "start" are
 // the starting values LookQualityPlan.md names; they are tuned when the effect is measured.
 #define PHX_QUALITY_KNOBS(X)                                                                                             \
-    X(bool,  bloomEnabled,        "bloom.enabled",           0, 1,   false, false, false, false, false, "",     "P1",  false, \
-      "Bloom with the per-tap clamp. Off = today's frame (bloom intensity 0).")                                          \
-    X(bool,  exposureAuto,        "exposure.auto",           0, 1,   false, false, false, false, false, "",     "P1",  false, \
+    X(bool,  bloomEnabled,        "bloom.enabled",           0, 1,   false, false, false, false, false, "",     "P1",  true,  \
+      "Bloom pyramid with the per-tap bound. Off = the pyramid is not drawn.")                                           \
+    X(float, bloomIntensity,      "bloom.intensity",         0.0f, 2.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, "x bloom image", "P1", true, \
+      "How much of the bloom image is added before the tone map, when bloom.enabled.")                                   \
+    X(bool,  exposureAuto,        "exposure.auto",           0, 1,   false, false, false, false, false, "",     "P1",  true,  \
       "Metered exposure. Off = the fixed manual exposure.")                                                              \
-    X(bool,  tonemapDither,       "tonemap.dither",          0, 1,   false, false, false, false, false, "",     "P1",  false, \
+    X(bool,  tonemapDither,       "tonemap.dither",          0, 1,   false, false, false, false, false, "",     "P1",  true,  \
       "One output step of dither after the tone map.")                                                                   \
     X(bool,  taaEnabled,          "taa.enabled",             0, 1,   false, false, false, false, false, "",     "P2a", false, \
       "Temporal resolve (jitter + history). Off = no jitter, no history.")                                               \
