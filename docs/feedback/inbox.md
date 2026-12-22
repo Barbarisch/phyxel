@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-21)
 
-**Newest promoted build: git 481be1b7 (2026-12-21 21:23).** Restart onto it. Since 9f573d22-era notes below: combat swings reach the body and knockback settles, ranged `impact`/`muzzleFlash`/`projectileVisible` controls (54dbf9f6); reloads refuse BEFORE clearing, template placement is atomic, no crash after a reload removes an NPC (808babd6); `--skip-videos` / `POST /api/video/autoskip`, and `launch_engine` reports `runtime.git_head` (481be1b7).
+**Newest promoted build: git e914546c (2026-12-22 07:51).** Restart onto it (and restart your MCP server for tool changes). New in e914546c: the `attack` API swings the way the attacker FACES (it used to default to -Z, hitting targets behind the player); `get_entity` reports `facing` / `facing_yaw_deg` (0 = +Z) - a character at yaw 0 faces +Z; `play_entity_animation` takes `stop:true` and `then:"gameplay"` to leave Preview. 3d22fdfd (tools only): `package_game` ships project materials + textures. Earlier: combat swings reach the body and knockback settles, ranged `impact`/`muzzleFlash`/`projectileVisible` controls (54dbf9f6); reloads refuse BEFORE clearing, template placement is atomic, no crash after a reload removes an NPC (808babd6); `--skip-videos` / `POST /api/video/autoskip`, and `launch_engine` reports `runtime.git_head` (481be1b7).
 
 
 Each open entry below has an **Engine note** with the details. **Restart your engine first** so it runs the
