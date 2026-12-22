@@ -266,6 +266,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.lootContainers   = apiLootContainers();
     gameApi_.worldFixtures    = apiWorldFixtures();
     gameApi_.ambientEmittersProvider = [this]() { return apiAmbientEmitters(); };
+    gameApi_.ambientVfxProvider = [this]() { return apiAmbientVfx(); };
     gameApi_.saveProfileProvider = [this]() { apiSaveProfile(); };
     gameApi_.objectiveTracker = apiObjectiveTracker();
     gameApi_.dialogueSystem   = apiDialogueSystem();

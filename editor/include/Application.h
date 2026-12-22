@@ -618,6 +618,7 @@ private:
     std::unique_ptr<Core::ItemPropManager> itemPropManager;
     std::unique_ptr<Core::ItemEffectSystem> itemEffectSystem;
     std::string m_heldItemId;            // item currently shown in the player's hand
+    bool m_ambientVfxBound = false;      // game.json "ambient_vfx" bound to the renderer (once)
     std::string m_refusedHoldItem;       // selected but its weapon `requires` refuses this player (reported once)
     std::string m_heldKinId;             // kinematic group id of the held visual
     int         m_heldAnchorId = -1;     // invisible grip-bone attachment id

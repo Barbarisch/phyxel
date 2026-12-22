@@ -9,6 +9,7 @@
 #include <set>
 #include <chrono>
 #include "core/PlayBounds.h"
+#include "core/AmbientVfx.h"
 #include "core/TransitionMarkers.h"
 #include <climits>
 #include "core/ChunkManager.h"
@@ -438,6 +439,9 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         auto [ok, err] = PlayBounds::validate(definition["playBounds"]);
         if (!ok) return {false, err};
     }
+    // Authored ambient VFX (docs/AmbientVfx.md): the same rules the load applies.
+    if (definition.contains("ambient_vfx"))
+        if (std::string err = AmbientVfx::validate(definition["ambient_vfx"]); !err.empty()) return {false, err};
 
     // Validate player
     if (definition.contains("player")) {

@@ -47,6 +47,7 @@ class Inventory;
 class LootContainerManager;
 class WorldFixtures;
 class AmbientEmitters;
+class AmbientVfx;
 
 // Engine-side base for standalone game hosts. Scaffolded games subclass THIS
 // instead of GameCallbacks, so shell behavior lives in the engine and fixes
@@ -233,6 +234,7 @@ protected:
     virtual LootContainerManager* apiLootContainers() { return nullptr; }
     virtual WorldFixtures* apiWorldFixtures() { return nullptr; }
     virtual AmbientEmitters* apiAmbientEmitters() { return nullptr; }   ///< game.json "ambient_emitters"
+    virtual AmbientVfx*      apiAmbientVfx()      { return nullptr; }   ///< game.json "ambient_vfx"
     virtual void                  apiSaveProfile() {}
     virtual UI::DialogueSystem*   apiDialogueSystem() { return nullptr; }  // dialogue_state (G-47)
     virtual InteractionManager*   apiInteractionManager() { return nullptr; }  // start_dialogue (G-182)

@@ -15,6 +15,7 @@ namespace Core {
 
 class EngineRuntime;
 class AmbientEmitters;
+class AmbientVfx;
 class NPCManager;
 class NpcHeldItems;
 class CharacterHeldItem;
@@ -137,6 +138,7 @@ public:
     LootContainerManager* lootContainers = nullptr; // authored persistent containers
     WorldFixtures* worldFixtures = nullptr;         // game.json "fixtures" (WorldFixtures::api)
     std::function<AmbientEmitters*()> ambientEmittersProvider;   // game.json "ambient_emitters"
+    std::function<AmbientVfx*()> ambientVfxProvider;             // game.json "ambient_vfx"
     std::function<void()> saveProfileProvider;      // explicit persistence proof hook
     ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
     DoorManager*          doorManager = nullptr;      // authored door observability/control

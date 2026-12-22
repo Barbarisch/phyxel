@@ -793,6 +793,19 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="ambient_vfx",
+            description="Authored persistent environmental effects from game.json \"ambient_vfx\" (docs/AmbientVfx.md): presets flame, embers, smoke, mist, steam, dust; each {id, preset, position [x,y,z], direction, scale, rate, lifetime, color, intensity, area (spawn half-extent m), seed, active, cull_distance (m, default 40), light (true | false | {color, intensity, radius, flicker})}. action=list (default) reports each emitter's definition and live state: in_range, emitted, budget_skipped, light_id, drawn (smoke/mist/steam/dust load and validate but are NOT drawn yet - they need the lit particle pass; the reason is in not_drawn_reason). set_active {id, active} switches one (trigger action set_ambient_vfx does the same). reset restarts every emitter's sequence from its seed. All ambient emitters together keep <= 3000 live particles.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "set_active", "reset"], "default": "list"},
+                    "id": {"type": "string", "description": "set_active: the emitter id"},
+                    "active": {"type": "boolean", "description": "set_active: on or off"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
             name="decals",
             description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). Alpha-MASKED only (texels under the cutout threshold are not drawn). A game.json load/reload replaces every decal.",
             inputSchema={
@@ -5591,6 +5604,13 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         if op == "remove":
             return await api_post("/api/decals/remove", {"id": args.get("id", "")})
         return {"success": False, "error": "op must be list, add or remove"}
+
+    elif name == "ambient_vfx":
+        action = args.get("action", "list")
+        if action == "list":
+            return await api_post("/api/rpg/ambient_vfx", {})
+        body = {k: args[k] for k in ("id", "active") if k in args}
+        return await api_post(f"/api/rpg/ambient_vfx/{action}", body)
 
     elif name == "ambient_emitters":
         action = args.get("action", "list")
