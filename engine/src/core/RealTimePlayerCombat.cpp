@@ -221,7 +221,8 @@ void RealTimePlayerCombat::finishAttack(Scene::Entity* target) {
         const std::string itemId = weaponItemProvider_();
         const ItemDefinition* def = itemId.empty() ? nullptr : ItemRegistry::instance().getItem(itemId);
         if (def && def->weapon.is_object()) {
-            const WeaponProfile weapon = WeaponProfile::parse(def->weapon);
+            const WeaponProfile weapon = combat_ ? combat_->weaponFor(entity(playerId_), itemId)
+                                                 : WeaponProfile::parse(def->weapon);
             if (weapon.isWeapon()) {
                 DamageResistances resistances;
                 StrikeContext ctx = CombatSystem::strikeContextFor(entity(playerId_), *target, false, resistances);

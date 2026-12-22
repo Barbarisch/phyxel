@@ -18,6 +18,9 @@ struct ItemStack {
     int maxStack = 64;          // Maximum stack size
     int durability = -1;        // Current durability (-1 = not applicable / indestructible)
     std::string instanceUuid;   // Stable per-instance id for UNIQUE items (empty for fungible stacks)
+    /// Upgrade items socketed into this weapon, one per socket of its "weapon" block ("" = empty socket).
+    /// docs/WeaponProperties.md W5.
+    std::vector<std::string> sockets;
 
     /// Backward-compat alias: treat itemId as material name.
     const std::string& material() const { return itemId; }
@@ -30,7 +33,7 @@ struct ItemStack {
     bool canMerge(const ItemStack& other) const {
         // A stack carrying an instance uuid NEVER merges — merging would silently collapse identity.
         return itemId == other.itemId && count < maxStack && durability < 0 && other.durability < 0
-            && instanceUuid.empty() && other.instanceUuid.empty();
+            && instanceUuid.empty() && other.instanceUuid.empty() && sockets.empty() && other.sockets.empty();
     }
 
     int spaceLeft() const { return maxStack - count; }
@@ -39,6 +42,7 @@ struct ItemStack {
         nlohmann::json j = {{"material", itemId}, {"count", count}, {"max_stack", maxStack}};
         if (durability >= 0) j["durability"] = durability;
         if (!instanceUuid.empty()) j["uuid"] = instanceUuid;
+        if (!sockets.empty()) j["sockets"] = sockets;
         return j;
     }
 };
@@ -91,6 +95,17 @@ public:
 
     /// Clear all slots.
     void clear();
+
+    // --- Weapon upgrade sockets (docs/WeaponProperties.md W5) ---
+
+    /// Put `upgradeItemId` into socket `socket` of the weapon in `slot` ("" = take it out). Socketing takes one upgrade
+    /// from this inventory (unless creative) and returns any upgrade it replaces; unsocketing returns it. Refused, with
+    /// the reason in "error", when the slot holds no weapon with that socket, the upgrade does not fit the socket's
+    /// type, the inventory has none of it, or a returned upgrade has no room. The weapon is split off its stack first.
+    nlohmann::json setSocket(int slot, int socket, const std::string& upgradeItemId);
+    /// The upgrades in this inventory's copy of `itemId`: the selected slot's stack when it holds that item, else the
+    /// first stack of it that has any socketed. Empty when none.
+    std::vector<std::string> socketsOf(const std::string& itemId) const;
 
     // --- Hotbar ---
 

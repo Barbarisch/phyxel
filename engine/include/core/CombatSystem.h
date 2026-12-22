@@ -165,6 +165,15 @@ public:
     /// The same for an item id (the held / equipped weapon): its profile's rate is read once per item and cached.
     float tickItemRegeneration(Scene::Entity* wielder, const std::string& itemId, float dt);
 
+    // ---- W5: weapon upgrade sockets (docs/WeaponProperties.md) ----
+    /// Which upgrades sit in `wielder`'s copy of `itemId` (socket order, "" = empty). The host sets it so the player's
+    /// inventory stack is read; unset, or for anyone else, the wielder's combat.weaponUpgrades.
+    using SocketsProvider = std::function<std::vector<std::string>(const Scene::Entity* wielder, const std::string& itemId)>;
+    void setSocketsProvider(SocketsProvider p) { m_socketsProvider = std::move(p); m_regenRateByItem.clear(); }
+    std::vector<std::string> socketsFor(const Scene::Entity* wielder, const std::string& itemId) const;
+    /// The item's "weapon" block with the wielder's upgrades folded in (an empty profile without a block).
+    WeaponProfile weaponFor(const Scene::Entity* wielder, const std::string& itemId) const;
+
     /// Callback for damage events (for game events, sound, VFX, etc.)
     using OnDamageCallback = std::function<void(const DamageEvent&)>;
     void setOnDamage(OnDamageCallback cb) { m_onDamage = std::move(cb); }
@@ -194,6 +203,7 @@ private:
     InvulnerabilityQuery m_invulnQuery;
     SoundRegistry* m_soundRegistry = nullptr;
     ConditionSystem m_conditions;
+    SocketsProvider m_socketsProvider;
     std::unordered_map<std::string, float> m_regenRateByItem;   // itemId -> wielderHealthPerSecond (0 = none)
     OnConditionCallback m_onCondition;
 };

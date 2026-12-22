@@ -106,6 +106,8 @@ public:
         // What a weapon's `requires` reads when the wielder has no character sheet (WeaponRequirements.h).
         std::vector<std::string> feats, classes;
         std::vector<std::pair<std::string, int>> abilities;   // {"STR", 14}
+        // Upgrade items socketed into this character's weapon, in socket order (W5; "" = empty socket).
+        std::vector<std::string> weaponUpgrades;
     };
     CombatTraits& combatTraits() { return combatTraits_; }
     const CombatTraits& combatTraits() const { return combatTraits_; }

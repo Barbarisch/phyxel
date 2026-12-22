@@ -65,6 +65,7 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
     ms.attackRate      = md.attackRate;
     ms.chainWindowFrac = md.chainWindowFrac;
     ms.blockHoldFrac   = md.blockHoldFrac;
+    ms.itemClip        = md.itemClip;
     character->setMoveset(std::move(ms));
     LOG_DEBUG("CombatAI", "{} moveset family '{}' (weapon '{}')",
               ctx.selfId, md.family, m_weaponId.empty() ? "(none)" : m_weaponId);
@@ -86,6 +87,8 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
     if (!m_weaponId.empty())
         if (const auto* def = Core::ItemRegistry::instance().getItem(m_weaponId); def && def->weapon.is_object()) {
             auto parsed = std::make_shared<Core::WeaponProfile>(Core::WeaponProfile::parse(def->weapon));
+            if (!parsed->sockets.empty() && self)   // W5: the NPC's authored combat.weaponUpgrades
+                *parsed = parsed->withUpgrades(self->combatTraits().weaponUpgrades);
             if (parsed->isWeapon()) weapon = std::move(parsed);
         }
     if (combat && reg && self) {

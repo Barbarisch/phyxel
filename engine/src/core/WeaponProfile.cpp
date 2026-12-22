@@ -3,6 +3,8 @@
 #include "core/ConditionSystem.h"
 #include "core/DamageTypes.h"
 #include "core/ItemDefinition.h"
+#include "core/ItemRegistry.h"
+#include "core/Inventory.h"
 #include "core/RpgItem.h"
 
 #include <algorithm>
@@ -346,6 +348,75 @@ WeaponProfile WeaponProfile::forItem(const ItemDefinition& item) {
     return fromLegacyDamage(item.damage);
 }
 
+std::string WeaponProfile::upgradeFits(const std::string& upgradeItemId, const std::string& socketType) {
+    const ItemDefinition* def = ItemRegistry::instance().getItem(upgradeItemId);
+    if (!def) return "no item '" + upgradeItemId + "'";
+    if (!def->upgrade.is_object()) return "item '" + upgradeItemId + "' is not an upgrade (no \"upgrade\" block)";
+    const std::string want = def->upgrade.value("socket", std::string());
+    if (want.empty()) return "upgrade '" + upgradeItemId + "' names no socket type";
+    if (want != socketType)
+        return "upgrade '" + upgradeItemId + "' fits a '" + want + "' socket, not '" + socketType + "'";
+    return {};
+}
+
+WeaponProfile WeaponProfile::withUpgrades(const std::vector<std::string>& upgrades) const {
+    WeaponProfile out = *this;
+    out.socketed = json::array();
+    for (std::size_t i = 0; i < sockets.size(); ++i) {
+        const std::string id = i < upgrades.size() ? upgrades[i] : std::string();
+        json e = {{"socket", i}, {"type", sockets[i]}, {"upgrade", id}, {"applied", false}};
+        if (id.empty()) { out.socketed.push_back(e); continue; }
+        if (std::string why = upgradeFits(id, sockets[i]); !why.empty()) {
+            e["problem"] = why;
+            out.warnings.push_back("socket " + std::to_string(i) + ": " + why + " - not applied");
+            out.socketed.push_back(e);
+            continue;
+        }
+        json body = ItemRegistry::instance().getItem(id)->upgrade;
+        body.erase("socket");
+        const bool critAuthored = body.contains("critical");
+        if (!body.contains("damage")) body["damage"] = json::array({json{{"dice", "0"}}});   // an upgrade needs no dice
+        WeaponProfile up = parse(body);
+        if (!ItemRegistry::instance().getItem(id)->upgrade.contains("damage")) up.damage.clear();
+        for (const auto& err : up.errors) out.warnings.push_back("upgrade '" + id + "': " + err + " - not applied");
+        if (!up.valid()) { e["problem"] = "invalid upgrade block"; out.socketed.push_back(e); continue; }
+        for (const auto& d : up.damage) out.damage.push_back(d);
+        out.attackBonus += up.attackBonus;
+        out.damageBonus += up.damageBonus;
+        for (const auto& b : up.bonuses) out.bonuses.push_back(b);
+        for (const auto& h : up.onHit) out.onHit.push_back(h);
+        out.wielderHealthPerSecond += up.wielderHealthPerSecond;
+        out.chargesPerMinute += up.chargesPerMinute;
+        if (critAuthored) {
+            out.critical.threat = std::min(out.critical.threat, up.critical.threat);
+            out.critical.multiplier = std::max(out.critical.multiplier, up.critical.multiplier);
+        }
+        for (const auto& pr : up.properties)
+            if (std::find(out.properties.begin(), out.properties.end(), pr) == out.properties.end())
+                out.properties.push_back(pr);
+        for (const auto& u : up.unsupported) out.warnings.push_back("upgrade '" + id + "': " + u.value("path", std::string()) +
+                                                                     " is not supported in an upgrade - not applied");
+        e["applied"] = true;
+        out.socketed.push_back(e);
+    }
+    for (std::size_t i = sockets.size(); i < upgrades.size(); ++i)
+        if (!upgrades[i].empty())
+            out.warnings.push_back("socket " + std::to_string(i) + ": the weapon has only " +
+                                   std::to_string(sockets.size()) + " socket(s); '" + upgrades[i] + "' not applied");
+    return out;
+}
+
+json WeaponProfile::socketReply(Inventory& inventory, const json& params) {
+    const std::string up = params.contains("upgrade") && params["upgrade"].is_string() ? params["upgrade"].get<std::string>()
+                         : params.value("upgradeItem", std::string());
+    json r = inventory.setSocket(params.value("slot", -1), params.value("socket", 0), up);
+    if (r.value("success", false))
+        if (auto st = inventory.getSlot(r.value("slot", -1)))
+            if (const auto* d = ItemRegistry::instance().getItem(st->itemId); d && d->weapon.is_object())
+                r["weapon"] = parse(d->weapon).withUpgrades(st->sockets).toJson();
+    return r;
+}
+
 json WeaponProfile::toJson() const {
     json parts = json::array();
     for (const auto& d : damage) parts.push_back(d.toJson());
@@ -371,6 +442,7 @@ json WeaponProfile::toJson() const {
         {"onHit", onHitJ},
         {"regeneration", {{"wielderHealthPerSecond", wielderHealthPerSecond}, {"chargesPerMinute", chargesPerMinute}}},
         {"sockets", sockets},
+        {"socketed", socketed},
         {"realTimeToHit", realTimeToHit},
         {"unsupported", unsupported},
         {"errors", errors},

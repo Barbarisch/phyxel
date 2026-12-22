@@ -2264,6 +2264,7 @@ std::vector<std::string> GameDefinitionLoader::applyCombatTraits(Scene::Entity* 
             }
         } else if (k == "feats") strs(v, k, t.feats);
         else if (k == "classes") strs(v, k, t.classes);
+        else if (k == "weaponUpgrades") strs(v, k, t.weaponUpgrades);
         else if (k == "abilities" && v.is_object()) {
             t.abilities.clear();
             for (auto a = v.begin(); a != v.end(); ++a) {
@@ -2272,7 +2273,7 @@ std::vector<std::string> GameDefinitionLoader::applyCombatTraits(Scene::Entity* 
             }
         } else {
             warnings.push_back("combat." + k + " is unknown or has the wrong type (known: tags, species, alignment, "
-                               "armorClass, resistances, saves, feats, classes, abilities) - not applied");
+                               "armorClass, resistances, saves, feats, classes, abilities, weaponUpgrades) - not applied");
         }
     }
     return warnings;

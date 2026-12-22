@@ -2529,6 +2529,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // its death->respawn callback. No separate decrement here (that was the old
     // dual-store bug â€” see docs/TurnBasedCombat.md S2).
     // On-hit conditions (docs/WeaponProperties.md W4) reach scripts, triggers and harnesses as an event.
+    // W5: the player's weapon upgrades live on its inventory stack; everyone else's in combat.weaponUpgrades.
+    combatSystem->setSocketsProvider([this](const Scene::Entity* wielder, const std::string& itemId) {
+        if (wielder && wielder == animatedCharacter && inventory) return inventory->socketsOf(itemId);
+        return wielder ? wielder->combatTraits().weaponUpgrades : std::vector<std::string>{};
+    });
     combatSystem->setOnCondition([this](const nlohmann::json& e) {
         if (gameEventLog) gameEventLog->emit("condition_applied", e);
     });
@@ -7290,7 +7295,8 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
                 if (def->damage > 0.0f) damage = def->damage;
                 if (def->reach > 0.0f)  reach  = def->reach;
                 if (def->weapon.is_object()) {
-                    weapon = Core::WeaponProfile::parse(def->weapon);
+                    weapon = combatSystem ? combatSystem->weaponFor(animatedCharacter, m_heldItemId)   // + sockets (W5)
+                                          : Core::WeaponProfile::parse(def->weapon);
                     useWeapon = weapon.isWeapon();
                 }
             }
@@ -10806,6 +10812,7 @@ void Application::updateHeldItem() {
         cms.attackRate      = ms.attackRate;
         cms.chainWindowFrac = ms.chainWindowFrac;
         cms.blockHoldFrac   = ms.blockHoldFrac;
+        cms.itemClip        = ms.itemClip;
         animatedCharacter->setMoveset(std::move(cms));
         // A3: the held item also sets the composition factors (grip class + load band), DERIVED
         // from the D&D weapon data â€” the carry layers and lean/cadence modifiers key on them.
@@ -20096,7 +20103,7 @@ void Application::processAPICommands() {
                             if (!def) weaponNote = "no item '" + itemId + "'; flat damage used";
                             else if (!def->weapon.is_object()) weaponNote = "item '" + itemId + "' has no weapon block; flat damage used";
                             else {
-                                weapon = Core::WeaponProfile::parse(def->weapon);
+                                weapon = combatSystem->weaponFor(entity, itemId);   // + the wielder's sockets (W5)
                                 if (weapon.isWeapon()) {
                                     params.weapon = &weapon;
                                     params.weaponItemId = itemId;
@@ -21557,6 +21564,13 @@ void Application::processAPICommands() {
                         response = {{"error", "Invalid slot"}, {"slot", slot},
                                     {"valid_range", "0-" + std::to_string(inventory->size() - 1)}};
                     }
+                }
+
+            } else if (cmd.action == "inventory_socket") {
+                if (!inventory) {
+                    response = {{"error", "Inventory not available"}};
+                } else {
+                    response = Core::WeaponProfile::socketReply(*inventory, cmd.params);
                 }
 
             } else if (cmd.action == "inventory_set_slot") {

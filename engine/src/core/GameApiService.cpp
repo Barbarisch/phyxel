@@ -1171,6 +1171,12 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"sheet", playerSheet->toJson()}};
     });
 
+    // POST /api/inventory/socket {slot, socket, upgrade} — weapon upgrade sockets (as the editor; W5).
+    reg.on("inventory_socket", [this](const APICommand& cmd, json& r) {
+        if (!inventory) { r = {{"error", "inventory not available"}}; return; }
+        r = WeaponProfile::socketReply(*inventory, cmd.params);
+    });
+
     // GET/POST /api/rpg/inventory — the player's inventory (loot/persistence).
     reg.on("inventory", [this](const APICommand&, json& r) {
         if (!inventory) { r = {{"error", "inventory not available"}}; return; }

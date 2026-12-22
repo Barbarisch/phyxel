@@ -465,6 +465,8 @@ struct ItemDefinition {
     // The data-authored weapon mechanics ("weapon" block, docs/WeaponProperties.md), kept as authored and
     // interpreted by WeaponProfile::forItem -- unknown keys survive the round trip.
     nlohmann::json weapon;
+    // An upgrade for a weapon socket ("upgrade": {"socket": "lens", ...weapon vocabulary}), W5.
+    nlohmann::json upgrade;
 
     // Serialization
     nlohmann::json toJson() const {
@@ -489,6 +491,7 @@ struct ItemDefinition {
         if (holdable) j["held"] = held.toJson();
         if (ranged.enabled) j["ranged"] = ranged.toJson();
         if (weapon.is_object()) j["weapon"] = weapon;
+        if (upgrade.is_object()) j["upgrade"] = upgrade;
         if (!effects.empty()) {
             j["effects"] = nlohmann::json::array();
             for (const auto& e : effects) j["effects"].push_back(e.toJson());
@@ -522,6 +525,7 @@ struct ItemDefinition {
         if (j.contains("held")) def.held = HeldItemInfo::fromJson(j["held"]);
         if (j.contains("ranged")) def.ranged = RangedWeaponInfo::fromJson(j["ranged"]);
         if (j.contains("weapon")) def.weapon = j["weapon"];
+        if (j.contains("upgrade")) def.upgrade = j["upgrade"];
 
         if (j.contains("effects") && j["effects"].is_array()) {
             for (const auto& ej : j["effects"])

@@ -699,6 +699,7 @@ namespace Scene {
             float attackRate      = 1.0f;         ///< playback-rate multiplier for attacks
             float chainWindowFrac = 0.35f;        ///< tail fraction of a swing accepting the next link
             float blockHoldFrac   = 0.5f;         ///< freeze the guard clip at this fraction while held
+            bool itemClip = false;                ///< the held item named its attack clip: it beats the Attack mapping
         };
         void setMoveset(MeleeMoveset ms) { m_moveset = std::move(ms); m_chainIdx = 0; }
         const MeleeMoveset& getMoveset() const { return m_moveset; }

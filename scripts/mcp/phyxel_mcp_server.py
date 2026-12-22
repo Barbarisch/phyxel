@@ -3477,6 +3477,26 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="socket_weapon",
+            description=("Put a weapon upgrade into a socket of the weapon in an inventory slot, or take it out "
+                         "(upgrade \"\"). docs/WeaponProperties.md W5: a weapon's \"weapon\" block lists sockets "
+                         "([{\"type\":\"lens\"}]); an upgrade item has \"upgrade\": {\"socket\": \"lens\", ...the weapon "
+                         "vocabulary: damage parts, attackBonus, damageBonus, bonuses, critical, onHit, regeneration, properties}. "
+                         "Socketing takes the upgrade from the inventory and returns any it replaces; a socket of the wrong "
+                         "type, a non-upgrade item or one the inventory lacks is refused with the reason. The reply carries "
+                         "the weapon's resolved profile (\"weapon\", with \"socketed\"). NPCs get upgrades from "
+                         "combat.weaponUpgrades in game.json."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "slot": {"type": "integer", "description": "Inventory slot holding the weapon"},
+                    "socket": {"type": "integer", "description": "Socket index in the weapon block's sockets"},
+                    "upgrade": {"type": "string", "description": "Upgrade item id, or \"\" to unsocket"}
+                },
+                "required": ["slot", "socket", "upgrade"]
+            }
+        ),
+        Tool(
             name="set_inventory_slot",
             description="Set a specific inventory slot to a material and count. Omit 'material' to clear the slot.",
             inputSchema={
@@ -6545,6 +6565,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         body = {"material": args["material"], "count": args.get("count", 1)}
         return await api_post("/api/inventory/take", body)
 
+    elif name == "socket_weapon":
+        return await api_post("/api/inventory/socket", {"slot": args["slot"], "socket": args["socket"], "upgrade": args.get("upgrade", "")})
     elif name == "select_hotbar_slot":
         return await api_post("/api/inventory/select", {"slot": args["slot"]})
 

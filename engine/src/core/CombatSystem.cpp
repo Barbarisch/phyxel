@@ -105,14 +105,27 @@ std::vector<std::string> CombatSystem::applyRequirementPenalty(StrikeContext& ct
     return rq.penalty ? rq.unmet : std::vector<std::string>{};
 }
 
+std::vector<std::string> CombatSystem::socketsFor(const Scene::Entity* wielder, const std::string& itemId) const {
+    if (m_socketsProvider) return m_socketsProvider(wielder, itemId);
+    return wielder ? wielder->combatTraits().weaponUpgrades : std::vector<std::string>{};
+}
+
+WeaponProfile CombatSystem::weaponFor(const Scene::Entity* wielder, const std::string& itemId) const {
+    const ItemDefinition* def = itemId.empty() ? nullptr : ItemRegistry::instance().getItem(itemId);
+    if (!def || !def->weapon.is_object()) return WeaponProfile{};
+    WeaponProfile p = WeaponProfile::parse(def->weapon);
+    const auto ups = socketsFor(wielder, itemId);
+    return (p.sockets.empty() && ups.empty()) ? p : p.withUpgrades(ups);
+}
+
 float CombatSystem::tickItemRegeneration(Scene::Entity* wielder, const std::string& itemId, float dt) {
     if (!wielder || itemId.empty()) return 0.0f;
-    auto it = m_regenRateByItem.find(itemId);
+    std::string key = itemId;   // a socketed upgrade can add regeneration: the sockets are part of the key
+    for (const auto& s : socketsFor(wielder, itemId)) key += "|" + s;
+    auto it = m_regenRateByItem.find(key);
     if (it == m_regenRateByItem.end()) {
-        float rate = 0.0f;
-        if (const ItemDefinition* def = ItemRegistry::instance().getItem(itemId); def && def->weapon.is_object())
-            rate = WeaponProfile::parse(def->weapon).wielderHealthPerSecond;
-        it = m_regenRateByItem.emplace(itemId, rate).first;
+        const float rate = weaponFor(wielder, itemId).wielderHealthPerSecond;
+        it = m_regenRateByItem.emplace(key, rate).first;
     }
     if (it->second <= 0.0f) return 0.0f;
     WeaponProfile p;
@@ -127,7 +140,7 @@ nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::str
     if (itemId.empty() || !target) return nullptr;
     const ItemDefinition* def = ItemRegistry::instance().getItem(itemId);
     if (!def || !def->weapon.is_object()) return nullptr;
-    const WeaponProfile weapon = WeaponProfile::parse(def->weapon);
+    const WeaponProfile weapon = combat ? combat->weaponFor(attacker, itemId) : WeaponProfile::parse(def->weapon);
     if (!weapon.isWeapon()) return nullptr;
     DamageResistances resistances;
     StrikeContext ctx = strikeContextFor(attacker, *target, false, resistances);

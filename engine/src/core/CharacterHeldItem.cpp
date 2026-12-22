@@ -54,6 +54,7 @@ void CharacterHeldItem::applyMoveset(const ItemDefinition* definition) {
     moveset.attackRate = source.attackRate;
     moveset.chainWindowFrac = source.chainWindowFrac;
     moveset.blockHoldFrac = source.blockHoldFrac;
+    moveset.itemClip = source.itemClip;
     character_->setMoveset(std::move(moveset));
     const auto grip = mapper.resolveGripFactors(definition, nullptr);
     auto factors = character_->compositionFactors();

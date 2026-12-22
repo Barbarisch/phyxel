@@ -18,6 +18,7 @@ namespace Core {
 
 struct ItemDefinition;
 struct RpgItemDefinition;
+class Inventory;
 
 struct WeaponDamagePart {
     std::string dice;              // as authored ("2d8+1"); a constant ("3") is allowed
@@ -69,6 +70,8 @@ struct WeaponProfile {
     nlohmann::json unsupported = nlohmann::json::array();   // [{"path":..., "value":...}] kept verbatim
     std::vector<std::string> errors;       // bad values of implemented keys
     std::vector<std::string> warnings;     // one per unsupported key, naming it
+    /// W5: what is in each socket after withUpgrades -- [{socket, type, upgrade, applied, problem?}].
+    nlohmann::json socketed = nlohmann::json::array();
 
     bool valid() const { return errors.empty(); }
     bool isWeapon() const { return !damage.empty(); }
@@ -81,6 +84,18 @@ struct WeaponProfile {
     static WeaponProfile fromLegacyDamage(float damage);
     /// The effective profile of an item: its "weapon" block, else its rpg_items entry, else its flat damage.
     static WeaponProfile forItem(const ItemDefinition& item);
+
+    /// W5 upgrades. An upgrade item carries "upgrade": {"socket": "<type>", ...the weapon vocabulary}. Socketing folds
+    /// it into the weapon: damage parts, bonuses and onHit are appended; attackBonus, damageBonus and regeneration
+    /// add; an authored critical WIDENS the threat range (lowest threat wins) and keeps the highest multiplier;
+    /// properties are added. `upgrades[i]` sits in socket i ("" = empty). An upgrade whose socket type differs from
+    /// the weapon's socket i, an unknown item, or a non-upgrade item is NOT applied and is named in `socketed`.
+    WeaponProfile withUpgrades(const std::vector<std::string>& upgrades) const;
+    /// Is `upgradeItemId` an upgrade that fits a socket of type `socketType`? "" = yes, else why not.
+    static std::string upgradeFits(const std::string& upgradeItemId, const std::string& socketType);
+    /// The /api/inventory/socket reply for both hosts: Inventory::setSocket({slot, socket, upgrade}) plus, on success,
+    /// the weapon's resolved profile with its sockets ("weapon").
+    static nlohmann::json socketReply(Inventory& inventory, const nlohmann::json& params);
 
     nlohmann::json toJson() const;
 

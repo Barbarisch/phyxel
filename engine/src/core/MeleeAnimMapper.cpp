@@ -155,6 +155,17 @@ std::string MeleeAnimMapper::familyBlock(const std::string& family) const {
 }
 
 MeleeMovesetDef MeleeAnimMapper::resolveMovesetDef(const ItemDefinition* item) const {
+    MeleeMovesetDef def = resolveFamilyMovesetDef(item);
+    // An item that names its attack clip plays it, whatever its family's chain is (EndarSpire2 2026-12-22).
+    if (item && !item->attackAnimation.empty()) {
+        def.lightChain = {item->attackAnimation};
+        def.heavy = item->attackAnimation;
+        def.itemClip = true;
+    }
+    return def;
+}
+
+MeleeMovesetDef MeleeAnimMapper::resolveFamilyMovesetDef(const ItemDefinition* item) const {
     MeleeMovesetDef def;
     def.family = resolveFamily(item);
     if (!m_loaded) return def;

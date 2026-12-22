@@ -4370,6 +4370,19 @@ void EngineAPIServer::setupRoutes() {
         }
     });
 
+    // POST /api/inventory/socket {slot, socket, upgrade} — socket (or, with upgrade "", unsocket) a weapon upgrade
+    // in the weapon in that slot (docs/WeaponProperties.md W5). Refused with the reason when it does not fit.
+    srv.Post("/api/inventory/socket", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = json::parse(req.body);
+            json result = queueAndWait("inventory_socket", params);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+
     // POST /api/items/spawn — Spawn a holdable item as a world prop
     srv.Post("/api/items/spawn", [this](const httplib::Request& req, httplib::Response& res) {
         try {

@@ -3495,6 +3495,12 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     std::string AnimatedVoxelCharacter::clipForState(AnimatedCharacterState state,
                                                      bool isSprinting) const {
+        // Layer 0: a held item that names its attack clip (ItemDefinition::attackAnimation) plays it, over the
+        // character's generic Attack mapping -- when the rig has that clip.
+        if (state == AnimatedCharacterState::Attack && m_moveset.itemClip && !m_currentAttackClip.empty() &&
+            hasClip(m_currentAttackClip))
+            return m_currentAttackClip;
+
         // Layer 1: per-character animationMapping (user/race/NPC-def override).
         const std::string stateKey = stateToString(state);
         auto mapIt = animationMapping.find(stateKey);

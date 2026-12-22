@@ -32,6 +32,9 @@ struct MeleeMovesetDef {
     float attackRate      = 1.0f;
     float chainWindowFrac = 0.35f;
     float blockHoldFrac   = 0.5f;
+    /// The item named its own attack clip (ItemDefinition::attackAnimation): lightChain/heavy are that clip, and it
+    /// beats the character's generic Attack mapping.
+    bool itemClip = false;
 };
 
 class MeleeAnimMapper {
@@ -69,6 +72,8 @@ public:
     /// Full moveset for a held item: family clips + speed-class timing
     /// (rate / chain window) from the config's "speedClasses" table.
     MeleeMovesetDef resolveMovesetDef(const ItemDefinition* item) const;
+    /// The family's moveset alone, ignoring the item's own attackAnimation.
+    MeleeMovesetDef resolveFamilyMovesetDef(const ItemDefinition* item) const;
 
 private:
     MeleeAnimMapper() = default;
