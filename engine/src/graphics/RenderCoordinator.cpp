@@ -823,7 +823,7 @@ void RenderCoordinator::setBloomRadiusScale(float s) {
 }
 
 void RenderCoordinator::setBloomClampMul(float c) {
-    m_bloomClampMul = (c > 0.0f) ? c : 2.0f;
+    m_bloomClampMul = (c > 0.0f) ? c : 0.5f;
 }
 
 RenderCoordinator::~RenderCoordinator() {
@@ -1125,11 +1125,15 @@ float RenderCoordinator::cameraSubmergence(float& depthBelow) const {
     return 0.0f;
 }
 
-// The key is the post-exposure mean luminance the meter aims for. Calibrated 2026-12-22 on the Look
-// Lab: open daylight poses meter 0.20 to 0.25 at the authored exposure 8, so 0.22 leaves them near 8.
-static constexpr float kAutoExposureKeyDefault = 0.22f;
-static constexpr float kAutoExposureStops = 1.0f;      // clamp: this many stops either side of authored
-static constexpr float kAutoExposureTauS = 0.6f;       // easing time constant
+// The reference engine's adaptation (JC Voxel AutoExposure defaults + adapt_exposure): the metered
+// brightness at the authored exposure is brought to the key, the factor held between minimum and
+// maximum times the authored exposure, moving a share 1 - exp(-speed * dt) of the way each frame.
+// Note what these mean here: it only ever BRIGHTENS, and the Look Lab's open daylight meters 0.20 to
+// 0.25 at the authored exposure 8, so daylight goes to about twice the authored exposure.
+static constexpr float kAutoExposureKeyDefault = 0.5f;
+static constexpr float kAutoExposureMin = 1.0f;
+static constexpr float kAutoExposureMax = 5.0f;
+static constexpr float kAutoExposureSpeed = 3.0f;
 
 void RenderCoordinator::updateAutoExposure() {
     if (!postProcessor) return;
@@ -1148,14 +1152,14 @@ void RenderCoordinator::updateAutoExposure() {
         return;
     }
     m_autoExposure.active = true;
-    m_autoExposure.lo = m_authoredExposure / std::exp2(kAutoExposureStops);
-    m_autoExposure.hi = m_authoredExposure * std::exp2(kAutoExposureStops);
+    m_autoExposure.lo = m_authoredExposure * kAutoExposureMin;
+    m_autoExposure.hi = m_authoredExposure * kAutoExposureMax;
     float lum = 0.0f;
     m_autoExposure.metered = postProcessor->readMeteredLuminance(lum);
     if (!m_autoExposure.metered) return;                 // hold the current exposure until a reading exists
     m_autoExposure.luminance = lum;
     m_autoExposure.target = std::clamp(m_autoExposureKey / std::max(lum, 1e-6f), m_autoExposure.lo, m_autoExposure.hi);
-    m_exposure += (m_autoExposure.target - m_exposure) * (1.0f - std::exp(-dt / kAutoExposureTauS));
+    m_exposure += (m_autoExposure.target - m_exposure) * (1.0f - std::exp(-kAutoExposureSpeed * dt));
 }
 
 void RenderCoordinator::render() {
@@ -5185,6 +5189,9 @@ void RenderCoordinator::drawFrame() {
             m_appliedDither = dither;
             postProcessor->setBloom(bloom, m_bloomThreshold, m_bloomKnee);
             postProcessor->setDither(dither);
+            static uint32_t s_ditherFrame = 0;
+            if (!s_effectTimeFrozen) ++s_ditherFrame;
+            postProcessor->setDitherPhase(s_effectTimeFrozen ? 0 : static_cast<int>(s_ditherFrame & 7u));
         }
         postProcessor->setBloomRadiusScale(m_bloomRadiusScale);
         postProcessor->setBloomClampMul(m_bloomClampMul);

@@ -1,10 +1,54 @@
 # Look quality P1 — bloom, metered exposure, tone-map dither: AWAITING OWNER SIGN-OFF
 
-Built 2026-12-22 on the `feat/look-quality` worktree. Everything here was measured on the **RTX 1000 Ada
-laptop**, Release editor, 1600x900. **All three effects are off in every tier**; nothing changes for
-anyone until the defaults are changed, and that waits for sign-off (LookQualityPlan G2, G9).
+Built 2026-12-22 on the `feat/look-quality` worktree, **reshaped the same day to the reference engine's
+design and constants** (JC Voxel at `8500a96`) on the owner's direction. Everything here was captured
+on the **RTX 1000 Ada laptop**, Release editor, 1600x900. **All three effects are off in every tier.**
 
 Images, clips and JSON beside this file are git-ignored and exist on the capturing machine only.
+
+## Read this first
+
+- **Bloom and dither are ready to judge.** Bloom is now subtle: a thin soft edge on emitters and a faint
+  sideways streak on small bright sources.
+- **Metered exposure is not ready.** With the reference's own numbers (key 0.5, 1x to 5x) it washes out
+  daylight and turns night into day in our worlds: `looklab/pair_day_overview.png`,
+  `looklab/pair_night_overview.png`. The "after" side of every pair has it on, so judge bloom from the
+  emitter poses (`pair_*_glow_*`, `pair_night_firefly.png`), where it stays at the authored exposure, and
+  from `diagnosis/ref_*_ab.png`, which are bloom alone (off | on | difference).
+- `first_version/` keeps three pairs from the version before the reshape (bloom about 8x stronger).
+
+Metered exposure readings (`looklab/auto_exposure_readings.txt`, authored exposure 8):
+
+| Pose | exposure it settles at |
+|---|---|
+| overview, 14:00 | 18.1 |
+| grass_low, 14:00 | 25.6 |
+| materials, 14:00 | 25.2 |
+| lamp_bay0 (sealed room) | 40 (limit) |
+| glow_3x3 (emitter in frame) | 8 (lower limit) |
+| overview, 23:00 | 40 (limit) |
+
+Turning the knob off returned the exposure to 8.0.
+
+## Bloom alone, measured on this version (`diagnosis/ref_*_ab.json`, effect time frozen)
+
+| Pose | pixels changed | largest change | off-vs-off control |
+|---|---|---|---|
+| glow_3x3, day | 3.74% | 45 steps | 0.00% |
+| glow_1x1, night | 2.25% | 61 | 0.00% |
+| overview, day | 1.92% | 171 | 0.18% |
+| grass_low, day | 1.08% | 200 | 0.30% |
+| firefly, night, ceiling 0.5 | 0.81% | 91 | 0.04% |
+| firefly, night, ceiling removed | 2.23% | 211 | 0.05% |
+
+The last two rows are the ceiling shown failing and then passing on a one-pixel source.
+
+## Not re-measured on this version
+
+The sections below ("What was wrong with bloom", "Metered exposure", "Dither", "Cost", the clipped-pixel
+check) were measured on the FIRST version. The old-pass diagnosis still stands. The rest does not carry
+over: this version has one level fewer and one pass more (the streak), a different meter, and a dither
+that now cycles over eight frames. Timing, band heights and clipped fractions are owed.
 
 ## What to look at
 
@@ -103,7 +147,7 @@ different session.
 | Tier table (G4) | moonshot | 30 | 60 | 120 | above |
 |---|---|---|---|---|---|
 | `bloom.enabled` | off | off | off | off | off |
-| `bloom.intensity` | 0.5 | 0.5 | 0.5 | 0.5 | 0.5 |
+| `bloom.intensity` | 0.08 | 0.08 | 0.08 | 0.08 | 0.08 |
 | `exposure.auto` | off | off | off | off | off |
 | `tonemap.dither` | off | off | off | off | off |
 | measured GPU cost when on | 0.16 ms (all three, laptop, 1600x900) | same | same | same | same |

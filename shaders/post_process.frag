@@ -25,6 +25,7 @@ layout(push_constant) uniform GradePush {
     int   curve;      // 0 = linear (A/B control), 1 = AgX
     float bloom;      // bloom intensity; 0 disables it entirely (the A/B control)
     float dither;     // tone-map dither in 8-bit output steps; 0 = off
+    int   phase;      // dither pattern of this frame, 0..7; held while effect time is frozen
 } grade;
 
 // The EXACT sRGB transfer pair, matching the hardware encode of the swapchain. A pow(2.2) stand-in is
@@ -37,14 +38,13 @@ vec3 phxSrgbDecode(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
-// Triangular noise in [-1, 1] per channel, fixed per pixel. Static on purpose: an animated pattern
-// would make two captures of one pose differ (guardrail G5).
-vec3 phxDitherNoise(vec2 p) {
-    vec3 a = fract(sin(vec3(dot(p, vec2(12.9898, 78.233)), dot(p, vec2(39.3468, 11.135)),
-                            dot(p, vec2(73.156, 52.235)))) * 43758.5453);
-    vec3 b = fract(sin(vec3(dot(p, vec2(26.651, 91.113)), dot(p, vec2(63.7264, 10.873)),
-                            dot(p, vec2(17.213, 87.719)))) * 24634.6345);
-    return a - b;
+// One uniform value in [-0.5, 0.5] per pixel and frame phase, the same for the three channels, as the
+// reference engine dithers (composite.wgsl: half an output step either way, an eight-frame cycle).
+// The phase is held while effect time is frozen, so two captures of one pose are then identical (G5).
+float phxDitherNoise(ivec2 p, int phase) {
+    uint h = (uint(p.x) * 73856093u) ^ (uint(p.y) * 19349663u) ^ (uint(phase) * 83492791u) ^ 0x9E3779B9u;
+    h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; h ^= h >> 16;
+    return float(h) * (1.0 / 4294967296.0) - 0.5;
 }
 
 // EDITOR-PARITY COMPOSITE.
@@ -94,7 +94,7 @@ void main()
     // large in the shadows. Skipped for the linear control curve, which exists to be measured.
     if (grade.dither > 0.0 && grade.curve != 0) {
         vec3 enc = phxSrgbEncode(clamp(mapped, 0.0, 1.0));
-        enc += phxDitherNoise(gl_FragCoord.xy) * (grade.dither / 255.0);
+        enc += phxDitherNoise(ivec2(gl_FragCoord.xy), grade.phase) * (grade.dither / 255.0);
         mapped = phxSrgbDecode(clamp(enc, 0.0, 1.0));
     }
 

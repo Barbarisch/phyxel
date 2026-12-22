@@ -1,0 +1,6 @@
+overview exposure 18.11 {'active': True, 'key': 0.5, 'luminance': 0.027611929923295975, 'max': 40.0, 'metered': True, 'min': 8.0, 'target': 18.10811424255371}
+grass_low exposure 25.56 {'active': True, 'key': 0.5, 'luminance': 0.019556809216737747, 'max': 40.0, 'metered': True, 'min': 8.0, 'target': 25.566543579101562}
+materials exposure 25.18 {'active': True, 'key': 0.5, 'luminance': 0.019857143983244896, 'max': 40.0, 'metered': True, 'min': 8.0, 'target': 25.179855346679688}
+lamp_bay0 exposure 40.00 {'active': True, 'key': 0.5, 'luminance': 0.00014424909022636712, 'max': 40.0, 'metered': True, 'min': 8.0, 'target': 40.0}
+glow_3x3 exposure 8.00 {'active': True, 'key': 0.5, 'luminance': 0.9629033803939819, 'max': 40.0, 'metered': True, 'min': 8.0, 'target': 8.0}
+overview exposure 40.00 {'active': True, 'key': 0.5, 'luminance': 0.007491759490221739, 'max': 40.0, 'metered': True, 'min': 8.0, 'target': 40.0}

@@ -64,7 +64,8 @@ public:
     float getBloomRadiusScale() const { return m_bloomRadiusScale; }
     /// The most one bright-pass tap may contribute above the threshold, in post-exposure units.
     /// A huge value disables the bound (the control for the firefly measurement).
-    void  setBloomClampMul(float c) { m_bloomClampMul = (c > 0.0f) ? c : 2.0f; }
+    void  setBloomClampMul(float c) { m_bloomClampMul = (c > 0.0f) ? c : 0.5f; }
+    void  setDitherPhase(int p) { m_ditherPhase = p & 7; }
     float getBloomClampMul() const { return m_bloomClampMul; }
 
     /// Tone-map dither amplitude in 8-bit output steps (1.0 = one step, triangular). 0 = off.
@@ -161,7 +162,7 @@ private:
     // Bloom pyramid (shaders/bloom.frag). Level i is the frame halved i+1 times. `bloomDown` is the
     // downsample chain, `bloomUp` the upsample chain (one level shorter: the smallest level is only
     // ever a source). post_process.frag samples bloomUp[0].
-    static constexpr uint32_t kBloomLevels = 6;
+    static constexpr uint32_t kBloomLevels = 5;      // the reference engine's count
     struct BloomLevel {
         VkImage image = VK_NULL_HANDLE; VkDeviceMemory memory = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE; VkFramebuffer framebuffer = VK_NULL_HANDLE;
@@ -171,6 +172,8 @@ private:
     std::array<BloomLevel, kBloomLevels - 1> bloomUp;
     std::array<VkDescriptorSet, kBloomLevels> bloomDownSets{};      // [i]: source of downsample i
     std::array<VkDescriptorSet, kBloomLevels - 1> bloomUpSets{};    // [i]: sources of upsample i
+    BloomLevel bloomStreak;                    // level-0 size: bloomUp[0] with its sideways streak; what the composite adds
+    VkDescriptorSet bloomStreakSet = VK_NULL_HANDLE;
     void destroyBloomLevels();
     // Metering readback: the smallest downsample level, copied each metered frame.
     static constexpr VkDeviceSize kMeterBufferBytes = 256 * 1024;
@@ -202,20 +205,21 @@ private:
     VkPipeline blitPipeline = VK_NULL_HANDLE;
 
     // Must match the GradePush block in post_process.frag.
-    struct GradePush { float exposure; int curve; float bloom; float dither; };
+    struct GradePush { float exposure; int curve; float bloom; float dither; int phase; };
     float m_gradeExposure = 8.0f;   // mirrors RenderCoordinator's calibrated default
     int   m_gradeCurve = 1;         // 1 = AgX
 
     // Must match the BloomPush block in bloom.frag.
-    struct BloomPush { int mode; float threshold; float knee; float maxExcess; float scale; float radius; };
+    struct BloomPush { int mode; float threshold; float knee; float ceiling; float meterCap; float radius; };
     // Bloom. Threshold, knee and the per-tap bound are authored in POST-EXPOSURE units (1.0 = "this
     // would clip a linear display") and divided by exposure before they reach the shader, because the
     // scene target holds physical radiance. Intensity 0 skips the whole pyramid.
     float m_bloomThreshold = 1.0f;
-    float m_bloomKnee = 0.5f;
+    float m_bloomKnee = 0.0f;         // 0 = hard threshold, as the reference
     float m_bloomIntensity = 0.0f;
     float m_bloomRadiusScale = 1.0f;  // upsample tent radius, in texels of the level being upsampled
-    float m_bloomClampMul = 2.0f;     // the most one tap may add above the threshold (see bloom.frag)
+    float m_bloomClampMul = 0.5f;     // the ceiling: the most of a pixel's excess over the threshold that blooms
+    int   m_ditherPhase = 0;          // 0..7
     float m_ditherAmount = 0.0f;      // tone-map dither, in 8-bit output steps; 0 = off
     bool  m_meterLuminance = false;   // run the downsample chain for metering even with bloom off
 

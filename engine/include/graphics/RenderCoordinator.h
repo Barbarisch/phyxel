@@ -1359,9 +1359,9 @@ private:
     float m_bloomIntensity = 0.0f;     // the DEBUG value; used only while m_bloomDebugOverride
     bool  m_bloomDebugOverride = false;
     float m_bloomThreshold = 1.0f;
-    float m_bloomKnee = 0.5f;
+    float m_bloomKnee = 0.0f;
     float m_bloomRadiusScale = 1.0f;
-    float m_bloomClampMul = 2.0f;
+    float m_bloomClampMul = 0.5f;
     float m_ditherOverride = -1.0f;    // < 0 = follow the quality setting
     AutoExposureState m_autoExposure;
     float m_autoExposureKey = 0.0f;    // post-exposure mean luminance to aim for; set in the .cpp

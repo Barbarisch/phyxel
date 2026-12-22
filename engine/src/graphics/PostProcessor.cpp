@@ -710,7 +710,7 @@ void PostProcessor::updateDescriptorSet() {
     VkDescriptorImageInfo bloomImageInfo{};
     bloomImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     // The top of the upsample chain is the bloom image.
-    bloomImageInfo.imageView = bloomUp[0].view;
+    bloomImageInfo.imageView = bloomStreak.view;
     bloomImageInfo.sampler = offscreenSampler;
 
     // SSAO blurred result (binding 2) — use a white 1x1 fallback if not yet created
@@ -851,7 +851,7 @@ void PostProcessor::drawQuad(VkCommandBuffer commandBuffer) {
 
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
 
-    GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity, m_ditherAmount};
+    GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity, m_ditherAmount, m_ditherPhase};
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
@@ -1196,6 +1196,10 @@ bool PostProcessor::createBloomResources(uint32_t width, uint32_t height) {
             lv->view = device->createImageView(lv->image, fmt, VK_IMAGE_ASPECT_COLOR_BIT);
         }
     }
+    bloomStreak.w = bloomDown[0].w; bloomStreak.h = bloomDown[0].h;
+    device->createImage(bloomStreak.w, bloomStreak.h, fmt, VK_IMAGE_TILING_OPTIMAL, usage,
+                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, bloomStreak.image, bloomStreak.memory);
+    bloomStreak.view = device->createImageView(bloomStreak.image, fmt, VK_IMAGE_ASPECT_COLOR_BIT);
     return true;
 }
 
@@ -1226,10 +1230,11 @@ bool PostProcessor::readMeteredLuminance(float& out) const {
             for (uint32_t x = ax; x < std::min(bx, w); ++x) { sum += std::max(0.0f, phxHalfToFloat(px[(y * w + x) * 4 + 3])); ++n; }
         return n ? sum / n : 0.0;
     };
-    const double centre = patch(0.3f, 0.3f, 0.7f, 0.7f);
-    const double q = patch(0.0f, 0.0f, 0.5f, 0.5f) + patch(0.5f, 0.0f, 1.0f, 0.5f) +
-                     patch(0.0f, 0.5f, 0.5f, 1.0f) + patch(0.5f, 0.5f, 1.0f, 1.0f);
-    out = static_cast<float>((centre * 4.0 + q) / 8.0);
+    // The reference meter (exposure.wgsl): five patches a quarter of the image on a side, the one in
+    // the middle counting for 0.4 and those in the middles of the four quarters for 0.15 each.
+    auto at = [&](float cx, float cy) { return patch(cx - 0.125f, cy - 0.125f, cx + 0.125f, cy + 0.125f); };
+    out = static_cast<float>(at(0.5f, 0.5f) * 0.4 +
+                             (at(0.25f, 0.25f) + at(0.75f, 0.25f) + at(0.25f, 0.75f) + at(0.75f, 0.75f)) * 0.15);
     return true;
 }
 
@@ -1244,6 +1249,7 @@ void PostProcessor::destroyBloomLevels() {
     };
     for (auto& lv : bloomDown) destroy(lv);
     for (auto& lv : bloomUp) destroy(lv);
+    destroy(bloomStreak);
 }
 
 bool PostProcessor::createBlurRenderPass() {
@@ -1337,7 +1343,7 @@ bool PostProcessor::createBlurFramebuffers(uint32_t width, uint32_t height) {
     };
     for (auto& lv : bloomDown) if (!make(lv)) return false;
     for (auto& lv : bloomUp) if (!make(lv)) return false;
-    return true;
+    return make(bloomStreak);
 }
 
 bool PostProcessor::createBlurDescriptorSetLayout() {
@@ -1488,7 +1494,8 @@ bool PostProcessor::createBlurDescriptorSets() {
     if (vkAllocateDescriptorSets(device->getDevice(), &allocInfo, bloomDownSets.data()) != VK_SUCCESS) return false;
     allocInfo.descriptorSetCount = kBloomLevels - 1;
     if (vkAllocateDescriptorSets(device->getDevice(), &allocInfo, bloomUpSets.data()) != VK_SUCCESS) return false;
-    return true;
+    allocInfo.descriptorSetCount = 1;
+    return vkAllocateDescriptorSets(device->getDevice(), &allocInfo, &bloomStreakSet) == VK_SUCCESS;
 }
 
 void PostProcessor::updateBlurDescriptorSets() {
@@ -1518,6 +1525,7 @@ void PostProcessor::updateBlurDescriptorSets() {
         VkImageView below = (i + 2 == kBloomLevels) ? bloomDown[i + 1].view : bloomUp[i + 1].view;
         write(bloomUpSets[i], below, bloomDown[i].view);
     }
+    write(bloomStreakSet, bloomUp[0].view, bloomUp[0].view);
 }
 
 void PostProcessor::renderBloom(VkCommandBuffer commandBuffer) {
@@ -1554,8 +1562,8 @@ void PostProcessor::renderBloom(VkCommandBuffer commandBuffer) {
     BloomPush bp{};
     bp.threshold = m_bloomThreshold / exposureRel;
     bp.knee      = m_bloomKnee / exposureRel;
-    bp.maxExcess = m_bloomClampMul / exposureRel;
-    bp.scale     = 1.0f;
+    bp.ceiling   = m_bloomClampMul / exposureRel;
+    bp.meterCap  = 64.0f / exposureRel;      // the reference's cap, in its exposure-1 units
     bp.radius    = m_bloomRadiusScale;
 
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
@@ -1594,10 +1602,10 @@ void PostProcessor::renderBloom(VkCommandBuffer commandBuffer) {
     // Metering needs only the downsample chain.
     if (m_bloomIntensity <= 0.0f) return;
     bp.mode = 2;
-    for (int i = static_cast<int>(kBloomLevels) - 2; i >= 0; --i) {
-        bp.scale = (i == 0) ? (1.0f / static_cast<float>(kBloomLevels)) : 1.0f;
+    for (int i = static_cast<int>(kBloomLevels) - 2; i >= 0; --i)
         pass(bloomUp[i], bloomUpSets[i], bp);
-    }
+    bp.mode = 3;
+    pass(bloomStreak, bloomStreakSet, bp);
 }
 
 // =============================================================================

@@ -8,7 +8,7 @@
     },
     "bloom.frag": {
       "built": true,
-      "sources": "f3f4816887db2558aacca3febb674d4aad18d89c1e8291d5b54b5fd30f9ee921",
+      "sources": "d945b576ffaf5bf7b182feacdc067f7d41a0f1b4cec3edf4a02a1f966dfa8079",
       "spv_present": true
     },
     "character.frag": {
@@ -228,7 +228,7 @@
     },
     "post_process.frag": {
       "built": true,
-      "sources": "90562ebe6549a3c548b93e496d14bfeae9e88c662a1e7b0bb9e7e10be0a0fa44",
+      "sources": "111f80d0ffcf3a44330a597ff424a2802f990133bd4becd7763ac2cc29439aa3",
       "spv_present": true
     },
     "post_process.vert": {

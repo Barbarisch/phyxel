@@ -461,32 +461,43 @@ and dither and echoes what the last composite applied.
 **Measurement rule (G5).** While the tone curve is 0 or a debug view is on, bloom and dither from the
 quality setting are dropped and metered exposure does not run. A debug override of `bloom` is honoured.
 
-**Bloom is a pyramid** (`shaders/bloom.frag`; `blur.frag` is deleted). Six levels, each half the one above:
-a prefilter from the full-resolution scene image to half resolution, 13-tap downsamples, then 3x3 tent
-upsamples that add each level back, the last multiplied by 1/6.
+**The reference engine's look is the target** (owner, 2026-12-22): the shape and every constant below are
+those of JC Voxel at `8500a96` (`bloom_down` / `bloom_up` / `bloom_streak` / `exposure` / `composite.wgsl`,
+defaults in `voxel_document/src/settings.rs`). A first version of this phase used general technique and its
+own values (13-tap downsamples, bound 2.0, intensity 0.5) and bloomed about eight times stronger; it is in
+`62edb74c` and was replaced.
+
+**Bloom is a pyramid** (`shaders/bloom.frag`; `blur.frag` is deleted). Five levels, each half the one above.
+- *Extract* (scene to half resolution): the BRIGHTEST of each block of four, scaled by how far its strongest
+  channel lies over the threshold (1.0) and by no more than the ceiling (`bloomClamp`, 0.5), times a gain of
+  3. A lamp blooms as much as a white wall in the sun; a source however bright does not flood the image.
+- *Downsample:* the mean of each block of four. *Upsample:* each level is mixed half and half with the
+  tent-filtered level below it.
+- *Streak:* the finished bloom smeared sideways (eight taps, red less far than green, blue further), mixed
+  half and half with the bloom it was made from. The composite adds this image times `bloom.intensity` (0.08).
+- Threshold and ceiling are authored in post-exposure units and divided by exposure.
 - *What the old pass did wrong, measured:* ten gaussian passes at one resolution reach about 14 screen
-  pixels. At a 3 x 3 m emitter filling a third of the frame, the bloom-on minus bloom-off difference was 120
-  display steps 5 px from the emitter's edge and 0 at 20 px: a rim, which is the reported "spots, not a
-  glow". The pyramid at the same pose: 97 at 5 px, 61 at 20 px, 23 at 60 px, 2 at 120 px.
-- *The bright-pass* runs once, in the prefilter: soft knee, and each tap's excess over the threshold is
-  BOUNDED (`bloomClamp`, default 2.0 post-exposure units), with taps weighted by 1/(1 + luminance) inside
-  each 2x2. Measured on the Look Lab's firefly (one 1/8 m `glow` voxel seen from 56 m, about one pixel):
-  without the bound it raises 2,425 pixels within 30 px of itself; with it, 237.
-- Threshold, knee and bound are authored in post-exposure units and divided by exposure, as before.
-- Stars and grass speckle, the two suspects the old note named, do not clear the threshold at all: bloom-on
-  minus bloom-off is zero on the night sky and equals the control on grass.
-- The level images are RGBA16F. Alpha carries the scene's mean luminance (unthresholded) down the chain.
+  pixels, a tight rim that reads as a spot.
+- *The ceiling, red before green* on the Look Lab's firefly (one 1/8 m `glow` voxel at 56 m, night, bloom
+  0.08): ceiling removed, 2.23% of pixels change, largest change 211 display steps; ceiling 0.5, 0.81% and 91.
+- The level images are RGBA16F. Alpha carries the metered brightness (weights 0.3, 0.4, 0.3; each sample
+  capped) down the chain.
 
-**Metered exposure** reads that alpha. The smallest level (25 x 14 at 1600 x 900) is copied to a mapped
-buffer each metered frame and read a few frames late on the CPU: five patches, the centre one weighted 4
-and the four quadrants 1 each. Target exposure = key / luminance, key 0.22 (open daylight poses in the Look
-Lab meter 0.20 to 0.25 at the authored exposure 8), clamped to ONE STOP either side of the world's authored
-exposure, eased with a 0.6 s time constant. With the knob off the exposure is the authored value exactly.
+**Metered exposure** reads that alpha. The smallest level is copied to a mapped buffer each metered frame and
+read a few frames late on the CPU: five patches a quarter of the image on a side, the middle one counting
+0.4 and those in the middles of the four quarters 0.15 each. The mean is of brightness, not its logarithm.
+Target exposure = key / brightness, key 0.5, held between 1 and 5 times the world's authored exposure, moving
+`1 - exp(-3 dt)` of the way per frame. With the knob off the exposure is the authored value exactly.
 A debug exposure or curve (`/api/debug/tonemap`) holds it; `{"clearExposureOverride": true}` releases it.
+⚠️ These are the reference's defaults and they do not fit this engine's worlds as they stand: it can only
+brighten, open daylight in the Look Lab meters 0.16 to 0.22 at the authored exposure 8 and so goes to
+exposure 18 to 26, and night goes to the limit, 40. The reference itself ships with exposure on manual.
+The key and limits need calibrating to our authored radiance before this knob is turned on anywhere.
 
-**Dither** adds triangular noise of one 8-bit step after the tone map, in the display-encoded domain (the
-swapchain encode is in hardware, so the composite encodes, adds, decodes). The pattern is fixed per pixel,
-not animated, so two captures of one pose are equal.
+**Dither** adds one uniform value of half an 8-bit step either way, the same for the three channels, after
+the tone map, in the display-encoded domain (the swapchain encode is in hardware, so the composite encodes,
+adds, decodes). The pattern cycles over eight frames; it is held while effect time is frozen
+(`/api/debug/effect_time`), so captures taken that way are equal.
 
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
@@ -604,7 +615,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 | **Moon shadows** | Moonlight is unshadowed; the cascades are fitted to the sun. Fitting to the dominant body earns real moon shadows. |
 | ~~No stars / airglow~~ | SHIPPED — stars + airglow render. (Measured 2026-12-22: they do not clear the bloom threshold.) |
 | **No real AO** | The per-corner skylight nibbles that gave implicit AO are gone (U7); nothing replaced them. SSAO is disabled (§6). |
-| ~~Bloom produces spots~~ | REBUILT 2026-12-22 as a pyramid with a bounded bright-pass (§6). Default off, awaiting owner sign-off. |
+| ~~Bloom produces spots~~ | REBUILT 2026-12-22 as the reference engine's pyramid (ceiling on the bright-pass, streak) (§6). Default off, awaiting owner sign-off. |
 | **No AA** | The grade pass now exists, so FXAA/TAA is unblocked but not built. |
 | **Point lights** | See §4 — occluded by a binary trace but no shadow maps, intensities π× dim since the Lambert fix, not persisted. |
 | ~~CPU debris reads the per-cell bake~~ | RESOLVED 2026-10-04 — the CPU `DebrisSystem` and its `DebrisRenderPipeline` were deleted (`docs/archive/DebrisInteractionPlan.md` D2); all debris is GPU debris, lit by `voxel.frag`. |
@@ -621,6 +632,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-22 - **post: P1 reshaped to the reference engine (JC Voxel 8500a96)** on the owner's direction: five levels, brightest-of-four extract with ceiling 0.5 and gain 3, half-and-half upsample, sideways streak, intensity 0.08; meter patches 0.4 / 0.15; exposure key 0.5 within 1x to 5x authored, speed 3; dither half a step, one value per pixel, eight-frame cycle. Still default off.
 - 2026-12-22 - **post: bloom rebuilt as a pyramid, metered exposure, tone-map dither (LookQualityPlan P1); all default OFF.**
   No change to `lighting.glsl` or to any receiver: the scene image is the same. `blur.frag` (ten gaussian passes at one
   resolution, reach about 14 px) is replaced by `bloom.frag` (six-level downsample / upsample, bright-pass bounded per tap).

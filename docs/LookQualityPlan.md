@@ -7,6 +7,11 @@ Source of the comparison: a source-level read of JoakimCarlsson/voxel at `8500a9
 Neither engine was built or run for that read; every JC Voxel number here is a starting value to tune,
 never a target.
 
+**Owner's direction (2026-12-22): the look of JC Voxel is the guide.** For each phase, read its source
+first and take its design and its constants as the starting point; deviate only for a stated reason
+(a different radiance scale, a different tone curve, this engine's guardrails). P1 was first built
+from general technique with its own values and had to be redone.
+
 **Owner's brief (2026-12-22):** improve the look, above all lighting, reflections and atmosphere,
 without damaging performance or features.
 
@@ -474,7 +479,7 @@ have no effect on P3a, and the Lighting Lab pins that with a wall-facing-a-wall 
 | Phase | State | Evidence |
 |---|---|---|
 | P0 baseline, tier setting, Look Lab | **done on the laptop, four scenes owed** (2026-12-22). Tier setting: `Core::QualitySettings`, `GET`/`POST /api/quality`, both hosts. Look Lab: `tools/look_lab.py` + `LookLab` project, loads from its saved world and verifies cube for cube. Baseline: Look Lab (14 poses, 5 clips) and Ravenmere town (3 poses, 2 clips), laptop only. Owed: RTX 4090 numbers; Lighting Lab, forest, WorldForge hill and lake-shore scenes; the tier saved in `GameSettings` and shown in the settings UI; one packaged-game check of the route (G7) | `docs/evidence/look/p0/README.md`; `QualitySettingsTest` (9) |
-| P1 bloom, exposure, dither | **built, default off, AWAITING OWNER SIGN-OFF** (2026-12-22). Bloom is a six-level pyramid with a bounded bright-pass (`bloom.frag`; the old pass reached 14 px, which was the "spots"). Metered exposure within one stop of the authored value. One-step dither in the exact sRGB domain. All three read the quality setting; cost 0.16 ms together on the laptop. Owed: owner's look at the pack, a packaged-game check (G7), RTX 4090 numbers, a sun-in-frame pose, tuning of threshold / intensity / key | `docs/evidence/look/p1/README.md`; `LightingPipeline.md` section 6 |
+| P1 bloom, exposure, dither | **built, default off, AWAITING OWNER SIGN-OFF** (2026-12-22). Reshaped to JC Voxel's design and constants after the owner's direction (first version in `62edb74c`): five-level pyramid, brightest-of-four extract with a ceiling, sideways streak, intensity 0.08; its meter and adaptation; its dither. Bloom and dither are ready to judge. **Metered exposure is not:** the reference's key and limits wash out our daylight and turn night to day; they need calibrating to our authored radiance. Owed: that calibration, timing and dither re-measured on this version, packaged-game check (G7), RTX 4090, sun-in-frame pose | `docs/evidence/look/p1/README.md`; `LightingPipeline.md` section 6 |
 | P2a surface prepass, temporal resolve | not started | |
 | P2b mover motion | not started | |
 | P3a occlusion | not started | |
