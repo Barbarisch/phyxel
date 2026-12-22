@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/DamageTypes.h"
+#include "core/WeaponStrike.h"
 
 #include <string>
 #include <vector>
@@ -28,6 +29,7 @@ struct DamageEvent {
     glm::vec3 knockback{0.0f};
     bool killed = false;
     std::string hitBone;  // Name of the bone AABB that was hit (empty if not bone-tested)
+    nlohmann::json strike;  // the StrikeResult when a weapon profile resolved the hit (docs/WeaponProperties.md)
 
     nlohmann::json toJson() const {
         nlohmann::json j = {
@@ -39,6 +41,7 @@ struct DamageEvent {
             {"killed", killed}
         };
         if (!hitBone.empty()) j["hitBone"] = hitBone;
+        if (!strike.is_null()) j["strike"] = strike;
         return j;
     }
 };
@@ -66,7 +69,30 @@ public:
         // the attacker's registered id — id-only self-exclusion would miss it
         // and the attacker would strike (and knock back) itself.
         const Scene::Entity* attackerEntity = nullptr;
+        // A weapon profile resolves each target in the cone through WeaponStrike (dice, crits, typed and conditional
+        // parts, resistances, to-hit), read against the target's combat traits; `damage` is then ignored. Null =
+        // the flat `damage` (unchanged behaviour). Owned by the caller for the call.
+        const WeaponProfile* weapon = nullptr;
+        bool twoHanded = false;
+        float damageScale = 1.0f;          // e.g. a heavy swing; applied to the resolved total
+        // Every resolved strike, hits AND misses, in cone order: {"targetId", ...StrikeResult}. Optional.
+        std::vector<nlohmann::json>* strikeLog = nullptr;
     };
+
+    /// The strike context for `attacker` swinging at `target`: target tags/species/AC/resistances/saves from its
+    /// combat traits (AC falls back to an NPC character sheet, else 10), the wielder's alignment, two-handedness.
+    /// `resistances` receives the target's 5e set and must outlive the context.
+    static StrikeContext strikeContextFor(const Scene::Entity* attacker, const Scene::Entity& target,
+                                          bool twoHanded, DamageResistances& resistances);
+
+    /// A turn-based / queued weapon attack with `itemId`'s "weapon" block: rolls to hit (mode "turn") with
+    /// `attackBonus` against `targetAC` (the caller's AC rule; the target's authored combat.armorClass wins), applies
+    /// the resolved total through applyDamage (or the target's health when `combat` is null). Returns the
+    /// StrikeResult JSON, or null when the item has no usable weapon block (the caller keeps its own dice).
+    static nlohmann::json strikeWithItem(CombatSystem* combat, const std::string& itemId,
+                                         const Scene::Entity* attacker, const std::string& attackerId,
+                                         Scene::Entity* target, const std::string& targetId,
+                                         int attackBonus, int targetAC);
 
     /// Perform an attack: find targets in range/cone, deal damage.
     /// Returns list of DamageEvents for all entities hit.

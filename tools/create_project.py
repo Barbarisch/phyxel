@@ -1879,10 +1879,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             playerTurn_.setEntityRegistry(entityRegistry_.get());
             playerTurn_.setBodyProvider(bodyProvider);
             playerTurn_.setCombatSystem(combatSystem_.get());
+            playerTurn_.setWeaponItemProvider([this] {{ return playerWeaponId_; }});
             realTimePlayerCombat_.setCombatDirector(&combatDirector_);
             realTimePlayerCombat_.setEntityRegistry(entityRegistry_.get());
             realTimePlayerCombat_.setBodyProvider(bodyProvider);
             realTimePlayerCombat_.setCombatSystem(combatSystem_.get());
+            realTimePlayerCombat_.setWeaponItemProvider([this] {{ return playerWeaponId_; }});
             partyCommands_.setParty(&rpgParty_);
             partyCommands_.setAiProvider([this](const std::string& actorId,
                     Phyxel::Core::PartyCommandController::AiPolicy policy)
@@ -3105,11 +3107,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         if (tj.contains("damage_dice") && tj["damage_dice"].is_string())
                             t.damageDice = tj["damage_dice"].get<std::string>();
                         if (tj.contains("weapon") && tj["weapon"].is_string()) {{
+                            // A project item with a "weapon" block resolves through WeaponStrike.
+                            if (const auto* pi = Phyxel::Core::ItemRegistry::instance().getItem(tj["weapon"].get<std::string>());
+                                pi && pi->weapon.is_object())
+                                t.weaponItemId = pi->id;
                             auto& items = Phyxel::Core::RpgItemRegistry::instance();
                             if (items.count() == 0) items.loadFromDirectory("resources/rpg_items");
                             const std::string wid = tj["weapon"].get<std::string>();
                             if (const auto* item = items.getItem(wid); item && item->hasWeaponDamage())
                                 t.damageDice = item->damageDice.toString();
+                            else if (!t.weaponItemId.empty()) {{}}
                             else
                                 LOG_WARN("{class_name}", "combat_ai['{{}}']: unknown weapon '{{}}' (resources/rpg_items)", it.key(), wid);
                         }}

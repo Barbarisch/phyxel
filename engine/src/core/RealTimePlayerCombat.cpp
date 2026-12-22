@@ -5,6 +5,8 @@
 #include "core/CombatSystem.h"
 #include "core/EntityRegistry.h"
 #include "core/HealthComponent.h"
+#include "core/ItemRegistry.h"
+#include "core/WeaponStrike.h"
 #include "scene/Entity.h"
 #include "utils/Logger.h"
 
@@ -214,6 +216,46 @@ void RealTimePlayerCombat::finishAttack(Scene::Entity* target) {
     // Real-time-with-pause uses the same attack math and damage funnel as the
     // initiative controller. The default +20 makes the authored study slice
     // deterministic; definitions can tune it down for ordinary RPG rolls.
+    // The wielded item's weapon block, when it has one (docs/WeaponProperties.md).
+    if (weaponItemProvider_) {
+        const std::string itemId = weaponItemProvider_();
+        const ItemDefinition* def = itemId.empty() ? nullptr : ItemRegistry::instance().getItem(itemId);
+        if (def && def->weapon.is_object()) {
+            const WeaponProfile weapon = WeaponProfile::parse(def->weapon);
+            if (weapon.isWeapon()) {
+                DamageResistances resistances;
+                StrikeContext ctx = CombatSystem::strikeContextFor(entity(playerId_), *target, false, resistances);
+                ctx.mode = "turn";                       // a queued attack always rolls (KOTOR)
+                ctx.attackerAttackBonus = attackBonus_;
+                const StrikeResult strike = WeaponStrike::resolve(weapon, ctx);
+                nlohmann::json sj = strike.toJson();
+                sj["item"] = itemId;
+                if (!strike.hit) {
+                    emit("miss", current_.targetId);
+                    events_.back().strike = sj;
+                    return;
+                }
+                DamageType type = damageType_;
+                for (const auto& part : strike.parts) {
+                    if (!part.knownType) continue;
+                    try { type = damageTypeFromString(part.type.c_str()); } catch (...) {}
+                    break;
+                }
+                float dealt = 0.0f;
+                if (combat_) {
+                    auto event = combat_->applyDamage(target, current_.targetId, float(strike.total), playerId_, type);
+                    dealt = event.actualDamage;
+                } else if (auto* health = target->getHealthComponent()) {
+                    const float before = health->getHealth();
+                    health->takeDamage(float(strike.total));
+                    dealt = before - health->getHealth();
+                }
+                emit("hit", current_.targetId, dealt);
+                events_.back().strike = sj;
+                return;
+            }
+        }
+    }
     const DiceExpression damage = DiceExpression::parse(damageDice_);
     const auto resolved = AttackResolver::resolveAttack(
         attackBonus_, 10, damage, damageType_, DamageResistance::Normal,
@@ -354,6 +396,7 @@ nlohmann::json RealTimePlayerCombat::telemetry(uint64_t since, size_t limit) con
             {"sequence", event.sequence}, {"type", event.type},
             {"target_id", event.targetId}, {"damage", event.damage},
             {"reason", event.reason},
+            {"strike", event.strike},
         });
         if (events.size() >= limit) break;
     }

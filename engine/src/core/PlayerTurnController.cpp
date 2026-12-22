@@ -404,6 +404,20 @@ void PlayerTurnController::resolvePlayerAttack(Scene::Entity* target, const std:
 
     int ac = pseudoAC(target);
 
+    if (m_weaponItemProvider) {   // the wielded item's weapon block (docs/WeaponProperties.md)
+        const std::string itemId = m_weaponItemProvider();
+        Scene::Entity* self = m_registry ? m_registry->getEntity(m_playerId) : nullptr;
+        nlohmann::json strike = CombatSystem::strikeWithItem(m_combat, itemId, self, m_playerId, target, targetId,
+                                                             m_attackBonus, ac);
+        if (!strike.is_null()) {
+            LOG_INFO("PlayerTurn", "Player {} '{}' with {} ({} damage, d20 {} vs AC {}).",
+                     strike.value("hit", false) ? "hits" : "misses", targetId, itemId, strike.value("total", 0),
+                     strike.value("d20", 0), strike.value("targetAC", 0));
+            m_lastStrike = std::move(strike);
+            return;
+        }
+    }
+
     auto dice   = DiceExpression::parse(m_damageDice);
     auto result = AttackResolver::resolveAttack(
         m_attackBonus, ac, dice, m_damageType,

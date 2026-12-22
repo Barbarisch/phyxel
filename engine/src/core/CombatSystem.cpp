@@ -3,8 +3,10 @@
 #include "core/EntityRegistry.h"
 #include "core/SoundRegistry.h"
 #include "core/HealthComponent.h"
+#include "core/ItemRegistry.h"
 #include "scene/Entity.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "scene/NPCEntity.h"
 #include "utils/Logger.h"
 
 #include <glm/gtc/constants.hpp>
@@ -13,6 +15,74 @@
 
 namespace Phyxel {
 namespace Core {
+
+StrikeContext CombatSystem::strikeContextFor(const Scene::Entity* attacker, const Scene::Entity& target,
+                                             bool twoHanded, DamageResistances& resistances) {
+    StrikeContext c;
+    c.mode = "realtime";
+    c.twoHanded = twoHanded;
+    if (attacker) c.wielderAlignment = attacker->combatTraits().alignment;
+    const auto& t = target.combatTraits();
+    c.targetTags = t.tags;
+    c.targetSpecies = t.species;
+    c.targetFaction = target.faction();
+    c.targetAC = 10;
+    if (t.armorClass >= 0) c.targetAC = t.armorClass;
+    else if (const auto* npc = dynamic_cast<const Scene::NPCEntity*>(&target))
+        if (const auto* sheet = npc->getCharacterSheet()) c.targetAC = sheet->armorClass;
+    nlohmann::json custom = nlohmann::json::object();
+    auto sort = [&](const std::vector<std::string>& names, void (DamageResistances::*add)(DamageType), const char* mode) {
+        for (const auto& n : names) {
+            try { (resistances.*add)(damageTypeFromString(n.c_str())); }
+            catch (...) { custom[n] = mode; }
+        }
+    };
+    sort(t.resistant, &DamageResistances::addResistance, "resistant");
+    sort(t.vulnerable, &DamageResistances::addVulnerability, "vulnerable");
+    sort(t.immune, &DamageResistances::addImmunity, "immune");
+    c.targetResistances = &resistances;
+    c.customResistances = custom;
+    nlohmann::json saves = nlohmann::json::object();
+    for (const auto& [ability, bonus] : t.saves) saves[ability] = bonus;
+    c.targetSaves = saves;
+    return c;
+}
+
+nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::string& itemId,
+                                            const Scene::Entity* attacker, const std::string& attackerId,
+                                            Scene::Entity* target, const std::string& targetId,
+                                            int attackBonus, int targetAC) {
+    if (itemId.empty() || !target) return nullptr;
+    const ItemDefinition* def = ItemRegistry::instance().getItem(itemId);
+    if (!def || !def->weapon.is_object()) return nullptr;
+    const WeaponProfile weapon = WeaponProfile::parse(def->weapon);
+    if (!weapon.isWeapon()) return nullptr;
+    DamageResistances resistances;
+    StrikeContext ctx = strikeContextFor(attacker, *target, false, resistances);
+    ctx.mode = "turn";
+    ctx.attackerAttackBonus = attackBonus;
+    if (target->combatTraits().armorClass < 0) ctx.targetAC = targetAC;
+    const StrikeResult strike = WeaponStrike::resolve(weapon, ctx);
+    nlohmann::json sj = strike.toJson();
+    sj["item"] = itemId;
+    sj["targetId"] = targetId;
+    if (!strike.hit) return sj;
+    DamageType type = DamageType::Physical;
+    for (const auto& part : strike.parts) {
+        if (!part.knownType) continue;
+        try { type = damageTypeFromString(part.type.c_str()); } catch (...) {}
+        break;
+    }
+    float dealt = 0.0f;
+    if (combat) dealt = combat->applyDamage(target, targetId, float(strike.total), attackerId, type).actualDamage;
+    else if (auto* hc = target->getHealthComponent()) {
+        const float before = hc->getHealth();
+        hc->takeDamage(float(strike.total));
+        dealt = before - hc->getHealth();
+    }
+    sj["dealt"] = dealt;
+    return sj;
+}
 
 std::vector<DamageEvent> CombatSystem::performAttack(
     const AttackParams& params,
@@ -106,10 +176,32 @@ std::vector<DamageEvent> CombatSystem::performAttack(
             clash = animTarget->getAnimationState() == Scene::AnimatedCharacterState::Attack;
         }
 
+        // A weapon profile resolves the strike against THIS target (docs/WeaponProperties.md): a miss deals
+        // nothing (and sets no i-frames); a hit applies the resolved, already-resisted total.
+        float amount = params.damage;
+        DamageType type = params.damageType;
+        nlohmann::json strikeJson;
+        if (params.weapon) {
+            DamageResistances resistances;
+            const StrikeContext ctx = strikeContextFor(attacker, *entity, params.twoHanded, resistances);
+            const StrikeResult strike = WeaponStrike::resolve(*params.weapon, ctx);
+            strikeJson = strike.toJson();
+            strikeJson["targetId"] = entityId;
+            if (params.strikeLog) params.strikeLog->push_back(strikeJson);
+            if (!strike.hit) continue;
+            amount = float(strike.total) * params.damageScale;
+            for (const auto& part : strike.parts) {      // the event is keyed by the first 5e-typed part
+                if (!part.knownType) continue;
+                try { type = damageTypeFromString(part.type.c_str()); } catch (...) {}
+                break;
+            }
+        }
+
         // Deal damage through the single damage entry point.
-        DamageEvent event = applyDamage(entity, entityId, params.damage,
-                                        params.attackerId, params.damageType,
+        DamageEvent event = applyDamage(entity, entityId, amount,
+                                        params.attackerId, type,
                                         knockback, hitBoneName, clash);
+        event.strike = std::move(strikeJson);
         events.push_back(event);
     }
 

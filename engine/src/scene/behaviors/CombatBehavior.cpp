@@ -8,6 +8,9 @@
 #include "core/MeleeAnimMapper.h"
 #include "core/ItemRegistry.h"
 #include "core/RpgItem.h"
+#include "core/WeaponProfile.h"
+
+#include <memory>
 #include "utils/Logger.h"
 
 #include <cmath>
@@ -78,8 +81,15 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
     Scene::Entity*        self  = ctx.self;
     const std::string     selfId = ctx.selfId;
     const float dmg = m_attackDamage, reach = m_attackReach;
+    // The weapon's "weapon" block resolves each swing (docs/WeaponProperties.md); none = the flat damage as before.
+    std::shared_ptr<Core::WeaponProfile> weapon;
+    if (!m_weaponId.empty())
+        if (const auto* def = Core::ItemRegistry::instance().getItem(m_weaponId); def && def->weapon.is_object()) {
+            auto parsed = std::make_shared<Core::WeaponProfile>(Core::WeaponProfile::parse(def->weapon));
+            if (parsed->isWeapon()) weapon = std::move(parsed);
+        }
     if (combat && reg && self) {
-        character->setOnHitFrame([combat, reg, character, self, selfId, dmg, reach]() {
+        character->setOnHitFrame([combat, reg, character, self, selfId, dmg, reach, weapon]() {
             Core::CombatSystem::AttackParams p;
             p.attackerId     = selfId;
             p.attackerEntity = self;
@@ -90,6 +100,7 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
             p.damage = dmg;
             p.reach  = reach;
             p.coneAngleDeg = 150.0f;  // origin already at the hand
+            p.weapon = weapon.get();
             auto events = combat->performAttack(p, *reg);
             for (const auto& ev : events) {
                 // Plain {} only — the logger prints printf specs literally and

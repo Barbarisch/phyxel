@@ -7239,13 +7239,22 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         // animation hit frame must NOT also deal cone damage. (See S4.)
         if (m_combatDirector.isTurnBased()) return;
         float damage = 2.0f, reach = 1.6f;  // unarmed fists
+        // An item with a "weapon" block resolves through WeaponStrike (dice, crits, typed/conditional parts, to-hit
+        // against the target's combat traits; docs/WeaponProperties.md). Without one, its flat damage as before.
+        Core::WeaponProfile weapon;
+        bool useWeapon = false;
         if (!m_heldItemId.empty()) {
             if (const auto* def = Core::ItemRegistry::instance().getItem(m_heldItemId)) {
                 if (def->damage > 0.0f) damage = def->damage;
                 if (def->reach > 0.0f)  reach  = def->reach;
+                if (def->weapon.is_object()) {
+                    weapon = Core::WeaponProfile::parse(def->weapon);
+                    useWeapon = weapon.isWeapon();
+                }
             }
         }
-        if (animatedCharacter->isCurrentAttackHeavy()) damage *= 1.6f;
+        const bool heavy = animatedCharacter->isCurrentAttackHeavy();
+        if (heavy) damage *= 1.6f;
 
         const float yaw = animatedCharacter->getYaw();
         Core::CombatSystem::AttackParams p;
@@ -7260,12 +7269,24 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         p.damage = damage;
         p.reach = m_heldItemId.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
         p.coneAngleDeg = 150.0f;  // origin is already at the hand â€” be lenient on angle
+        std::vector<nlohmann::json> strikes;
+        if (useWeapon) {
+            p.weapon = &weapon;
+            p.damageScale = heavy ? 1.6f : 1.0f;
+            p.strikeLog = &strikes;
+        }
 
         auto events = combatSystem->performAttack(p, *entityRegistry);
         for (const auto& ev : events) {
             LOG_INFO("Combat", "Player hit '{}' for {} damage{}",
                      ev.targetId, ev.actualDamage, ev.killed ? " (killed)" : "");
             if (gameEventLog) gameEventLog->emit("player_hit", ev.toJson());
+        }
+        for (const auto& s : strikes) {   // a rolled miss is an outcome too: harnesses see it, not silence
+            if (s.value("hit", true) || !gameEventLog) continue;
+            nlohmann::json miss = {{"attackerId", "player"}, {"targetId", s.value("targetId", std::string())},
+                                   {"strike", s}};
+            gameEventLog->emit("player_miss", miss);
         }
     });
 
@@ -19998,6 +20019,28 @@ void Application::processAPICommands() {
                         }
                         params.coneAngleDeg = cmd.params.value("coneAngle", 90.0f);
                         params.knockbackForce = cmd.params.value("knockback", 2.0f);
+                        // "item": strike with that item's weapon block (docs/WeaponProperties.md); the player's
+                        // held item is the default for the player. No block = the flat damage above.
+                        std::string itemId = cmd.params.value("item", std::string());
+                        if (itemId.empty() && entity == animatedCharacter) itemId = m_heldItemId;
+                        Core::WeaponProfile weapon;
+                        std::vector<nlohmann::json> strikes;
+                        std::string weaponNote;
+                        if (!itemId.empty()) {
+                            const auto* def = Core::ItemRegistry::instance().getItem(itemId);
+                            if (!def) weaponNote = "no item '" + itemId + "'; flat damage used";
+                            else if (!def->weapon.is_object()) weaponNote = "item '" + itemId + "' has no weapon block; flat damage used";
+                            else {
+                                weapon = Core::WeaponProfile::parse(def->weapon);
+                                if (weapon.isWeapon()) {
+                                    params.weapon = &weapon;
+                                    params.twoHanded = cmd.params.value("twoHanded", false);
+                                    params.strikeLog = &strikes;
+                                    if (!npc && !cmd.params.contains("reach") && def->reach > 0.0f) params.reach = def->reach;
+                                } else weaponNote = "item '" + itemId + "' weapon block is invalid: " +
+                                                    (weapon.errors.empty() ? std::string("no damage") : weapon.errors.front());
+                            }
+                        }
 
                         auto events = combatSystem->performAttack(params, *entityRegistry);
                         nlohmann::json hits = nlohmann::json::array();
@@ -20010,6 +20053,8 @@ void Application::processAPICommands() {
                         response = {{"success", true}, {"attackerId", attackerId},
                                     {"forward", {{"x", params.attackerForward.x}, {"y", params.attackerForward.y}, {"z", params.attackerForward.z}}},
                                     {"hitCount", events.size()}, {"hits", hits}};
+                        if (params.weapon) { response["item"] = itemId; response["strikes"] = strikes; }
+                        if (!weaponNote.empty()) response["weapon_note"] = weaponNote;
                     }
                 }
 

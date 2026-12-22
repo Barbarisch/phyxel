@@ -275,6 +275,9 @@ public:
 
     /// Faction + real-time combat loadout (weapon, ranges, cooldowns, spells, tactics) for an NPC whose behavior is
     /// already `type`. The one implementation for game.json NPCs and live behavior switches.
+    /// Read a game.json "combat" block (tags, species, alignment, armorClass, resistances {resistant|vulnerable|
+    /// immune: [type names]}, saves {CON: 2}) onto an entity. Returns one warning per key it did not apply.
+    static std::vector<std::string> applyCombatTraits(Scene::Entity* entity, const json& combat);
     static void applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType type, const json& npcDef,
                                    GameSubsystems& sub);
 

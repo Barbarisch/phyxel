@@ -4,6 +4,8 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Phyxel {
 
@@ -90,7 +92,23 @@ public:
         return faction_.empty() || other.faction_.empty() || faction_ != other.faction_;
     }
 
+    // -- Combat traits --------------------------------------------
+    // What a weapon strike reads about its TARGET (docs/WeaponProperties.md): tags/species for conditional damage,
+    // armour class for rolled to-hit, resistances by exact damage-type name (5e or custom), save bonuses. Authored as
+    // game.json "combat" on an NPC or the player. armorClass < 0 = not set (the character sheet AC, else 10).
+    struct CombatTraits {
+        std::vector<std::string> tags;
+        std::string species;
+        std::string alignment;
+        int armorClass = -1;
+        std::vector<std::string> resistant, vulnerable, immune;
+        std::vector<std::pair<std::string, int>> saves;   // {"CON", 2}
+    };
+    CombatTraits& combatTraits() { return combatTraits_; }
+    const CombatTraits& combatTraits() const { return combatTraits_; }
+
 protected:
+    CombatTraits combatTraits_;
     glm::vec3 position = glm::vec3(0.0f);
     glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     glm::vec3 scale = glm::vec3(1.0f);

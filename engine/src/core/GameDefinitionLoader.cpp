@@ -1907,6 +1907,9 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
         // in the game definition, because nothing read that tag).
         if (playerDef.contains("faction"))
             entity->setFaction(playerDef["faction"].get<std::string>());
+        if (playerDef.contains("combat"))
+            for (const auto& w : applyCombatTraits(entity, playerDef["combat"]))
+                LOG_WARN("GameDefinitionLoader", "player: {}", w);
 
         // Apply appearance to animated characters
         if (type == "animated") {
@@ -2142,9 +2145,54 @@ bool GameDefinitionLoader::setNpcBehavior(Scene::NPCEntity* npc, const json& par
     return true;
 }
 
+std::vector<std::string> GameDefinitionLoader::applyCombatTraits(Scene::Entity* entity, const json& combat) {
+    std::vector<std::string> warnings;
+    if (!entity || combat.is_null()) return warnings;
+    if (!combat.is_object()) { warnings.push_back("'combat' must be an object"); return warnings; }
+    auto strs = [&](const json& v, const std::string& key, std::vector<std::string>& out) {
+        out.clear();
+        if (v.is_string()) { out.push_back(v.get<std::string>()); return; }
+        if (!v.is_array()) { warnings.push_back("combat." + key + " must be a string or an array of strings"); return; }
+        for (const auto& e : v) {
+            if (e.is_string()) out.push_back(e.get<std::string>());
+            else warnings.push_back("combat." + key + ": non-string entry skipped");
+        }
+    };
+    auto& t = entity->combatTraits();
+    for (auto it = combat.begin(); it != combat.end(); ++it) {
+        const std::string& k = it.key();
+        const json& v = it.value();
+        if (k == "tags") strs(v, k, t.tags);
+        else if (k == "species" && v.is_string()) t.species = v.get<std::string>();
+        else if (k == "alignment" && v.is_string()) t.alignment = v.get<std::string>();
+        else if (k == "armorClass" && v.is_number_integer()) t.armorClass = v.get<int>();
+        else if (k == "resistances" && v.is_object()) {
+            for (auto r = v.begin(); r != v.end(); ++r) {
+                if (r.key() == "resistant") strs(r.value(), "resistances.resistant", t.resistant);
+                else if (r.key() == "vulnerable") strs(r.value(), "resistances.vulnerable", t.vulnerable);
+                else if (r.key() == "immune") strs(r.value(), "resistances.immune", t.immune);
+                else warnings.push_back("combat.resistances." + r.key() + " is not resistant/vulnerable/immune - not applied");
+            }
+        } else if (k == "saves" && v.is_object()) {
+            t.saves.clear();
+            for (auto sv = v.begin(); sv != v.end(); ++sv) {
+                if (sv->is_number_integer()) t.saves.emplace_back(sv.key(), sv->get<int>());
+                else warnings.push_back("combat.saves." + sv.key() + " must be an integer");
+            }
+        } else {
+            warnings.push_back("combat." + k + " is unknown or has the wrong type (known: tags, species, alignment, "
+                               "armorClass, resistances, saves) - not applied");
+        }
+    }
+    return warnings;
+}
+
 void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType behaviorType,
                                               const json& npcDef, GameSubsystems& sub) {
     if (!npc) return;
+    if (npcDef.contains("combat"))
+        for (const auto& w : applyCombatTraits(npc, npcDef["combat"]))
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': {}", npcDef.value("id", npcDef.value("name", std::string("?"))), w);
     const std::string faction = npcDef.value("faction", "");
     if (!faction.empty()) npc->setFaction(faction);
     // An authored "weapon" on an NPC that is not a fighter (idle, patrol, scripted...) is held
