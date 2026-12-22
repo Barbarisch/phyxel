@@ -5296,8 +5296,49 @@ _NO_PROJECT_TOOLS = {
 }
 
 
+# open_project in flight: tools that need a project wait for it instead of racing the switch
+# (a call sent in parallel with open_project used to see "no project" - EndarSpire2 2026-12-22).
+_project_open_count = 0
+_project_open_idle: asyncio.Event | None = None
+
+
+def _open_idle_event() -> asyncio.Event:
+    global _project_open_idle
+    if _project_open_idle is None:
+        _project_open_idle = asyncio.Event()
+        _project_open_idle.set()
+    return _project_open_idle
+
+
+async def _open_project_guarded(path: str) -> dict:
+    global _project_open_count
+    ev = _open_idle_event()
+    _project_open_count += 1
+    ev.clear()
+    try:
+        return await api_post("/api/projects/open", {"path": path})
+    finally:
+        _project_open_count -= 1
+        if _project_open_count == 0:
+            ev.set()
+
+
+async def _wait_for_project_open(timeout_s: float = 130.0) -> bool:
+    """True when no open_project is in flight (waiting up to timeout_s for one to finish)."""
+    ev = _open_idle_event()
+    if ev.is_set():
+        return True
+    try:
+        await asyncio.wait_for(ev.wait(), timeout_s)
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
 async def _check_project_loaded() -> dict | None:
     """Check if a game project is loaded. Returns None if OK, or an error dict."""
+    if not await _wait_for_project_open():
+        return {"error": "open_project is still running after 130 s; retry when it returns."}
     try:
         result = await api_get("/api/project/info")
         if "error" in result:
@@ -6522,7 +6563,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return result
 
     elif name == "open_project":
-        return await api_post("/api/projects/open", {"path": args["path"]})
+        # Calls that need a project wait for this to return (see _open_project_guarded), so a
+        # successful reply means the project answers queries.
+        return await _open_project_guarded(args["path"])
 
     # --- Async Job System ---
 
