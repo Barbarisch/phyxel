@@ -8639,10 +8639,28 @@ def _stale_binary_note(exe: Path) -> str | None:
         return None
     import datetime as _dt
     fmt = lambda t: _dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+    if promoted is not None and exe.resolve() == promoted.resolve():
+        # The promoted runtime IS the supported engine for game sessions; a newer raw build is the engine
+        # session's work in progress and may be unverified (feedback 2026-12-21 EndarSpire2). Say which build
+        # this is so the session can compare it with the inbox status block, instead of suggesting a switch.
+        rec = _promoted_record() or {}
+        return (f"OLDER RUNTIME: this is the promoted engine runtime (git {rec.get('git_head', '?')}, promoted "
+                f"{rec.get('promoted_at', '?')}), but {newest_path} was built {fmt(newest)} "
+                f"({(newest - mine) / 3600:.0f} h newer) and is not promoted yet. Fixes listed in "
+                f"docs/feedback/inbox.md's status block after git {rec.get('git_head', '?')} are not in this engine; "
+                f"ask the engine session to promote, then restart.")
     return (f"STALE BINARY: {exe} was built {fmt(mine)}, but {newest_path} is from {fmt(newest)} "
             f"({(newest - mine) / 3600:.0f} h newer). This engine lacks every change since; recent routes may 404 "
             f"and fixed bugs may reappear. Launch without 'config' (the promoted runtime) or the newer config, "
             f"or rebuild this one.")
+
+
+def _promoted_record() -> dict | None:
+    """The promoted runtime's record (git_head, promoted_at, binary), if any."""
+    try:
+        return json.loads((PROJECT_ROOT / ".phyxel-runtime" / "current.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _promoted_binary() -> Path | None:
@@ -8781,6 +8799,11 @@ async def _launch_engine(args: dict) -> dict:
         _engine_launch_args = dict(args)  # remember for restart
         result = {"success": True, "pid": _engine_process.pid, "executable": str(exe_path),
                   "args": extra_args}
+        rec = _promoted_record()
+        if rec and Path(rec.get("binary", "")).resolve() == exe_path.resolve():
+            # Which engine build this is, to compare with docs/feedback/inbox.md's status block.
+            result["runtime"] = {"promoted": True, "git_head": rec.get("git_head"),
+                                 "promoted_at": rec.get("promoted_at")}
         if warnings:
             result["warnings"] = warnings
         return result

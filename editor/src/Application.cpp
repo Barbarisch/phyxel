@@ -17326,18 +17326,8 @@ void Application::registerDoorCommands() {
         r = m_video.status();
         r["success"] = true;
     });
-    reg.on("video_control", [this](const Core::APICommand& cmd, nlohmann::json& r) {   // play / stop / skip
-        const std::string op = cmd.params.value("op", std::string());
-        std::string err;
-        bool ok = false;
-        if (op == "play") ok = m_video.play(cmd.params, &err);
-        else if (op == "stop") ok = m_video.stop() || (err = "no video playing", false);
-        else if (op == "skip") ok = m_video.skip() || (err = m_video.active() ? "this video is not skippable"
-                                                                              : "no video playing", false);
-        else err = "op must be play, stop or skip";
-        r = m_video.status();
-        r["success"] = ok;
-        if (!ok) r["error"] = err;
+    reg.on("video_control", [this](const Core::APICommand& cmd, nlohmann::json& r) {   // play/stop/skip/autoskip
+        r = m_video.control(cmd.params);
     });
     reg.on("subtitle_state", [this](const Core::APICommand&, nlohmann::json& r) {   // core/Subtitles.h
         r = m_subtitles.status();

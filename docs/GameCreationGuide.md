@@ -1255,6 +1255,7 @@ an MPEG-1 rate) and packaging ships the folder.
 - A missing file or a file that is not MPEG-1 is refused with the reason (`fire_trigger` lists it in `failed`).
 - Sound goes through the Music bus, so the music volume setting applies.
 - API: `GET /api/video`, `POST /api/video/play {file,...}`, `POST /api/video/stop`, `POST /api/video/skip`.
+- Development relaunches: launch the editor with `--skip-videos` (e.g. `launch_engine` args `["--project", "<dir>", "--skip-videos"]`), or `POST /api/video/autoskip {"enabled": true}`. Every **skippable** video then ends on its first frame as skipped: `video_finished {skipped:true}` fires and `on_complete` still runs, so story state matches a player who pressed skip. A plain `/api/video/skip` only skips a video that is already playing, so it misses a `game_started` movie that starts a few frames after the API answers. `GET /api/video` reports `auto_skip`.
 
 Restyle the surface (for example a framed in-world screen instead of full-screen) by defining your own `hud_video`
 module in the game's HUD; the providers are `video.active` and `video.texture` (an image `bind`).

@@ -103,6 +103,7 @@ void VideoPlayback::onAudio(plm_t*, void* s, void* user) {
 
 void VideoPlayback::tick(double dt) {
     if (!plm_) return;
+    if (autoSkip() && skippable_) { finish(true, true); return; }   // auto-skip: on the first tick, never inside play()
     if (dt > 0.25) dt = 0.25;   // a hitch must not fast-forward the movie
     plm_decode(plm_, dt);
     time_ = plm_get_time(plm_);
@@ -143,9 +144,39 @@ void VideoPlayback::finish(bool skipped, bool runOnComplete) {
 }
 
 nlohmann::json VideoPlayback::status() const {
-    if (!plm_) return {{"active", false}};
+    if (!plm_) return {{"active", false}, {"auto_skip", autoSkip()}};
     return {{"active", true}, {"id", id_}, {"file", file_}, {"time", time_}, {"duration", duration_},
-            {"skippable", skippable_}, {"width", width_}, {"height", height_}, {"frames", frameSerial_}};
+            {"skippable", skippable_}, {"width", width_}, {"height", height_}, {"frames", frameSerial_},
+            {"auto_skip", autoSkip()}};
+}
+
+nlohmann::json VideoPlayback::control(const nlohmann::json& params) {
+    const std::string op = params.value("op", std::string());
+    std::string err;
+    bool ok = false;
+    if (op == "play") {
+        ok = play(params, &err);
+    } else if (op == "stop") {
+        ok = stop() || (err = "no video playing", false);
+    } else if (op == "skip") {
+        ok = skip() || (err = active() ? "this video is not skippable"
+                                       : "no video playing (a movie a trigger starts later is not skipped; use "
+                                         "POST /api/video/autoskip {\"enabled\":true} or launch with --skip-videos)",
+                        false);
+    } else if (op == "autoskip") {
+        if (!params.contains("enabled") || !params["enabled"].is_boolean()) {
+            err = "autoskip needs {\"enabled\": true|false}";
+        } else {
+            setAutoSkip(params["enabled"].get<bool>());
+            ok = true;
+        }
+    } else {
+        err = "op must be play, stop, skip or autoskip";
+    }
+    nlohmann::json r = status();
+    r["success"] = ok;
+    if (!ok) r["error"] = err;
+    return r;
 }
 
 }  // namespace Core

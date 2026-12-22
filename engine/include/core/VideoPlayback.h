@@ -57,6 +57,20 @@ public:
     bool stop();
     /// Drop the video without events or actions (a game (re)load).
     void reset();
+
+    /// Auto-skip (development): every SKIPPABLE video ends as skipped on its first tick - video_started and
+    /// video_finished{skipped:true} still fire and on_complete still runs, so story state matches a player who
+    /// pressed skip. Off by default; the editor's --skip-videos flag turns it on for the process, and
+    /// POST /api/video/autoskip {"enabled":bool} at runtime. Feedback 2026-12-21: a skip sent right after launch
+    /// found no video, because the game_started movie began a few frames later.
+    void setAutoSkip(bool on) { autoSkip_ = on ? 1 : 0; }
+    /// The runtime switch when set, else the process default (read on use: the editor's player exists before main
+    /// parses --skip-videos).
+    bool autoSkip() const { return autoSkip_ < 0 ? s_autoSkipDefault : autoSkip_ != 0; }
+    static void setAutoSkipDefault(bool on) { s_autoSkipDefault = on; }
+
+    /// The API's video_control (both hosts): params.op = play | stop | skip | autoskip {enabled}.
+    nlohmann::json control(const nlohmann::json& params);
     /// Advance decoding by dt seconds of wall time; ends the video when the stream is done.
     void tick(double dt);
 
@@ -82,6 +96,8 @@ private:
     plm_t* plm_ = nullptr;
     std::string id_, file_;
     bool skippable_ = true;
+    static inline bool s_autoSkipDefault = false;
+    int autoSkip_ = -1;   // -1 = the process default
     float volume_ = 1.0f;
     nlohmann::json onComplete_;
     int width_ = 0, height_ = 0, sampleRate_ = 0;

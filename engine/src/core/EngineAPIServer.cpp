@@ -3548,7 +3548,7 @@ void EngineAPIServer::setupRoutes() {
     srv.Get("/api/video", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("video_state", json::object()).dump(), "application/json");
     });
-    srv.Post(R"(/api/video/(play|stop|skip))", [this](const httplib::Request& req, httplib::Response& res) {
+    srv.Post(R"(/api/video/(play|stop|skip|autoskip))", [this](const httplib::Request& req, httplib::Response& res) {
         json body = json::object();
         if (!req.body.empty()) {
             try { body = json::parse(req.body); } catch (const std::exception& e) {

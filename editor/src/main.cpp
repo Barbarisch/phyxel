@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "utils/Logger.h"
+#include "core/VideoPlayback.h"
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -55,6 +56,10 @@ int main(int argc, char* argv[]) {
             interactionEditorChar = argv[++i];
         } else if ((arg == "--port") && i + 1 < argc) {
             apiPortOverride = std::stoi(argv[++i]);
+        } else if (arg == "--skip-videos") {
+            // Development relaunches: every skippable video ends on its first frame, on_complete still runs
+            // (core/VideoPlayback.h). Feedback 2026-12-21.
+            Phyxel::Core::VideoPlayback::setAutoSkipDefault(true);
         } else if (Phyxel::DebrisRuntime::handleArg(arg)) {
             // --disable-gpu-debris: same switch as the env var; the flag exists because
             // launch_engine passes arguments, not environment (gpu_init_failure_is_loud).

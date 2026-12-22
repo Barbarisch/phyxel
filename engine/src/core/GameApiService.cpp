@@ -229,17 +229,7 @@ void GameApiService::registerCommands() {
     });
     reg.on("video_control", [this](const APICommand& cmd, json& r) {   // play / stop / skip (as the editor)
         if (!video) { r = {{"success", false}, {"error", "this game has no video player"}}; return; }
-        const std::string op = cmd.params.value("op", std::string());
-        std::string err;
-        bool ok = false;
-        if (op == "play") ok = video->play(cmd.params, &err);
-        else if (op == "stop") ok = video->stop() || (err = "no video playing", false);
-        else if (op == "skip") ok = video->skip() || (err = video->active() ? "this video is not skippable"
-                                                                          : "no video playing", false);
-        else err = "op must be play, stop or skip";
-        r = video->status();
-        r["success"] = ok;
-        if (!ok) r["error"] = err;
+        r = video->control(cmd.params);
     });
     reg.on("subtitle_state", [this](const APICommand&, json& r) {   // core/Subtitles.h (as the editor)
         r = subtitles ? subtitles->status() : json{{"active", false}};

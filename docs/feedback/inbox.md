@@ -74,9 +74,3 @@ Large authored-world imports need a supported spatially tiled/streamed placement
 
 ## 2026-12-21 — EndarSpire2 — feature-request
 Project-local fine-item mesh import needs to return and persist an explicit grip anchor/pivot and provide alpha-aware emissive-plane handling for powered or glowing items. A representative `meshy_import` call with `kind:item`, `tier:fine`, source-bounds scale, and textured GLB returned `ok:true`, `grid:81`, and a valid template, but the result had no `# grip:` metadata and transparent crossed blade planes voxelized into a thick opaque rectangle; the raw result reported `cells:4362`, `bounds_m:[0.173,1.309,0.185]`, and materials `[Ice,LeafSpruce,LogSpruce,Metal,Slate]`. Ordinary opaque weapon meshes were usable, but an automated item family cannot be equipped or visually accepted without a stable attachment anchor and an alpha/emissive policy.
-
-## 2026-12-21 — EndarSpire2 — gotcha
-Project `launch_engine` can select an older promoted runtime even when a newer editor build exists, so game sessions may silently miss completed engine updates. The raw launch result succeeded but warned: `STALE BINARY: ...20261221-075501-Release\phyxel.exe was built 2026-12-21 07:52, but ...build\editor\Release\phyxel.exe is from 2026-12-21 20:08 (12 h newer). This engine lacks every change since`. The project identity still matched and the API was responsive, making the stale-feature risk easy to overlook.
-
-## 2026-12-21 — EndarSpire2 — bug
-Automated development relaunch needs a reliable way to bypass an authored startup movie. After `launch_engine` returned success and `engine_identity` showed the correct responsive project, two `POST /api/video/skip {}` calls returned raw `{"active":false,"error":"no video playing","success":false}` even though the startup movie had been visibly presented to the user. A dev-launch skip flag or a startup-safe skip endpoint is needed so routine verification does not replay the full intro.

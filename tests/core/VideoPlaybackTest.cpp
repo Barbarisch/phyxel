@@ -146,3 +146,53 @@ TEST(VideoPlayback, OnCompleteMayStartTheNextVideoAndAReplacementDoesNotRunTheOl
     r.v.reset();
     EXPECT_FALSE(r.v.active());
 }
+
+// Auto-skip (feedback 2026-12-21): a skip sent before the game_started movie began found nothing to skip and the
+// whole intro played. With auto-skip on, a skippable video that starts LATER ends on its first tick as skipped and
+// still hands over (on_complete runs); an unskippable one plays on.
+TEST(VideoPlayback, AutoSkipEndsLaterSkippableVideosAndStillHandsOver) {
+    Rig r;
+    json res = r.v.control({{"op", "skip"}});
+    EXPECT_FALSE(res["success"].get<bool>()) << "nothing playing yet";
+    EXPECT_NE(res["error"].get<std::string>().find("autoskip"), std::string::npos) << res.dump();
+    EXPECT_FALSE(r.v.control({{"op", "autoskip"}})["success"].get<bool>()) << "needs enabled";
+    res = r.v.control({{"op", "autoskip"}, {"enabled", true}});
+    ASSERT_TRUE(res["success"].get<bool>()) << res.dump();
+    EXPECT_EQ(res["auto_skip"], true);
+
+    ASSERT_TRUE(r.v.control({{"op", "play"}, {"file", kClip}, {"on_complete", json::array({{{"type", "x"}}})}})["success"]
+                    .get<bool>());
+    EXPECT_TRUE(r.v.active()) << "play itself starts the video (video_started fires)";
+    r.v.tick(1.0 / 60.0);
+    EXPECT_FALSE(r.v.active());
+    EXPECT_EQ(r.count("video_started"), 1);
+    EXPECT_EQ(r.events.back().first, "video_finished");
+    EXPECT_EQ(r.events.back().second["skipped"], true);
+    EXPECT_EQ(r.ran.size(), 1u) << "on_complete still runs";
+
+    std::string err;
+    ASSERT_TRUE(r.v.play({{"file", kClip}, {"skippable", false}}, &err));
+    r.run(0.2);
+    EXPECT_TRUE(r.v.active()) << "an unskippable video is never auto-skipped";
+    r.v.control({{"op", "autoskip"}, {"enabled", false}});
+    EXPECT_FALSE(r.v.autoSkip());
+}
+
+// --skip-videos sets the process default AFTER the editor's player was constructed (it is an Application member):
+// the default must apply to a player that already exists, and the runtime switch must still override it.
+TEST(VideoPlayback, AutoSkipDefaultReachesAnExistingPlayer) {
+    Rig r;   // constructed first, as the editor's m_video is
+    VideoPlayback::setAutoSkipDefault(true);
+    std::string err;
+    const bool played = r.v.play({{"file", kClip}}, &err);
+    r.v.tick(1.0 / 60.0);
+    const bool endedByDefault = !r.v.active();
+    r.v.setAutoSkip(false);
+    const bool played2 = r.v.play({{"file", kClip}}, &err);
+    r.v.tick(1.0 / 60.0);
+    const bool stillPlaying = r.v.active();
+    VideoPlayback::setAutoSkipDefault(false);
+    ASSERT_TRUE(played && played2) << err;
+    EXPECT_TRUE(endedByDefault) << "the process default must reach a player built before it was set";
+    EXPECT_TRUE(stillPlaying) << "the runtime switch overrides the default";
+}
