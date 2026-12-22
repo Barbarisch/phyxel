@@ -12,7 +12,7 @@
 using namespace Phyxel::Core;
 
 // ============================================================================
-// Canvas digest harness (Claims Ledger; docs/structure-generation/ClaimsLedger.md).
+// Canvas digest harness (Claims Ledger; docs/archive/structure-generation/ClaimsLedger.md).
 // NOT a golden test: it writes a deterministic digest of realized canvases to
 // canvas_digest_actual.txt (gitignored). Recording-only pipeline increments
 // prove "ZERO canvas change" by running this harness on the before and after

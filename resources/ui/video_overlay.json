@@ -1,0 +1,15 @@
+[
+  {
+    "_comment": "Full-screen video (play_video trigger action, core/VideoPlayback.h): the frame letterboxed on black over the whole HUD; captions (hud_subtitle, layer 110) draw over it. Providers: UI::registerVideoHud (editor + standalone). Loaded with every HUD unless the game's HUD defines its own 'hud_video'.",
+    "id": "hud_video",
+    "fillScreen": true,
+    "layer": 100,
+    "showBackground": false,
+    "freeLayout": true,
+    "visibleWhen": "video.active",
+    "children": [
+      {"type": "image", "id": "video_frame", "bind": "video.texture", "fit": "contain", "fillParent": true,
+       "background": [0, 0, 0, 1]}
+    ]
+  }
+]

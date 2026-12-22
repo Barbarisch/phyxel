@@ -9,8 +9,69 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
+#include <filesystem>
+
+namespace {
+// A streamed sound keeps its file open until it is destroyed -- a looping emitter for the whole session -- and on
+// Windows that blocks a project build from replacing the file (WinError 5; feedback 2026-12-20, EndarSpire2). Files
+// up to this size are read into memory whole (the file is closed at once); only longer beds and tracks stream.
+constexpr std::uintmax_t kStreamAboveBytes = std::uintmax_t(16) << 20;
+ma_uint32 streamFlagFor(const std::string& path) {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    return (!ec && size > kStreamAboveBytes) ? MA_SOUND_FLAG_STREAM : 0;
+}
+}  // namespace
+
 namespace Phyxel {
 namespace Core {
+
+namespace {
+// A host-fed PCM ring buffer as a miniaudio data source (video soundtracks). Single producer (the main thread,
+// pushStream) / single consumer (the audio thread): ma_pcm_rb is lock-free for exactly that.
+struct StreamSource {
+    ma_data_source_base base;
+    ma_pcm_rb rb;
+    ma_uint32 channels = 2, sampleRate = 44100;
+};
+
+ma_result streamRead(ma_data_source* ds, void* out, ma_uint64 frameCount, ma_uint64* framesRead) {
+    auto* s = reinterpret_cast<StreamSource*>(ds);
+    float* dst = static_cast<float*>(out);
+    ma_uint64 done = 0;
+    while (done < frameCount) {
+        ma_uint32 n = static_cast<ma_uint32>(frameCount - done);
+        void* src = nullptr;
+        if (ma_pcm_rb_acquire_read(&s->rb, &n, &src) != MA_SUCCESS || n == 0) break;
+        std::copy_n(static_cast<const float*>(src), n * s->channels, dst + done * s->channels);
+        ma_pcm_rb_commit_read(&s->rb, n);
+        done += n;
+    }
+    // Underrun: silence, never MA_AT_END (the sound would stop for good before the next push).
+    std::fill(dst + done * s->channels, dst + frameCount * s->channels, 0.0f);
+    if (framesRead) *framesRead = frameCount;
+    return MA_SUCCESS;
+}
+ma_result streamSeek(ma_data_source*, ma_uint64) { return MA_SUCCESS; }
+ma_result streamFormat(ma_data_source* ds, ma_format* fmt, ma_uint32* ch, ma_uint32* rate, ma_channel* map,
+                       size_t mapCap) {
+    auto* s = reinterpret_cast<StreamSource*>(ds);
+    if (fmt) *fmt = ma_format_f32;
+    if (ch) *ch = s->channels;
+    if (rate) *rate = s->sampleRate;
+    if (map) ma_channel_map_init_standard(ma_standard_channel_map_default, map, mapCap, s->channels);
+    return MA_SUCCESS;
+}
+ma_result streamCursor(ma_data_source*, ma_uint64* cursor) {
+    if (cursor) *cursor = 0;
+    return MA_SUCCESS;
+}
+ma_result streamLength(ma_data_source*, ma_uint64* length) {
+    if (length) *length = 0;   // unknown: a live stream
+    return MA_NOT_IMPLEMENTED;
+}
+ma_data_source_vtable kStreamVtable = {streamRead, streamSeek, streamFormat, streamCursor, streamLength, nullptr, 0};
+}  // namespace
 
 struct AudioSystem::Impl {
     ma_engine engine;
@@ -36,7 +97,16 @@ struct AudioSystem::Impl {
         std::string eventId;
         std::string kind;
         bool endRecorded = false;
+        bool oneShot = false;   // playLoop(loop=false): reaped from activeLoops when it ends
     };
+
+    // Host-fed PCM streams (openStream): the source must outlive its sound, so both live here.
+    struct Stream {
+        StreamSource src;
+        ma_sound sound;
+    };
+    std::unordered_map<int, std::unique_ptr<Stream>> streams;
+    int nextStreamId = 1;
 
     // Sounds currently playing
     std::vector<std::shared_ptr<PooledSound>> activeSounds;
@@ -151,8 +221,67 @@ bool AudioSystem::initialize(const AudioSystemConfig& config) {
     return true;
 }
 
+int AudioSystem::openStream(int sampleRate, int channels, AudioChannel channel, float volume) {
+    if (!impl->isInitialized || sampleRate <= 0 || channels < 1 || channels > 8) return -1;
+    auto st = std::make_unique<Impl::Stream>();
+    st->src.channels = static_cast<ma_uint32>(channels);
+    st->src.sampleRate = static_cast<ma_uint32>(sampleRate);
+    if (ma_pcm_rb_init(ma_format_f32, st->src.channels, st->src.sampleRate, nullptr, nullptr, &st->src.rb) != MA_SUCCESS)
+        return -1;
+    ma_data_source_config dsc = ma_data_source_config_init();
+    dsc.vtable = &kStreamVtable;
+    if (ma_data_source_init(&dsc, &st->src.base) != MA_SUCCESS) {
+        ma_pcm_rb_uninit(&st->src.rb);
+        return -1;
+    }
+    if (ma_sound_init_from_data_source(&impl->engine, &st->src, MA_SOUND_FLAG_NO_SPATIALIZATION,
+                                       impl->getGroup(channel), &st->sound) != MA_SUCCESS) {
+        ma_data_source_uninit(&st->src.base);
+        ma_pcm_rb_uninit(&st->src.rb);
+        LOG_ERROR("Audio", "openStream: could not create the stream's sound");
+        return -1;
+    }
+    ma_sound_set_volume(&st->sound, volume);
+    ma_sound_start(&st->sound);
+    const int id = impl->nextStreamId++;
+    impl->streams.emplace(id, std::move(st));
+    return id;
+}
+
+size_t AudioSystem::pushStream(int id, const float* interleaved, size_t frames) {
+    auto it = impl->streams.find(id);
+    if (it == impl->streams.end() || !interleaved) return 0;
+    StreamSource& s = it->second->src;
+    size_t done = 0;
+    while (done < frames) {
+        ma_uint32 n = static_cast<ma_uint32>(frames - done);
+        void* dst = nullptr;
+        if (ma_pcm_rb_acquire_write(&s.rb, &n, &dst) != MA_SUCCESS || n == 0) break;
+        std::copy_n(interleaved + done * s.channels, n * s.channels, static_cast<float*>(dst));
+        ma_pcm_rb_commit_write(&s.rb, n);
+        done += n;
+    }
+    return done;
+}
+
+size_t AudioSystem::streamQueued(int id) const {
+    auto it = impl->streams.find(id);
+    return it == impl->streams.end() ? 0 : ma_pcm_rb_available_read(&it->second->src.rb);
+}
+
+void AudioSystem::closeStream(int id) {
+    auto it = impl->streams.find(id);
+    if (it == impl->streams.end()) return;
+    ma_sound_stop(&it->second->sound);
+    ma_sound_uninit(&it->second->sound);
+    ma_data_source_uninit(&it->second->src.base);
+    ma_pcm_rb_uninit(&it->second->src.rb);
+    impl->streams.erase(it);
+}
+
 void AudioSystem::shutdown() {
     if (impl->isInitialized) {
+        while (!impl->streams.empty()) closeStream(impl->streams.begin()->first);
         // Stop music first
         stopMusic();
 
@@ -221,6 +350,17 @@ void AudioSystem::update(const glm::vec3& listenerPos, const glm::vec3& listener
             impl->recordEnd(*it);
             impl->availableSounds[(*it)->filePath].push_back(*it);
             it = impl->activeSounds.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // Reap one-shot handles (playLoop(loop=false)) that played to their end.
+    for (auto it = impl->activeLoops.begin(); it != impl->activeLoops.end(); ) {
+        if (it->second->oneShot && !ma_sound_is_playing(&it->second->sound)) {
+            impl->recordEnd(it->second);
+            ma_sound_uninit(&it->second->sound);
+            it = impl->activeLoops.erase(it);
         } else {
             ++it;
         }
@@ -316,7 +456,7 @@ void AudioSystem::playSound(const std::string& filePath, AudioChannel channel, f
 void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& position,
                               AudioChannel channel, float volume,
                               const glm::vec3& velocity, float pitch, float minDistance,
-                              const std::string& eventId) {
+                              const std::string& eventId, float maxDistance) {
     if (!impl->isInitialized) return;
 
     // Audibility cull. With the inverse attenuation model (gain =
@@ -335,7 +475,8 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
         float dist = glm::length(toSource);
         constexpr float kInaudibleGain = 0.001f;  // -60 dB
         // Effective inverse-model gain: volume * minDistance / dist.
-        if (dist > minDistance && (volume * minDistance / dist) < kInaudibleGain) {
+        if (maxDistance > minDistance && dist >= maxDistance) return;   // linear rolloff: silent there
+        if (maxDistance <= minDistance && dist > minDistance && (volume * minDistance / dist) < kInaudibleGain) {
             return;  // would be inaudible — don't burn a voice on it
         }
     }
@@ -376,6 +517,15 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
     ma_sound_set_volume(&soundPtr->sound, volume);
     ma_sound_set_pitch(&soundPtr->sound, pitch);
     ma_sound_set_min_distance(&soundPtr->sound, minDistance);  // set ALWAYS: pooled sounds carry the last value
+    // max distance: linear rolloff from full volume at minDistance to silence at maxDistance (authored ambient
+    // emitters); otherwise the inverse model with no limit (pooled sounds carry the last value: set both always)
+    if (maxDistance > minDistance) {
+        ma_sound_set_attenuation_model(&soundPtr->sound, ma_attenuation_model_linear);
+        ma_sound_set_max_distance(&soundPtr->sound, maxDistance);
+    } else {
+        ma_sound_set_attenuation_model(&soundPtr->sound, ma_attenuation_model_inverse);
+        ma_sound_set_max_distance(&soundPtr->sound, 3.402823466e+38f);
+    }
     ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_TRUE);
     
     ma_sound_start(&soundPtr->sound);
@@ -385,26 +535,34 @@ void AudioSystem::playSound3D(const std::string& filePath, const glm::vec3& posi
 
 int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, float volume,
                           unsigned fadeInMs, const glm::vec3* position,
-                          const std::string& eventId) {
+                          const std::string& eventId, bool loop, float minDistance, float maxDistance,
+                          float pitch) {
     if (!impl->isInitialized) return -1;
 
     auto soundPtr = std::make_shared<Impl::PooledSound>();
     soundPtr->filePath = filePath;
     soundPtr->channel = channel;
-    // STREAM: beds are minutes long; don't hold the encoded file in RAM.
+    // Long beds stream (see streamFlagFor); short loops are held in memory so their files stay replaceable.
     ma_result result = ma_sound_init_from_file(&impl->engine, filePath.c_str(),
-                                               MA_SOUND_FLAG_STREAM,
+                                               streamFlagFor(filePath),
                                                impl->getGroup(channel), NULL, &soundPtr->sound);
     if (result != MA_SUCCESS) {
         LOG_ERROR("Audio", "Failed to load loop: " + filePath);
         return -1;
     }
 
-    ma_sound_set_looping(&soundPtr->sound, MA_TRUE);
+    ma_sound_set_looping(&soundPtr->sound, loop ? MA_TRUE : MA_FALSE);
+    soundPtr->oneShot = !loop;
     ma_sound_set_volume(&soundPtr->sound, volume);
+    ma_sound_set_pitch(&soundPtr->sound, pitch);
     if (position) {
         ma_sound_set_position(&soundPtr->sound, position->x, position->y, position->z);
         ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_TRUE);
+        ma_sound_set_min_distance(&soundPtr->sound, minDistance);
+        if (maxDistance > minDistance) {   // linear rolloff to silence at maxDistance (authored emitters)
+            ma_sound_set_attenuation_model(&soundPtr->sound, ma_attenuation_model_linear);
+            ma_sound_set_max_distance(&soundPtr->sound, maxDistance);
+        }
     } else {
         ma_sound_set_spatialization_enabled(&soundPtr->sound, MA_FALSE);
     }
@@ -412,7 +570,7 @@ int AudioSystem::playLoop(const std::string& filePath, AudioChannel channel, flo
         ma_sound_set_fade_in_milliseconds(&soundPtr->sound, 0.0f, 1.0f, fadeInMs);
     }
     ma_sound_start(&soundPtr->sound);
-    impl->startMetadata(soundPtr, eventId, "loop");
+    impl->startMetadata(soundPtr, eventId, loop ? "loop" : "line");
 
     int id = impl->nextLoopId++;
     impl->activeLoops.emplace(id, std::move(soundPtr));
@@ -452,9 +610,10 @@ void AudioSystem::playMusic(const std::string& filePath, float volume, unsigned 
     auto soundPtr = std::make_shared<Impl::PooledSound>();
     soundPtr->filePath = filePath;
     soundPtr->channel = AudioChannel::Music;
-    // STREAM: music tracks are minutes long — page-stream from disk instead of
-    // holding the whole encoded file in memory (the flags=0 default).
-    ma_result result = ma_sound_init_from_file(&impl->engine, filePath.c_str(), MA_SOUND_FLAG_STREAM, impl->getGroup(AudioChannel::Music), NULL, &soundPtr->sound);
+    // Long tracks page-stream from disk (see streamFlagFor); short ones are held in memory so their files stay
+    // replaceable while the editor runs.
+    ma_result result = ma_sound_init_from_file(&impl->engine, filePath.c_str(), streamFlagFor(filePath),
+                                               impl->getGroup(AudioChannel::Music), NULL, &soundPtr->sound);
     if (result != MA_SUCCESS) {
         LOG_ERROR("Audio", "Failed to load music: " + filePath);
         return;

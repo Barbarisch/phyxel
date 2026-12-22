@@ -78,6 +78,14 @@ public:
     /// Cached by path (repeat calls are cheap). Returns -1 on failure.
     int loadTexture(const std::string& path);
 
+    /// A texture the host rewrites every so often (video frames): w x h RGBA8, one per size (reused). Returns an index
+    /// for drawImage(), or -1.
+    int createStreamTexture(int w, int h);
+    /// Upload a new w*h*4 RGBA8 frame into a streaming texture (outside any render pass; waits for the queue).
+    bool updateStreamTexture(int index, const uint8_t* rgba);
+    /// Pixel size of a texture (0, 0 for an invalid index).
+    glm::ivec2 textureSize(int index) const;
+
     /// Set the atlas UV of a solid-white texel (used by drawRect). The font owns
     /// the atlas, so it tells the renderer where its reserved white pixel is.
     void setWhitePixelUV(glm::vec2 uv) { whitePixelUV_ = uv; }
@@ -127,7 +135,7 @@ public:
     /// wherever this rect says, scaling to fit. So this is purely placement — widget layout is
     /// unaffected.
     ///
-    /// Needed since the HUD moved to the post-process pass (docs/UnifiedLightingPlan.md D18): the
+    /// Needed since the HUD moved to the post-process pass (docs/archive/UnifiedLightingPlan.md D18): the
     /// editor draws it over its DOCKED viewport image rather than the whole window. A zero/negative
     /// size means "fill the target", which is what a standalone game wants.
     void setViewportRect(float x, float y, float w, float h) {
@@ -172,7 +180,14 @@ private:
         VkImageView view = VK_NULL_HANDLE;
         VkSampler sampler = VK_NULL_HANDLE;
         VkDescriptorSet set = VK_NULL_HANDLE;
+        int width = 0, height = 0;
+        // Streaming textures only: a persistent mapped staging buffer.
+        VkBuffer staging = VK_NULL_HANDLE;
+        VkDeviceMemory stagingMemory = VK_NULL_HANDLE;
+        void* stagingMapped = nullptr;
     };
+    bool makeSampled(UITexture& t, const std::string& tag);
+    void uploadStaging(UITexture& t, VkImageLayout from);
     std::vector<UITexture> textures_;
     std::unordered_map<std::string, int> textureCache_;
     static constexpr uint32_t MAX_IMAGE_TEXTURES = 64;

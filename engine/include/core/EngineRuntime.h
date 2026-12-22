@@ -10,7 +10,6 @@ namespace Phyxel {
     namespace UI {
         class WindowManager;
         class ImGuiRenderer;
-        class GameMenuRenderer;
     }
     namespace Input { class InputManager; }
     namespace Vulkan {
@@ -40,6 +39,7 @@ class GameCallbacks;
 class AudioSystem;
 class SoundRegistry;
 class AmbienceDirector;
+class AmbientEmitters;
 class SceneManager;
 
 /**
@@ -122,6 +122,7 @@ public:
     AudioSystem*                getAudioSystem()            const;
     SoundRegistry*              getSoundRegistry()          const;
     AmbienceDirector*           getAmbienceDirector()       const;
+    AmbientEmitters*            getAmbientEmitters()        const;   ///< game.json "ambient_emitters"
     AI::TTSService*             getTTSService()             const;
     Input::InputManager*        getInputManager()           const;
     UI::ImGuiRenderer*          getImGuiRenderer()          const;
@@ -138,7 +139,6 @@ public:
     void setWorldForgeHost(Core::WorldForgeRuntimeHost* host) { worldForgeHost_ = host; }
     Core::WorldForgeRuntimeHost* getWorldForgeHost() const { return worldForgeHost_; }
     Core::SceneManager*         getSceneManager()           const;
-    UI::GameMenuRenderer*       getGameMenuRenderer()       const;
 
     /// Access the active configuration (read-only).
     const EngineConfig& getConfig() const { return config_; }
@@ -197,6 +197,7 @@ private:
     std::unique_ptr<AudioSystem>             audioSystem_;
     std::unique_ptr<SoundRegistry>           soundRegistry_;
     std::unique_ptr<AmbienceDirector>        ambienceDirector_;
+    std::unique_ptr<AmbientEmitters>         ambientEmitters_;
     std::unique_ptr<AI::TTSService>          ttsService_;
 
     // Camera
@@ -214,7 +215,6 @@ private:
     std::unique_ptr<Core::SceneManager>      sceneManager_;
 
     // Game menu renderer (for JSON-driven menu scenes in multi-scene games)
-    std::unique_ptr<UI::GameMenuRenderer>    gameMenuRenderer_;
 
     // Initialization orchestrator (kept alive for potential re-init)
     std::unique_ptr<WorldInitializer>        worldInitializer_;

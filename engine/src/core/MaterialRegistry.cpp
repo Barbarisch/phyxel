@@ -1,3 +1,4 @@
+#include "core/MaterialVariant.h"
 #include "core/MaterialRegistry.h"
 #include "utils/Logger.h"
 #include <nlohmann/json.hpp>
@@ -98,6 +99,8 @@ static json serializeTextures(const MaterialTextures& t) {
     };
 }
 
+static bool parseMaterialDef(const json& matJson, MaterialDef& def);   // one entry; false = skip it
+
 bool MaterialRegistry::loadFromJson(const std::string& path) {
     std::ifstream file(path);
     if (!file.is_open()) {
@@ -123,12 +126,36 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
 
     for (const auto& matJson : root["materials"]) {
         MaterialDef def;
+        if (!parseMaterialDef(matJson, def)) continue;
+        materials_.push_back(std::move(def));
+    }
+
+    // Assign IDs and build lookup structures
+    assignAtlasIndices();
+    rebuildLookupCache();
+
+    LOG_INFO_FMT("MaterialRegistry", "Loaded " << materials_.size()
+                 << " materials (" << getTextureCount() << " texture slots) from " << path);
+
+    notifyChanged();
+    return true;
+}
+
+static bool parseMaterialDef(const json& matJson, MaterialDef& def) {
+    {
         def.name = matJson.value("name", "");
         def.description = matJson.value("description", "");
         def.category = matJson.value("category", "material");
         def.emissive  = matJson.value("emissive", false);
         def.varied    = matJson.value("varied", false);
         def.alpha     = matJson.value("alpha", 1.0f);
+        {
+            const std::string src = matJson.value("alphaSource", std::string("texture"));
+            if (src != "texture" && src != "material")
+                LOG_WARN("MaterialRegistry", "Material '{}': alphaSource '{}' is not \"texture\" or \"material\"; using \"texture\"",
+                         def.name, src);
+            def.alphaFromMaterial = src == "material";
+        }
         def.isMirror  = matJson.value("isMirror", false);
         def.billboarded = matJson.value("billboarded", false);
         def.resolution = matJson.value("resolution", 512);
@@ -140,7 +167,7 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
 
         if (def.name.empty()) {
             LOG_WARN("MaterialRegistry", "Skipping material with empty name");
-            continue;
+            return false;
         }
 
         if (matJson.contains("physics")) {
@@ -154,19 +181,52 @@ bool MaterialRegistry::loadFromJson(const std::string& path) {
         if (matJson.contains("textures")) {
             def.textures = parseTextures(matJson["textures"]);
         }
-
-        materials_.push_back(std::move(def));
     }
+    return true;
+}
 
-    // Assign IDs and build lookup structures
+int MaterialRegistry::mergeFromJson(const std::string& path) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        LOG_ERROR_FMT("MaterialRegistry", "Failed to open materials file: " << path);
+        return -1;
+    }
+    json root;
+    try {
+        file >> root;
+    } catch (const json::parse_error& e) {
+        LOG_ERROR_FMT("MaterialRegistry", "JSON parse error in " << path << ": " << e.what());
+        return -1;
+    }
+    if (!root.contains("materials") || !root["materials"].is_array()) {
+        LOG_ERROR_FMT("MaterialRegistry", path << " missing 'materials' array");
+        return -1;
+    }
+    int added = 0, replaced = 0, refused = 0;
+    for (const auto& matJson : root["materials"]) {
+        MaterialDef def;
+        if (!parseMaterialDef(matJson, def)) continue;
+        auto it = nameToID_.find(def.name);
+        if (it != nameToID_.end()) {   // same name: the project's definition wins, at the same ID
+            materials_[it->second] = std::move(def);
+            ++replaced;
+        } else if (static_cast<int>(materials_.size()) < MAX_MATERIALS) {
+            nameToID_[def.name] = static_cast<int>(materials_.size());
+            materials_.push_back(std::move(def));
+            ++added;
+        } else {
+            ++refused;
+        }
+    }
+    if (refused > 0)
+        LOG_ERROR_FMT("MaterialRegistry", "Merge " << path << ": " << refused
+                      << " materials refused (registry full at " << MAX_MATERIALS << ")");
     assignAtlasIndices();
     rebuildLookupCache();
-
-    LOG_INFO_FMT("MaterialRegistry", "Loaded " << materials_.size()
-                 << " materials (" << getTextureCount() << " texture slots) from " << path);
-
+    LOG_INFO_FMT("MaterialRegistry", "Merged " << path << ": " << added << " added, " << replaced
+                 << " replaced (" << materials_.size() << " materials total)");
     notifyChanged();
-    return true;
+    return added + replaced;
 }
 
 bool MaterialRegistry::saveToJson(const std::string& path) const {
@@ -187,6 +247,9 @@ bool MaterialRegistry::saveToJson(const std::string& path) const {
         if (mat.emissive) matJson["emissive"] = true;
         if (mat.varied) matJson["varied"] = true;
         if (mat.billboarded) matJson["billboarded"] = true;
+        if (mat.alpha < 1.0f) matJson["alpha"] = mat.alpha;   // was never written: a save turned glass opaque
+        if (mat.alphaFromMaterial) matJson["alphaSource"] = "material";
+        if (mat.isMirror) matJson["isMirror"] = true;
         if (mat.emissiveStrength > 0.0f) {
             matJson["emissiveStrength"] = mat.emissiveStrength;
             matJson["emissiveThreshold"] = mat.emissiveThreshold;
@@ -287,6 +350,7 @@ void MaterialRegistry::rebuildLookupCache() {
 int MaterialRegistry::getMaterialID(const std::string& name) const {
     auto it = nameToID_.find(name);
     if (it != nameToID_.end()) return it->second;
+    if (const MaterialDef* base = variantBase(name)) return base->materialID;   // core/MaterialVariant.h
     return defaultMaterialID_; // Fallback to Default, matching old behavior
 }
 
@@ -305,8 +369,18 @@ uint16_t MaterialRegistry::getTextureIndex(int materialID, int faceID) const {
 
 const MaterialDef* MaterialRegistry::getMaterial(const std::string& name) const {
     auto it = nameToID_.find(name);
-    if (it == nameToID_.end()) return nullptr;
+    if (it == nameToID_.end()) return variantBase(name);
     return &materials_[it->second];
+}
+
+// core/MaterialVariant.h: "<base>#<modifiers>" is its base material. Pure lookup (no registration), so it is safe on
+// the streaming workers that resolve saved palettes. A malformed variant is unknown (nullptr).
+const MaterialDef* MaterialRegistry::variantBase(const std::string& name) const {
+    if (name.find('#') == std::string::npos) return nullptr;
+    const MaterialVariant v = parseMaterialVariant(name);
+    if (!v.error.empty()) return nullptr;
+    auto it = nameToID_.find(v.base);
+    return it == nameToID_.end() ? nullptr : &materials_[it->second];
 }
 
 const MaterialDef* MaterialRegistry::getMaterial(int materialID) const {
@@ -324,13 +398,13 @@ std::vector<std::string> MaterialRegistry::getAllMaterialNames() const {
 }
 
 bool MaterialRegistry::hasMaterial(const std::string& name) const {
-    return nameToID_.find(name) != nameToID_.end();
+    return nameToID_.find(name) != nameToID_.end() || variantBase(name) != nullptr;
 }
 
 // ---- Runtime Mutation ----
 
 int MaterialRegistry::addMaterial(const MaterialDef& def) {
-    if (def.name.empty() || hasMaterial(def.name)) {
+    if (def.name.empty() || hasMaterial(def.name) || def.name.find('#') != std::string::npos) {
         LOG_WARN_FMT("MaterialRegistry", "Cannot add material: empty name or already exists: " << def.name);
         return -1;
     }

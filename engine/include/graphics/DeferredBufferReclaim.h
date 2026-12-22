@@ -1,6 +1,6 @@
 #pragma once
 
-// --- B1: deferred buffer reclaim (docs/ChunkUpdateHitchPlan.md) ---
+// --- B1: deferred buffer reclaim (docs/archive/ChunkUpdateHitchPlan.md) ---
 // ChunkRenderBuffer::reallocateBuffer used to free the old VkBuffer/VkDeviceMemory INLINE, even
 // though that buffer may still be bound as a vertex buffer in a frame the GPU has not finished
 // (MAX_FRAMES_IN_FLIGHT = 2) — a use-after-free BY INSPECTION. NOTE (measured 2026-07-09, Debug +

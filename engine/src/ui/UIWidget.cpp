@@ -778,6 +778,19 @@ bool UITextInput::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UIT
 void UIImage::render(UIRenderer* renderer, const BitmapFont* /*font*/,
                      const UITheme& /*theme*/, glm::vec2 pos) {
     if (!visible) return;
+    if (backColor.a > 0.0f) renderer->drawRect(pos, size, backColor);
+    if (!bind.empty()) {   // a provider-fed texture (video frames); nothing bound -> background only
+        if (boundTexture < 0) return;
+        glm::vec2 at = pos, sz = size;
+        const glm::ivec2 px = renderer->textureSize(boundTexture);
+        if (fitContain && px.x > 0 && px.y > 0 && size.x > 0 && size.y > 0) {
+            const float s = std::min(size.x / px.x, size.y / px.y);
+            sz = {px.x * s, px.y * s};
+            at = pos + (size - sz) * 0.5f;
+        }
+        renderer->drawImage(at, sz, boundTexture, tintColor);
+        return;
+    }
     // Lazy-load the PNG into a Vulkan texture on first render (cached by the renderer).
     if (loadedTexture == -1 && !imagePath.empty()) {
         int idx = renderer->loadTexture(imagePath);

@@ -2,6 +2,7 @@
 #include "core/GameDefinitionLoader.h"
 #include "core/ChunkManager.h"
 #include "core/NPCManager.h"
+#include "core/ItemRegistry.h"
 #include "graphics/Camera.h"
 #include "story/StoryEngine.h"
 #include <cstdint>
@@ -63,6 +64,34 @@ TEST(GameDefinitionTest, ValidateWorldTypeInvalid) {
     auto [valid, err] = GameDefinitionLoader::validate(def);
     EXPECT_FALSE(valid);
     EXPECT_NE(err.find("Lava"), std::string::npos);
+}
+
+// Feedback 2026-12-16 (EndarSpire2): an authored-interior world -- load_definition refused it with
+// "Invalid world type: Empty" though the switched-world boot reads it.
+TEST(GameDefinitionTest, ValidateWorldTypeEmpty) {
+    for (const char* t : {"Empty", "empty", "EMPTY"}) {
+        json def = {{"world", {{"type", t}}}};
+        auto [valid, err] = GameDefinitionLoader::validate(def);
+        EXPECT_TRUE(valid) << t << ": " << err;
+    }
+}
+
+// The boot normalises "flat" -> "Flat"; the validator refused the lowercase spelling
+// (TavernTest logged "Invalid world type: flat").
+TEST(GameDefinitionTest, ValidateWorldTypeIsCaseInsensitive) {
+    for (const char* t : {"flat", "perlin", "MOUNTAINS", "caves"}) {
+        json def = {{"world", {{"type", t}}}};
+        auto [valid, err] = GameDefinitionLoader::validate(def);
+        EXPECT_TRUE(valid) << t << ": " << err;
+    }
+    EXPECT_EQ(GameDefinitionLoader::normalizeWorldType("flat"), "Flat");
+    EXPECT_EQ(GameDefinitionLoader::normalizeWorldType("EMPTY"), "Empty");
+}
+
+TEST(GameDefinitionTest, ValidateWorldTypeNotStringFails) {
+    json def = {{"world", {{"type", 3}}}};
+    auto [valid, err] = GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(valid);
 }
 
 TEST(GameDefinitionTest, ValidateWorldNotObject) {
@@ -594,4 +623,210 @@ TEST(GameDefinitionTest, ParseDayNightReadsTheTopLevelOfAMultiSceneDocument) {
     EXPECT_FLOAT_EQ(dn.timeOfDay.value_or(0.0f), 21.5f);
     DayNightSettings none;
     EXPECT_FALSE(GameDefinitionLoader::parseDayNight(json{{"scenes", json::array()}}, none));
+}
+
+// Feedback 2026-12-16 (EndarSpire2): loading a definition into a game that already has its player spawned a SECOND
+// player at the same spot (the old one kept "player", the new one became an orphan "animated_N"). A reload must
+// reuse the existing player: one spawn across two loads, one "player", at the definition's position.
+// RED before the fix: the spawner ran twice.
+#include "core/EntityRegistry.h"
+#include "scene/Entity.h"
+namespace {
+struct StubEntity : Phyxel::Scene::Entity {
+    void update(float) override {}
+    void render(Phyxel::Graphics::RenderCoordinator*) override {}
+};
+}  // namespace
+
+TEST(GameDefinitionTest, ReloadingADefinitionReusesTheExistingPlayer) {
+    Phyxel::Core::EntityRegistry registry;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    Phyxel::Core::GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string&) -> Phyxel::Scene::Entity* {
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    nlohmann::json def = {{"name", "Reload"},
+                          {"player", {{"type", "stub"}, {"position", {{"x", 1.0}, {"y", 2.0}, {"z", 3.0}}}}}};
+    auto first = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(first.playerSpawned);
+    def["player"]["position"] = {{"x", 5.0}, {"y", 6.0}, {"z", 7.0}};
+    auto second = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    EXPECT_TRUE(second.playerSpawned);
+    EXPECT_EQ(spawned.size(), 1u) << "the reload spawned another player";
+    auto* player = registry.getEntity("player");
+    ASSERT_NE(player, nullptr);
+    EXPECT_EQ(player, spawned.front().get());
+    EXPECT_EQ(player->getPosition(), glm::vec3(5.0f, 6.0f, 7.0f)) << "the reused player moves to the new position";
+}
+
+// Feedback 2026-12-16 (EndarSpire2): on a cold boot the switched world is not up when the definition loads, so its
+// structures are deferred -- but the player and NPCs were spawned at once and fell through the floors that were not
+// there yet (an NPC landed 1.35 m low; a player fell for minutes). applyDeferred puts every authored character back
+// at its authored position once the world content is in. RED before the fix: the player stayed where it fell.
+TEST(GameDefinitionTest, DeferredWorldRestagesTheCharactersAtTheirAuthoredPositions) {
+    Phyxel::Core::EntityRegistry registry;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string&) -> Phyxel::Scene::Entity* {
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(false);
+    const json def = {{"player", {{"type", "stub"}, {"position", {{"x", 15.0}, {"y", 30.75}, {"z", 20.0}}}}}};
+    const auto result = GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(result.playerSpawned);
+    auto* player = registry.getEntity("player");
+    ASSERT_NE(player, nullptr);
+    player->setPosition(glm::vec3(15.0f, -3.2e6f, 20.0f));   // it fell while the world was coming up
+    GameDefinitionLoader::setSwitchedReady(true);
+    const json applied = GameDefinitionLoader::applyDeferred();
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+    EXPECT_EQ(applied.value("characters_restaged", 0), 1);
+    EXPECT_EQ(player->getPosition(), glm::vec3(15.0f, 30.75f, 20.0f));
+}
+
+// game.json "containers" (feedback 2026-12-16): each needs a stable unique id (it keys the saved contents) and a
+// position; a bad entry is a validation error with its index, not a silently missing chest.
+TEST(GameDefinitionTest, ContainersNeedAUniqueIdAndAPosition) {
+    const json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+    EXPECT_TRUE(GameDefinitionLoader::validate(
+        {{"containers", json::array({{{"id", "locker_1"}, {"position", pos},
+                                      {"contents", json::array({{{"item", "medpac"}, {"count", 2}}})}}})}}).first);
+    const auto noId = GameDefinitionLoader::validate({{"containers", json::array({{{"position", pos}}})}});
+    EXPECT_FALSE(noId.first);
+    EXPECT_NE(noId.second.find("index 0"), std::string::npos) << noId.second;
+    const auto dup = GameDefinitionLoader::validate({{"containers", json::array({{{"id", "a"}, {"position", pos}},
+                                                                                {{"id", "a"}, {"position", pos}}})}});
+    EXPECT_FALSE(dup.first);
+    EXPECT_NE(dup.second.find("duplicate id 'a'"), std::string::npos) << dup.second;
+    EXPECT_FALSE(GameDefinitionLoader::validate({{"containers", json::array({{{"id", "b"}}})}}).first);
+}
+
+
+// Feedback 2026-12-16: the live register_door API calls the door frame "origin"; game.json said "position" and
+// refused "origin" at startup. Either name is accepted; both with different values is refused.
+TEST(GameDefinitionTest, DoorsAcceptOriginOrPosition) {
+    const json leaves = json::array({{{"template", "slide_leaf"}, {"offset", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                                      {"open", {{"x", 1}, {"y", 0}, {"z", 0}}}}});
+    const json a = {{"x", 1}, {"y", 2}, {"z", 3}}, b = {{"x", 4}, {"y", 2}, {"z", 3}};
+    const auto viaOrigin = GameDefinitionLoader::validate(
+        {{"doors", json::array({{{"motion", "slide"}, {"origin", a}, {"leaves", leaves}}})}});
+    EXPECT_TRUE(viaOrigin.first) << viaOrigin.second;
+    EXPECT_TRUE(GameDefinitionLoader::validate(
+        {{"doors", json::array({{{"motion", "slide"}, {"position", a}, {"leaves", leaves}}})}}).first);
+    const auto clash = GameDefinitionLoader::validate(
+        {{"doors", json::array({{{"motion", "slide"}, {"position", a}, {"origin", b}, {"leaves", leaves}}})}});
+    EXPECT_FALSE(clash.first);
+    EXPECT_NE(clash.second.find("differ"), std::string::npos) << clash.second;
+    EXPECT_FALSE(GameDefinitionLoader::validate({{"doors", json::array({{{"motion", "slide"}, {"leaves", leaves}}})}}).first);
+}
+
+// Feedback 2026-12-17: a "combat" NPC holding a pistol closed to melee and swung it; "aggressive" (documented as an
+// alias) silently fell back to idle. The one parser maps both, and a combat NPC whose weapon is a ranged item
+// fights at range.
+TEST(GameDefinitionNpcBehavior, CombatWithARangedWeaponBecomesRangedAndAggressiveIsCombat) {
+    ASSERT_GT(ItemRegistry::instance().loadFromFile("resources/items.json"), 0);
+    NPCBehaviorType t = NPCBehaviorType::Idle;
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("combat", {{"weapon", "energy_pistol"}}, &t));
+    EXPECT_EQ(t, NPCBehaviorType::RangedWeapon);
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("aggressive", {{"weapon", "energy_pistol"}}, &t));
+    EXPECT_EQ(t, NPCBehaviorType::RangedWeapon);
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("aggressive", nlohmann::json::object(), &t));
+    EXPECT_EQ(t, NPCBehaviorType::Combat);
+    ASSERT_TRUE(GameDefinitionLoader::parseNpcBehavior("combat", {{"weapon", "energy_blade_red"}}, &t));
+    EXPECT_EQ(t, NPCBehaviorType::Combat) << "a melee weapon stays melee";
+    EXPECT_FALSE(GameDefinitionLoader::parseNpcBehavior("berserk", nlohmann::json::object(), &t));
+    EXPECT_EQ(t, NPCBehaviorType::Idle);
+}
+
+// Feedback 2026-12-18 (EndarSpire2): deaths respawned at the engine default (45,55,45), outside the level, and
+// game.json player.spawnPoint was ignored. The loader now reports the respawn point: the authored spawnPoint, else
+// the player's start; a malformed spawnPoint is refused at validation.
+TEST(GameDefinitionTest, PlayerSpawnPointIsAuthoredOrThePlayersStart) {
+    Phyxel::Core::EntityRegistry registry;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    Phyxel::Core::GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string&) -> Phyxel::Scene::Entity* {
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    nlohmann::json def = {{"name", "Spawn"},
+                          {"player", {{"type", "stub"}, {"position", {{"x", 1.0}, {"y", 2.0}, {"z", 3.0}}}}}};
+    auto start = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(start.playerSpawnPointSet);
+    EXPECT_FALSE(start.playerSpawnPointAuthored);
+    EXPECT_EQ(start.playerSpawnPoint, glm::vec3(1.0f, 2.0f, 3.0f));
+
+    def["player"]["spawnPoint"] = {{"x", 15.4248}, {"y", 30.75}, {"z", 20.1215}};
+    auto authored = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_TRUE(authored.playerSpawnPointSet);
+    EXPECT_TRUE(authored.playerSpawnPointAuthored);
+    EXPECT_NEAR(authored.playerSpawnPoint.x, 15.4248f, 1e-4f);
+    EXPECT_NEAR(authored.playerSpawnPoint.y, 30.75f, 1e-4f);
+    EXPECT_TRUE(authored.toJson().contains("spawn_point"));
+
+    def["player"]["spawnPoint"] = {{"x", 1.0}, {"y", "up"}};
+    auto bad = Phyxel::Core::GameDefinitionLoader::validate(def);
+    EXPECT_FALSE(bad.first);
+    EXPECT_NE(bad.second.find("player.spawnPoint"), std::string::npos) << bad.second;
+}
+
+// A fill's from/to as [x, y, z] (how "world" from/to are written) used to read as all-zero corners: the floor was
+// never placed and nothing said so (2026-12-19: a player fell through the "floor" of a test level). Both forms now
+// place the same box; anything else fails loudly and is counted.
+TEST(GameDefinitionTest, FillCornersAcceptArraysAndObjectsAlikeAndRefuseOtherShapes) {
+    Phyxel::ChunkManager chunks;
+    GameSubsystems subs;
+    subs.chunkManager = &chunks;
+    std::vector<std::pair<std::string, json>> calls;
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(true);
+    GameDefinitionLoader::setSwitchedEdit([&](const std::string& a, const json& p, json& response) {
+        calls.emplace_back(a, p);
+        response = {{"success", true}, {"placed", 1}, {"changed", 1}, {"cells", 1}};
+        return true;
+    });
+    auto run = [&](const json& from, const json& to) {
+        calls.clear();
+        const json def = {{"structures", json::array({
+            {{"type", "fill"}, {"from", from}, {"to", to}, {"material", "Stone"}}})}};
+        return GameDefinitionLoader::load(def, subs);
+    };
+    const auto objRes = run({{"x", 1}, {"y", 2}, {"z", 3}}, {{"x", 4}, {"y", 5}, {"z", 6}});
+    const auto objCalls = calls;
+    const auto arrRes = run(json::array({1, 2, 3}), json::array({4, 5, 6}));
+    const auto arrCalls = calls;
+    const auto badRes = run("nowhere", json::array({4, 5}));
+    const auto badCalls = calls;
+
+    GameDefinitionLoader::setSwitchedEdit({});
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+
+    // The fill edits (the ledger bookkeeping calls and the ledger key, a hash of the authored JSON, differ by spelling).
+    auto boxes = [](const std::vector<std::pair<std::string, json>>& cs) {
+        std::vector<json> out;
+        for (const auto& [a, p] : cs)
+            if (p.contains("x1")) {
+                json b = p;
+                b.erase("ledger_key");
+                out.push_back(b);
+            }
+        return out;
+    };
+    ASSERT_EQ(boxes(objCalls).size(), 1u) << "the object form places one box through the switched world";
+    EXPECT_EQ(objRes.structuresFailed, 0);
+    EXPECT_EQ(arrRes.structuresFailed, 0);
+    EXPECT_EQ(boxes(arrCalls), boxes(objCalls)) << "an array fill places the same box as the object form";
+    EXPECT_EQ(badRes.structuresFailed, 1) << "malformed corners are a counted failure, never a box at the origin";
+    EXPECT_TRUE(boxes(badCalls).empty()) << "nothing is placed for malformed corners";
 }

@@ -5,7 +5,7 @@
 > §2 is surveyed fact. This doc owns **world semantics** — what a world *is*, how it loads, what
 > persists, why "streaming" exists and how it retires. Perf/scale phase history stays in
 > [`LargeWorldScalePlan.md`](LargeWorldScalePlan.md); terrain *content* stays in
-> [`TerrainGenerationV2.md`](TerrainGenerationV2.md); water stays in [`Water.md`](Water.md).
+> [`TerrainGenerationV2.md`](TerrainGenerationV2.md); water stays in [`Water.md`](archive/Water.md).
 > Supersedes [`WorldRecipeAndFlora.md`] — ledger in §9.
 
 ---

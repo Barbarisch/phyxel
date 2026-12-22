@@ -4,9 +4,31 @@
 synthetic meshes and has been run on two real Meshy meshes. The Meshy API path has been called
 **twice** for real (`resources/reference/meshy/ledger.jsonl`: one text-to-3D preview + refine, one
 image-to-3D; 30 credits each). The batch has **not** been run against the service. Nothing this tool
-produced has been spawned in the engine. Specified by [`WorldForgeV2Plan.md`](WorldForgeV2Plan.md)
+produced has been spawned in the engine. Specified by `WorldForgeV2Plan.md` (on the `rehearsal/worldforge-v2-on-main` branch)
 §14; library rules in [`AssetLibrary.md`](AssetLibrary.md); the item format in
 [`FineVoxelItems.md`](FineVoxelItems.md).
+
+**2026-12-19: on `main`, with a 1/8 m world-grid tier and MCP tools** (feedback 2026-12-18, skytest).
+Game projects use it through four MCP tools (`scripts/mcp/meshy_mcp.py`), which write
+**project-local** templates only:
+
+| Tool | What it does |
+|---|---|
+| `meshy_import` | a mesh already on disk (GLB/GLTF/OBJ/STL/PLY) -> `<project>/resources/templates_g8/imported/<stem>.voxel`; no network, no credits |
+| `meshy_generate` | text (`prompt`) or image (`image`) -> Meshy -> the same import; a background job (`job_id`); refused below the budget floor before anything is spent; a name generated before re-imports its saved model instead of paying again (`regenerate: true` pays) |
+| `meshy_job_status` | progress lines and the import report of a `meshy_generate` job |
+| `meshy_balance` | credits left and the floor (free) |
+
+Defaults: tier `g8` (the world grid `game.json` places; an item uses `fine`), size is required (never
+guessed), the template keeps the name you give it. The source mesh, provenance and preview go to
+`<project>/resources/meshy/<stem>/`; every paid call is one line in
+`<project>/.phyxel/meshy_ledger.jsonl`. The API key comes from `MESHY_API_KEY`, the repo `.env`, or
+`tools/meshy.local.json` (`{"api_key": ...}`, gitignored) and is never returned. FBX is not read
+directly: convert to GLB first. Not done: cancelling a started generation (Meshy charges at
+submission), automatic screenshots (use `inspect_template` on the returned path). Live check
+2026-12-19: a z-up two-colour barrel GLB imported to 254 cells / 2 materials, placed from `game.json`
+by its stem, 0 failed, standing upright. The paid path was not run in this pass (it was run for real
+twice in 2026-11 through the same functions).
 
 The tool turns a 3D mesh — normally one Meshy AI generated from a text prompt or from a reference
 **image** of period architecture or a prop — into a `.voxel` template at a stated real size, with
@@ -105,7 +127,8 @@ automatic is done about it; crop the source image, or edit the mesh, before impo
 | `--tier` | Cells per metre | Lines written | For | Default for |
 |---|---|---|---|---|
 | `fine` | 81 (1.23 cm) | `# grid: 81` + `V x y z Mat tint=` | items; kinematic-only, the engine refuses to bake them | `--kind item` (required) |
-| `micro` | 9 (11.1 cm) | `M`, uniform 3×3×3 runs merged to `S` | props, furniture, architectural reference | `--kind prop`, `--kind building` |
+| `micro` | 9 (11.1 cm) | `M`, uniform 3×3×3 runs merged to `S` | props, furniture, architectural reference | `--kind prop`, `--kind building` (CLI) |
+| `g8` | 8 (12.5 cm) | `# grid: 8` + `B x y z sx sy sz Mat` / `V x y z Mat` (greedy boxes, no tints: the grid-8 loader drops them) | the world grid: anything a `game.json` structure places | the MCP tools (`grid8`, `world` are aliases) |
 | `subcube` | 3 (33.3 cm) | `S` | coarse reference stamps | — |
 
 `furniture` and `architecture` are accepted as aliases of `micro`. Full cubes (`C`) are written

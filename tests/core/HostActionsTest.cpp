@@ -1,0 +1,377 @@
+#include <gtest/gtest.h>
+
+#include "core/HostActions.h"
+#include "core/ObjectiveTracker.h"
+#include "core/NPCManager.h"
+#include "core/SoundRegistry.h"
+#include "ui/DialogueSystem.h"
+
+using namespace Phyxel;
+using namespace Phyxel::Core;
+
+// Feedback 2026-12-16 (EndarSpire2): start_dialogue and play_sound were "Unknown trigger action type" in the editor
+// while fire_trigger still reported them executed. Core::HostActions is the one implementation both hosts call; every
+// failure comes back as false + a reason (the host logs it and emits "trigger_action_failed"). The success paths
+// (an NPC's attached tree starts, a Voice-channel file plays) are exercised live in the engine.
+
+TEST(HostActionsTest, StartDialogueRefusesWithAReason) {
+    NPCManager npcs;
+    UI::DialogueSystem dialogue;
+    std::string err;
+    EXPECT_FALSE(HostActions::startNpcDialogue({{"type", "start_dialogue"}}, &npcs, &dialogue, &err));
+    EXPECT_NE(err.find("missing 'npc'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::startNpcDialogue({{"npc", "npc_Guide"}}, &npcs, &dialogue, &err));
+    EXPECT_NE(err.find("no NPC named 'Guide'"), std::string::npos) << "the npc_ prefix is accepted: " << err;
+    EXPECT_FALSE(HostActions::startNpcDialogue({{"npc", "Guide"}}, nullptr, &dialogue, &err));
+    EXPECT_FALSE(dialogue.isActive());
+}
+
+TEST(HostActionsTest, PlaySoundRefusesWithAReason) {
+    SoundRegistry registry;
+    std::string err;
+    EXPECT_FALSE(HostActions::playSound({{"type", "play_sound"}}, nullptr, &registry, &err));
+    EXPECT_NE(err.find("'file' or 'event'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::playSound({{"event", "no.such.event"}}, nullptr, &registry, &err));
+    EXPECT_NE(err.find("unknown sound event 'no.such.event'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::playSound({{"file", "voices/line_001.wav"}}, nullptr, &registry, &err));
+    EXPECT_NE(err.find("no audio system"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::playSound({{"event", "x"}, {"position", {{"x", 1}}}}, nullptr, &registry, &err));
+    EXPECT_NE(err.find("needs x, y and z"), std::string::npos) << err;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Feedback 2026-12-16 (EndarSpire2): set_camera_pose, release_camera, set_world_overlays_visible, equip_npc_item,
+// play_npc_animation, set_npc_dead and start_combat were standalone-only ("Unknown trigger action type" in the editor),
+// so a scripted encounter could not be playtested before packaging. They now live here, called by both hosts.
+// ---------------------------------------------------------------------------------------------------------------------
+
+#include "core/EntityRegistry.h"
+#include "physics/PhysicsWorld.h"
+#include "core/HealthComponent.h"
+#include "scene/Entity.h"
+
+namespace {
+struct FakeActor : Scene::Entity {
+    Core::HealthComponent health{10.0f};
+    void update(float) override {}
+    void render(Graphics::RenderCoordinator*) override {}
+    Core::HealthComponent* getHealthComponent() override { return &health; }
+};
+}  // namespace
+
+TEST(HostActionsTest, ActorActionsRefuseWithAReason) {
+    NPCManager npcs;
+    std::string err;
+    const nlohmann::json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+
+    EXPECT_FALSE(HostActions::setNpcPosition({{"name", "npc_Guard"}, {"position", pos}}, &npcs, &err));
+    EXPECT_NE(err.find("no NPC named 'Guard'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setNpcPosition({{"name", "Guard"}, {"position", {{"x", 1}}}}, &npcs, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::equipNpcItem({{"name", "Guard"}, {"item", "sword"}}, &npcs, &err));
+    EXPECT_NE(err.find("no NPC named 'Guard'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::unequipNpcItem({{"name", "Guard"}}, nullptr, &err));
+    EXPECT_NE(err.find("no NPC manager"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::playNpcAnimation({{"name", "Guard"}}, &npcs, &err));
+    EXPECT_NE(err.find("missing 'clip'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::playNpcAnimation({{"name", "Guard"}, {"clip", "point"}}, &npcs, &err));
+    EXPECT_NE(err.find("no NPC named 'Guard'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setNpcDead({{"type", "set_npc_dead"}}, &npcs, &err));
+    EXPECT_NE(err.find("missing 'name'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "Guard"}}, &npcs, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::removeNpc({{"name", "Guard"}}, &npcs, &err));
+    EXPECT_NE(err.find("no NPC named 'Guard'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setPlayerPosition({{"position", pos}}, nullptr, &err));
+    EXPECT_NE(err.find("no player character"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::seatPlayer({{"type", "seat_player"}}, nullptr, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::playPlayerAnimation({{"clip", "wave"}}, nullptr, &err));
+    EXPECT_NE(err.find("no player character"), std::string::npos) << err;
+}
+
+TEST(HostActionsTest, CameraPoseResolvesAndValidates) {
+    HostActions::CameraContext ctx;
+    HostActions::CameraPose pose;
+    std::string err;
+
+    // Plain pose: the authored values, unchanged.
+    ASSERT_TRUE(HostActions::resolveCameraPose({{"position", {{"x", 4}, {"y", 5}, {"z", 6}}}, {"yaw", -90}, {"pitch", -10},
+                                                {"fov", 50}},
+                                               ctx, &pose, nullptr, &err))
+        << err;
+    EXPECT_EQ(pose.position, glm::vec3(4, 5, 6));
+    EXPECT_FLOAT_EQ(pose.yaw, -90.0f);
+    EXPECT_FLOAT_EQ(pose.pitch, -10.0f);
+    EXPECT_TRUE(pose.perspective);
+    EXPECT_FLOAT_EQ(pose.fov, 50.0f);
+
+    ASSERT_TRUE(HostActions::resolveCameraPose({{"position", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"projection", "Orthographic"},
+                                                {"ortho_scale", 12}},
+                                               ctx, &pose, nullptr, &err));
+    EXPECT_FALSE(pose.perspective);
+    EXPECT_FLOAT_EQ(pose.orthoHalfHeight, 12.0f);
+
+    EXPECT_FALSE(HostActions::resolveCameraPose({{"yaw", 0}}, ctx, &pose, nullptr, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::resolveCameraPose({{"position", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"projection", "fisheye"}}, ctx,
+                                                &pose, nullptr, &err));
+    EXPECT_NE(err.find("projection must be"), std::string::npos) << err;
+
+    // Validation inside solid rock: rejected (required by default) with the solver's report; accepted when optional.
+    ctx.occupied = [](const glm::vec3&) { return true; };
+    const nlohmann::json buried = {{"position", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"validation", {{"solve", false}}}};
+    nlohmann::json report;
+    EXPECT_FALSE(HostActions::resolveCameraPose(buried, ctx, &pose, &report, &err));
+    EXPECT_NE(err.find("rejected"), std::string::npos) << err;
+    EXPECT_FALSE(report.value("camera_clear", true)) << report.dump();
+    nlohmann::json optional = buried;
+    optional["validation"]["required"] = false;
+    EXPECT_TRUE(HostActions::resolveCameraPose(optional, ctx, &pose, &report, &err)) << err;
+}
+
+TEST(HostActionsTest, EncounterKeepsTheLivingAndRefusesWithoutAnEnemy) {
+    EntityRegistry reg;
+    FakeActor player, rat, deadRat, ally;
+    reg.registerEntity(&player, "player");
+    reg.registerEntity(&rat, "npc_Rat");
+    reg.registerEntity(&deadRat, "npc_DeadRat");
+    reg.registerEntity(&ally, "npc_Bram");
+    deadRat.health.kill();
+
+    const nlohmann::json action = {{"participants",
+                                    {{{"entity_id", "player"}, {"player_side", true}},
+                                     {{"entity_id", "npc_Rat"}, {"initiative_bonus", 2}},
+                                     {{"entity_id", "npc_DeadRat"}},
+                                     {{"entity_id", "npc_Missing"}}}}};
+    std::vector<CombatDirector::Combatant> out;
+    std::string err;
+    ASSERT_TRUE(HostActions::buildEncounter(action, &reg, {"npc_Bram", "player"}, &out, &err)) << err;
+    std::vector<std::string> ids;
+    for (const auto& c : out) ids.push_back(c.entityId);
+    EXPECT_EQ(ids, (std::vector<std::string>{"player", "npc_Rat", "npc_Bram"}))
+        << "the dead and the missing are dropped; an ally is added once, on the player's side";
+    EXPECT_EQ(out[1].initiativeBonus, 2);
+    EXPECT_TRUE(out[2].isPlayerSide);
+
+    rat.health.kill();
+    EXPECT_FALSE(HostActions::buildEncounter(action, &reg, {}, &out, &err));
+    EXPECT_NE(err.find("no living enemy"), std::string::npos) << err;
+    EXPECT_NE(err.find("npc_Missing"), std::string::npos) << "a missing participant is named: " << err;
+    EXPECT_FALSE(HostActions::buildEncounter(action, nullptr, {}, &out, &err));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Feedback 2026-12-17 (EndarSpire2): a story beat had no transient visual effect. spawn_effect is a one-shot burst from
+// a named preset; an unknown preset must fail with a reason, never silently become sparks.
+// ---------------------------------------------------------------------------------------------------------------------
+#include "core/VfxSystem.h"
+
+TEST(HostActionsTest, SpawnEffectBurstsAndRefusesWithAReason) {
+    VfxSystem vfx;
+    std::string err;
+    const nlohmann::json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+
+    for (const char* name : {"explosion", "smoke", "flash", "spark", "sparks", "fireball", "heal"})
+        EXPECT_TRUE(VfxSystem::burstPreset(name, nullptr)) << name;
+    EXPECT_FALSE(VfxSystem::burstPreset("explosoin", nullptr));
+
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "explosion"}, {"position", pos}}, &vfx, &err)) << err;
+    const size_t one = vfx.getActiveCount();
+    EXPECT_GT(one, 100u);   // the explosion preset is a 160-particle spray (pool permitting)
+
+    // scale 2 = 4x the particles (count by scale^2)
+    VfxSystem big;
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "explosion"}, {"position", pos}, {"scale", 2}}, &big, &err)) << err;
+    EXPECT_GT(big.getActiveCount(), one * 3);
+
+    // duration sets the particles' lifetime: after 0.5 s a 0.2 s smoke is gone, a default (3 s) smoke is not
+    VfxSystem shortSmoke, longSmoke;
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}, {"duration", 0.2}}, &shortSmoke, &err));
+    ASSERT_TRUE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}}, &longSmoke, &err));
+    for (int i = 0; i < 10; ++i) { shortSmoke.update(0.05f); longSmoke.update(0.05f); }
+    EXPECT_EQ(shortSmoke.getActiveCount(), 0u);
+    EXPECT_GT(longSmoke.getActiveCount(), 0u);
+
+    VfxSystem none;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "explosoin"}, {"position", pos}}, &none, &err));
+    EXPECT_NE(err.find("unknown effect 'explosoin'"), std::string::npos) << err;
+    EXPECT_NE(err.find("explosion"), std::string::npos) << err;   // the known list
+    EXPECT_FALSE(HostActions::spawnEffect({{"position", pos}}, &none, &err));
+    EXPECT_NE(err.find("missing 'effect'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", {{"x", 1}}}}, &none, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}, {"scale", 0}}, &none, &err));
+    EXPECT_NE(err.find("'scale'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}, {"duration", -1}}, &none, &err));
+    EXPECT_NE(err.find("'duration'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnEffect({{"effect", "smoke"}, {"position", pos}}, nullptr, &err));
+    EXPECT_NE(err.find("no VFX system"), std::string::npos) << err;
+    EXPECT_EQ(none.getActiveCount(), 0u);   // every refusal spawned nothing
+}
+
+// Feedback 2026-12-17: fire_trigger listed a failed action under "executed" with success:true. Hosts now report each
+// failure to the TriggerSystem, which records it and emits trigger_action_failed; callers read it back by count.
+#include "core/TriggerSystem.h"
+
+TEST(HostActionsTest, TriggerSystemRecordsActionFailures) {
+    TriggerSystem ts;
+    std::vector<std::string> emitted;
+    ts.setEventSink([&](const std::string& type, const nlohmann::json& d) { emitted.push_back(type + ":" + d.value("error", "")); });
+    ts.setActionExecutor([&](const nlohmann::json& a, const std::string& tid) {
+        if (a.value("type", "") == "bad") ts.reportActionFailure("bad", tid, "no such thing");
+    });
+
+    const size_t before = ts.actionFailureCount();
+    ts.executeHostAction({{"type", "good"}}, "t1");
+    EXPECT_TRUE(ts.actionFailuresSince(before).empty());
+    ts.executeHostAction({{"type", "bad"}}, "t1");
+    const auto f = ts.actionFailuresSince(before);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_EQ(f[0].value("type", ""), "bad");
+    EXPECT_EQ(f[0].value("trigger", ""), "t1");
+    EXPECT_EQ(f[0].value("error", ""), "no such thing");
+    ASSERT_EQ(emitted.size(), 1u);
+    EXPECT_EQ(emitted[0], "trigger_action_failed:no such thing");
+
+    // the record is bounded (64) but the count is not; asking past the window returns what is kept
+    for (int i = 0; i < 100; ++i) ts.reportActionFailure("bad", "t2", "x");
+    EXPECT_EQ(ts.actionFailureCount(), before + 101);
+    EXPECT_EQ(ts.actionFailuresSince(before).size(), 64u);
+    EXPECT_EQ(ts.actionFailuresSince(ts.actionFailureCount()).size(), 0u);
+}
+
+// Feedback 2026-12-17: authors named the NPC with "npc" / "entity_id" and gave top-level x, y, z; only
+// name/id + position were read, so the action looked like it did nothing. Every spelling resolves the same NPC
+// (here: none exists, so each must reach the "no NPC named" lookup, not the missing-name or bad-position path).
+TEST(HostActionsTest, SetNpcPositionAcceptsEveryNpcKeyAndTopLevelCoordinates) {
+    NPCManager npcs;
+    std::string err;
+    for (const char* key : {"name", "npc", "id", "entity_id"}) {
+        err.clear();
+        EXPECT_FALSE(HostActions::setNpcPosition({{key, "npc_Trask"}, {"x", 1.0}, {"y", 2.0}, {"z", 3.0}}, &npcs, &err));
+        EXPECT_NE(err.find("no NPC named 'Trask'"), std::string::npos) << key << ": " << err;
+    }
+    err.clear();
+    EXPECT_FALSE(HostActions::setNpcPosition({{"npc", "Trask"}}, &npcs, &err));
+    EXPECT_NE(err.find("numeric x, y, z"), std::string::npos) << err;
+}
+
+// Feedback 2026-12-17: spawn_npc reported success while ignoring maxHealth / interactable. A wrongly-typed field is
+// now refused before anything is created (no half-made actor).
+TEST(HostActionsTest, SpawnNpcRefusesBadlyTypedFieldsBeforeCreatingAnything) {
+    NPCManager npcs;
+    std::string err;
+    const nlohmann::json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "A"}, {"position", pos}, {"maxHealth", "twelve"}}, &npcs, &err));
+    EXPECT_NE(err.find("'maxHealth' must be a number"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "A"}, {"position", pos}, {"maxHealth", 0}}, &npcs, &err));
+    EXPECT_NE(err.find("must be > 0"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::spawnNpc({{"name", "A"}, {"position", pos}, {"interactable", "no"}}, &npcs, &err));
+    EXPECT_NE(err.find("'interactable' must be true or false"), std::string::npos) << err;
+    EXPECT_EQ(npcs.getNPC("A"), nullptr);
+}
+
+// Feedback 2026-12-18: set_spawn_point / respawn_player take {x,y,z} or {"position": {x,y,z}}; anything else is
+// refused with a reason, and respawn_player with no player is refused.
+TEST(HostActionsTest, SpawnPointParsingAndRespawnWithoutAPlayer) {
+    glm::vec3 p(0.0f);
+    std::string err;
+    EXPECT_TRUE(Phyxel::Core::HostActions::parseSpawnPoint({{"x", 1}, {"y", 2}, {"z", 3}}, p, &err));
+    EXPECT_EQ(p, glm::vec3(1, 2, 3));
+    EXPECT_TRUE(Phyxel::Core::HostActions::parseSpawnPoint({{"position", {{"x", 4}, {"y", 5}, {"z", 6}}}}, p, &err));
+    EXPECT_EQ(p, glm::vec3(4, 5, 6));
+    EXPECT_FALSE(Phyxel::Core::HostActions::parseSpawnPoint({{"x", 1}, {"z", 3}}, p, &err));
+    EXPECT_NE(err.find("{x, y, z}"), std::string::npos) << err;
+    EXPECT_FALSE(Phyxel::Core::HostActions::parseSpawnPoint({{"position", "home"}}, p, &err));
+    err.clear();
+    EXPECT_FALSE(Phyxel::Core::HostActions::revivePlayerAt(nullptr, p, &err));
+    EXPECT_NE(err.find("no player"), std::string::npos) << err;
+}
+
+// Feedback 2026-12-19: "set_ambient_emitter_active" failed as just "unknown action type" while the action exists as
+// "set_ambient_emitter". The error names the closest known action; an unrelated name gets no guess.
+TEST(HostActionsUnknown, NamesTheClosestKnownAction) {
+    const std::vector<std::string> known = {"set_ambient_emitter", "set_story_variable", "show_victory", "play_sound"};
+    using Phyxel::Core::HostActions::unknownActionError;
+    EXPECT_EQ(unknownActionError("set_ambient_emitter_active", known),
+              "unknown action type 'set_ambient_emitter_active' - did you mean 'set_ambient_emitter'?");
+    EXPECT_NE(unknownActionError("show_vicotry", known).find("did you mean 'show_victory'"), std::string::npos);
+    EXPECT_NE(unknownActionError("set_variable", known).find("did you mean 'set_story_variable'"), std::string::npos)
+        << unknownActionError("set_variable", known);
+    EXPECT_EQ(unknownActionError("teleport_moon", known), "unknown action type 'teleport_moon'");
+}
+
+// Feedback 2026-12-19 (EndarSpire2): add_objective was an unknown trigger action in the editor. One shared
+// implementation creates, completes, fails, reveals, hides and removes objectives, and refuses with a reason.
+TEST(HostActionsObjectives, AddCompleteFailRevealHideRemoveAndRefusals) {
+    using Phyxel::Core::HostActions::objectiveAction;
+    using json = nlohmann::json;
+    ObjectiveTracker t;
+    std::string err;
+    ASSERT_TRUE(objectiveAction({{"type", "add_objective"}, {"id", "escape_main"}, {"title", "Escape"},
+                                 {"description", "Reach the exit"}, {"category", "main"}, {"priority", 100},
+                                 {"hidden", true}}, &t, &err)) << err;
+    const auto* o = t.getObjective("escape_main");
+    ASSERT_NE(o, nullptr);
+    EXPECT_EQ(o->title, "Escape");
+    EXPECT_EQ(o->priority, 100);
+    EXPECT_TRUE(o->hidden);
+    EXPECT_FALSE(objectiveAction({{"type", "add_objective"}, {"id", "escape_main"}, {"title", "Again"}}, &t, &err));
+    EXPECT_NE(err.find("already exists"), std::string::npos) << err;
+    EXPECT_FALSE(objectiveAction({{"type", "add_objective"}, {"id", "no_title"}}, &t, &err));
+    EXPECT_NE(err.find("title"), std::string::npos) << err;
+    EXPECT_TRUE(objectiveAction({{"type", "reveal_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
+    EXPECT_FALSE(t.getObjective("escape_main")->hidden);
+    EXPECT_TRUE(objectiveAction({{"type", "complete_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
+    EXPECT_EQ(t.getObjective("escape_main")->status, Objective::Status::Completed);
+    EXPECT_FALSE(objectiveAction({{"type", "fail_objective"}, {"id", "nope"}}, &t, &err));
+    EXPECT_NE(err.find("no objective 'nope'"), std::string::npos) << err;
+    EXPECT_TRUE(objectiveAction({{"type", "remove_objective"}, {"id", "escape_main"}}, &t, &err)) << err;
+    EXPECT_EQ(t.getObjective("escape_main"), nullptr);
+    EXPECT_FALSE(objectiveAction({{"type", "complete_objective"}, {"id", "escape_main"}}, nullptr, &err));
+}
+
+// Feedback 2026-12-20 (EndarSpire2): an actor mapped Attack -> g1a1 and Death -> die (both clips present), yet
+// play_npc_animation "attack" and set_npc_dead refused with "has no clip". The shared actions must resolve a
+// requested state name through the actor's animationMapping, the same table the animation state machine uses.
+// The spider rig has no clip literally named "attack" or "death*", only Spider_Armature|Attack / |die.
+TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Trooper", "resources/animated_characters/character_spider.anim", {0.0f, 16.0f, 0.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    auto* ch = npc->getAnimatedCharacter();
+    ASSERT_NE(ch, nullptr);
+    std::string err;
+
+    // Unmapped: still refused, naming the request.
+    EXPECT_FALSE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "attack"}}, &npcs, &err));
+    EXPECT_NE(err.find("has no clip 'attack'"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err));
+
+    ch->setAnimationMapping("Attack", "Spider_Armature|Attack");
+    ch->setAnimationMapping("Death", "Spider_Armature|die");
+
+    err.clear();
+    EXPECT_TRUE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "attack"}}, &npcs, &err)) << err;
+    EXPECT_EQ(ch->getCurrentClipName(), "Spider_Armature|Attack");
+    EXPECT_TRUE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "Attack"}}, &npcs, &err)) << err;
+
+    err.clear();
+    EXPECT_TRUE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err)) << err;
+    EXPECT_EQ(ch->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|die");
+
+    // A mapping to a clip the rig lacks is refused and names the mapped clip.
+    auto* other = npcs.spawnNPC("Ghost", "resources/animated_characters/character_spider.anim", {4.0f, 16.0f, 0.0f},
+                                NPCBehaviorType::Idle);
+    ASSERT_NE(other, nullptr);
+    other->getAnimatedCharacter()->setAnimationMapping("Death", "no_such_clip");
+    EXPECT_FALSE(HostActions::setNpcDead({{"name", "Ghost"}}, &npcs, &err));
+    EXPECT_NE(err.find("no_such_clip"), std::string::npos) << err;
+}

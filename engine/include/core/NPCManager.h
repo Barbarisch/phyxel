@@ -138,6 +138,13 @@ public:
     /// @param waitTime   For Patrol behavior: wait time at each waypoint.
     /// @param appearance Character appearance (colors + proportions).
     /// @return Pointer to the spawned NPC, or nullptr on failure.
+    /// The behavior spawnNPC would give a new NPC of this type (hooks attached: ranged fire/pose, caster cast).
+    /// Used to switch a live NPC's behavior (set_npc_behavior) through the same construction as a spawn.
+    std::unique_ptr<Scene::NPCBehavior> makeBehavior(NPCBehaviorType behaviorType,
+                                                     const std::vector<glm::vec3>& waypoints,
+                                                     float walkSpeed, float waitTime,
+                                                     const glm::vec3& anchor);
+
     Scene::NPCEntity* spawnNPC(const std::string& name, const std::string& animFile,
                                const glm::vec3& position, NPCBehaviorType behaviorType,
                                const std::vector<glm::vec3>& waypoints = {},

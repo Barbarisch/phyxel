@@ -198,7 +198,7 @@ TEST(HearthUpperRoomSitingTest, TwoStoryTavernsSiteTheirStacksClearOfTheChambers
     ASSERT_GT(programs, 0);
     // RED (recorded): before the furnish-pass fix this sweep measured 6 violations / 192 programs with
     // per-story siting - the Ravenmere refusal - and siteAllStories could not re-site any of them
-    // (docs/structure-generation/WalkabilityGateAndPlaytestLoop.md, 2026-09-09). The fix moved
+    // (docs/archive/structure-generation/WalkabilityGateAndPlaytestLoop.md, 2026-09-09). The fix moved
     // upstream (vented pieces prefer exterior walls and may displace a window), so the per-story
     // path is now clean too; the number is kept as a report, the invariants below are the gate.
     std::cout << "[hearth sweep] programs " << programs << ", per-story violations " << oldViolations

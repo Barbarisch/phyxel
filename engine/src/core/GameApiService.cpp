@@ -1,5 +1,7 @@
+#include "core/Decals.h"
 #include "core/GameApiService.h"
 #include "core/WorldForgeRuntimeHost.h"
+#include "core/AmbientEmitters.h"
 #include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
 #include "ui/DialogueSystem.h"
@@ -29,6 +31,11 @@
 #include "core/HealthComponent.h"
 #include "core/CombatSystem.h"
 #include "core/CinematicTimeline.h"
+#include "core/NpcMoveOrders.h"
+#include "core/PathMotion.h"
+#include "core/Subtitles.h"
+#include "core/VideoPlayback.h"
+#include "core/Props.h"
 #include "core/DamageTypes.h"
 #include "core/CombatLog.h"
 #include "core/AudioSystem.h"
@@ -39,6 +46,7 @@
 #include <array>
 #include "core/Inventory.h"
 #include "core/LootContainerManager.h"
+#include "core/WorldFixtures.h"
 #include "core/SceneManager.h"
 #include "core/SceneDefinition.h"
 #include "graphics/RenderCoordinator.h"
@@ -216,6 +224,44 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"count", doors.size()}, {"doors", std::move(doors)}};
     };
     reg.on("list_doors", [doorReply](const APICommand&, json& r) { doorReply(r); });
+    reg.on("video_state", [this](const APICommand&, json& r) {   // core/VideoPlayback.h (as the editor)
+        r = video ? video->status() : json{{"active", false}};
+        r["success"] = true;
+    });
+    reg.on("video_control", [this](const APICommand& cmd, json& r) {   // play / stop / skip (as the editor)
+        if (!video) { r = {{"success", false}, {"error", "this game has no video player"}}; return; }
+        const std::string op = cmd.params.value("op", std::string());
+        std::string err;
+        bool ok = false;
+        if (op == "play") ok = video->play(cmd.params, &err);
+        else if (op == "stop") ok = video->stop() || (err = "no video playing", false);
+        else if (op == "skip") ok = video->skip() || (err = video->active() ? "this video is not skippable"
+                                                                          : "no video playing", false);
+        else err = "op must be play, stop or skip";
+        r = video->status();
+        r["success"] = ok;
+        if (!ok) r["error"] = err;
+    });
+    reg.on("subtitle_state", [this](const APICommand&, json& r) {   // core/Subtitles.h (as the editor)
+        r = subtitles ? subtitles->status() : json{{"active", false}};
+        r["success"] = true;
+    });
+    reg.on("npc_moves", [this](const APICommand&, json& r) {   // core/NpcMoveOrders.h (as the editor)
+        r = npcMoves ? npcMoves->status(npcManager) : json{{"orders", json::array()}, {"count", 0}};
+        r["success"] = true;
+    });
+    reg.on("list_paths", [this](const APICommand&, json& r) {   // core/PathMotion.h + core/Props.h (as the editor)
+        r = {{"success", true},
+             {"paths", pathMotion ? pathMotion->status() : json::array()},
+             {"seated", pathMotion ? pathMotion->seatedStatus() : json::array()},
+             {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()}};
+    });
+    for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (same command as the editor)
+        const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
+        reg.on(name, [this, op = std::string(op)](const APICommand& cmd, json& r) {
+            r = decalCommand(kinematicVoxelManager, op, cmd.params);
+        });
+    }
     // The shared EngineAPIServer already owns the editor's
     // POST /api/debug/voxfound_preview route. Standalone test mode implements
     // only its production-safe save action so produce_game can pre-bake the
@@ -245,9 +291,13 @@ void GameApiService::registerCommands() {
     });
     reg.on("set_door_lock", [this, doorReply](const APICommand& cmd, json& r) {
         if (!doorManager) { r = {{"error", "DoorManager not available"}}; return; }
-        doorManager->setLocked(cmd.params.value("placed_object_id", ""),
-                               cmd.params.value("locked", false),
-                               cmd.params.value("key_item_id", ""));
+        const std::string given = cmd.params.value("door_id", cmd.params.value("placed_object_id", std::string()));
+        const bool hasKey = cmd.params.contains("key_item_id") && cmd.params["key_item_id"].is_string();
+        const std::string key = hasKey ? cmd.params["key_item_id"].get<std::string>() : std::string();
+        if (!doorManager->setLocked(given, cmd.params.value("locked", true), hasKey ? &key : nullptr)) {
+            r = {{"success", false}, {"error", "no door '" + given + "'"}};
+            return;
+        }
         doorReply(r);
     });
 
@@ -377,6 +427,13 @@ void GameApiService::registerCommands() {
         const std::string file = cmd.params.value("file", "");
         if (file.empty()) { r = {{"error", "Missing 'file' field"}}; return; }
         const std::string path = Core::AssetManager::instance().resolveSound(file);
+        {
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec)) {
+                r = {{"success", false}, {"error", "no sound file '" + file + "' (looked for " + path + ")"}};
+                return;
+            }
+        }
         const float volume = cmd.params.value("volume", 1.0f);
         if (cmd.params.contains("x") && cmd.params.contains("y") && cmd.params.contains("z")) {
             glm::vec3 pos(cmd.params["x"].get<float>(), cmd.params["y"].get<float>(),
@@ -525,6 +582,23 @@ void GameApiService::registerCommands() {
              {"locked", interactionManager->isTargetLocked()},
              {"position", {position.x, position.y, position.z}}};
     });
+    // game.json "fixtures": the same actions as the editor's /api/rpg/fixtures[/use|/set_enabled].
+    for (const char* act : {"fixtures", "fixtures/use", "fixtures/set_enabled"}) {
+        const std::string action = act;
+        reg.on(action, [this, action](const APICommand& cmd, json& r) {
+            if (!worldFixtures) { r = {{"error", "fixtures not available"}}; return; }
+            r = worldFixtures->api(action, cmd.params);
+        });
+    }
+    // game.json "ambient_emitters": the same actions as the editor's /api/rpg/ambient_emitters[/set_active|/reset].
+    for (const char* act : {"ambient_emitters", "ambient_emitters/set_active", "ambient_emitters/reset"}) {
+        const std::string action = act;
+        reg.on(action, [this, action](const APICommand& cmd, json& r) {
+            AmbientEmitters* em = ambientEmittersProvider ? ambientEmittersProvider() : nullptr;
+            if (!em) { r = {{"error", "ambient emitters not available"}}; return; }
+            r = em->api(action, cmd.params);
+        });
+    }
     reg.on("loot_containers", [this](const APICommand&, json& r) {
         if (!lootContainers) { r = {{"error", "loot containers not available"}}; return; }
         json containers = json::array();
@@ -542,6 +616,36 @@ void GameApiService::registerCommands() {
         }
         r = {{"success", true}, {"active", lootContainers->activeContainerId()},
              {"containers", std::move(containers)}};
+    });
+    // Same actions as the editor's /api/rpg/loot_containers/{open,take_all,close} (harness parity).
+    reg.on("loot_containers/open", [this](const APICommand& cmd, json& r) {
+        if (!lootContainers || !inventory) { r = {{"error", "loot containers not available"}}; return; }
+        const std::string id = cmd.params.value("id", std::string());
+        const auto* st = lootContainers->get(id);
+        if (!st) { r = {{"error", "no container '" + id + "'"}}; return; }
+        const auto res = lootContainers->interactByObject(st->objectId, *inventory);
+        const char* name = res == LootContainerInteractionResult::Opened ? "opened"
+                         : res == LootContainerInteractionResult::Closed ? "closed"
+                         : res == LootContainerInteractionResult::Locked ? "locked" : "missing";
+        r = {{"success", res == LootContainerInteractionResult::Opened || res == LootContainerInteractionResult::Closed},
+             {"result", name}, {"active", lootContainers->activeContainerId()}};
+    });
+    reg.on("loot_containers/take_all", [this](const APICommand& cmd, json& r) {
+        if (!lootContainers || !inventory) { r = {{"error", "loot containers not available"}}; return; }
+        const std::string id = cmd.params.value("id", std::string());
+        const auto* st = lootContainers->get(id);
+        if (!st) { r = {{"error", "no container '" + id + "'"}}; return; }
+        if (st->locked) { r = {{"success", false}, {"error", "container '" + id + "' is locked"}}; return; }
+        if (!st->open) { r = {{"success", false}, {"error", "container '" + id + "' is not open (open it first)"}}; return; }
+        const int moved = lootContainers->transferAllToPlayer(id, *inventory);
+        const bool empty = lootContainers->get(id)->empty();
+        r = {{"success", empty || moved > 0}, {"moved", moved}, {"empty", empty}};
+        if (!empty) r["error"] = "the player's inventory is full";
+    });
+    reg.on("loot_containers/close", [this](const APICommand&, json& r) {
+        if (!lootContainers) { r = {{"error", "loot containers not available"}}; return; }
+        lootContainers->closeActive();
+        r = {{"success", true}};
     });
     reg.on("save_profile", [this](const APICommand&, json& r) {
         if (!saveProfileProvider) { r = {{"error", "profile save not available"}}; return; }
@@ -721,13 +825,22 @@ void GameApiService::registerCommands() {
             for (const auto& t : list)
                 if (t.value("id", std::string()) == id) { found = &t; break; }
             if (!found) { r = {{"success", false}, {"error", "No trigger with id '" + id + "'"}}; return; }
-            json executed = json::array();
+            json executed = json::array(), failed = json::array(), scheduled = json::array();
             if (found->contains("then") && (*found)["then"].is_array())
                 for (const auto& a : (*found)["then"]) {
+                    if (a.is_object() && a.value("delay", 0.0) > 0.0) {   // not run yet: scheduled, not executed
+                        triggers->executeHostAction(a, id);
+                        scheduled.push_back({{"type", a.value("type", std::string("?"))}, {"delay", a.value("delay", 0.0)}});
+                        continue;
+                    }
+                    const size_t before = triggers->actionFailureCount();
                     triggers->executeHostAction(a, id);
-                    executed.push_back(a.value("type", std::string("?")));
+                    const auto f = triggers->actionFailuresSince(before);
+                    if (f.empty()) executed.push_back(a.value("type", std::string("?")));
+                    for (const auto& e : f) failed.push_back({{"type", e.value("type", "")}, {"error", e.value("error", "")}});
                 }
-            r = {{"success", true}, {"id", id}, {"mode", "direct"}, {"executed", executed}};
+            r = {{"success", failed.empty()}, {"id", id}, {"mode", "direct"}, {"executed", executed}, {"failed", failed},
+                 {"scheduled", scheduled}};
             return;
         }
         if (!evt.empty()) {
@@ -1185,16 +1298,29 @@ void GameApiService::registerCommands() {
     // and an empty frame looked identical to a scene that failed to render.
     reg.on("set_camera", [this](const APICommand& cmd, json& r) {
         if (!cameraControl) { r = {{"error", "camera control not available"}}; return; }
-        const bool detach = cmd.params.value("detach", true);
+        // "mode" (the editor's vocabulary, sent by orbit_screenshots): "free" parks the camera, any game mode
+        // hands it back to the player. Without it, "detach" (default true) decides.
+        bool detach = cmd.params.value("detach", true);
+        if (cmd.params.contains("mode") && cmd.params["mode"].is_string())
+            detach = cmd.params["mode"].get<std::string>() == "free";
+        // {x,y,z} flat, or "position" as {x,y,z} / [x,y,z] like the editor (orbit_screenshots sends an object;
+        // flat-only parsing put every orbit view at the origin).
+        glm::vec3 pos(cmd.params.value("x", 0.0f), cmd.params.value("y", 0.0f), cmd.params.value("z", 0.0f));
+        if (cmd.params.contains("position")) {
+            const auto& p = cmd.params["position"];
+            if (p.is_array() && p.size() == 3 && p[0].is_number() && p[1].is_number() && p[2].is_number())
+                pos = {p[0].get<float>(), p[1].get<float>(), p[2].get<float>()};
+            else if (p.is_object() && p.value("x", json()).is_number() && p.value("y", json()).is_number() &&
+                     p.value("z", json()).is_number())
+                pos = {p["x"].get<float>(), p["y"].get<float>(), p["z"].get<float>()};
+            else { r = {{"error", "position must be {x, y, z} or [x, y, z] in metres"}}; return; }
+        }
         std::string projection = cmd.params.value("projection", std::string("perspective"));
         std::transform(projection.begin(), projection.end(), projection.begin(), ::tolower);
         const bool perspective = projection != "orthographic";
         const float fov = cmd.params.value("fov", -1.0f);
         const float orthoScale = cmd.params.value("ortho_scale", -1.0f);
-        cameraControl(detach,
-                      glm::vec3(cmd.params.value("x", 0.0f),
-                                cmd.params.value("y", 0.0f),
-                                cmd.params.value("z", 0.0f)),
+        cameraControl(detach, pos,
                       cmd.params.value("yaw", 0.0f),
                       cmd.params.value("pitch", 0.0f),
                       perspective, fov, orthoScale);

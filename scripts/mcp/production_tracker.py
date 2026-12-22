@@ -50,6 +50,29 @@ def _stamp(project_dir, m: dict, milestone: str) -> None:
     m["hash"] = pv.input_digest(project_dir, milestone)
 
 
+def apply_validation(project_dir, m: dict, milestone: str, v: dict) -> bool:
+    """Write one validator result (static or runtime) into milestone `m`. A failed result changes nothing.
+    A passing one raises `validated` (never lowers it), records evidence, re-stamps the input hash, and moves
+    the status: done when the required depth is reached (+feel ok), else in_progress. A STALE milestone that
+    re-validates is treated like todo/in_progress (feedback 2026-12-19: it stayed stale after a passing
+    runtime re-validation). blocked and n/a are never moved. Returns True when it applied."""
+    if not v.get("ok"):
+        return False
+    if _lvl(v.get("reached")) > _lvl(m.get("validated", "L0")):
+        m["validated"] = v["reached"]
+    m["evidence"] = v.get("evidence", m.get("evidence"))
+    status = m.get("status")
+    if status in ("todo", "in_progress", "stale"):
+        if _lvl(m.get("validated")) >= _lvl(m.get("required", "L1")) and _feel_ok(m):
+            m["status"] = "done"
+        else:
+            m["status"] = "in_progress"
+        if str(m.get("note", "")).startswith("stale"):
+            m.pop("note", None)
+    _stamp(project_dir, m, milestone)
+    return True
+
+
 def _lvl(x) -> int:
     return _LEVELS.get(str(x), 0)
 
@@ -258,19 +281,10 @@ def op_validate(project_dir, prod, a: dict) -> dict:
         v = pv.validate(project_dir, name)
         results.append(v)
         m = ms.get(name)
-        if m is None or not v.get("static") or not v.get("ok"):
+        if m is None or not v.get("static"):
             continue
-        if _lvl(v["reached"]) > _lvl(m.get("validated", "L0")):
-            m["validated"] = v["reached"]
-        m["evidence"] = v["evidence"]
-        req = m.get("required", "L1")
-        if _lvl(m.get("validated")) >= _lvl(req) and _feel_ok(m):
-            if m.get("status") in ("todo", "in_progress"):
-                m["status"] = "done"
-        elif m.get("status") == "todo":
-            m["status"] = "in_progress"
-        _stamp(project_dir, m, name)
-        changed.append(name)
+        if apply_validation(project_dir, m, name, v):
+            changed.append(name)
     save(project_dir, prod)
     return {"ok": True, "validated": changed, "results": results,
             "digest": _digest(project_dir, prod)}

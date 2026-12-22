@@ -489,3 +489,29 @@ TEST(AudioAssetTest, GameplayReferencedSoundsExistOnDisk) {
             << " but it does not exist — that call site plays silence";
     }
 }
+
+// openStream (video soundtracks, feedback 2026-12-16): PCM the host pushes plays through the channel buses, resampled
+// from the stream's own rate; an empty buffer plays silence without ending the stream; a closed stream is gone.
+TEST_F(AudioSystemPcmTest, PushedStreamPlaysResampledThroughItsBusAndUnderrunsToSilence) {
+    const int id = audio.openStream(44100, 2, AudioChannel::Music, 1.0f);
+    ASSERT_GE(id, 0);
+    std::vector<float> tone(44100 / 2 * 2);   // 0.5 s of a 440 Hz tone at 44.1 kHz, stereo
+    for (size_t i = 0; i < tone.size() / 2; ++i)
+        tone[2 * i] = tone[2 * i + 1] = 0.5f * std::sin(2.0f * 3.14159265f * 440.0f * float(i) / 44100.0f);
+    EXPECT_EQ(audio.pushStream(id, tone.data(), tone.size() / 2), tone.size() / 2);
+    EXPECT_EQ(audio.streamQueued(id), tone.size() / 2);
+    auto pcm = renderAndMeasure(audio, 0.25);
+    EXPECT_GT(pcm.left, 0.25) << "a 0.5-amplitude sine has RMS 0.35";
+    EXPECT_LT(audio.streamQueued(id), tone.size() / 2) << "the mixer consumed the buffer";
+    pcm = renderAndMeasure(audio, 0.5);                     // runs dry part way: silence, the stream stays open
+    pcm = renderAndMeasure(audio, 0.25);
+    EXPECT_LT(pcm.left, 1e-4);
+    EXPECT_EQ(audio.pushStream(id, tone.data(), 4410), 4410u) << "still accepts audio after an underrun";
+    audio.setChannelVolume(AudioChannel::Music, 0.0f);
+    pcm = renderAndMeasure(audio, 0.05);
+    EXPECT_LT(pcm.left, 1e-4) << "the Music bus volume applies to the stream";
+    audio.setChannelVolume(AudioChannel::Music, 1.0f);
+    audio.closeStream(id);
+    EXPECT_EQ(audio.pushStream(id, tone.data(), 10), 0u);
+    EXPECT_EQ(audio.openStream(0, 2), -1);
+}

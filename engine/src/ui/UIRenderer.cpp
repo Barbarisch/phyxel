@@ -71,6 +71,8 @@ void UIRenderer::cleanup() {
         if (t.view)    vkDestroyImageView(dev, t.view, nullptr);
         if (t.image)   vkDestroyImage(dev, t.image, nullptr);
         if (t.memory)  vkFreeMemory(dev, t.memory, nullptr);
+        if (t.staging) vkDestroyBuffer(dev, t.staging, nullptr);
+        if (t.stagingMemory) vkFreeMemory(dev, t.stagingMemory, nullptr);   // unmapped by the free
     }
     textures_.clear();
     textureCache_.clear();
@@ -187,6 +189,62 @@ bool UIRenderer::uploadFontAtlas(const uint8_t* pixels, uint32_t atlasWidth, uin
 // Image Textures (arbitrary RGBA PNGs for UIImage)
 // ════════════════════════════════════════════════════════════════
 
+// View + sampler + descriptor set for an image already holding its pixels (SHADER_READ_ONLY layout).
+bool UIRenderer::makeSampled(UITexture& t, const std::string& path) {
+    VkDevice dev = device_->getDevice();
+    // Image view
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = t.image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.layerCount = 1;
+    if (vkCreateImageView(dev, &viewInfo, nullptr, &t.view) != VK_SUCCESS) {
+        LOG_ERROR("UIRenderer", "Failed to create image view for {}", path);
+        return false;
+    }
+
+    // Sampler — linear for smooth icons.
+    VkSamplerCreateInfo samplerInfo{};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.maxAnisotropy = 1.0f;
+    if (vkCreateSampler(dev, &samplerInfo, nullptr, &t.sampler) != VK_SUCCESS) {
+        LOG_ERROR("UIRenderer", "Failed to create sampler for {}", path);
+        return false;
+    }
+
+    // Descriptor set (same layout as the font set; binding 0 = combined image sampler).
+    VkDescriptorSetAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocInfo.descriptorPool = descriptorPool_;
+    allocInfo.descriptorSetCount = 1;
+    allocInfo.pSetLayouts = &descriptorSetLayout_;
+    if (vkAllocateDescriptorSets(dev, &allocInfo, &t.set) != VK_SUCCESS) {
+        LOG_ERROR("UIRenderer", "Failed to allocate descriptor set for {}", path);
+        return false;
+    }
+    VkDescriptorImageInfo imageInfo{};
+    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    imageInfo.imageView = t.view;
+    imageInfo.sampler = t.sampler;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = t.set;
+    write.dstBinding = 0;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.descriptorCount = 1;
+    write.pImageInfo = &imageInfo;
+    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
+    return true;
+}
+
 int UIRenderer::loadTexture(const std::string& path) {
     auto cached = textureCache_.find(path);
     if (cached != textureCache_.end()) return cached->second;
@@ -214,6 +272,8 @@ int UIRenderer::loadTexture(const std::string& path) {
 
     VkDeviceSize imageSize = static_cast<VkDeviceSize>(w) * h * 4;
     UITexture t;
+    t.width = w;
+    t.height = h;
 
     // Staging buffer
     VkBuffer staging; VkDeviceMemory stagingMem;
@@ -262,62 +322,93 @@ int UIRenderer::loadTexture(const std::string& path) {
     vkDestroyBuffer(dev, staging, nullptr);
     vkFreeMemory(dev, stagingMem, nullptr);
 
-    // Image view
-    VkImageViewCreateInfo viewInfo{};
-    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    viewInfo.image = t.image;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    viewInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
-    viewInfo.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    viewInfo.subresourceRange.levelCount = 1;
-    viewInfo.subresourceRange.layerCount = 1;
-    if (vkCreateImageView(dev, &viewInfo, nullptr, &t.view) != VK_SUCCESS) {
-        LOG_ERROR("UIRenderer", "Failed to create image view for {}", path);
-        return -1;
-    }
-
-    // Sampler — linear for smooth icons.
-    VkSamplerCreateInfo samplerInfo{};
-    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    samplerInfo.magFilter = VK_FILTER_LINEAR;
-    samplerInfo.minFilter = VK_FILTER_LINEAR;
-    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    samplerInfo.maxAnisotropy = 1.0f;
-    if (vkCreateSampler(dev, &samplerInfo, nullptr, &t.sampler) != VK_SUCCESS) {
-        LOG_ERROR("UIRenderer", "Failed to create sampler for {}", path);
-        return -1;
-    }
-
-    // Descriptor set (same layout as the font set; binding 0 = combined image sampler).
-    VkDescriptorSetAllocateInfo allocInfo{};
-    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-    allocInfo.descriptorPool = descriptorPool_;
-    allocInfo.descriptorSetCount = 1;
-    allocInfo.pSetLayouts = &descriptorSetLayout_;
-    if (vkAllocateDescriptorSets(dev, &allocInfo, &t.set) != VK_SUCCESS) {
-        LOG_ERROR("UIRenderer", "Failed to allocate descriptor set for {}", path);
-        return -1;
-    }
-    VkDescriptorImageInfo imageInfo{};
-    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    imageInfo.imageView = t.view;
-    imageInfo.sampler = t.sampler;
-    VkWriteDescriptorSet write{};
-    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    write.dstSet = t.set;
-    write.dstBinding = 0;
-    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    write.descriptorCount = 1;
-    write.pImageInfo = &imageInfo;
-    vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
+    if (!makeSampled(t, path)) return -1;
 
     textures_.push_back(t);
     int idx = static_cast<int>(textures_.size()) - 1;
     textureCache_[path] = idx;
     LOG_INFO("UIRenderer", "Loaded UI image '{}' ({}x{}) -> texture {}", path, w, h, idx);
     return idx;
+}
+
+// ── Streaming textures (video frames) ─────────────────────────────────────────
+
+int UIRenderer::createStreamTexture(int w, int h) {
+    if (!device_ || w <= 0 || h <= 0) return -1;
+    const std::string key = "stream:" + std::to_string(w) + "x" + std::to_string(h);
+    if (auto it = textureCache_.find(key); it != textureCache_.end()) return it->second;   // reused per size
+    if (textures_.size() >= MAX_IMAGE_TEXTURES) {
+        LOG_WARN("UIRenderer", "UI image texture limit ({}) reached; cannot create a {} texture", MAX_IMAGE_TEXTURES, key);
+        return -1;
+    }
+    VkDevice dev = device_->getDevice();
+    UITexture t;
+    t.width = w;
+    t.height = h;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * h * 4;
+    device_->createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, t.staging,
+                          t.stagingMemory);
+    vkMapMemory(dev, t.stagingMemory, 0, bytes, 0, &t.stagingMapped);
+    std::memset(t.stagingMapped, 0, static_cast<size_t>(bytes));
+    device_->createImage(w, h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TILING_OPTIMAL,
+                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                         t.image, t.memory);
+    uploadStaging(t, VK_IMAGE_LAYOUT_UNDEFINED);
+    if (!makeSampled(t, key)) return -1;
+    textures_.push_back(t);
+    const int idx = static_cast<int>(textures_.size()) - 1;
+    textureCache_[key] = idx;
+    LOG_INFO("UIRenderer", "Created streaming UI texture {} -> texture {}", key, idx);
+    return idx;
+}
+
+void UIRenderer::uploadStaging(UITexture& t, VkImageLayout from) {
+    // One flush per upload: endSingleTimeCommands waits for the queue, and the first barrier's source scope covers
+    // every earlier frame on it still sampling the image. Cheap at video rates (one 0.5-4 MB copy per movie frame).
+    VkCommandBuffer cmd = device_->beginSingleTimeCommands();
+    VkImageMemoryBarrier barrier{};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.oldLayout = from;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = t.image;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+    barrier.srcAccessMask = from == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_SHADER_READ_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd,
+                         from == VK_IMAGE_LAYOUT_UNDEFINED ? VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT
+                                                           : VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+    VkBufferImageCopy region{};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent = {static_cast<uint32_t>(t.width), static_cast<uint32_t>(t.height), 1};
+    vkCmdCopyBufferToImage(cmd, t.staging, t.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0,
+                         nullptr, 1, &barrier);
+    device_->endSingleTimeCommands(cmd);
+}
+
+bool UIRenderer::updateStreamTexture(int index, const uint8_t* rgba) {
+    if (index < 0 || index >= static_cast<int>(textures_.size()) || !rgba) return false;
+    UITexture& t = textures_[index];
+    if (!t.stagingMapped) return false;   // not a streaming texture
+    std::memcpy(t.stagingMapped, rgba, static_cast<size_t>(t.width) * t.height * 4);
+    uploadStaging(t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    return true;
+}
+
+glm::ivec2 UIRenderer::textureSize(int index) const {
+    if (index < 0 || index >= static_cast<int>(textures_.size())) return {0, 0};
+    return {textures_[index].width, textures_[index].height};
 }
 
 // ════════════════════════════════════════════════════════════════

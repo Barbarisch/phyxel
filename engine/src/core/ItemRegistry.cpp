@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "core/ItemRegistry.h"
 #include "core/MaterialRegistry.h"
 #include "physics/Material.h"
@@ -93,6 +94,46 @@ int ItemRegistry::loadFromJson(const nlohmann::json& itemsArray) {
 
 void ItemRegistry::clear() {
     m_items.clear();
+    m_projectIds.clear();
+    m_shadowed.clear();
+}
+
+int ItemRegistry::applyProjectItems(const nlohmann::json& items, std::vector<std::string>* warnings) {
+    // Undo the previous project layer: drop its items, restore any engine item it overrode.
+    for (const auto& id : m_projectIds) m_items.erase(id);
+    for (auto& [id, def] : m_shadowed) m_items[id] = def;
+    m_projectIds.clear();
+    m_shadowed.clear();
+    if (items.is_null()) return 0;
+    auto warn = [&](const std::string& w) {
+        LOG_WARN("ItemRegistry", "game.json items: {}", w);
+        if (warnings) warnings->push_back(w);
+    };
+    if (!items.is_array()) { warn("'items' must be an array"); return 0; }
+    int loaded = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& j = items[i];
+        if (!j.is_object() || !j.contains("id") || !j["id"].is_string() || j["id"].get<std::string>().empty()) {
+            warn("items[" + std::to_string(i) + "] has no string 'id' - skipped");
+            continue;
+        }
+        ItemDefinition def;
+        try { def = ItemDefinition::fromJson(j); }
+        catch (const nlohmann::json::exception& e) {
+            warn("items[" + std::to_string(i) + "] ('" + j["id"].get<std::string>() + "'): " + e.what());
+            continue;
+        }
+        if (std::find(m_projectIds.begin(), m_projectIds.end(), def.id) != m_projectIds.end()) {
+            warn("items[" + std::to_string(i) + "]: duplicate id '" + def.id + "' - the first definition is kept");
+            continue;
+        }
+        if (auto it = m_items.find(def.id); it != m_items.end()) m_shadowed[def.id] = it->second;
+        m_items[def.id] = def;
+        m_projectIds.push_back(def.id);
+        ++loaded;
+    }
+    LOG_INFO("ItemRegistry", "game.json items: registered {} project item(s)", loaded);
+    return loaded;
 }
 
 void ItemRegistry::registerMaterialItems() {

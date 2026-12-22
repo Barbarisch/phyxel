@@ -14,6 +14,7 @@ namespace UI { class GameScreen; class DialogueSystem; }
 namespace Core {
 
 class EngineRuntime;
+class AmbientEmitters;
 class NPCManager;
 class NpcHeldItems;
 class CharacterHeldItem;
@@ -32,12 +33,18 @@ class PlayerTurnController;
 class RealTimePlayerCombat;
 class PartyCommandController;
 class CinematicTimeline;
+class PathMotion;
+class NpcMoveOrders;
+class SubtitleQueue;
+class VideoPlayback;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Inventory;
 class LootContainerManager;
+class WorldFixtures;
 class ObjectiveTracker;
 class DoorManager;
+class KinematicVoxelManager;
 
 // ============================================================================
 // GameApiService — opt-in HTTP API host for STANDALONE (packaged) games.
@@ -115,6 +122,10 @@ public:
     RealTimePlayerCombat* realTimePlayerCombat = nullptr;
     PartyCommandController* partyCommands = nullptr;
     CinematicTimeline* cinematicTimeline = nullptr;
+    PathMotion* pathMotion = nullptr;   ///< move_along_path routes (core/PathMotion.h)
+    NpcMoveOrders* npcMoves = nullptr;  ///< walk_npc_to orders (core/NpcMoveOrders.h)
+    SubtitleQueue* subtitles = nullptr; ///< show_subtitle captions (core/Subtitles.h)
+    VideoPlayback* video = nullptr;     ///< play_video movies (core/VideoPlayback.h)
     /// Click-to-move walker (walk_to / walk_status) - the harness's steering
     /// replacement: the SAME NavGraph walk a mouse click makes (G-75).
     ClickToMove*          clickToMove = nullptr;
@@ -124,9 +135,12 @@ public:
     CharacterSheet*       playerSheet = nullptr;   // progression: /api/rpg/sheet command
     Inventory*            inventory = nullptr;     // loot: /api/rpg/inventory command
     LootContainerManager* lootContainers = nullptr; // authored persistent containers
+    WorldFixtures* worldFixtures = nullptr;         // game.json "fixtures" (WorldFixtures::api)
+    std::function<AmbientEmitters*()> ambientEmittersProvider;   // game.json "ambient_emitters"
     std::function<void()> saveProfileProvider;      // explicit persistence proof hook
     ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
     DoorManager*          doorManager = nullptr;      // authored door observability/control
+    KinematicVoxelManager* kinematicVoxelManager = nullptr; // render-only decals (core/Decals.h)
     std::string projectName;  // reported by project_info (identifies the running game)
     /// GPU debris (DebrisInteractionPlan Phase 5b): apply_damage, physics_impulse, occupancy_diff,
     /// settle_probe, gpu_physics, spawn_gpu_lattice, ... - the SAME handlers the editor uses

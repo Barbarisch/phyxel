@@ -53,6 +53,7 @@ phyxel_copy_python_runtime(phyxel_integration_tests)
 # Register integration tests with CTest
 include(GoogleTest)
 gtest_discover_tests(phyxel_integration_tests
+    DISCOVERY_MODE PRE_TEST   # see tests/CMakeLists.txt
     PROPERTIES 
         LABELS "integration"
         TIMEOUT 300

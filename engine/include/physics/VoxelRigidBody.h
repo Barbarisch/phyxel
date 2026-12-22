@@ -66,7 +66,7 @@ public:
     bool     isDead   = false;
 
     // ---- Sleeping ----
-    // Sleep is ISLAND-based (docs/PhysicsRestOverhaul.md): a body qualifies when its
+    // Sleep is ISLAND-based (docs/archive/PhysicsRestOverhaul.md): a body qualifies when its
     // velocities stay below the thresholds for SLEEP_TIME, but only sleeps when every
     // body in its contact island qualifies — then the whole island freezes together
     // with exactly-zero velocities. The soft-step solver keeps resting velocities near

@@ -194,8 +194,8 @@ public:
     static bool s_screenSpaceLod;
 
     /// C2.1: one multidraw per arena block in the SHADOW pass instead of one draw per chunk.
-    /// DEFAULT OFF (POST /api/debug/gpu_driven_shadow). The shadow pass is 75% of the frame and
-    /// ~131 draws (docs/RenderDensityPlan.md §2d), and chunks sharing an arena buffer can be
+    /// DEFAULT ON since the DenseForestPerf measurement (POST /api/debug/gpu_driven_shadow; see the .cpp). The shadow pass is 75% of the frame and
+    /// ~131 draws (docs/archive/RenderDensityPlan.md §2d), and chunks sharing an arena buffer can be
     /// submitted together — the per-chunk origin moves to ShadowMap's SSBO indexed by gl_DrawIDARB.
     static bool s_gpuDrivenShadow;
 
@@ -514,7 +514,7 @@ public:
         int    farTreeCardDraws       = 0;
         int    farTreeMaskResidentColumns = 0;   ///< G-178: columns in the 22x22 residency mask that render
         int    structureLodSkippedInvisible = 0;   ///< proxies whose main draw was provably all-discard
-        // D1 shadow-pass diagnosis (docs/RenderDensityPlan.md): the shadow pass distance-culls only
+        // D1 shadow-pass diagnosis (docs/archive/RenderDensityPlan.md): the shadow pass distance-culls only
         // (no frustum), so it may draw far more than visibleChunkCount. These count what it drew.
         int    shadowChunksDrawn     = 0;
         long long shadowInstancesDrawn = 0;   // face instances (each drawn with 36 indices)
@@ -527,7 +527,7 @@ public:
     };
     const RenderStats& getLastFrameStats() const { return lastFrameStats; }
 
-    // D1c (docs/RenderDensityPlan.md): cull the shadow pass against the LIGHT frustum (the fitted
+    // D1c (docs/archive/RenderDensityPlan.md): cull the shadow pass against the LIGHT frustum (the fitted
     // ortho shadow volume in lightSpaceMatrix), not just the loose distance sphere. Correct — chunks
     // outside the shadow-map volume can't write to it. Default ON; toggle for A/B (138→fewer draws).
     static bool s_shadowFrustumCull;
@@ -811,7 +811,7 @@ public:
     void setWindSpeed(float metresPerSecond);
     float windSpeed() const;
 
-    // ── Water Appearance v4, W1 (docs/Water.md) ───────────────────────────────────
+    // ── Water Appearance v4, W1 (docs/archive/Water.md) ───────────────────────────────────
     // Force a turbidity/roughness profile, bypassing per-body derivation. It reached the surface only through the old sea
     // sheet's per-column texture; since the sheet's deletion (WaterCore §55.2 W6.1b) it reaches the UNDERWATER FOG only
     // (the new water's look is the per-body record - water_look {body, ...}). `active = false` restores derivation.
@@ -992,6 +992,8 @@ public:
     /// per-frame host-visible buffer before presentation. Keeping this opt-in
     /// avoids a full-frame transfer in ordinary player launches.
     void setScreenshotCaptureEnabled(bool enabled);
+    /// Why the last captureScreenshot() returned no pixels (window minimized, no frame yet, allocation failed...).
+    const std::string& screenshotError() const { return m_screenshotError; }
 
     /// Capture the most recently completed frame as RGBA pixel data.
     /// Returns an empty vector until at least one enabled frame has completed.
@@ -1269,7 +1271,7 @@ private:
     std::unique_ptr<PostProcessor> postProcessor;
     std::unique_ptr<GpuProfiler> gpuProfiler;
     // D1 shadow-pass diagnosis: chunks/instances drawn by the shadow pass this frame (stashed here
-    // because lastFrameStats is reset after the shadow pass runs). See docs/RenderDensityPlan.md.
+    // because lastFrameStats is reset after the shadow pass runs). See docs/archive/RenderDensityPlan.md.
     int m_shadowChunksDrawn = 0;
     long long m_shadowInstancesDrawn = 0;
     int m_shadowMultidrawCalls = 0;
@@ -1411,6 +1413,8 @@ private:
     uint32_t m_lastScreenshotReadbackSlot = 0;
     bool m_screenshotCaptureEnabled = false;
     bool m_hasScreenshotReadback = false;
+    bool m_screenshotAllocFailed = false;
+    std::string m_screenshotError;   ///< why the last captureScreenshot() returned nothing ("" = it did not fail)
 
     bool ensureScreenshotReadbackResources();
     void destroyScreenshotReadbackResources(bool waitForGpu);

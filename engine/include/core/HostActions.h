@@ -1,0 +1,154 @@
+#pragma once
+
+#include "core/CinematicCameraSolver.h"
+#include "core/CombatDirector.h"
+
+#include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <vector>
+
+namespace Phyxel {
+namespace UI { class DialogueSystem; }
+namespace Scene { class AnimatedVoxelCharacter; }
+class VfxSystem;   // Phyxel::VfxSystem (not Core)
+namespace Core {
+
+class NPCManager;
+class DoorManager;
+class AudioSystem;
+class SoundRegistry;
+class EntityRegistry;
+class ObjectiveTracker;
+
+// ============================================================================
+// Shared host actions (trigger "then" / dialogue node "actions"), one implementation for the editor and the
+// standalone game shell so the two never drift (feedback 2026-12-16: both actions were "Unknown trigger action type"
+// in the editor). Each returns false and sets *error on failure; the host reports that (log + a
+// "trigger_action_failed" event) so a failed action is observable, not a silent success.
+// ============================================================================
+namespace HostActions {
+
+/// {"type":"start_dialogue","npc":"Guide"} -- start the named NPC's ALREADY-ATTACHED dialogue tree (the one its
+/// definition or set_npc_dialogue gave it). "npc_" prefixes are accepted. Fails when there is no such NPC, it has no
+/// tree, or a conversation is already running.
+bool startNpcDialogue(const nlohmann::json& action, NPCManager* npcs, UI::DialogueSystem* dialogue,
+                      std::string* error);
+
+/// {"type":"play_sound", ...} -- either a catalog event {"event":"ui.click"} (SoundRegistry) or a file
+/// {"file":"voices/line_001.wav","channel":"Voice"} (AssetManager::resolveSound: the open project's resources/sounds
+/// first, then the engine's).
+/// Optional "volume" (default 1) and "position" {x,y,z} (3D). Channel names: Master SFX Music Voice Ambience.
+bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* registry, std::string* error);
+
+/// {"type":"spawn_effect","effect":"explosion","position":{x,y,z}} -- a one-shot voxel particle burst at a world
+/// position (VfxSystem::burstPreset: explosion smoke flash spark(s) fireball magic_missile eldritch_blast shield heal).
+/// Optional "scale" (default 1: speed, size, light radius, count by scale^2, capped) and "duration" (seconds: the
+/// particles' lifetime; default = the preset's). Fails -- spawning nothing -- on an unknown effect, a bad position,
+/// a non-positive scale/duration, or no VFX system.
+bool spawnEffect(const nlohmann::json& action, Phyxel::VfxSystem* vfx, std::string* error);
+
+/// {"type":"lock_door","door":"bay_door"} / {"type":"unlock_door","door":"bay_door"} -- the authored game.json door
+/// id (or the runtime placed-object id). lock_door may set "key_item_id" (absent = keep the door's key). The state is
+/// written to the door's record (saved with the world) and the DoorManager emits door_locked / door_unlocked. Fails
+/// when there is no door manager or no such door.
+bool setDoorLock(const nlohmann::json& action, DoorManager* doors, std::string* error);
+
+/// {"type":"open_door"|"close_door"|"toggle_door","door":"bay_door"} -- the authored game.json door id (or
+/// "id"/"door_id", or the runtime placed-object id). Fails when there is no door manager, no such door, or (open, or
+/// a toggle that would open) the door is locked -- a locked door never "opens" silently. Delays are the TriggerSystem's.
+bool moveDoor(const nlohmann::json& action, DoorManager* doors, std::string* error);
+
+/// Give the DialogueSystem its recorded-line player (DialogueNode::audio): the file resolves like play_sound, plays
+/// once on the Voice channel (3D at the speaker when there is one) and is cut when the conversation moves on.
+/// A null audio system leaves the dialogue with no player (lines report dialogue_audio_failed, then fall back to TTS).
+void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio);
+
+// ---- Actor staging (feedback 2026-12-16: these were standalone-only, so the editor could not playtest a scripted
+// encounter). NPCs are named by "name" or "id"; an "npc_" prefix is accepted. The host clears its own click-to-move
+// before the player actions run; everything else lives here. -------------------------------------------------------
+
+/// {"type":"set_npc_position","name":"Guide","position":{x,y,z},"yaw":90,"suspend_behavior":true}
+bool setNpcPosition(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"equip_npc_item","name":"Guard","item":"sword"} -- a holdable main-hand registry item with a template.
+bool equipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"unequip_npc_item","name":"Guard"}
+bool unequipNpcItem(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"play_npc_animation","name":"Trask","clip":"point","suspend_behavior":true} -- clip names match without
+/// case; the clip plays in Preview so locomotion does not replace it next frame.
+bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"look_npc","name":"Runner","direction":"left"|"right"|"up"|"down"|"forward"} or {"yaw":-50,"pitch":10}
+/// (degrees, + = right / up) or {"target":{x,y,z}} or {"entity":"<other npc>"}; "duration" seconds (default: until
+/// another look_npc or "direction":"forward"), "turn" = seconds per 90 degrees (default 0.35). Turns the HEAD and
+/// neck only; the body keeps playing its clip. Aliases: look_npc_at, turn_npc_head.
+bool lookNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"set_npc_dead","name":"Guard","backward":true} -- suspends the NPC and holds the final death pose.
+bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}
+bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"remove_npc","name":"Guard"}
+bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"set_player_position","position":{x,y,z},"yaw":90}
+bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+/// set_spawn_point / respawn_player: a position as {x,y,z} at the top level or under "position". False + error
+/// when absent or not numbers (feedback 2026-12-18).
+bool parseSpawnPoint(const nlohmann::json& action, glm::vec3& out, std::string* error);
+/// Bring a dead (or living) player back: full health, out of the Death state, at `at`.
+bool revivePlayerAt(Scene::AnimatedVoxelCharacter* player, const glm::vec3& at, std::string* error);
+/// {"type":"seat_player","position":{x,y,z},"floor_y":1.25,"yaw":90} -- through the character's seat solver.
+bool seatPlayer(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+/// {"type":"play_player_animation","clip":"sitting_idle"}
+bool playPlayerAnimation(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
+
+// ---- Authored camera ------------------------------------------------------------------------------------------------
+
+/// The pose a set_camera_pose action resolves to. The host parks its camera there until release_camera.
+struct CameraPose {
+    glm::vec3 position{0.0f};
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    bool perspective = true;
+    float fov = -1.0f;              ///< <= 0: keep the camera's
+    float orthoHalfHeight = -1.0f;  ///< <= 0: keep the camera's
+};
+
+/// What the camera solver needs from the host (all optional).
+struct CameraContext {
+    NPCManager* npcs = nullptr;
+    Scene::AnimatedVoxelCharacter* player = nullptr;
+    CinematicCameraSolver::OccupancyQuery occupied;  ///< world point -> solid
+    float aspect = 16.0f / 9.0f;
+};
+
+/// {"type":"set_camera_pose","position":{x,y,z},"yaw":-90,"pitch":-10,"projection":"perspective","fov":50,
+///  "ortho_scale":10, "validation":{...}, "target":{x,y,z}, "actors":["player","Guard"]}
+/// With a non-empty "validation" the pose goes through CinematicCameraSolver (solve by default); a rejected pose
+/// fails unless validation.required is false. *report (optional) receives the solver's verdict.
+bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, CameraPose* out,
+                       nlohmann::json* report, std::string* error);
+
+// ---- Combat -------------------------------------------------------------------------------------------------------
+
+/// {"type":"start_combat","participants":[{"entity_id":"player","player_side":true},{"entity_id":"npc_Rat"}]}
+/// Builds the encounter: listed participants plus `allies` (party members, player side) not already listed, minus the
+/// dead and the missing. Fails when no living enemy remains. Starting it (and refusing while a fight runs) is the
+/// host's, since each host records its encounter differently.
+bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, const std::vector<std::string>& allies,
+                    std::vector<CombatDirector::Combatant>* out, std::string* error);
+
+/// The objective actions, one implementation for both hosts (feedback 2026-12-19: add_objective was an unknown action in
+/// the editor; the standalone only logged a failed one):
+///   add_objective {id, title, description?, category? ("main"), priority? (0), hidden? (false)} - refused when the id
+///     exists or is empty; complete_objective / fail_objective / remove_objective / reveal_objective / hide_objective {id}
+///     - refused for an unknown id. True when `type` is one of these (handled), with *ok/*error set; false otherwise.
+bool isObjectiveAction(const std::string& type);
+bool objectiveAction(const nlohmann::json& action, ObjectiveTracker* objectives, std::string* error);
+
+/// The error for an action type a host does not know: "unknown action type 'x'", plus "- did you mean 'y'?" naming the
+/// closest of `known` when one is close (a shared prefix of a whole word, or a small edit distance). Feedback
+/// 2026-12-19: "set_ambient_emitter_active" failed as just "unknown action type" while "set_ambient_emitter" existed.
+std::string unknownActionError(const std::string& type, const std::vector<std::string>& known);
+
+}  // namespace HostActions
+}  // namespace Core
+}  // namespace Phyxel

@@ -1,6 +1,6 @@
 # Voxel Render Pipelines
 
-This document covers the low-level Vulkan rendering details for all three voxel pipelines. For the conceptual model (what cubes/subcubes/microcubes are, static vs kinematic vs dynamic), see [VoxelSystem.md](VoxelSystem.md) first.
+This document covers the low-level Vulkan rendering details for all three voxel pipelines. > **2026-12-14:** the cube / subcube (1/3) / microcube (1/9) tiers this doc assumes are legacy. Static world geometry is the 1/8 m voxel foundation ([VoxelFoundationPlan.md](VoxelFoundationPlan.md)); `Subcube`/`Microcube` survive only as identifier names. The old conceptual-model doc is [archive/VoxelSystem.md](archive/VoxelSystem.md).
 
 ## Overview
 
@@ -295,7 +295,7 @@ Dynamic voxels / debris (the GPU-particle + CPU `renderDynamicSubcubes` paths, t
 
 ## See Also
 
-- [VoxelSystem.md](VoxelSystem.md) — Conceptual model: voxel sizes, static/kinematic/dynamic states, fragment routing
+- [VoxelFoundationPlan.md](VoxelFoundationPlan.md) — the 1/8 m voxel foundation (current static-geometry model)
 - [DynamicVoxelPhysics.md](DynamicVoxelPhysics.md) — GpuParticlePhysics (GPU compute) + VoxelDynamicsWorld (CPU), routing logic, performance data (Bullet removed)
 - [CoordinateSystem.md](CoordinateSystem.md) — World vs local coordinates
 - [SubsystemArchitecture.md](SubsystemArchitecture.md) — Engine subsystem overview

@@ -8,7 +8,7 @@
 using namespace Phyxel::Core;
 
 // ============================================================================
-// Claims Ledger increment 3 (docs/structure-generation/ClaimsLedger.md):
+// Claims Ledger increment 3 (docs/archive/structure-generation/ClaimsLedger.md):
 // furnishFromPlan() derives the geometric side-channels (exterior/interior wall
 // thickness, stair reservations) from the realized AssemblyPlan and must place
 // EXACTLY what the legacy call places when the legacy arm is fed the same

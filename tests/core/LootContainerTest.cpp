@@ -2,6 +2,7 @@
 
 #include "core/InteractionManager.h"
 #include "core/Inventory.h"
+#include "core/ItemRegistry.h"
 #include "core/LootContainerManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/PlayerProfile.h"
@@ -126,4 +127,53 @@ TEST(LootContainerTest, WorldAnchorParticipatesInStableInteractionTargeting) {
     interactions.tryInteract(nullptr);
     EXPECT_EQ(opened, 1);
     EXPECT_EQ(containers.activeContainerId(), "opening_footlocker");
+}
+
+// Feedback 2026-12-17 (EndarSpire2): an authored container held 7 of an item with stack size 1 in ONE slot that
+// reported max_stack 1, and take_all kept the 7-in-one-slot stack in the player's inventory.
+TEST(LootContainerTest, AuthoredCountAboveStackSizeNeverMakesAnOversizedStack) {
+    ItemRegistry::instance().applyProjectItems(nlohmann::json());  // no project items: unknown ids stack to 1
+    PlacedObjectManager placed(nullptr, nullptr, nullptr);
+    LootContainerManager containers;
+    const nlohmann::json defs = nlohmann::json::parse(R"([{
+        "id": "parts_crate", "name": "Crate", "capacity": 20, "position": {"x": 0, "y": 0, "z": 1.5},
+        "contents": [{"item": "test_repair_parts", "count": 7}]}])");
+    ASSERT_EQ(containers.loadDefinitions(defs, placed), 1);
+    const auto* st = containers.get("parts_crate");
+    ASSERT_NE(st, nullptr);
+    int total = 0;
+    for (int i = 0; i < st->inventory.size(); ++i)
+        if (const auto& s = st->inventory.getSlot(i)) {
+            EXPECT_LE(s->count, s->maxStack) << "slot " << i;
+            total += s->count;
+        }
+    EXPECT_EQ(total, 7);
+
+    Inventory player;
+    ASSERT_EQ(containers.interactByObject(st->objectId, player), LootContainerInteractionResult::Opened);
+    EXPECT_EQ(containers.transferAllToPlayer("parts_crate", player), 7);
+    EXPECT_EQ(player.countItem("test_repair_parts"), 7);
+    for (int i = 0; i < player.size(); ++i)
+        if (const auto& s = player.getSlot(i)) EXPECT_LE(s->count, s->maxStack) << "player slot " << i;
+}
+
+// A project item definition (game.json "items") sets the stack size; a reload replaces the layer.
+TEST(LootContainerTest, ProjectItemDefinitionSetsStackSizeAndReloadReplacesIt) {
+    auto& reg = ItemRegistry::instance();
+    ASSERT_EQ(reg.applyProjectItems(nlohmann::json::parse(
+        R"([{"id": "test_repair_parts", "name": "Repair Parts", "stackable": true, "maxStack": 10}])")), 1);
+    EXPECT_EQ(Inventory::stackSizeFor("test_repair_parts"), 10);
+    PlacedObjectManager placed(nullptr, nullptr, nullptr);
+    LootContainerManager containers;
+    const nlohmann::json defs = nlohmann::json::parse(R"([{
+        "id": "parts_crate", "position": {"x": 0, "y": 0, "z": 1.5},
+        "contents": [{"item": "test_repair_parts", "count": 7}]}])");
+    ASSERT_EQ(containers.loadDefinitions(defs, placed), 1);
+    int used = 0;
+    const auto* st = containers.get("parts_crate");
+    for (int i = 0; i < st->inventory.size(); ++i)
+        if (const auto& s = st->inventory.getSlot(i)) { ++used; EXPECT_EQ(s->count, 7); EXPECT_EQ(s->maxStack, 10); }
+    EXPECT_EQ(used, 1);
+    reg.applyProjectItems(nlohmann::json());
+    EXPECT_FALSE(reg.hasItem("test_repair_parts"));
 }

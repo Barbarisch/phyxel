@@ -47,6 +47,8 @@ if(MSVC)
     set_target_properties(phyxel PROPERTIES LINK_FLAGS "/NODEFAULTLIB:python313t.lib /INCREMENTAL:NO")
 endif()
 
+phyxel_copy_python_runtime(phyxel ${PHYXEL_ROOT_DIR})
+
 # Copy executable to project root on Windows
 if(PLATFORM_WINDOWS)
     add_custom_command(TARGET phyxel POST_BUILD

@@ -1,4 +1,4 @@
-// docs/VoxFoundMerge.md step 4: the switched boot reads a project's game.json world block the way main does.
+// docs/archive/VoxFoundMerge.md step 4: the switched boot reads a project's game.json world block the way main does.
 #include <gtest/gtest.h>
 #include "core/voxfound/BootConfig.h"
 
@@ -41,7 +41,7 @@ TEST(VoxFoundBootConfig, StreamingWorldKeepsCameraCentredResidencyWindow) {
     EXPECT_EQ(boot["voxfound"]["size"], nlohmann::json({4, 2, 4}));
 }
 
-// docs/VoxFoundMerge.md step 4, miss 2: a project folder with engine.json + worlds/ and NO game.json (AxeChopTest,
+// docs/archive/VoxFoundMerge.md step 4, miss 2: a project folder with engine.json + worlds/ and NO game.json (AxeChopTest,
 // DamageLab, GrassLookLab) is opened by main from its DB; the switched boot must read it as the DB-only world (an
 // empty definition), not skip the boot. A folder with neither is no project: no boot.
 #include "core/voxfound/BootConfig.h"
@@ -80,4 +80,27 @@ TEST(VoxFoundBootConfig, GameJsonWithBomParses) {
     const nlohmann::json g = readBootGameDefinition(d / "game.json");
     EXPECT_EQ(g["world"]["type"], "Perlin");
     std::filesystem::remove_all(d);
+}
+
+// Feedback 2026-12-17 (skytest): a DB-only world (no "world" object) booted the box of its SAVED chunks, so fills
+// and templates authored outside it were clipped at a cold start. The boot unions in the content box below.
+TEST(VoxFoundBootConfig, AuthoredContentChunkBoxCoversFillsTemplatesAndActors) {
+    const nlohmann::json def = nlohmann::json::parse(R"({
+      "structures": [
+        {"type":"fill","from":{"x":4,"y":11,"z":3},"to":{"x":60,"y":14,"z":91},"material":"Stone"},
+        {"type":"template","name":"tree","position":{"x":-3,"y":16,"z":11}}
+      ],
+      "player": {"position": {"x": 32, "y": 17, "z": 12}},
+      "npcs": [{"name": "Iona", "position": {"x": 34, "y": 70, "z": 69}}]
+    })");
+    int lo[3], hi[3];
+    ASSERT_TRUE(Phyxel::Core::VoxFound::authoredContentChunkBox(def, lo, hi));
+    EXPECT_EQ(lo[0], -1);   // the template at x -3
+    EXPECT_EQ(lo[1], 0);
+    EXPECT_EQ(lo[2], 0);
+    EXPECT_EQ(hi[0], 1);    // fill to x 60
+    EXPECT_EQ(hi[1], 2);    // the NPC at y 70
+    EXPECT_EQ(hi[2], 2);    // fill to z 91
+    int l2[3], h2[3];
+    EXPECT_FALSE(Phyxel::Core::VoxFound::authoredContentChunkBox(nlohmann::json::object(), l2, h2));
 }

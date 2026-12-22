@@ -1,6 +1,10 @@
 #include "core/voxfound/RegionEdit.h"
 
 #include <algorithm>
+#include <thread>
+#include <memory>
+#include <atomic>
+#include <array>
 #include <map>
 #include <chrono>
 #include <limits>
@@ -174,17 +178,61 @@ RegionEdit::Stats RegionEdit::applyCells(const std::vector<std::pair<glm::ivec3,
         const std::function<uint8_t(glm::ivec3)> materialAt = [&](glm::ivec3 p) { return uint8_t(at(p) - 1); };
         return applyImpl(lo, hi, &inside, 0, gpu, err, nullptr, SIZE_MAX, &materialAt);
     }
-    std::sort(keyed.begin(), keyed.end());   // a repeated cell takes its largest material (a bake never lists a cell twice)
-    auto find = [&](glm::ivec3 p) -> int {
-        const uint64_t k = key(p);
-        auto it = std::lower_bound(keyed.begin(), keyed.end(), std::make_pair(k, uint8_t(0)));
-        if (it == keyed.end() || it->first != k) return -1;
-        while (it + 1 != keyed.end() && (it + 1)->first == k) ++it;
-        return it->second;
+    // A box too large for the dense table (a 20 MB composite: 2780 x 19 x 4000 voxels, 211 M): the cells sorted by
+    // their 8^3 block, and the block the walk is in loaded into a 512-entry table -- one search per block, an array
+    // index per voxel. (A binary search per voxel of the box took 30 s for 11 M cells; feedback 2026-12-20.)
+    struct BlockCell {
+        uint64_t block;   // block coordinate, biased and packed 18 bits per axis
+        uint16_t local;   // (z & 7) + 8 ((y & 7) + 8 (x & 7))
+        uint8_t m;
     };
-    const std::function<bool(glm::ivec3)> inside = [&](glm::ivec3 p) { return find(p) >= 0; };
-    const std::function<uint8_t(glm::ivec3)> materialAt = [&](glm::ivec3 p) { return uint8_t(find(p)); };
-    return applyImpl(lo, hi, &inside, 0, gpu, err, nullptr, SIZE_MAX, &materialAt);
+    auto blockKey = [](glm::ivec3 p) {
+        const glm::uvec3 b = glm::uvec3(p + kBias) >> 3u;
+        return (uint64_t(b.x) << 36) | (uint64_t(b.y) << 18) | uint64_t(b.z);
+    };
+    auto localIndex = [](glm::ivec3 p) { return uint16_t((p.z & 7) + 8 * ((p.y & 7) + 8 * (p.x & 7))); };
+    std::vector<BlockCell> sorted;
+    sorted.reserve(keyed.size());
+    for (const auto& [p, m] : cells) {
+        if (glm::any(glm::lessThan(p, glm::ivec3(-kBias))) || glm::any(glm::greaterThanEqual(p, glm::ivec3(kBias))))
+            continue;
+        sorted.push_back({blockKey(p), localIndex(p), m});
+    }
+    keyed.clear();
+    keyed.shrink_to_fit();
+    std::sort(sorted.begin(), sorted.end(), [](const BlockCell& a, const BlockCell& b) {
+        return a.block != b.block ? a.block < b.block : a.local < b.local;
+    });
+    std::vector<std::pair<uint64_t, uint32_t>> blocks;   // (block, first index in sorted); end = next block's first
+    for (uint32_t i = 0; i < sorted.size(); ++i)
+        if (blocks.empty() || blocks.back().first != sorted[i].block) blocks.push_back({sorted[i].block, i});
+    std::array<uint16_t, 512> table{};   // material + 1 of the current block; 0 = not listed
+    uint64_t current = ~uint64_t(0);
+    size_t curBegin = 0, curEnd = 0;     // the current block's cells, to clear the table on leaving it
+    auto lookup = [&](glm::ivec3 p) -> uint16_t {
+        const uint64_t k = blockKey(p);
+        if (k != current) {
+            for (size_t i = curBegin; i < curEnd; ++i) table[sorted[i].local] = 0;
+            curBegin = curEnd = 0;
+            current = k;
+            auto it = std::lower_bound(blocks.begin(), blocks.end(), std::make_pair(k, uint32_t(0)));
+            if (it != blocks.end() && it->first == k) {
+                curBegin = it->second;
+                curEnd = (it + 1 != blocks.end()) ? (it + 1)->second : sorted.size();
+                for (size_t i = curBegin; i < curEnd; ++i)   // a repeated cell takes its largest material
+                    table[sorted[i].local] = std::max<uint16_t>(table[sorted[i].local], uint16_t(sorted[i].m + 1));
+            }
+        }
+        return table[localIndex(p)];
+    };
+    const std::function<bool(glm::ivec3)> inside = [&](glm::ivec3 p) { return lookup(p) != 0; };
+    const std::function<uint8_t(glm::ivec3)> materialAt = [&](glm::ivec3 p) { return uint8_t(lookup(p) - 1); };
+    const std::function<bool(glm::ivec3)> blockListed = [&](glm::ivec3 blockMin) {
+        const uint64_t k = blockKey(blockMin);
+        auto it = std::lower_bound(blocks.begin(), blocks.end(), std::make_pair(k, uint32_t(0)));
+        return it != blocks.end() && it->first == k;
+    };
+    return applyImpl(lo, hi, &inside, 0, gpu, err, nullptr, SIZE_MAX, &materialAt, &blockListed);
 }
 
 std::vector<RegionChunk> areaRegionChunks(const VoxelGrid& area, glm::ivec3 offset, glm::ivec3* chunkHi) {
@@ -444,6 +492,16 @@ uint8_t RegionEdit::voxelAt(glm::ivec3 p) const {
     return m_chunks[size_t(i)].store.get(p - m_chunks[size_t(i)].originVoxel);
 }
 
+bool RegionEdit::blockMayBeSolid(glm::ivec3 b) const {
+    const glm::ivec3 v = b * 8;
+    const glm::ivec3 c(floorDiv(v.x, kN), floorDiv(v.y, kN), floorDiv(v.z, kN));
+    const int i = index(c);
+    if (i < 0) return false;
+    const Chunk& ch = m_chunks[size_t(i)];
+    uint8_t m = 0;
+    return !ch.store.uniformBlock((v - ch.originVoxel) / 8, m) || m != 0;
+}
+
 uint8_t RegionEdit::baseAt(glm::ivec3 p) const {
     const glm::ivec3 c(floorDiv(p.x, kN), floorDiv(p.y, kN), floorDiv(p.z, kN));
     const int i = index(c);
@@ -550,7 +608,8 @@ RegionEdit::PickHit RegionEdit::pick(glm::dvec3 o, glm::dvec3 dir, double maxT) 
 RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std::function<bool(glm::ivec3)>* inside,
                                         uint8_t material, FaceBuilderGpu* gpu, std::string* err,
                                         const BlockStore* source, size_t sourceChunk,
-                                        const std::function<uint8_t(glm::ivec3)>* materialAt) {
+                                        const std::function<uint8_t(glm::ivec3)>* materialAt,
+                                        const std::function<bool(glm::ivec3)>* blockListed) {
     Stats st;
     lo = glm::max(lo, m_lo * kN);
     hi = glm::min(hi, (m_hi + 1) * kN - 1);
@@ -601,6 +660,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                         }
                         continue;
                     }
+                    if (blockListed && !(*blockListed)(c.originVoxel + bl)) continue;   // nothing listed here
                     for (int x = sLo.x; x <= sHi.x; ++x)
                         for (int y = sLo.y; y <= sHi.y; ++y)
                             for (int z = sLo.z; z <= sHi.z; ++z) {
@@ -662,18 +722,56 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
     for (size_t i = 0; i < n; ++i)
         if (voxelEdited[i]) m_chunks[i].store.collapse(0.25);   // F3.2b: free slots reused before compacting
     st.collapseMs = msSince(tCollapse);
+    // The CPU rows of many chunks (a composite template, a heightfield batch) are independent -- each reads only its
+    // own store, faces and border -- so they are planned and meshed on worker threads first, then applied below in
+    // chunk order exactly as before. 234 chunks took 21.7 s one by one (feedback 2026-12-20, skytest).
+    std::vector<size_t> todo;
+    for (size_t i = 0; i < n; ++i)
+        if (bLo[i].x <= bHi[i].x) todo.push_back(i);
+    std::vector<std::unique_ptr<RunsPlan>> prePlan(n);
+    std::vector<std::unique_ptr<RunsDelta>> preDelta(n);
+    const bool cpuRows = !(gpu && gpu->initialized());
+    const unsigned workers = std::min<unsigned>(std::max(1u, std::thread::hardware_concurrency()), unsigned(todo.size()));
+    if (cpuRows && todo.size() >= 4 && workers > 1) {
+        const auto tp = std::chrono::steady_clock::now();
+        std::atomic<size_t> next{0};
+        auto work = [&]() {
+            for (size_t k; (k = next.fetch_add(1)) < todo.size();) {
+                const size_t i = todo[k];
+                const Chunk& c = m_chunks[i];
+                const Edges e(c.border);
+                prePlan[i] = std::make_unique<RunsPlan>(
+                    m_legacyBorder ? planRunsDelta(c.store.dim(), c.faces, bLo[i], bHi[i])
+                                   : planRunsDelta(c.store.dim(), c.faces, c.groups, bLo[i], bHi[i]));
+                preDelta[i] = std::make_unique<RunsDelta>(m_legacyF31 ? meshRunsPlanWholeRows(c.store, e, *prePlan[i], &m_cards)
+                                                                      : meshRunsPlan(c.store, e, *prePlan[i], &m_cards));
+            }
+        };
+        std::vector<std::thread> pool;
+        for (unsigned w = 1; w < workers; ++w) pool.emplace_back(work);
+        work();
+        for (auto& th : pool) th.join();
+        st.rowsWallMs += msSince(tp);
+        st.facesMs += msSince(tp);
+        st.rowsParallel = workers;
+    }
     for (size_t i = 0; i < n; ++i) {
         if (bLo[i].x > bHi[i].x) continue;
         Chunk& c = m_chunks[i];
         const Edges e(c.border);
         auto t = std::chrono::steady_clock::now();
-        const RunsPlan plan = m_legacyBorder ? planRunsDelta(c.store.dim(), c.faces, bLo[i], bHi[i])
-                                             : planRunsDelta(c.store.dim(), c.faces, c.groups, bLo[i], bHi[i]);
+        const RunsPlan plan = prePlan[i] ? std::move(*prePlan[i])
+                              : m_legacyBorder ? planRunsDelta(c.store.dim(), c.faces, bLo[i], bHi[i])
+                                               : planRunsDelta(c.store.dim(), c.faces, c.groups, bLo[i], bHi[i]);
         st.planMs += msSince(t);
         RunsDelta d;
         const auto tr = std::chrono::steady_clock::now();
         bool done = false;
-        if (gpu && gpu->initialized()) {
+        if (preDelta[i]) {
+            d = std::move(*preDelta[i]);
+            done = true;
+        }
+        if (!done && gpu && gpu->initialized()) {
             // the device grid needs this chunk's changed voxels only (a border-plane-only chunk: none)
             const glm::ivec3 dLo = voxelEdited[i] ? vLo[i] : glm::ivec3(1), dHi = voxelEdited[i] ? vHi[i] : glm::ivec3(0);
             std::string gerr;

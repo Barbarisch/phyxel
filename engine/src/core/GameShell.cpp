@@ -1,4 +1,5 @@
 #include "core/GameShell.h"
+#include "core/DoorManager.h"
 #include "core/voxfound/VoxFoundWorld.h"
 #include "ui/DialogueSystem.h"
 #include "ui/UISystem.h"
@@ -22,10 +23,12 @@
 #include "graphics/CameraRig.h"
 #include "input/ControlScheme.h"
 #include "core/ChunkManager.h"
+#include "core/voxfound/WorldReads.h"
 #include "core/Inventory.h"
 #include "core/SoundRegistry.h"
 #include "core/PerfCapture.h"
 #include <GLFW/glfw3.h>
+#include "core/VideoPlayback.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -95,10 +98,52 @@ void GameShell::applyCameraRigDefinition(Graphics::CameraRig& rig,
         mmo->shoulderTransitionSpeed = std::max(0.0f, mmo->shoulderTransitionSpeed);
         number("collisionRecoverySpeed", mmo->collisionRecoverySpeed);
         mmo->collisionRecoverySpeed = std::max(0.0f, mmo->collisionRecoverySpeed);
+        number("collisionRadius", mmo->collisionPadding);    // alias
+        number("collisionPadding", mmo->collisionPadding);
+        mmo->collisionPadding = std::clamp(mmo->collisionPadding, 0.0f, 2.0f);
+        const auto collision = definition.find("collision");
+        if (collision != definition.end() && collision->is_boolean())
+            mmo->collisionEnabled = collision->get<bool>();
+        number("compressedShoulder", mmo->compressedShoulder);
+        mmo->compressedShoulder = std::clamp(mmo->compressedShoulder, 0.0f, 3.0f);
+        number("ownerFadeDistance", mmo->ownerFadeDistance);
+        mmo->ownerFadeDistance = std::clamp(mmo->ownerFadeDistance, 0.1f, 5.0f);
         const auto adaptive = definition.find("adaptiveShoulder");
         if (adaptive != definition.end() && adaptive->is_boolean())
             mmo->adaptiveShoulder = adaptive->get<bool>();
     }
+}
+
+bool GameShell::cameraRigMatchesMode(const Graphics::CameraRig& rig, const std::string& mode) {
+    return rigMatchesMode(rig, mode);
+}
+
+void GameShell::wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks, const DoorManager* doors) {
+    auto* mmo = dynamic_cast<Graphics::MmoRig*>(&rig);
+    if (!mmo) return;
+    if (!chunks) {
+        mmo->solidAt = nullptr;
+        mmo->beforeProbe = nullptr;
+        return;
+    }
+    // The 1/8 m voxels that collide (TreeSystemPlan 3.10: plant matter is not a wall). The reads are looked up per
+    // query, so a world switch never leaves the rig on a dead store. Door leaves are kinematic objects, not voxels:
+    // their boxes are refreshed once per camera update and a cell touching one is solid (feedback 2026-12-20).
+    auto leaves = std::make_shared<std::vector<std::pair<glm::vec3, glm::vec3>>>();
+    mmo->beforeProbe = doors ? std::function<void()>([doors, leaves] { *leaves = doors->leafBoxes(); })
+                             : std::function<void()>();
+    mmo->solidAt = [chunks, leaves](const glm::ivec3& v) {
+        const auto* reads = chunks->voxFoundReads();
+        if (reads && reads->collidesVoxel(v)) return true;
+        constexpr float kCell = 1.0f / 8.0f, kEps = 1e-4f;
+        const glm::vec3 lo = glm::vec3(v) * kCell, hi = lo + glm::vec3(kCell);
+        for (const auto& [blo, bhi] : *leaves)
+            if (lo.x < bhi.x - kEps && hi.x > blo.x + kEps && lo.y < bhi.y - kEps && hi.y > blo.y + kEps &&
+                lo.z < bhi.z - kEps && hi.z > blo.z + kEps)
+                return true;
+        return false;
+    };
+    mmo->solidCellSize = 1.0f / 8.0f;
 }
 
 void GameShell::onBeforeEngineShutdown() {
@@ -208,16 +253,23 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.realTimePlayerCombat = apiRealTimePlayerCombat();
     gameApi_.partyCommands   = apiPartyCommands();
     gameApi_.cinematicTimeline = apiCinematicTimeline();
+    gameApi_.pathMotion = apiPathMotion();
+    gameApi_.npcMoves = apiNpcMoves();
+    gameApi_.subtitles = apiSubtitles();
+    gameApi_.video = apiVideo();
     gameApi_.clickToMove      = apiClickToMove();
     gameApi_.pointerClickProvider = [this](float x, float y, const std::string& b) { return apiPointerClick(x, y, b); };
     gameApi_.playerSheet      = apiPlayerSheet();
     gameApi_.inventory        = apiInventory();
     gameApi_.lootContainers   = apiLootContainers();
+    gameApi_.worldFixtures    = apiWorldFixtures();
+    gameApi_.ambientEmittersProvider = [this]() { return apiAmbientEmitters(); };
     gameApi_.saveProfileProvider = [this]() { apiSaveProfile(); };
     gameApi_.objectiveTracker = apiObjectiveTracker();
     gameApi_.dialogueSystem   = apiDialogueSystem();
     gameApi_.interactionManager = apiInteractionManager();
     gameApi_.doorManager      = apiDoorManager();
+    gameApi_.kinematicVoxelManager = apiKinematicVoxelManager();
     gameApi_.npcHeldItems     = apiNpcHeldItems();
     gameApi_.playerHeldItem   = apiPlayerHeldItem();
     gameApi_.itemEffects      = apiItemEffects();
@@ -446,10 +498,7 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         if (!authoredMode.empty() && rigMatchesMode(*rig, authoredMode))
             applyCameraRigDefinition(*rig, resolvedCameraDefinition_);
         onCameraRigResolved(*rig);
-        if (auto* mmo = dynamic_cast<Graphics::MmoRig*>(rig)) {
-            if (auto* cm = engine.getChunkManager())
-                mmo->solidAt = [cm](const glm::ivec3& c) { return cm->collidesAt(c); };   // §3.10: leaves are not walls
-        }
+        wireCameraCollision(*rig, engine.getChunkManager(), apiDoorManager());
         configuredRig_ = rig;
     }
     if (auto* scheme = cameraController_.scheme(); scheme != configuredScheme_) {
@@ -457,8 +506,18 @@ void GameShell::updateGameplayCamera(EngineRuntime& engine, float dt,
         configuredScheme_ = scheme;
     }
 
-    cameraController_.update(dt, *input, character, *cam,
-                             advanceCharacter, driveCharacter);
+    // A full-screen video (play_video, core/VideoPlayback.h) holds the controls; Space / Enter / a click skip it
+    // (ESC too, in the game's pause handling). Same rule as the editor.
+    if (auto* video = apiVideo(); video && video->active()) {
+        const bool held = input->isKeyPressed(GLFW_KEY_SPACE) || input->isKeyPressed(GLFW_KEY_ENTER) ||
+                          input->isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+        if (held && !videoSkipHeld_) video->skip();
+        videoSkipHeld_ = held;
+    } else {
+        videoSkipHeld_ = false;
+        cameraController_.update(dt, *input, character, *cam,
+                                 advanceCharacter, driveCharacter);
+    }
 
     // Update-LOD: publish the viewer position so AnimatedVoxelCharacter can tick
     // distant characters at a reduced rate. This is the standalone-game analog of

@@ -30,6 +30,8 @@ public:
     nlohmann::json inventoryData = nlohmann::json::array();
     // Stable authored loot-container state (contents + lock/open/one-shot flags).
     nlohmann::json containerData = nlohmann::json::array();
+    // game.json "fixtures" state (WorldFixtures::stateJson: [{id, enabled, uses}]).
+    nlohmann::json fixtureData = nlohmann::json::array();
     std::string equippedMainHand;
     /// Coins (CurrencySystem::Coins as json) - gold is money, not an inventory item.
     nlohmann::json currencyData = nlohmann::json::object();
@@ -59,6 +61,7 @@ public:
             {"deathCount", deathCount},
             {"inventory", inventoryData},
             {"containers", containerData},
+            {"fixtures", fixtureData},
             {"equippedMainHand", equippedMainHand},
             {"currency", currencyData},
             {"xp", xp},
@@ -88,6 +91,7 @@ public:
         if (j.contains("containers")) {
             containerData = j["containers"];
         }
+        if (j.contains("fixtures")) fixtureData = j["fixtures"];
         equippedMainHand = j.value("equippedMainHand", std::string());
         if (j.contains("currency") && j["currency"].is_object())
             currencyData = j["currency"];

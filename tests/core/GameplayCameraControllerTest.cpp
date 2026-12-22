@@ -184,3 +184,54 @@ TEST(GameplayCameraControllerTest, AUiDragDoesNotAlsoOrbitTheCamera) {
     r.frame(true);
     EXPECT_TRUE(r.input.isMouseCaptured()) << "look must come back after the drop";
 }
+
+// Feedback 2026-12-20 (EndarSpire2): in the editor, a project whose camera uses an always-on-look scheme (fps)
+// captured the mouse on the first driving frame, so the pointer merely crossing the editor window turned the
+// game camera. A host can ask that always-on look wait for an explicit engage (a click into the viewport) and
+// release on disengage (Esc, focus lost). Standalone games do not set it and keep capturing at once.
+TEST(GameplayCameraControllerTest, AlwaysOnLookCanWaitForAnExplicitEngage) {
+    Rig r;
+    r.ctl.setAlwaysOnLookNeedsEngage(true);
+    r.frame(true);
+    EXPECT_FALSE(r.input.isMouseCaptured()) << "no capture before the viewport is engaged";
+    const float yaw0 = r.input.getYaw(), pitch0 = r.input.getPitch();
+    sweep(r.input, 100.0, 400.0, 700.0, 100.0);    // the pointer crossing the window
+    EXPECT_FLOAT_EQ(r.input.getYaw(), yaw0);
+    EXPECT_FLOAT_EQ(r.input.getPitch(), pitch0);
+
+    r.ctl.setLookEngaged(true);                    // clicked into the viewport
+    r.frame(true);
+    ASSERT_TRUE(r.input.isMouseCaptured());
+    sweep(r.input, 100.0, 400.0, 100.0, 300.0);
+    EXPECT_NE(r.input.getPitch(), pitch0) << "engaged look integrates normally";
+
+    r.ctl.setLookEngaged(false);                   // Esc / focus lost
+    r.frame(true);
+    EXPECT_FALSE(r.input.isMouseCaptured());
+
+    // Default (standalone): capture at once, as before.
+    Rig s;
+    s.frame(true);
+    EXPECT_TRUE(s.input.isMouseCaptured());
+}
+
+// Feedback 2026-12-20 (skytest): the editor's engage rule. Hover never engages; only a NEW press over the viewport
+// does; a press that started elsewhere (dragged in) does not; Esc and focus loss always release.
+TEST(GameplayCameraControllerTest, EditorLookEngagesOnlyOnAFreshPressOverTheViewport) {
+    using C = Phyxel::Core::GameplayCameraController;
+    // hover, no button: stays off
+    EXPECT_FALSE(C::editorLookEngaged(false, false, false, true, true, false));
+    // fresh press over the viewport: on
+    EXPECT_TRUE(C::editorLookEngaged(false, true, false, true, true, false));
+    // fresh press over an editor panel: off
+    EXPECT_FALSE(C::editorLookEngaged(false, true, false, false, true, false));
+    // a button held from a press elsewhere, dragged over the viewport: off
+    EXPECT_FALSE(C::editorLookEngaged(false, true, true, true, true, false));
+    // once on, it holds through motion with no button
+    EXPECT_TRUE(C::editorLookEngaged(true, false, false, false, true, false));
+    // Esc releases, focus loss releases, even with a button held
+    EXPECT_FALSE(C::editorLookEngaged(true, true, true, true, true, true));
+    EXPECT_FALSE(C::editorLookEngaged(true, false, false, true, false, false));
+    // and a press in the same frame as Esc does not re-engage
+    EXPECT_FALSE(C::editorLookEngaged(false, true, false, true, true, true));
+}

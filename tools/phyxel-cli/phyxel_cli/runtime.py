@@ -24,7 +24,8 @@ from typing import Optional
 
 RUNTIME_DIR = ".phyxel-runtime"
 KEEP = 3  # promoted runtimes kept (older ones are pruned when not in use)
-_COPY_SUFFIXES = (".exe", ".dll", ".so", ".dylib")  # not .pdb/.lib: large, not needed to run
+_COPY_SUFFIXES = (".exe", ".dll", ".so", ".dylib", "._pth")  # not .pdb/.lib: large, not needed to run;
+# ._pth: the embedded Python's stdlib search path (2fe6337b) - without it the engine dies at Python init
 
 
 def exe_name() -> str:

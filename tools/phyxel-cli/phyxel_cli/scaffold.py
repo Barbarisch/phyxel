@@ -113,12 +113,13 @@ bound to live state). **Menu** scenes (`sceneType:"menu"`) use a `menuLayout` (b
    ceiling is data + MCP; scaffold a full project via `create_project.py` to get code.)
 """
 
-# A minimal dev-project game.json for `phyxel new` (flat ground + an animated player).
+# A minimal dev-project game.json for `phyxel new`: flat ground and a camera, no character. A new project
+# is a blank world to build in; a player is added when the game has somewhere to put one (a genre
+# starter brings its own, or add a "player" block / spawn_entity).
 NEW_GAME_JSON = {
     "name": "",
     "description": "A new Phyxel game project.",
     "version": "1.0",
-    "player": {"type": "animated", "position": {"x": 16, "y": 17, "z": 16}},
     "camera": {"position": {"x": 16, "y": 25, "z": 30}, "yaw": -180, "pitch": -25},
     "world": {"type": "Flat", "from": {"x": 0, "y": 0, "z": 0}, "to": {"x": 0, "y": 0, "z": 0}},
 }

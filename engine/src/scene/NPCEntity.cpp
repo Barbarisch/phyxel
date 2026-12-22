@@ -15,6 +15,7 @@ NPCEntity::NPCEntity(Physics::PhysicsWorld* physicsWorld, const glm::vec3& posit
                      const CharacterAppearance& appearance)
     : m_name(name)
 {
+    m_spawnPosition = position;
     m_character = std::make_unique<AnimatedVoxelCharacter>(physicsWorld, position);
     m_character->setAppearance(appearance);
     if (!m_character->loadModel(animFile)) {
@@ -32,6 +33,7 @@ NPCEntity::NPCEntity(Physics::PhysicsWorld* physicsWorld, const glm::vec3& posit
                      const std::vector<Phyxel::AnimationClip>& clips)
     : m_name(name)
 {
+    m_spawnPosition = position;
     m_character = std::make_unique<AnimatedVoxelCharacter>(physicsWorld, position);
     m_character->setAppearance(appearance);
     if (!m_character->loadFromSkeleton(skeleton, model, clips)) {
@@ -48,6 +50,7 @@ NPCEntity::NPCEntity(Physics::PhysicsWorld* physicsWorld, const glm::vec3& posit
                      const CharacterAppearance& appearance, bool /*physicsDriven*/)
     : m_name(name)
 {
+    m_spawnPosition = position;
     m_character = std::make_unique<AnimatedVoxelCharacter>(physicsWorld, position);
     m_character->setAppearance(appearance);
     if (!m_character->loadModel(animFile)) {
@@ -65,6 +68,7 @@ NPCEntity::NPCEntity(Physics::PhysicsWorld* physicsWorld, const glm::vec3& posit
                      const std::vector<Phyxel::AnimationClip>& clips, bool /*physicsDriven*/)
     : m_name(name)
 {
+    m_spawnPosition = position;
     m_character = std::make_unique<AnimatedVoxelCharacter>(physicsWorld, position);
     m_character->setAppearance(appearance);
     if (!m_character->loadFromSkeleton(skeleton, model, clips)) {

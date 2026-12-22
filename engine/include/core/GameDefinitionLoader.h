@@ -16,9 +16,11 @@ class ObjectTemplateManager;
 
 namespace Scene {
 class Entity;
+class NPCEntity;
 }
 
 namespace Core {
+enum class NPCBehaviorType;
 class NPCManager;
 class EntityRegistry;
 class GameEventLog;
@@ -26,6 +28,7 @@ class LocationRegistry;
 class PlacedObjectManager;
 class TriggerSystem;
 class DoorManager;
+class KinematicVoxelManager;
 }
 
 namespace Graphics {
@@ -124,13 +127,27 @@ struct GameDefinitionResult {
     /// The inline world block was ignored because the DB already held its chunks (see the WARN).
     bool worldGenerationRefused = false;
     int structuresPlaced = 0;
+    /// Structures the definition asked for that were NOT placed (unknown template, bad path,
+    /// placer refusal). Counted, never silent.
+    int structuresFailed = 0;
+    /// Structures a saved world already held (the definition ledger) - not placed again, counted in structuresPlaced.
+    int structuresAlreadyPresent = 0;
+    /// Structures the saved world held that game.json no longer has - their cells went back to the generated world.
+    int structuresRemoved = 0;
     int doorsPlaced = 0;
+    int decalsPlaced = 0;
+    int propsPlaced = 0;
     int npcsSpawned = 0;
     /// G-171: authored NPCs NOT spawned because the host's slain ledger says the player killed
     /// them in this scene. Counted, never silent - a missing NPC with no number is a bug hunt.
     int npcsSkippedSlain = 0;
     int locationsRegistered = 0;
     bool playerSpawned = false;
+    /// Where a dead player comes back: game.json player.spawnPoint, else the player's authored position (feedback
+    /// 2026-12-18: deaths respawned at the engine default, outside the level). Set whenever a player block loaded.
+    bool playerSpawnPointSet = false;
+    bool playerSpawnPointAuthored = false;   ///< true: from player.spawnPoint; false: the player's position
+    glm::vec3 playerSpawnPoint{0.0f};
     bool cameraSet = false;
     bool cameraModeSet = false;  ///< definition's camera block carried an explicit "mode"
     std::string cameraRig;       ///< authored camera.mode name (incl overhead/isometric); resolve via Graphics::makeCameraRig
@@ -163,6 +180,8 @@ struct GameSubsystems {
     ObjectTemplateManager* templateManager = nullptr;
     Core::PlacedObjectManager* placedObjectManager = nullptr;
     Core::DoorManager* doorManager = nullptr;
+    /// Render-only decals (core/Decals.h) are one-face kinematic objects. Null: a "decals" section is skipped (counted).
+    Core::KinematicVoxelManager* kinematicVoxelManager = nullptr;
     Core::GameEventLog* gameEventLog = nullptr;
     Core::TriggerSystem* triggerSystem = nullptr;
     Core::LocationRegistry* locationRegistry = nullptr;
@@ -236,6 +255,28 @@ public:
 
     /// Validate a game definition without loading it.
     static std::pair<bool, std::string> validate(const json& definition);
+    /// The top-level "lights" array (Graphics::SceneLights applies it). "" = valid, else the first problem.
+    static std::string validateLights(const json& lights);
+
+    /// "flat" -> "Flat": world types are case-insensitive, as in the switched-world boot.
+    static std::string normalizeWorldType(std::string type);
+
+    /// game.json npc "behavior" string -> type. "aggressive" = "combat"; "combat" with a weapon whose item has a
+    /// ranged block becomes "ranged" (a pistol NPC fights at range instead of swinging it). False = unknown
+    /// (the type is left Idle).
+    static bool parseNpcBehavior(const std::string& behavior, const json& npcDef, NPCBehaviorType* out);
+
+    /// Faction + real-time combat loadout (weapon, ranges, cooldowns, spells, tactics) for an NPC whose behavior is
+    /// already `type`. The one implementation for game.json NPCs and live behavior switches.
+    static void applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType type, const json& npcDef,
+                                   GameSubsystems& sub);
+
+    /// Switch a live NPC's behavior: {"behavior":"idle|patrol|wander|follow|combat|aggressive|ranged|caster|
+    /// behavior_tree|scheduled", ...loadout/patrol fields}. Fields not given come from the NPC's game.json entry
+    /// (faction, weapon, ranges...). Fails, changing nothing, on an unknown behavior or a ranged NPC without a
+    /// ranged weapon. `report` gets {behavior, faction, weapon}.
+    static bool setNpcBehavior(Scene::NPCEntity* npc, const json& params, GameSubsystems& sub,
+                               std::string* error, json* report = nullptr);
 
     /// Read a top-level "dayNight" block into `out`. Returns false when absent. A MULTI-SCENE
     /// game never passes its top-level document through load() - only each scene's definition

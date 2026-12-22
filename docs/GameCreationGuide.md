@@ -71,10 +71,19 @@ Choose a world type and chunk range:
 | Caves | Dungeons, underground adventures |
 | City | Urban environments, dystopian settings |
 
-Chunk range determines world size. Each chunk is 32×32×32 blocks:
+Chunk range determines world size. Each chunk is 32×32×32 m (a region holds at most 64 chunks):
 - `from: {-1,0,-1}` to `{1,0,1}` = 3×1×3 = 9 chunks (small world)
 - `from: {-2,0,-2}` to `{2,0,2}` = 5×1×5 = 25 chunks (medium world)
 - `from: {-3,0,-3}` to `{3,0,3}` = 7×1×7 = 49 chunks (large world)
+
+**Pick the `y` rows that hold the terrain's surface.** The rows above are right for `Empty` and
+`Flat` (ground at y 16). Generated `Perlin` / `Mountains` / `Caves` terrain sits well above sea
+level -- typically y 40-90 and far higher in mountains -- so a region on chunk row `y: 0` is solid
+ground up to its ceiling: a flat plane at y 31 with nothing to see from above (feedback
+2026-12-17). Use rows that hold the surface, e.g. `from: {-2,1,-2}` to `{1,2,1}` (4×2×4 = 32
+chunks), or `"streaming": true`. The engine checks this at boot: when the sampled surface lies
+above the region's ceiling or below its floor it logs `Region terrain: ...` with the rows to use,
+and the world's boot report carries `terrain_surface {min_y, max_y, warning}`.
 
 **The range is the PLAY AREA, not the visible world (since 2026-09-23).** For Flat / Perlin /
 Mountains / Caves the world streams by default: your `from`/`to` region is generated (or loaded
@@ -121,6 +130,67 @@ occupied voxels (e.g. carving windows into an existing wall with Glass).
   {"type": "template", "name": "fireplace.voxel",   "position": {"x":24,"y":17,"z":24}}
 ]
 ```
+
+**One-sided and render-only surfaces (material variants).** Any material name in a 1/8 m template (`B ... Stone`) or
+a paint call can carry modifiers: `<material>#hide=<faces>`, `<material>#show=<faces>` (faces: `+x -x +y -y +z -z`,
+comma separated, or `all`) and `<material>#nocollide`, combined with `#` (`Stone#show=+x#nocollide`).
+
+| Variant | What it does | Use |
+|---|---|---|
+| `Stone#show=+x` | its voxels draw only their +X face | an interior wall seen from the room only; from outside it is not a slab |
+| `Stone#hide=-x,+y` | those faces are never drawn | trims the back / top of a one-sided surface |
+| `Stone#hide=all` | nothing drawn, still collides | an invisible collision shell |
+| `Stone#nocollide` | drawn, does not collide (bodies, characters, navigation pass through) | render-only trim |
+
+The variant IS its base material (texture, physics, transparency, emission). Hidden faces still hide their neighbours,
+cast shadows and block light; only the drawn face is dropped, so a one-sided room stays dark and enclosed. A loose
+piece broken off one draws every face. Each distinct variant used in a world takes one of its 256 material-palette
+slots. A malformed modifier is refused with the reason (`unknown face 'up'`). Far LOD levels (distant chunks) are
+not verified one-sided yet. Design: `engine/include/core/MaterialVariant.h`; masks are shared across a template's cells, so a
+curved one-sided room takes 6-10 slots per material (it took ~30): `docs/FaceMaskLayer.md`.
+
+**1/8 m fills.** Add `"units": "voxel"` to a fill and its `from`/`to` are 1/8 m voxels (the world's real grid, 8 per
+metre) instead of metres: `{"type":"fill","units":"voxel","from":{"x":20,"y":64,"z":20},"to":{"x":21,"y":120,"z":21},
+"material":"Metal","replace":true}` is a 25 cm-square post 7 m tall. A fill that fails is counted and named in the
+load result's warnings.
+
+**Heightfields: authored 1/8 m terrain and graded roads (`"type": "heightfield"`).** For terrain converted from
+another tool, a road graded into a slope, or any ground that must rebuild exactly from source files. Every coordinate
+is a 1/8 m voxel, and the entry must say so (`"units": "voxel"`; anything else is refused, so a metre-valued file cannot
+land 8x too small).
+
+```json
+{"type": "heightfield", "id": "valley", "units": "voxel",
+ "origin": {"x": 32, "z": 32}, "size": [192, 192], "cell": 1, "base_y": 64,
+ "heights_file": "terrain/valley.r16", "height_scale": 1, "height_offset": 0,
+ "layers": [{"material": "Grass", "depth": 2}, {"material": "Dirt", "depth": 10}], "fill": "Stone",
+ "material_palette": ["Cobblestone", "Gravel"], "material_map_file": "terrain/valley.r8",
+ "clear_above": 0}
+```
+
+| Field | Meaning |
+|---|---|
+| `origin {x, z}` | voxel x / z of sample (0, 0)'s corner |
+| `size [w, d]` | samples along x and z; sample index = `z * w + x` (x fastest). At most 4096 x 4096 |
+| `cell` | voxels per sample along x and z (default 1, up to 64): a coarse source covers cell x cell columns per sample |
+| `base_y` | the lowest solid voxel of every column (inclusive) |
+| `heights` / `heights_file` | each column's TOP: voxels `base_y .. top-1` are solid. Inline ints (`null` = no column), or a file: `.json` (the same array) or `.r16`/`.raw` (little-endian uint16, w*d values; `no_data`, default 65535, = no column). `top = height_offset + value * height_scale` |
+| `layers` | `[{material, depth}]` from the surface down, depths in voxels; below them `fill` (default the last layer's material) |
+| `material_palette` + `material_map` / `material_map_file` | per-sample repaving of the TOP layer: 0 = the layers, k = `material_palette[k-1]`. Inline ints, or `.json` / `.r8` (one byte per sample). This is how roads, paths and plazas are drawn |
+| `clear_above` | voxels of air written above every column top: grades a road DOWN through ground the world generator put there |
+
+Files resolve against the project folder, then `resources/`. The cells are a pure function of the entry and its
+files, and the world's definition ledger tracks each heightfield: a restart over a saved world does not stamp it again,
+removing it from `game.json` returns its cells to the generated world, and **editing its source file rebuilds it from
+the file on the next load** (every cell of the box it covered goes back to the generated world first, so runtime edits inside that box are lost), so the tooling's output stays the source of truth rather than opaque edits in `world.db`.
+A heightfield must fit the editable region (`world.from`/`to`); one that does not is refused whole, nothing placed, with both boxes in the reason.
+One entry writes at most 33,554,432 cells: over generated terrain only the surface needs to be solid (raise `base_y`),
+and a large map splits into several entries. Unknown materials, a wrong sample count or a map index outside the
+palette are refused with the reason. Design: `engine/include/core/voxfound/Heightfield.h`.
+
+At runtime the same grid is reachable over the API: `place_voxel`, `remove_voxel`, `fill_region`, `clear_region` and
+`place_voxels_batch` take `"units": "voxel"` (place/remove also take `size`, the brush edge in voxels). Those edits
+live only in the saved world; anything that must be rebuilt from source belongs in a heightfield.
 
 Browse the catalog with `search_templates` / `list_templates` (e.g. the tavern set:
 `tavern_bar`, `tavern_table`, `chair_wood`, `stool`, `bench_wood`, `barrel`, `crate_wood`,
@@ -256,6 +326,11 @@ does not persistently overwrite wheel distance or mouse yaw/pitch.
 - **Node `actions`** run when the node is shown — same vocabulary as trigger `then` entries:
   `set_story_variable {name,value}`, `complete_objective {id}`, `fail_objective {id}`,
   `transition_scene {target}`, `quit_game`.
+- **Node `audio`** (`"audio": "voices/greta_01.wav"`, resolved like `play_sound` — the project's
+  `resources/sounds/` first) is a recorded line: it plays once on the Voice channel (3D at the NPC)
+  when the node is shown and is cut when the player advances or the conversation ends. A node with
+  audio is never TTS-spoken or AI-rephrased. A file that cannot play emits
+  **`dialogue_audio_failed`** `{tree, node, audio, error}` and the line falls back to TTS.
 - **Choice `condition`** hides a choice until earned: `equals` / `not_equals` / `gte` / `lte` /
   `"exists": true` against a story variable. Missing variables fail closed (choice hidden).
 - Every node shown fires a **`dialogue_node_reached`** gameplay event `{tree, node, speaker}` —
@@ -280,6 +355,10 @@ Constraint modes:
   are accepted but silently aliased to `animated` (the Bullet-era `PhysicsCharacter`/
   `SpiderCharacter` ragdoll classes were removed with the Bullet Physics removal); use `animated`
   directly.
+- **Respawn point**: `"player": {"spawnPoint": {"x":..,"y":..,"z":..}}` (or `spawn_point`) is where a dead player
+  comes back, applied on every load. Without it the player's `position` is the respawn point - never the engine
+  default. A malformed spawnPoint fails validation. The load result reports it as `spawn_point {x,y,z,authored}`.
+  A `set_spawn_point` API call lasts until the next load; move it from story beats with the trigger action below.
 - **Camera**: Position 30-50 units from the action, pitch -25° to -35° for overview
 
 ### Step 7: Load & Verify
@@ -441,8 +520,9 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   for `first_person`) | `"tank"` (A/D turn the body, W/S forward/back, RMB
   orbits the camera — the editor's classic feel). `"mode": "chase"` is the plain
   third-person orbit without collision. Under `"wow"` the keyboard Interact moves
-  from E (now strafe-right) to **F** and the inventory to **B**; a right click on
-  an NPC walks to it and talks, a left click selects it.
+  from E (now strafe-right) to **F** and the inventory to **B** -- in the editor's
+  game view as in a packaged game, and the "[F] ..." prompt names the key; a right
+  click on an NPC walks to it and talks, a left click selects it.
 - A top-level `"controls": {"clickToMove": true}` makes a left click on the ground
   walk there along the NPCs' NavGraph (BG3-style). Off by default, as in WoW.
   With the `wow` scheme, the third-person view follows the body's path direction;
@@ -456,6 +536,16 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   severely compressed slot. `shoulderTransitionSpeed` controls the lateral slide.
   `collisionRecoverySpeed` can ease the boom back out after geometry clears while
   preserving immediate inward collision response; zero restores immediately.
+  For tight interiors: `adaptiveShoulder` only acts on an authored `shoulderOffset`.
+  A CENTRED camera (`shoulderOffset` 0) can instead set `compressedShoulder` (metres,
+  0-3, default 0 = off): when a wall or column squeezes the boom below 70 % of
+  `distance`, it slides up to that far sideways toward the side with materially more
+  room, and stays on that side while it is as good. The camera always keeps a clear
+  line to the player's head, so the slide must be wide enough to see past the
+  obstacle (about 1.5 for a 1 m column 2 m behind); when no side can, it stays
+  centred and `ownerFadeDistance` is what keeps the view readable. `ownerFadeDistance` (metres,
+  default 0.85) is how far from the player's body the camera starts fading the player
+  out; raise it (e.g. 1.6) so a short boom fades the player before it fills the view.
   ```json
   "camera": { "position": {"x":2,"y":24,"z":-6}, "yaw": 90, "pitch": -25,
               "mode": "first_person", "controlScheme": "fps" }
@@ -468,7 +558,12 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
 - Optional rig tuning is data-driven: `distance`, `distanceMin`, `distanceMax`,
   `zoomStep`, `fov`, `eyeHeight`, `orthoScale`, `pitchClampMin`, and
   `pitchClampMax`; the MMO third-person rig also accepts `shoulderOffset`,
-  `adaptiveShoulder`, `shoulderTransitionSpeed`, and `collisionRecoverySpeed`.
+  `adaptiveShoulder`, `compressedShoulder`, `ownerFadeDistance`, `shoulderTransitionSpeed`, `collisionRecoverySpeed`,
+  `collision` (default `true`; `false` lets the boom pass through walls) and
+  `collisionPadding` (alias `collisionRadius`, default 0.35 m, 0-2: the gap kept
+  between the camera and the first colliding voxel). The boom collides against
+  the world's 1/8 m voxels (plant matter does not block it) in the editor's game
+  view and in the shipped game alike, so a thin interior wall stops it at its face.
   These values are reapplied
   when a temporary combat/cinematic rig hands control back to the authored
   exploration rig. `fov` is the live vertical perspective angle used by
@@ -479,6 +574,18 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   pose also accepts `projection` (`perspective` or `orthographic`), `fov`, and
   `ortho_scale`; releasing it reapplies the authored gameplay rig, including
   its FOV.
+
+**Scene start (`game_started`):**
+- A trigger on `{"event": "game_started"}` runs once the definition's world content is in place: at the end of the
+  load, or -- on a switched (1/8 m) world whose structures arrive a few frames later -- when they have been placed.
+  Use it instead of a short timer for anything that must hold from the first frame (a cinematic camera pose, a ride
+  that starts at t = 0, an opening caption), so the unposed rig is never on screen:
+  ```json
+  { "id": "opening", "when": {"event": "game_started"},
+    "then": [{"type": "move_along_path", "id": "ride", "target": "prop:cart", "points": [...]},
+             {"type": "show_subtitle", "speaker": "Narrator", "text": "The pass is closed beyond the river.", "duration": 4}] }
+  ```
+- It fires on every load and reload (and a one-shot trigger then fires once per load).
 
 **Timer Countdown HUD:**
 - Add `"hud": true` (and optional `"hudLabel"`) to a timer trigger to show a large
@@ -502,6 +609,14 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
 ### Step 9: Save
 
 - `save_world` persists to `worlds/default.db`
+- **game.json stays the source of truth for its structures.** The saved world records which `structures` entries
+  it holds (the definition ledger, saved with the voxels). On the next load over that save: an entry it already
+  holds - same JSON, same template file - is not placed again (so damage the player did to it stays); an entry
+  game.json no longer has, or whose template file changed, is removed first (its cells that still hold what it
+  placed go back to the generated world - air in an `Empty` world); and if anything was removed, every entry is
+  placed again so an overlapping neighbour is whole. The load result reports `structures_already_present` and
+  `structures_removed`. A world saved before this ledger existed has none: its first load re-places everything
+  and the next `save_world` records it. To start over from game.json alone, delete `worlds/default.db`.
 - `save_player` persists player state (camera, health, spawn point, inventory) to SQLite
 - `export_game_definition` exports as reusable JSON
 - `save_template` saves structures as reusable templates
@@ -620,6 +735,283 @@ MyGame/
 - `--config Release` — use Release build for final distribution
 - `--output /path` — custom output directory
 
+## Cold-load check (after any large level change)
+
+A definition that parses is not a level that loaded. After regenerating or migrating content: make sure every
+project-relative structure path exists from the project root, back up the world, cold-start the engine, and read
+the deferred-placement result in the log ("Deferred world content applied ...: N structures, 0 failed, M doors")
+against the counts you expect. Anything short of exact N with 0 failed is a broken level, even when the API
+answered success.
+
+## Scene lights (`"lights"`)
+
+Authored point and spot lights that load with the level and are **replaced, never doubled, on reload**
+(an absent or empty `lights` clears them). Ids are unique and show as `name` in `list_lights`.
+
+```json
+"lights": [
+  {"id": "bridge_lamp", "type": "point", "position": {"x": 6, "y": 2.5, "z": 13},
+   "color": [1.0, 0.85, 0.6], "intensity": 4, "radius": 8},
+  {"id": "hangar_spot", "type": "spot", "position": {"x": 6, "y": 5, "z": 11},
+   "direction": {"x": 0, "y": -1, "z": -0.3}, "innerConeDeg": 18, "outerConeDeg": 28,
+   "color": {"r": 0.3, "g": 0.5, "b": 1.0}, "intensity": 8, "radius": 12}
+]
+```
+
+Defaults: white, intensity 1, radius 10 (point) / 20 (spot), spot pointing straight down with 25°/37°
+half-angles, `enabled: true`. Validation refuses a missing/duplicate id, a missing position, a bad
+cone (0 < inner ≤ outer < 90) and `"castShadows": false` (there is no per-light shadow opt-out yet).
+Top-level definitions only: per-scene lights in a multi-scene game are not loaded yet.
+
+**How many lights.** There is no cap on how many lights a level holds - author every lamp of every room. Each
+frame the renderer draws the 32 point lights (and 32 spots) most relevant to the camera, keeping lights it already
+drew unless a clearly better one comes into range, so rooms light up as you walk into them and nothing flickers at
+the boundary. `list_lights` marks each light `uploaded` (drawn this frame) and reports `upload_budget_point`. A room
+with more than 32 lights within view loses the least relevant ones.
+
+## Ambient sound emitters (`"ambient_emitters"`)
+
+Authored positional sound sources fixed in the world - a humming console, dripping pipes, a distant alarm. (The
+biome soundscape around the listener is separate: `resources/sounds/ambience.json`.) Loaded with the level,
+**replaced, never doubled, on reload**, the same in the editor and a packaged game.
+
+```json
+"ambient_emitters": [
+  {"id": "drips", "sounds": ["sfx/cave_drip.wav", "click.wav"], "position": {"x": 10, "y": 21, "z": 10},
+   "spread": {"x": 2, "y": 0, "z": 2}, "interval": 1.5, "interval_variation": 0.5,
+   "volume": 0.8, "volume_variation": 0.2, "pitch_variation": 0.1,
+   "min_distance": 2, "max_distance": 25, "seed": 42},
+  {"id": "engine_hum", "continuous": true, "sounds": ["ambience/cave_bed.wav"],
+   "position": {"x": 50, "y": 21, "z": 50}, "min_distance": 3, "max_distance": 15},
+  {"id": "alarm", "active": false, "sounds": ["whoosh.wav"], "position": {"x": 30, "y": 22, "z": 30}, "interval": 2}
+]
+```
+
+- **Interval** emitters (default) play one sound every `interval` +/- `interval_variation` seconds, picked from
+  `sounds`, at `position` + a random offset inside `spread` (half-extent per axis), with `volume` +/-
+  `volume_variation` and pitch 1 +/- `pitch_variation`. A shot due while the listener is beyond `max_distance` is
+  counted (`skipped_out_of_range`) but not played; the schedule keeps running either way.
+- **Continuous** emitters loop their sound at `position` while the listener is inside `max_distance` (1 s fade in),
+  and fade out when it leaves (5 % past the edge, so hovering there does not restart it).
+- **Attenuation:** full volume inside `min_distance`, fading linearly to silence at `max_distance` (default 1 / 30).
+- `channel`: `ambience` (default) or `sfx`. Sounds resolve like `play_sound` (the project's `resources/sounds` first).
+- **Deterministic:** every random draw comes from the emitter's own generator, seeded from `seed` (default 1) and
+  its `id`. The sequence is a pure function of the definition.
+- Control: trigger action `{"type": "set_ambient_emitter", "id": "alarm", "active": true}` (an unknown id fails as
+  `trigger_action_failed`); API `/api/rpg/ambient_emitters` (list), `/ambient_emitters/set_active {id, active}`,
+  `/ambient_emitters/reset`; MCP tool `ambient_emitters`.
+- **Verify a cold load:** `ambient_emitters` lists each emitter's live state (`shots`, `played`,
+  `skipped_out_of_range`, `next_in`, `loop_playing`, `listener_distance`, `last`) and `first_shots` - the first 16
+  shots since load or reset (sound, position, volume, pitch, time). After `reset`, `first_shots` repeats exactly.
+- `positional` (default true): `false` = an area sound, full volume anywhere inside `max_distance` (no falloff from
+  `min_distance`). `random_selection` (default true): `false` = the sounds play in list order, wrapping. `priority`
+  (integer) is accepted and listed but has **no effect yet**.
+- A continuous emitter needs no `interval` / `interval_variation` (ignored if given, 0 included).
+- **Every key is checked**: the full set is `id position spread sounds sound continuous active interval
+  interval_variation volume volume_variation pitch_variation min_distance max_distance channel seed positional
+  random_selection priority`. Times are **seconds**, distances **metres**; an unknown key (`interval_ms`) or a wrong
+  type (`"interval": "2"`) is refused with the known list.
+- Validation refuses (and loads nothing, naming the entry): a missing id / position / sounds, a duplicate id, a sound
+  file that does not exist, `interval <= 0` (interval emitters), `interval_variation >= interval`,
+  `min_distance >= max_distance`, an unknown key, a wrong type.
+
+## Project materials (`resources/materials.json`)
+
+A project's `resources/materials.json` (same format as the engine's) is merged over the engine's at load: new names are
+added, a same-name entry (e.g. `Glass`) replaces the engine's for this project only. Its textures are looked up in the
+project's `resources/textures` first. `GET /api/materials` reports each material's `alpha`, `alpha_source`,
+`transparent` and what the live world drew from it (`world`).
+
+- `alpha` < 0.99 makes a material transparent (blended, see-through).
+- `"alphaSource": "material"` makes a transparent face's coverage exactly `alpha`. By default (`"texture"`) the
+  texture's own alpha can only ADD coverage - engine Glass's smudge marks. Such a material is also lit as CLEAR
+  glass: only its `alpha` fraction shows the lit colour (a lamp-lit 0.02 pane is a faint 2% haze; use ~0.004 for clean
+  glass, down to one alpha step), and it reflects lights as a sharp highlight whatever its alpha.
+  `docs/GlassTransparency.md` section 10.
+
+## Props and timed paths (`"props"`, `move_along_path`)
+
+A **prop** is a 1/8 m template drawn as one movable object (it is not baked into the world), so a trigger can move it:
+a cart, a lift, a barge.
+
+```json
+"props": [ { "id": "cart", "template": "vehicles/courier_cart", "position": {"x": 12, "y": 20.125, "z": 6},
+             "yaw": 0, "collide": true } ]
+```
+
+`template` is a project or engine `templates_g8` template (stem or `folder/stem`); `position` is its min corner in
+metres; `yaw` is facing degrees (0 = the template's +Z forward); `collide` (default true) blocks characters like a
+door leaf. A reload replaces every prop. A bad entry is a load warning naming the field.
+
+**Seats.** A prop can name the places a character rides: `"seats": [{"id": "driver", "offset": {"x": 0.5, "y": 1.0,
+"z": 1.25}, "yaw": 0, "clip": "sitting_idle"}]`. `offset` is in the prop's frame (+Z = its forward), turned with it;
+`yaw` is the rider's facing relative to the prop; `clip` is what a rider in that seat holds. Seats are listed by
+`GET /api/paths` with their prop.
+
+A seated NPC STAYS seated: it is held on its seat every frame, follows the prop through every later
+`move_along_path` (listed as a rider or not), until it leaves. Board with a path rider's `"seat"` or with the
+action `{"type": "take_seat", "name": "Guest", "prop": "cart", "seat": "rear", "clip"?: ...}`; get off with
+`{"type": "leave_seat", "name": "Guest", "position"?: {x, y, z}, "yaw"?: deg, "clip"?: "idle"}`. A seat another NPC
+holds, an unknown seat or prop is refused with the reason. If the prop disappears the NPC is released with a
+`seat_lost {npc, prop, seat}` event. `GET /api/paths` lists `seated`.
+
+**`move_along_path`** (trigger / dialogue / cue action, both hosts, `core/PathMotion.h`) moves a target along timed
+points:
+
+```json
+{ "type": "move_along_path", "id": "opening_ride", "target": "prop:cart", "duration": 8, "face_motion": true,
+  "points": [ {"position": {"x": 12, "y": 20.125, "z": 6}}, {"position": {"x": 16, "y": 20.125, "z": 14}},
+              {"position": {"x": 28, "y": 20.125, "z": 26}} ],
+  "riders": [ {"target": "npc:Iona", "offset": {"x": 0.75, "y": 0.25, "z": 1.25}},
+              {"target": "camera", "offset": {"x": 0.75, "y": 2.4, "z": -3.5}, "pitch": -18} ],
+  "cues": [ {"t": 2, "actions": [ {"type": "start_dialogue", "npc": "Iona"} ]} ],
+  "on_complete": [ {"type": "release_camera"}, {"type": "set_story_variable", "name": "arrived", "value": true} ] }
+```
+
+- `target`: `"camera"`, `"player"`, `"prop:<id>"`, `"npc:<name>"`.
+- `points`: each `{position, t?, yaw?, pitch?}`. Give every point a `t` (seconds, first 0, increasing) or none and a
+  `duration` (spread by distance). `smooth` (default true) curves through the points; `false` = straight segments.
+  `face_motion: true` turns the target to its direction of travel. Yaw is the target's own convention (camera: 0
+  looks +X, 90 looks +Z; everything else: facing, 0 faces +Z); turns take the short way.
+- `riders`: other targets carried along; `offset` is in the target's frame (+Z = its forward), turned with it; `yaw`
+  is relative to the heading; `pitch` for a camera rider. Vehicle options:
+  - `seat`: a seat of the prop the path moves; the rider takes its offset, yaw and clip (`offset` / `yaw` add to it).
+  - `lead`: metres AHEAD ALONG THE PATH (negative = behind) for a draft animal or a follower: a horse pulling a cart
+    walks the road and turns the corner before the cart does, where a fixed `offset` would swing it off the road.
+    `offset` then shifts it sideways / up in the road's frame (a pair of horses = two lead riders at `x` +-0.6). Past
+    the ends the road is extended straight. A lead NPC plays `idle` when the path ends or is stopped.
+  - `clip` / `end_clip` (NPC riders): a clip played when the path starts, and when it ends or is stopped.
+  ```json
+  "riders": [ {"target": "npc:Horse", "lead": 3.2, "clip": "walk"},
+              {"target": "npc:Driver", "seat": "driver"},
+              {"target": "npc:Guest", "seat": "rear", "end_clip": "idle"} ]
+  ```
+- `cues`: actions run when the path reaches `t`. `on_complete`: actions run on arrival.
+- Events: `path_started`, `path_cue`, `path_complete {id}` (use it as a trigger `when`), `path_failed {id, error}` (a
+  target disappeared; the path stops).
+- A missing target refuses the action before anything moves (`trigger_action_failed`).
+- `stop_path {id}` stops a path where it is (no `on_complete`; lead riders and `end_clip`s still play their end clip).
+- A camera stays where the path leaves it until `release_camera`; an NPC moved by a path has its behavior suspended
+  (`set_npc_behavior` to resume it); riders are placed every frame (they do not walk).
+- Status: `GET /api/paths` / MCP `list_paths` (running paths + props).
+
+## Imported meshes (`meshy_import`, `meshy_generate`)
+
+A GLB/OBJ model (or a Meshy.ai text/image generation) becomes a project template at the 1/8 m world
+grid: `meshy_import {path, name, size}` writes `resources/templates_g8/imported/<name>.voxel`, which
+`game.json` places like any template: `{"type": "template", "name": "<name>", "position": {...}}`.
+`size` is metres along `size_axis` (default the height) and is required. Set `up: "z"` for z-up
+exports. Colours become the nearest engine materials; override with `map: "0=Wood,1=Metal"` or
+restrict with `only_materials`. Details shrink to the grid: anything thinner than 12.5 cm may vanish.
+`meshy_generate` spends Meshy credits; check `meshy_balance` first. Full reference:
+[`MeshyImport.md`](MeshyImport.md).
+
+## Decals (`"decals"`)
+
+Render-only textured quads for scorch marks, dirt, damage and signage: one image across the whole quad (continuous UVs,
+not restarted per metre), no voxels and no collision. They are lit and shadowed like any surface.
+
+```json
+"decals": [
+  {"id": "scorch_1", "material": "Scorch", "position": {"x": 7, "y": 21.375, "z": 4},
+   "normal": {"x": 0, "y": 1, "z": 0}, "size": {"w": 3, "h": 2}, "spin": 0,
+   "uv": {"offset": [0, 0], "scale": [1, 1]}, "tint": "#ffffff", "depthBias": 0.004}
+]
+```
+
+- `material`: any material, project materials included; its +Z face texture is the image. `position` is the centre ON
+  the surface; `depthBias` (metres, default 0.004) lifts it off along `normal` so it does not z-fight.
+- `uv.scale` > 1 repeats the image; `offset` picks the part shown. `spin` turns it about the normal (a wall decal's
+  image is upright at 0; a floor decal's top points to -Z).
+- **Alpha-masked only:** texels whose alpha is under the shared cutout threshold are not drawn (give the PNG an alpha
+  channel); there is no soft alpha blend. One-sided: seen from the normal side.
+- A load or reload of the definition REPLACES every decal (decals added at runtime included). Bad entries fail
+  validation naming the field and index; an unknown material is refused with the reason.
+- Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the
+  editor and standalone `--test` builds alike.
+
+## Items, containers and fixtures (`"items"`, `"containers"`, `"fixtures"`)
+
+All three work the same in the editor and in a packaged game, and a reload replaces them (never doubles them).
+
+**Items** - the game's own item definitions, registered before the player's inventory and the containers fill:
+
+```json
+"items": [ {"id": "repair_parts", "name": "Repair Parts", "stackable": true, "maxStack": 10} ]
+```
+
+An item no definition covers stacks to 1. A container never holds a stack above the item's stack size: an authored
+`count` above it becomes several stacks, and the log names the item ("define it in game.json items" when it has no
+definition). A project item may override an engine item of the same id; the engine's comes back when the project
+stops defining it.
+
+**Containers** - a lootable chest, crate or locker at a position (an interaction point; the visible box is ordinary
+world geometry or a placed template):
+
+```json
+"containers": [ {"id": "crew_locker", "name": "Locker", "position": {"x": 4, "y": 20.6, "z": 3.5},
+                 "capacity": 18, "locked": true, "key_item": "locker_key", "consume_key": false,
+                 "contents": [ {"item": "repair_parts", "count": 7} ],
+                 "open_event": "container_opened", "empty_event": "container_emptied"} ]
+```
+
+`loot_table`, `interaction_radius` (2), `view_angle_half` (90), `open_sound` / `close_sound` are optional. The open and
+empty events (`{container, ...}`) reach triggers once each. State (contents, lock, open) is saved with the player
+profile. API: `GET /api/rpg/loot_containers`, `POST .../open | take_all | close {id}` (MCP `loot_containers`).
+
+**Fixtures** - something the player uses that is not a character: a terminal, lever, sign, shrine or console. It is an
+interaction point at a position whose use runs actions from the trigger vocabulary (below). No NPC, visible or hidden:
+
+```json
+"fixtures": [ {"id": "bridge_terminal", "name": "Terminal", "prompt": "Use terminal",
+               "position": {"x": 6, "y": 21, "z": 3}, "radius": 1.8,
+               "dialogue": "terminal_log.json", "speaker": "Terminal",
+               "enabled_if": {"variable": "power_on", "equals": true}, "once": false,
+               "actions": [ {"type": "set_story_variable", "name": "log_read", "value": true} ]} ]
+```
+
+- `dialogue` (a `resources/dialogues` file or an inline tree) is shorthand for a first `start_dialogue {file|tree,
+  speaker}`; `actions` run after it, in order. A fixture with neither is refused.
+- It is offered (prompt shown, usable) only while `enabled` (default true), its `enabled_if` holds (the dialogue-choice
+  condition shape; an unset variable fails closed) and, if `once`, it has not been used.
+- A use emits `fixture_used {fixture, uses}`; a trigger with `"when": {"event": "fixture_used", "fixture": "<id>"}`
+  reacts to one fixture. The `set_fixture_enabled {id, enabled}` action turns one on or off.
+- `enabled` and `uses` are saved with the player profile.
+- API: `GET /api/rpg/fixtures`, `POST /api/rpg/fixtures/use {id}`, `POST /api/rpg/fixtures/set_enabled {id, enabled}`.
+  A refused use returns `success: false` with the reason (disabled / condition / single-use / unknown id).
+- A bad entry (no id, no position, no dialogue or actions, an action without a `type`, a duplicate id) is skipped with
+  a warning naming it.
+
+## Doors (`"doors"`)
+
+A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and
+`"open"` work for both kinds.
+
+**Door events** (both hosts, every way a door moves: the player pressing Interact, the API, a trigger action):
+`door_opening` / `door_closing` when it starts moving, `door_opened` / `door_closed` when it arrives, each with
+`{door, placed_object_id}` (`door` = the game.json `id`). A door that is already open (or closed) emits nothing; a
+locked door that refuses to open emits nothing. Trigger on them with `"when": {"event": "door_opened"}`.
+
+- **Swing** (default): `{"template": "door_wood", "position": {x,y,z}, "rotation": 0, "openAngle": 90}` - one
+  leaf rotating about its hinge.
+- **Slide / multi-leaf** (`"motion": "slide"`): `"position"` is the door's origin; each leaf is a **1/8 m
+  template** (`resources/templates_g8/` of the project first, then the engine's; name or path) with an
+  `"offset"` (where it sits closed) and an `"open"` travel, both metres in the door's frame (turned by
+  `"rotation"`). `"speed"` is m/s along the longest travel, so every leaf arrives together. A paired door is two
+  leaves with opposite travel; a lift-gate is one leaf travelling up:
+
+```json
+{"id": "bay_door", "motion": "slide", "position": {"x": 6, "y": 1, "z": 8}, "rotation": 0, "speed": 1.0,
+ "leaves": [
+   {"template": "slide_leaf", "offset": {"x": -1, "y": 0, "z": 0}, "open": {"x": -1, "y": 0, "z": 0}},
+   {"template": "slide_leaf", "offset": {"x": 0,  "y": 0, "z": 0}, "open": {"x": 1,  "y": 0, "z": 0}}]}
+```
+
+A leaf blocks characters only while the door is settled closed (a moving leaf never pins anyone); navigation
+stays blocked until it is fully open. A leaf that does not resolve refuses the door with the reason in the load
+warnings. At runtime: `register_door` with `"motion": "slide"`, `open_door` / `close_door` / `toggle_door`, and
+`list_doors` (reports `progress` and each leaf's live offset).
+
 ## Example Game Definitions
 
 ### Simple Arena
@@ -641,19 +1033,19 @@ MyGame/
 
 ```json
 {
-  "name": "Mountain Village",
-  "world": {"type": "Mountains", "seed": 42, "from": {"x":-1,"y":0,"z":-1}, "to": {"x":1,"y":0,"z":1}},
+  "name": "Village",
+  "world": {"type": "Flat", "seed": 42, "from": {"x":-1,"y":0,"z":-1}, "to": {"x":1,"y":0,"z":1}},
   "structures": [
-    {"type": "fill", "from": {"x":10,"y":20,"z":10}, "to": {"x":22,"y":20,"z":22}, "material": "Stone"},
-    {"type": "fill", "from": {"x":12,"y":21,"z":12}, "to": {"x":20,"y":25,"z":20}, "material": "Wood", "hollow": true},
-    {"type": "template", "name": "tree.voxel", "position": {"x":25,"y":21,"z":15}}
+    {"type": "fill", "from": {"x":10,"y":16,"z":10}, "to": {"x":22,"y":16,"z":22}, "material": "Stone"},
+    {"type": "fill", "from": {"x":12,"y":17,"z":12}, "to": {"x":20,"y":21,"z":20}, "material": "Wood", "hollow": true},
+    {"type": "template", "name": "tree.voxel", "position": {"x":25,"y":17,"z":15}}
   ],
-  "player": {"type": "animated", "position": {"x":16,"y":28,"z":16}},
-  "camera": {"position": {"x":50,"y":50,"z":50}, "yaw": -135, "pitch": -30},
+  "player": {"type": "animated", "position": {"x":16,"y":24,"z":16}},
+  "camera": {"position": {"x":50,"y":46,"z":50}, "yaw": -135, "pitch": -30},
   "npcs": [
     {
       "name": "Elder",
-      "position": {"x":16,"y":22,"z":16},
+      "position": {"x":16,"y":18,"z":16},
       "behavior": "idle",
       "dialogue": {
         "id": "elder_talk", "startNodeId": "greet",
@@ -714,6 +1106,9 @@ A turn-based encounter begins from an authored `start_combat` trigger **or** fro
 - **They engage.** A hostile that sees you within 8 m (eye line clear through the voxels)
   starts the fight itself. One that fled a fight keeps its distance for 30 s, then may.
 - A `start_combat` region never restarts a running fight, and drops dead participants.
+- Both hosts build the encounter the same way (`Core::HostActions::buildEncounter`), so an editor playtest runs the
+  same fight as the shipped game. A `start_combat` with no living enemy fails with a reason (in the editor: a
+  `trigger_action_failed` event naming any missing participant; a started fight emits `combat_started`).
 
 ### Torches after dark (2026-09-26, Ravenmere T-73)
 
@@ -784,6 +1179,63 @@ After loading, use these tools to refine:
 | Undo changes | `create_snapshot` before editing, `restore_snapshot` to revert |
 | Save progress | `save_world` |
 | Export for reuse | `export_game_definition` |
+
+## Video playback (`play_video`)
+
+Full-screen pre-rendered movies (intros, cutscenes, transitions into gameplay), the same in the editor and packaged
+games. Drawn on the UISystem (`resources/ui/video_overlay.json`, module `hud_video`, layer 100 - captions from
+`show_subtitle` draw over it on layer 110).
+
+**Make the file.** The engine plays MPEG-1 video + MP2 audio (`.mpg`, decoded by the vendored pl_mpeg). Convert any
+video with the `convert_video` MCP tool or `python tools/convert_video.py intro.mp4 --project <dir> --name intro`; it
+writes `<project>/resources/videos/intro.mpg` (width capped at 1280 by default, never upscaled; frame rate snapped to
+an MPEG-1 rate) and packaging ships the folder.
+
+**Play it** with a trigger or dialogue action:
+
+```json
+{"type": "play_video", "file": "intro.mpg", "skippable": true, "volume": 1.0, "id": "intro",
+ "on_complete": [{"type": "set_story_variable", "name": "intro_seen", "value": true},
+                 {"type": "show_subtitle", "text": "Three days later...", "duration": 3}]}
+```
+
+- While it plays the player has no control. Space, Enter, a click or ESC skip it (`"skippable": false` refuses).
+- `on_complete` runs when it ends, watched to the end or skipped. Chain videos by putting a `play_video` there.
+- Events: `video_started {id, file}`, `video_finished {id, file, skipped, time}`. A trigger on `video_finished`
+  works too.
+- `stop_video` ends it now (as skipped; `on_complete` still runs). A second `play_video` replaces the first without
+  running the first's `on_complete`.
+- A missing file or a file that is not MPEG-1 is refused with the reason (`fire_trigger` lists it in `failed`).
+- Sound goes through the Music bus, so the music volume setting applies.
+- API: `GET /api/video`, `POST /api/video/play {file,...}`, `POST /api/video/stop`, `POST /api/video/skip`.
+
+Restyle the surface (for example a framed in-world screen instead of full-screen) by defining your own `hud_video`
+module in the game's HUD; the providers are `video.active` and `video.texture` (an image `bind`).
+
+## Imported characters (rigged, animated models)
+
+A rigged, animated model in **glTF 2.0** (`.glb` / `.gltf`; `.fbx` is converted through FBX2glTF or assimp on PATH)
+becomes a voxel character rig the project owns with the MCP tool `import_character` (no engine needed):
+
+```json
+{"path": "C:/art/knight.glb", "name": "knight", "target_height": 1.8,
+ "clips": {"Armature|Idle": "idle", "Armature|Walk": "walk"}, "animations": ["C:/art/knight_run.glb"]}
+```
+
+It writes `<project>/resources/animated_characters/knight.anim`. An NPC or the player uses it with
+`"animFile": "resources/animated_characters/knight.anim"` (a project file of that path is found before the engine's).
+
+What is kept: the skeleton (every joint of the deform armature, names and parents); skinning (the mesh is voxelized at
+`voxel_size`, default 0.05 m, and each voxel follows the joint that skins the closest point of the surface most --
+voxel characters are rigidly skinned, a voxel belongs to one bone); every named clip (rename with `clips`; merge the
+clips of more files with the same skeleton with `animations`); root motion (root travel is stripped from the clip and
+recorded as the clip's speed, so the engine moves the character); material colours and base-colour textures.
+
+The scale is never guessed: give `target_height` (metres) or `scale`. A z-up export needs `rotate_x: -90`. Nothing is
+written unless the conversion, a height check and the `.anim` lint pass; `dry_run` reports bones, clips, root motion and
+height without writing. The state machine plays clips by name (`idle`, `walk`, `run`, `jump`, `death` ...), so rename
+the source clips to those. Replacing an existing rig needs `overwrite: true` and an engine restart (the parse cache
+keeps the old one).
 
 ## Multi-Scene Games
 
@@ -886,7 +1338,7 @@ animation, so the packaged build matches what runs from `build/Debug/`.
 
 ## RPG Authoring Keys (shipped games, 2026-09-08 — from the Ravenmere build)
 
-These landed while building the Ravenmere party RPG (`docs/game-production/RavenmereGapLedger.md`
+These landed while building the Ravenmere party RPG (`docs/archive/game-production/RavenmereGapLedger.md`
 has the reasons). All are read by the generated standalone (`create_project.py`); the editor host
 executes only the subset noted.
 
@@ -896,24 +1348,40 @@ executes only the subset noted.
 | `sky` (top level) `{"latitudeDeg": 40, "bodies": [...]}` | both hosts (the standalone since 2026-09-25) | The celestial bodies (`Graphics::SkyBodies::fromJson`): size, brightness, orbit, phase per body, and the observer latitude that tips every arc south - the noon sun stands 90 - latitude degrees up (default 40 -> 50 deg; 0 = overhead). The default moon is full on day 0; set its `phaseOffset` to start elsewhere in the cycle (0 = new, 0.5 = full). `lunarCycleDays` (default 28) sets the moon's cycle and `nightFill` (default 1) how bright a moonless night is; a body named "sun"/"moon" starts from the default one (2026-09-26). |
 | `npcs[].monsterId` | loader (both hosts) | Name a `resources/monsters` stat block (`"wolf"`, `"skeleton"`, `"cult-fanatic"`…). HP = the block's average (a `maxHealth` override wins), AC + attacks come from the block in turn-based combat. Unknown ids warn. |
 | `npcs[].invulnerable` | loader (both hosts) | Now applied on its own (it used to require `health`/`maxHealth` beside it). |
+| `npcs[].interactable` (default `true`) | loader (both hosts) | `false` = never an interaction target: no `[E] Talk to` prompt and E does nothing for it. For hostile encounter actors and cinematic extras; friendly dialogue NPCs leave it unset. `list_npcs` reports it. |
 | `choices[].skillCheck` + `failNodeId` | DialogueSystem (both hosts; the bonus resolver is wired in the standalone) | `{"skill":"Persuasion","dc":12}` / `{"type":"AbilityCheck","ability":"INT","dc":10}`. The option shows as `[Persuasion DC 12] …`; picking it rolls d20 + the player's sheet bonus, jumps to `nextNodeId` on a pass or `failNodeId` on a fail (empty = ends the conversation), and emits `dialogue_skill_check {roll,bonus,total,dc,passed}` for triggers. |
+| `choices[].cost` | DialogueSystem (both hosts, the player inventory) | An item price. Fixed `{"item":"medpac","count":2}`, or skill-derived `{"item":"computer_spike","dc":20,"skill_variable":"computer_use","divisor":4,"minimum":1,"maximum":8}` (or `"skill":"Investigation"` / `"ability":"INT"` to read the player sheet): count = clamp(ceil((dc - skill) / divisor), minimum, maximum). The text may use `{cost}` `{have}` `{item}`. Offered only while the player holds the count (`"show_unaffordable": true` keeps it listed); picking it re-reads the inventory and consumes the whole count or nothing - when it cannot pay, the conversation stays on the node. Emits `dialogue_cost_paid` / `dialogue_cost_refused {item,count,have,error}`. A missing skill variable or no inventory hides the choice (fails closed). |
+| `choices[].condition` with `item` | DialogueSystem | `{"item":"medpac","gte":1}` - the held count, with the story-variable operators (`equals`/`not_equals`/`gte`/`lte`). |
 | `globalStory.world.variables` | standalone | Initial story variables, applied ONCE after the manifest loads. Without them a `{"equals": false}` condition on an unset variable hides the choice (conditions fail closed). |
-| `reveal_objective` / `hide_objective` / `add_objective` | standalone executor (trigger `then` + dialogue `actions`) | Author later quest steps `"hidden": true` and surface them from the previous step: `{"when":{"event":"objective_complete","id":"main_1"},"then":[{"type":"reveal_objective","id":"main_2"}]}`. Note: a trigger's `then` must be non-empty. |
-| `show_game_over` | standalone executor | The fail twin of `show_victory` — `ScreenState::GameOver`, `resources/ui/game_over_screen.json` (Main Menu / Quit). |
-| `play_sound` `{event, volume?, position?}` | standalone executor | Plays a named `resources/sounds/sounds.json` event through the shared sound registry. Supply `{x,y,z}` for spatial playback or omit `position` for 2D feedback; raw file paths are intentionally not part of the authoring contract. |
+| `add_objective` `{id, title, description?, category? ("main"), priority? (0), hidden? (false)}` / `complete_objective` / `fail_objective` / `remove_objective` / `reveal_objective` / `hide_objective` `{id}` | both hosts (`Core::HostActions`; trigger `then` + dialogue `actions`) | The objectives HUD shows each as `[ ] title` / `[x] title` (text, not colour only). An existing or empty id, a missing title or an unknown id fails the action with the reason. Author later quest steps `"hidden": true` and surface them from the previous step: `{"when":{"event":"objective_complete","id":"main_1"},"then":[{"type":"reveal_objective","id":"main_2"}]}`. Note: a trigger's `then` must be non-empty. |
+| `show_victory` / `show_credits` / `show_game_over` | both hosts | The end screens `resources/ui/victory_screen.json` / `credits_screen.json` / `game_over_screen.json` on the UISystem (`show_game_over` is the fail twin of `show_victory`). In the editor they draw in the game view so an ending can be checked before packaging: `get_screen_state` reports `screen` `victory` / `credits` / `game_over`, the `game_screen_shown` event fires (triggers can react to it), Credits opens the credits screen, Main Menu / Back returns to play (the editor has no main menu), Quit quits. Optional `title` replaces `{{title}}` (default: the project folder name). |
+| `set_ambient_emitter` `{id, active}` (alias `set_ambient_emitter_active`) | both hosts | Turns one `ambient_emitters` entry on/off - e.g. start a level's ambience from a `play_video` `on_complete`. |
+| (any unknown type) | both hosts | Fails with `unknown action type 'x' - did you mean 'y'?` naming the closest real action. |
+| `play_sound` `{event | file, channel?, volume?, position?}` | both hosts (`Core::HostActions`) | Plays a named `resources/sounds/sounds.json` event, or a sound file (`"file": "voices/line_01.wav"`, looked up in the project's `resources/sounds` first, then the engine's; `channel` Master/SFX/Music/Voice/Ambience). Supply `{x,y,z}` for spatial playback or omit `position` for 2D. A missing file emits `trigger_action_failed`. |
+| `spawn_effect` `{effect, position, scale?, duration?}` | both hosts (`Core::HostActions`) | A one-shot voxel particle burst at a world position: `explosion` (spray + hot flash light), `smoke` (slow grey rising cubes), `flash` (a blink of white light), `spark`/`sparks`, and the spell presets `fireball` `magic_missile` `eldritch_blast` `shield` `heal`. `scale` (default 1) multiplies speed, size and light radius, and the particle count by scale^2; `duration` (seconds) sets the particles' lifetime. An unknown effect, bad position or non-positive scale/duration spawns nothing and emits `trigger_action_failed` with the known list. |
+| `set_fixture_enabled` `{id, enabled}` | both hosts | Turns a game.json fixture on or off (an off fixture shows no prompt and cannot be used). An unknown id or a non-boolean `enabled` emits `trigger_action_failed`. |
+| `lock_door` / `unlock_door` `{door, key_item_id?}` | both hosts (`Core::HostActions`) | Locks or unlocks a door by its game.json `id` (the runtime placed-object id also works). `lock_door` may set the key item; without one the door keeps its key. The state is saved with the door, and `door_locked` / `door_unlocked` `{door, placed_object_id, key_item_id}` events fire on a change (also from the `set_door_lock` API/MCP tool, which takes `door_id`), so a later trigger can react. An unknown door emits `trigger_action_failed`. |
+| `open_door` / `close_door` / `toggle_door` `{door}` | both hosts (`Core::HostActions`) | Moves a door by its game.json `id` (also `id` / `door_id`, or the runtime placed-object id); `delay` works as for any action. Opening a locked door, or a toggle that would open it, is refused (unlock first) -- an unknown or locked door emits `trigger_action_failed`, never a silent success. A typical gate: `[{"type":"unlock_door","door":"d1"},{"type":"open_door","door":"d1","delay":0.2}]`. |
+| `start_dialogue` `{npc}` / `{tree | file, speaker?}` | both hosts (`Core::HostActions`) | `{npc}` starts the NPC's attached tree. With an inline `tree` (the dialogue JSON) or a `file` in `resources/dialogues`, it runs WITHOUT a world NPC -- a communicator, radio, narrator or off-screen speaker -- under the `speaker` label; nodes, `audio`, choices, actions and `conversation_started` / node / end events work as for an NPC. A missing file or start node is a reported failure. |
+| `set_npc_behavior` `{npc, behavior, ...}` | both hosts (`GameDefinitionLoader::setNpcBehavior`; also the `set_npc_behavior` MCP tool) | Switches a live NPC's behavior: `idle` `patrol` `wander` `follow` `combat`/`aggressive` `ranged` `caster` `behavior_tree` `scheduled`. Fields not given (faction, weapon, ranges, cooldowns) come from the NPC's game.json entry, so a cinematic extra authored idle with `"weapon"` and `"faction"` turns hostile on cue with its loadout. `combat` with a weapon item that has a `ranged` block fights at range (the same in `npcs[].behavior`). An unknown behavior, or `ranged` without a ranged weapon, is refused. |
 | Any trigger `then` action: `"delay": seconds` | trigger system (both hosts) | Defers that individual action from the instant its trigger fires while preserving authored order among actions that become ready together. The executor receives the action without the scheduling metadata. Clearing the trigger system cancels queued actions, so scene teardown cannot leak a delayed consequence into the next scene. |
-| `play_npc_animation` `{name|id, clip, suspend_behavior?}` | standalone executor | Plays a case-insensitively resolved clip on an authored NPC. With `suspend_behavior: true`, the shell suspends AI and clears both retained behavior velocity and control input before `Preview` takes ownership, preventing Follow/Patrol locomotion from replacing the scripted clip on its first frame. |
-| `set_npc_dead` `{name|id, backward?}` | standalone executor | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. |
-| `set_camera_pose` `{position, yaw?, pitch?, projection?, fov?, ortho_scale?}` / `release_camera` | standalone executor | Parks the gameplay camera at a fixed authored world pose for a short story shot, using perspective by default. `release_camera` hands control back to the active gameplay rig and reapplies its authored projection/tuning. Fixed poses are not collision corrected, so validate them against representative world geometry. |
-| `set_world_overlays_visible` `{visible}` | standalone executor | Shows or suppresses world-anchored nameplates, speech bubbles, and interaction prompts for authored camera beats without hiding mission HUD or compass feedback. New Game restores visibility; explicitly restore it when releasing a cinematic camera. |
-| `set_player_position` `{position, yaw?}` | standalone executor | Stages the animated player at numeric `{x,y,z}` world coordinates for authored scene beats. It cancels click-to-move, clears retained movement input, and uses the character's synchronized position path so its controller and visual spring move together. Optional `yaw` is an absolute heading in degrees (+Z is zero), useful for deterministic seated or anchored poses. |
-| `seat_player` `{position, floor_y?, yaw?}` | standalone executor | Seats the player through the character seat solver at the world-space seat-surface `position`, with an absolute heading in degrees. `floor_y` is the approach floor beneath the seat and defaults to the seat height. The action cancels movement and enters `SittingIdle` directly; unlike previewing `sitting_idle`, it anchors the pelvis and suppresses gravity/root-motion drift. |
-| `set_npc_position` `{name|id, position, yaw?, suspend_behavior?}` | standalone executor | Stages an existing NPC at numeric `{x,y,z}` world coordinates through `NPCEntity::setPosition`, keeping its entity and animated controller synchronized. Optional yaw is in degrees. Retained movement input is cleared; set `suspend_behavior: true` when a subsequent authored animation should own the actor until the scene beat ends. |
-| `equip_npc_item` `{name|id, item|item_id, instance_uuid?}` / `unequip_npc_item` `{name|id}` | standalone executor | Equips or clears a registry-defined main-hand item on an existing NPC. The item must be holdable and reference a voxel template; the shared `NpcHeldItems` path then attaches it to the authored grip bone, follows animation, applies grip composition, and owns any item effects/lights. |
-| `play_player_animation` `{clip}` | standalone executor | Holds a case-insensitively resolved player clip in `Preview` for a scripted pose. It cancels click-to-move and clears retained velocity/input first; later player locomotion may take ownership normally. |
-| `spawn_npc` `{name|id, position, anim_file?, appearance?, yaw?}` | standalone executor | Creates an idle runtime NPC through `NPCManager` for story entrances and short-lived staging. Names must be unique and position must contain numeric `x/y/z`; `anim_file` defaults to `humanoid.anim`. Appearance uses the normal declarative character schema, and subsequent delayed `play_npc_animation` / `remove_npc` actions can stage and clean up the character. |
-| `remove_npc` `{name|id}` | standalone executor | Removes an authored NPC through `NPCManager`, including its entity-registry entry and associated runtime state. Prefer a delayed removal after a readable exit gesture instead of making a story character disappear in the same trigger tick. |
+| `play_npc_animation` `{name|id, clip, suspend_behavior?}` | both hosts (`Core::HostActions`) | Plays a case-insensitively resolved clip on an authored NPC. With `suspend_behavior: true`, the shell suspends AI and clears both retained behavior velocity and control input before `Preview` takes ownership, preventing Follow/Patrol locomotion from replacing the scripted clip on its first frame. |
+| `look_npc` `{name|id, direction | yaw/pitch | target {x,y,z} | entity, duration?, turn?}` (aliases `look_npc_at`, `turn_npc_head`) | both hosts (`Core::HostActions`) | Turns an NPC's HEAD and neck only - the body keeps playing whatever clip it is in (walk, idle, a `play_npc_animation`). `direction`: `left` / `right` (60 deg), `up` / `down` (25 deg) or `forward` (look ahead again); or `yaw` / `pitch` in degrees (+ = right / up, relative to the body); or `target` (a world point, re-aimed as the NPC moves) or `entity` (another NPC by name). Clamped to yaw +-75, pitch +-40. `duration` seconds, then it turns back (default: holds until the next `look_npc`). `turn` = seconds per 90 deg (default 0.35) - it eases, never snaps. A rig without a head bone, an unknown NPC or direction is refused. |
+| `set_npc_dead` `{name|id, backward?}` | both hosts (`Core::HostActions`) | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. A rig with neither `death_front` nor `death_back` is refused (nothing changes; `trigger_action_failed` names the clips it has) -- it would otherwise enter Death standing up. |
+| `set_camera_pose` `{position, yaw?, pitch?, projection?, fov?, ortho_scale?}` / `release_camera` | both hosts (`Core::HostActions`) | Parks the gameplay camera at a fixed authored world pose for a short story shot, using perspective by default. `release_camera` hands control back to the active gameplay rig and reapplies its authored projection/tuning. Fixed poses are not collision corrected, so validate them against representative world geometry. |
+| `set_world_overlays_visible` `{visible}` | both hosts (`Core::HostActions`) | Shows or suppresses world-anchored nameplates, speech bubbles, and interaction prompts for authored camera beats without hiding mission HUD or compass feedback. New Game restores visibility; explicitly restore it when releasing a cinematic camera. |
+| `set_spawn_point` `{x,y,z | position}` / `respawn_player` `{x,y,z | position}?` | both hosts (`Core::HostActions::parseSpawnPoint`) | `set_spawn_point` moves where a dead player comes back (a checkpoint). `respawn_player` brings the player back now at full health, out of the Death state, at the given point (which also becomes the spawn point) or the current one; in a standalone game it also leaves the game-over screen, so `"lose": {"auto_game_over": false}` + a `player_died` trigger with `respawn_player` (and a `delay`) scripts a checkpoint respawn. A missing or non-numeric position, or no player, is a reported failure. |
+| `set_player_position` `{position, yaw?}` | both hosts (`Core::HostActions`) | Stages the animated player at numeric `{x,y,z}` world coordinates for authored scene beats. It cancels click-to-move, clears retained movement input, and uses the character's synchronized position path so its controller and visual spring move together. Optional `yaw` is an absolute heading in degrees (+Z is zero), useful for deterministic seated or anchored poses. A floor top within 0.5 m above or below the destination is snapped to (a point just inside or just under an authored floor lands ON it instead of falling through); `"snap_to_floor": false` keeps the exact `y`. |
+| `seat_player` `{position, floor_y?, yaw?}` | both hosts (`Core::HostActions`) | Seats the player through the character seat solver at the world-space seat-surface `position`, with an absolute heading in degrees. `floor_y` is the approach floor beneath the seat and defaults to the seat height. The action cancels movement and enters `SittingIdle` directly; unlike previewing `sitting_idle`, it anchors the pelvis and suppresses gravity/root-motion drift. |
+| `walk_npc_to` `{npc, to {x,y,z} | entity, speed?, radius?, timeout?, after?, id?, on_arrive?, on_fail?}` | both hosts (`Core::NpcMoveOrders`) | A finite move: the NPC WALKS (pathfinding on the 3D NavGraph, stuck recovery - the patrol nav stack) to `to` (metres; or `"start"` = the NPC's own spawn point, its authored `game.json` position) or to a live `entity` (`player`, `npc_<name>` or a bare NPC name; followed if it moves), and is done within `radius` metres (XZ, default 0.6, at least 0.5). `speed`: `walk` (2 m/s, default), `run` (5) or m/s up to 12. `timeout` seconds (default 60) - then it stops and fails. `after`: `hold` (default: it stands at the goal) or `restore` (its own behaviour - patrol, schedule - comes back). Events `npc_move_started`, `npc_arrived`, `npc_move_failed` `{id, npc, reason}` (no route after 3 searches - a closed door is a wall to the planner, so a route only through a locked door, or a closed door without `"npcAutoOpen": true`, fails this way at once; a door with `npcAutoOpen` that is not locked is opened for the walk and waited for - the target gone, timed out; `blocked: true` with `position` and `goal` when a walk to a point made no progress for 6 s - something stands in the way), `npc_move_cancelled` (a new order for the same NPC replaces the old; `set_npc_behavior` during the walk wins). `on_arrive` / `on_fail` are action lists run like a trigger's `then` (delays included), so a beat chains: `walk_npc_to` the console, `on_arrive` `play_npc_animation` then another `walk_npc_to` with `delay`. `stop_npc_walk {id | npc}` stops it. Live state: `/api/rpg/npc_moves`. A bad field, an unknown NPC or entity is refused and changes nothing. |
+| `set_npc_position` (alias `move_npc`) `{name|npc|id|entity_id, position | x,y,z, yaw?, suspend_behavior?}` | both hosts (`Core::HostActions`) | The NPC is named by `name` (its game.json name) or `npc` / `id` / `entity_id` (`npc_<name>` also works); the target is `position: {x,y,z}` or top-level `x, y, z`. An unknown NPC or a missing position is a reported failure (`trigger_action_failed`, and `fire_trigger`'s `failed` list). Stages an existing NPC at numeric `{x,y,z}` world coordinates through `NPCEntity::setPosition`, keeping its entity and animated controller synchronized. Optional yaw is in degrees. Retained movement input is cleared; set `suspend_behavior: true` when a subsequent authored animation should own the actor until the scene beat ends. |
+| `equip_npc_item` `{name|id, item|item_id, instance_uuid?}` / `unequip_npc_item` `{name|id}` | both hosts (`Core::HostActions`) | Equips or clears a registry-defined main-hand item on an existing NPC. The item must be holdable and reference a voxel template; the shared `NpcHeldItems` path then attaches it to the authored grip bone, follows animation, applies grip composition, and owns any item effects/lights. |
+| `play_player_animation` `{clip}` | both hosts (`Core::HostActions`) | Holds a case-insensitively resolved player clip in `Preview` for a scripted pose. It cancels click-to-move and clears retained velocity/input first; later player locomotion may take ownership normally. |
+| `spawn_npc` `{name|id, position, anim_file?, appearance?, yaw?, maxHealth?, health?, invulnerable?, interactable?, faction?}` | both hosts (`Core::HostActions`) | The health / interactable / faction fields mean what they do on a game.json NPC; a wrongly typed field (or `maxHealth` <= 0) is refused before anything is created. `yaw` is degrees (0 = identity rotation). Creates an idle runtime NPC through `NPCManager` for story entrances and short-lived staging. Names must be unique and position must contain numeric `x/y/z`; `anim_file` defaults to `humanoid.anim`. Appearance uses the normal declarative character schema, and subsequent delayed `play_npc_animation` / `remove_npc` actions can stage and clean up the character. |
+| `remove_npc` `{name|id}` | both hosts (`Core::HostActions`) | Removes an authored NPC through `NPCManager`, including its entity-registry entry and associated runtime state. Prefer a delayed removal after a readable exit gesture instead of making a story character disappear in the same trigger tick. |
+| `show_subtitle` `{text, speaker?, duration?}` / `clear_subtitle` | both hosts (`Core::SubtitleQueue`) | A timed, non-interactive caption over the game (the `hud_subtitle` UISystem module): it never takes input, never pauses the game and never blocks later cues, so it can run on `move_along_path` cues in step with `play_sound` voice lines. `duration` in seconds; without one it is `min(8, 2 + 0.06 x characters)`. A new line replaces the current one; it is hidden while the dialogue box is open. Fires `subtitle_finished {text, speaker, replaced}`; `GET /api/subtitle` reports the current line. Empty text, a non-positive duration or a non-string speaker is a reported failure. Use `start_dialogue` instead when the player must read and advance the line. |
 | `show_narrative` `{title, text, button?, after?}` | standalone executor | Shows the blocking data-driven narrative card from a trigger or dialogue action. `text` may be a string or paragraph array; acknowledgement uses the button, Enter, or Space. `after` is `resume` (default), `victory`, `credits`, or `main_menu`. |
+| `player.inventory` `[{"item": "torch", "count": 2}]` | editor | What the player carries when the game loads (and on every reload). Without it a game's player starts with an empty inventory; the editor's material palette fills the inventory only when no game with a player is loaded. |
 | `lose.auto_game_over` (top level, default `true`) | standalone | Player death ends the encounter and shows game-over. Set `false` to script your own `player_died` trigger. A dead player never takes a turn. |
 | `combat_victory` `{reason}` | standalone event | Now also fires when the last hostile ESCAPES (`reason: "enemies_escaped"`): an enemy with `combat_ai.flee_below_hp` that has fled two turns and is ≥45 ft from its foe leaves the encounter instead of kiting forever. |
 | `companion_died` | standalone event | A dead party member stays dead (no free respawn at the next scene) until a `long_rest` action, which also heals the player. |

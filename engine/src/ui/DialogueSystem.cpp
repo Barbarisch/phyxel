@@ -1,4 +1,5 @@
 #include "ui/DialogueSystem.h"
+#include "core/VariableCondition.h"
 #include "scene/NPCEntity.h"
 #include "core/GameEventLog.h"
 #include "ai/TTSService.h"
@@ -6,6 +7,7 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
+#include <cmath>
 
 namespace Phyxel {
 namespace UI {
@@ -21,11 +23,7 @@ bool DialogueSystem::startConversation(Scene::NPCEntity* npc, const DialogueTree
 
     LOG_INFO("DialogueSystem", "Started conversation with '{}'", m_npcName);
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("conversation_started", {
-            {"npc", m_npcName}, {"tree", tree->id}
-        });
-    }
+    emitEvent("conversation_started", {{"npc", m_npcName}, {"tree", tree->id}});
     return true;
 }
 
@@ -39,6 +37,15 @@ bool DialogueSystem::startConversation(const std::string& speakerName, const Dia
     loadNode(tree->startNodeId);
 
     LOG_INFO("DialogueSystem", "Started conversation with '{}'", speakerName);
+    emitEvent("conversation_started", {{"npc", m_npcName}, {"speaker", m_npcName}, {"tree", tree->id}});
+    return true;
+}
+
+bool DialogueSystem::startConversation(const std::string& speakerName, DialogueTree tree) {
+    if (m_state != DialogueState::Inactive) return false;
+    auto owned = std::make_unique<DialogueTree>(std::move(tree));
+    if (!startConversation(speakerName, owned.get())) return false;
+    m_ownedTree = std::move(owned);   // replaced by the next owned conversation, never freed while in use
     return true;
 }
 
@@ -67,12 +74,25 @@ void DialogueSystem::selectChoice(int index) {
 
     const auto& choice = m_availableChoices[index];
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("dialogue_choice", {
-            {"npc", m_npcName}, {"node", m_currentNodeId},
-            {"choice_index", index}, {"choice_text", choice.text}
-        });
+    // Item cost: re-evaluated now (the inventory may have changed since the node opened) and consumed
+    // atomically - all of it or none, and the conversation stays on this node when it cannot be paid.
+    if (choice.costJson.is_object()) {
+        const ChoiceCost c = evaluateCost(choice.costJson);
+        const bool paid = c.error.empty() && c.affordable && m_itemConsume && m_itemConsume(c.item, c.count);
+        const nlohmann::json ev = {{"tree", m_tree ? m_tree->id : ""}, {"node", m_currentNodeId},
+                                   {"speaker", m_npcName}, {"item", c.item}, {"count", c.count}, {"have", c.have},
+                                   {"error", c.error}};
+        if (!paid) {
+            LOG_INFO("DialogueSystem", "Choice cost refused: {} x{} (holds {}){}", c.item, c.count, c.have,
+                     c.error.empty() ? std::string() : " - " + c.error);
+            emitEvent("dialogue_cost_refused", ev);
+            return;
+        }
+        emitEvent("dialogue_cost_paid", ev);
     }
+
+    emitEvent("dialogue_choice", {{"npc", m_npcName}, {"tree", m_tree ? m_tree->id : ""}, {"node", m_currentNodeId},
+                                  {"choice_index", index}, {"choice_text", choice.text}});
 
     // Skill-check choice: roll it (Ravenmere gap G-03 — the check type existed but
     // nothing could author or resolve one). Pass -> targetNodeId, fail -> failNodeId.
@@ -95,8 +115,7 @@ void DialogueSystem::selectChoice(int index) {
                                    {"speaker", m_npcName}, {"check", check.label()},
                                    {"roll", roll}, {"bonus", bonus}, {"total", total},
                                    {"dc", check.dc}, {"passed", passed}};
-        if (m_gameEventLog) m_gameEventLog->emit("dialogue_skill_check", ev);
-        if (m_eventSink) m_eventSink("dialogue_skill_check", ev);
+        emitEvent("dialogue_skill_check", ev);
         if (!passed) target = choice.failNodeId;
     }
 
@@ -108,17 +127,42 @@ void DialogueSystem::selectChoice(int index) {
     loadNode(target);
 }
 
+void DialogueSystem::stopLine() {
+    if (m_lineHandle >= 0 && m_lineStop) m_lineStop(m_lineHandle);
+    m_lineHandle = -1;
+}
+
+bool DialogueSystem::playLine(const DialogueNode& node) {
+    if (node.audio.empty()) return false;
+    std::string error;
+    int handle = -1;
+    if (m_linePlay) {
+        glm::vec3 pos(0.0f);
+        const glm::vec3* where = nullptr;
+        if (m_npc) { pos = m_npc->getPosition(); where = &pos; }
+        handle = m_linePlay(node.audio, where, &error);
+    } else {
+        error = "no line player is wired on this host";
+    }
+    if (handle >= 0) {
+        m_lineHandle = handle;
+        return true;
+    }
+    LOG_WARN("DialogueSystem", "Node '{}' audio '{}' did not play: {}", node.id, node.audio, error);
+    nlohmann::json ev = {{"tree", m_tree ? m_tree->id : std::string()}, {"node", node.id},
+                         {"audio", node.audio}, {"error", error}};
+    emitEvent("dialogue_audio_failed", ev);
+    return false;
+}
+
 void DialogueSystem::endConversation() {
     if (m_state == DialogueState::Inactive) return;
+    stopLine();
 
     LOG_INFO("DialogueSystem", "Ended conversation with '{}'", m_npcName);
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("conversation_ended", {
-            {"npc", m_npcName}, {"lastNode", m_currentNodeId},
-            {"ai_mode", m_isAIMode}
-        });
-    }
+    emitEvent("conversation_ended", {{"npc", m_npcName}, {"tree", m_tree ? m_tree->id : ""},
+                                     {"lastNode", m_currentNodeId}, {"ai_mode", m_isAIMode}});
 
     if (m_endCallback) {
         m_endCallback(m_npcName, m_currentNodeId);
@@ -199,6 +243,7 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
         return;
     }
 
+    stopLine();   // the previous line never talks over the next one
     m_currentNodeId = node->id;
     m_currentSpeaker = node->speaker;
     m_currentFullText = node->text;
@@ -213,8 +258,7 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     // "tree":"greta","node":"give_secret"}).
     {
         nlohmann::json ev = {{"tree", m_tree->id}, {"node", node->id}, {"speaker", node->speaker}};
-        if (m_gameEventLog) m_gameEventLog->emit("dialogue_node_reached", ev);
-        if (m_eventSink) m_eventSink("dialogue_node_reached", ev);
+        emitEvent("dialogue_node_reached", ev);
     }
 
     // Execute the node's declarative actions (set_story_variable /
@@ -234,7 +278,22 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     for (const auto& choice : node->choices) {
         if (choice.condition && !choice.condition()) continue;
         if (!evaluateCondition(choice.conditionJson)) continue;
-        m_availableChoices.push_back(choice);
+        if (choice.costJson.is_object()) {   // item cost: offered while affordable; tokens show the live numbers
+            const ChoiceCost c = evaluateCost(choice.costJson);
+            if (!c.error.empty())
+                LOG_WARN("DialogueSystem", "choice '{}' cost not evaluated: {}", choice.text, c.error);
+            if (!c.affordable && !choice.costJson.value("show_unaffordable", false)) continue;
+            m_availableChoices.push_back(choice);
+            auto replaceAll = [](std::string& t, const std::string& k, const std::string& v) {
+                for (size_t p = t.find(k); p != std::string::npos; p = t.find(k, p + v.size())) t.replace(p, k.size(), v);
+            };
+            auto& shown = m_availableChoices.back();
+            replaceAll(shown.text, "{cost}", std::to_string(c.count));
+            replaceAll(shown.text, "{have}", std::to_string(c.have));
+            replaceAll(shown.text, "{item}", c.item);
+        } else {
+            m_availableChoices.push_back(choice);
+        }
         // A skill-check choice wears its gate on its sleeve: "[Persuasion DC 15] text".
         if (choice.skillCheckJson.is_object()) {
             const Core::DialogueSkillCheck check = Core::DialogueSkillCheck::fromJson(choice.skillCheckJson);
@@ -248,7 +307,10 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     // Request AI enhancement if available (async — static text shows immediately).
     // Defer speech to the enhanced text so audio matches the rephrased line;
     // otherwise speak the authored line now.
-    if (m_aiEnhanceCallback) {
+    // A recorded line IS the line: no rephrasing, no TTS on top of it.
+    if (playLine(*node)) {
+        // nothing else
+    } else if (m_aiEnhanceCallback) {
         m_aiEnhanceCallback(node->id, node->text, node->speaker, node->emotion);
     } else {
         speakLine(m_currentSpeaker, m_currentFullText);
@@ -256,39 +318,56 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
 }
 
 bool DialogueSystem::evaluateCondition(const nlohmann::json& condition) const {
-    if (!condition.is_object() || condition.empty()) return true;  // no condition
-
-    const std::string varName = condition.value("variable", "");
-    if (varName.empty()) return true;  // malformed — don't hide the choice
-
-    std::optional<nlohmann::json> value;
-    if (m_variableResolver) value = m_variableResolver(varName);
-
-    // "exists" works without a value comparison (and is the only operator that
-    // can pass for a missing variable).
-    if (condition.contains("exists")) {
-        const bool wantExists = condition["exists"].is_boolean() ? condition["exists"].get<bool>() : true;
-        return value.has_value() == wantExists;
+    // {"item":"medpac","gte":2}: the player's held count, with the same operators as a story variable
+    if (condition.is_object() && condition.contains("item") && condition["item"].is_string()) {
+        const std::string item = condition["item"].get<std::string>();
+        const int have = m_itemCount ? m_itemCount(item) : 0;
+        nlohmann::json c = condition;
+        c.erase("item");
+        c["variable"] = "__item_count";
+        return Core::evaluateVariableCondition(c, [have](const std::string&) -> std::optional<nlohmann::json> {
+            return nlohmann::json(have);
+        });
     }
+    // The shared condition shape (core/VariableCondition.h) - fixtures use the same rules.
+    return Core::evaluateVariableCondition(condition, m_variableResolver);
+}
 
-    // All comparisons fail CLOSED when the variable is missing: an unearned
-    // story flag must hide the gated choice, not reveal it.
-    if (!value.has_value()) return false;
-    const nlohmann::json& v = *value;
-
-    if (condition.contains("equals"))     return v == condition["equals"];
-    if (condition.contains("not_equals")) return v != condition["not_equals"];
-    if (condition.contains("gte")) {
-        if (!v.is_number() || !condition["gte"].is_number()) return false;
-        return v.get<double>() >= condition["gte"].get<double>();
+DialogueSystem::ChoiceCost DialogueSystem::evaluateCost(const nlohmann::json& cost) const {
+    ChoiceCost c;
+    c.item = cost.value("item", std::string());
+    if (c.item.empty()) { c.error = "cost needs an item"; return c; }
+    c.have = m_itemCount ? m_itemCount(c.item) : 0;
+    if (!m_itemCount || !m_itemConsume) c.error = "no inventory is wired on this host";
+    if (cost.contains("count")) {
+        if (!cost["count"].is_number_integer() || cost["count"].get<int>() < 0) { c.error = "count must be a whole number >= 0"; return c; }
+        c.count = cost["count"].get<int>();
+    } else if (cost.contains("dc")) {
+        const double dc = cost.value("dc", 0.0);
+        const double divisor = cost.value("divisor", 1.0);
+        if (!(divisor > 0)) { c.error = "divisor must be > 0"; return c; }
+        double skill = 0;
+        if (cost.contains("skill_variable")) {   // a story variable (a project-defined skill)
+            const std::string v = cost.value("skill_variable", std::string());
+            const auto val = m_variableResolver ? m_variableResolver(v) : std::nullopt;
+            if (!val || !val->is_number()) { c.error = "skill_variable '" + v + "' is not a number"; return c; }
+            skill = val->get<double>();
+        } else if (cost.contains("skill") || cost.contains("ability")) {   // the player's sheet, as a skill check
+            nlohmann::json chk = {{"dc", int(dc)}};
+            if (cost.contains("skill")) chk["skill"] = cost["skill"];
+            else { chk["type"] = "AbilityCheck"; chk["ability"] = cost["ability"]; }
+            skill = m_skillBonusResolver ? m_skillBonusResolver(Core::DialogueSkillCheck::fromJson(chk)) : 0;
+        }
+        int n = int(std::ceil((dc - skill) / divisor));
+        n = std::max(n, cost.value("minimum", 0));
+        if (cost.contains("maximum")) n = std::min(n, cost.value("maximum", n));
+        c.count = std::max(0, n);
+    } else {
+        c.error = "cost needs count, or dc (+ skill / skill_variable / ability, divisor, minimum)";
+        return c;
     }
-    if (condition.contains("lte")) {
-        if (!v.is_number() || !condition["lte"].is_number()) return false;
-        return v.get<double>() <= condition["lte"].get<double>();
-    }
-    // Condition object with a variable but no recognized operator: treat as
-    // "exists" so {"variable":"x"} reads naturally as "x has been set".
-    return true;
+    c.affordable = c.error.empty() && c.have >= c.count;
+    return c;
 }
 
 void DialogueSystem::finishTyping() {
@@ -334,9 +413,7 @@ bool DialogueSystem::startAIConversation(Scene::NPCEntity* npc, const std::strin
 
     LOG_INFO("DialogueSystem", "Started AI conversation with '{}' (awaiting greeting)", npcName);
 
-    if (m_gameEventLog) {
-        m_gameEventLog->emit("ai_conversation_started", {{"npc", npcName}});
-    }
+    emitEvent("ai_conversation_started", {{"npc", npcName}});
     return true;
 }
 
@@ -488,6 +565,14 @@ std::vector<std::string> listDialogueFiles(const std::string& dirPath) {
     }
     std::sort(files.begin(), files.end());
     return files;
+}
+
+// Every dialogue lifecycle event goes to the event log AND the host's sink (TriggerSystem::onEvent), so a persistent
+// trigger can react to any of them with normal data matching (2026-12-19: dialogue_choice / conversation_started /
+// conversation_ended reached only the log, so "when": {"event": "conversation_ended", "npc": ...} never fired).
+void DialogueSystem::emitEvent(const std::string& type, const nlohmann::json& data) {
+    if (m_gameEventLog) m_gameEventLog->emit(type, data);
+    if (m_eventSink) m_eventSink(type, data);
 }
 
 } // namespace UI

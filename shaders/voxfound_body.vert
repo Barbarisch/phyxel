@@ -123,7 +123,7 @@ void main() {
 
     // the rest frame: metres from the area origin where this corner was when the body broke off (exact, k * vs)
     const vec3 restM = (vec3(P.uvOrigin.xyz) + cornerVox) * vs;
-    const uint texWord = faceTex[((inFaceB >> 16) & 0xFFu) * 6u + faceID];
+    const uint texWord = faceTex[((inFaceB >> 16) & 0xFFu) * 6u + faceID] & ~(1u << 27u);   // MaterialVariant: a body draws every face
     const bool varied = ((texWord >> 31) & 1u) != 0u;   // flags bit 15
     vec2 uv;
     if (varied) {

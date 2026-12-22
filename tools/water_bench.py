@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Water v4 benches (docs/WaterRethink.md WP0 Step 0): author, verify and pose the three
+"""Water v4 benches (docs/archive/WaterRethink.md WP0 Step 0): author, verify and pose the three
 WaterBench worlds over the engine's HTTP API. Rig-as-code: the geometry lives in each project's
 game.json `waterBench` block and this script only executes it, so the JSON is the single source.
 

@@ -27,8 +27,17 @@ public:
     void onInteract(Entity* interactor) override;
     void onEvent(const std::string& eventType, const nlohmann::json& data) override;
     std::string getBehaviorName() const override {
-        return m_follow ? "Follow" : (m_wander ? "Wander" : "Patrol");
+        return m_goTo ? "GoTo" : (m_follow ? "Follow" : (m_wander ? "Wander" : "Patrol"));
     }
+    /// GO-TO mode (a finite move order, core/NpcMoveOrders.h): walk once to `point`, or to the live entity
+    /// `targetEntityId` when it is not empty, through the full patrol nav stack; done when within `radius` (XZ) of
+    /// the goal. Then it stands still (goToState() == Arrived). It fails - and stands still - when no route is found
+    /// kGoToMaxFailedPaths times running, or the target entity disappears.
+    enum class GoToState { Moving, Arrived, Failed };
+    void setGoToMode(const glm::vec3& point, const std::string& targetEntityId, float radius);
+    GoToState goToState() const { return m_goToState; }
+    const std::string& goToFailure() const { return m_goToFailure; }
+    glm::vec3 goToGoal() const { return m_waypoints.empty() ? glm::vec3(0.0f) : m_waypoints.front(); }
 
     /// Enable WANDER mode (fauna roaming): instead of cycling a fixed waypoint
     /// list, roam to random points within `radius` of `anchor`, pausing a
@@ -102,6 +111,15 @@ public:
     void setPlayBounds(const Core::PlayBounds& b) { m_playBounds = b; }
 private:
 
+    // Go-to mode (a finite move order)
+    bool m_goTo = false;
+    std::string m_goToEntity;
+    float m_goToRadius = 0.6f;
+    GoToState m_goToState = GoToState::Moving;
+    std::string m_goToFailure;
+    static constexpr int kGoToMaxFailedPaths = 3;
+    /// Per-frame go-to bookkeeping. Returns true when it fully handled the frame (done, failed, or just arrived).
+    bool updateGoTo(NPCContext& ctx, const glm::vec3& pos);
     // Wander mode (fauna roaming)
     bool m_wander = false;
     glm::vec3 m_wanderAnchor{0.0f};
@@ -111,6 +129,10 @@ private:
 
     // Follow mode (party companions)
     bool m_follow = false;
+    /// Seconds left in which a no-route search does not count as a failure: a door this walker asked to open
+    /// (requestDoorTraversal) stays a planner barrier until its leaves are fully open (DoorManager::navObstacleBoxes).
+    float m_doorGrace = 0.0f;
+    static constexpr float kDoorGraceSeconds = 8.0f;
     std::string m_followTargetId;
     float m_followDist = 3.0f;
     float m_followRepathDist = 2.0f;
@@ -134,6 +156,8 @@ private:
     float m_waitTimer = 0.0f;
     bool m_waiting = false;
     static constexpr float ARRIVAL_THRESHOLD = 0.5f;
+    /// A move order whose route ended this close to its exact goal walks the rest in a straight line.
+    static constexpr float kFinalApproachMax = 1.5f;
     static constexpr float PATH_NODE_THRESHOLD = 0.3f; ///< Tighter threshold for path sub-waypoints
 
     // Pathfinding. G-124 (2026-09-16): the context's NavGraph (micro mode - sees doors and

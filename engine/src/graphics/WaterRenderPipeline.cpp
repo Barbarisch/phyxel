@@ -63,7 +63,7 @@ void WaterRenderPipeline::createDescriptorSetLayout(VkDescriptorSetLayout uboLay
     // Set 1 — the water pipeline's own samplers:
     //   0 = half-res scene colour copy (refraction)
     //   1 = scene depth (seabed distance → absorption thickness + soft shoreline)
-    //   2 = planar reflection (dormant; see docs/Water.md Phase 5)
+    //   2 = planar reflection (dormant; see docs/archive/Water.md Phase 5)
     // (3, the old sea sheet's water-layer level grid, went with the sheet - WaterCore §55.2 W6.1b.)
     std::array<VkDescriptorSetLayoutBinding, 3> binds{};
     binds[0].binding = 0;

@@ -24,7 +24,7 @@ struct ContactPoint {
     // Zero for static terrain, set to character velocity for segment box contacts.
     glm::vec3 obstacleVelocity{0.0f};
 
-    // Manifold identity for cross-step impulse warm starting (docs/PhysicsRestOverhaul.md):
+    // Manifold identity for cross-step impulse warm starting (docs/archive/PhysicsRestOverhaul.md):
     // hashes the body pair (+ box indices) or body + terrain cell. Set at generation.
     uint64_t pairKey = 0;
 
@@ -45,7 +45,7 @@ struct ContactPoint {
 // "soft step" contact softness: penetration is recovered by a critically-damped soft
 // bias (massScale/impulseScale blend) inside the biased pass, then a bias-free relax
 // pass removes the injected correction energy so resting bodies carry ~zero residual
-// velocity. Restitution is a separate final pass. See docs/PhysicsRestOverhaul.md.
+// velocity. Restitution is a separate final pass. See docs/archive/PhysicsRestOverhaul.md.
 class VoxelContactSolver {
 public:
     static constexpr int   SOLVER_ITERATIONS = 10;   // biased velocity iterations

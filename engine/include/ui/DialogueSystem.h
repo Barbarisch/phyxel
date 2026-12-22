@@ -5,7 +5,9 @@
 #include <string>
 #include <vector>
 #include <functional>
+#include <glm/vec3.hpp>
 #include <mutex>
+#include <memory>
 
 namespace Phyxel {
 
@@ -49,6 +51,10 @@ public:
 
     /// Start a conversation with just a name and tree (no NPC entity needed).
     bool startConversation(const std::string& speakerName, const DialogueTree* tree);
+
+    /// Same, the system keeping its own copy of the tree for the conversation's life (radio, narrator, off-screen
+    /// speaker: no NPC holds it). Feedback 2026-12-17.
+    bool startConversation(const std::string& speakerName, DialogueTree tree);
 
     /// Advance dialogue: skip typewriter or go to next node (Enter key).
     void advanceDialogue();
@@ -162,11 +168,37 @@ public:
     using SkillBonusResolver = std::function<int(const Core::DialogueSkillCheck& check)>;
     void setSkillBonusResolver(SkillBonusResolver resolver) { m_skillBonusResolver = std::move(resolver); }
 
+    /// The player's inventory, for choice costs ("cost") and item-count conditions ({"item":"x","gte":2}).
+    /// count(item) -> how many the player holds; consume(item, n) removes exactly n or nothing (returns success).
+    /// Without hooks a cost choice is never offered (fails closed) and an item condition reads 0.
+    using ItemCount = std::function<int(const std::string& item)>;
+    using ItemConsume = std::function<bool(const std::string& item, int count)>;
+    void setInventoryHooks(ItemCount count, ItemConsume consume) { m_itemCount = std::move(count); m_itemConsume = std::move(consume); }
+
+    /// A cost resolved now: the count it asks, what the player holds, and an error when it cannot be evaluated.
+    struct ChoiceCost { std::string item; int count = 0; int have = 0; bool affordable = false; std::string error; };
+    ChoiceCost evaluateCost(const nlohmann::json& cost) const;
+
     /// Optional local TTS for speaking NPC lines. Null = text-only (default).
     void setTTSService(AI::TTSService* tts) { m_tts = tts; }
 
+    /// Recorded per-node audio (DialogueNode::audio). play(file, speakerPosOrNull) returns a handle >= 0, or -1
+    /// with *error set; stop(handle) cuts it. Without a player, a node's audio is reported once per node
+    /// (dialogue_audio_failed) and the line falls back to TTS. Hosts wire this via HostActions::wireDialogueAudio.
+    using LinePlayer = std::function<int(const std::string& file, const glm::vec3* position, std::string* error)>;
+    using LineStopper = std::function<void(int handle)>;
+    void setLinePlayer(LinePlayer play, LineStopper stop) {
+        m_linePlay = std::move(play);
+        m_lineStop = std::move(stop);
+    }
+    /// The handle of the recorded line now playing, or -1.
+    int currentLineHandle() const { return m_lineHandle; }
+
 private:
     void loadNode(const std::string& nodeId);
+    void stopLine();
+    /// Plays the node's recorded line. True = it is playing (the caller must not TTS/AI-enhance the node).
+    bool playLine(const DialogueNode& node);
     /// Evaluate a DialogueChoice::conditionJson against story variables.
     /// Empty condition = true; missing resolver/variable fails CLOSED (hidden).
     bool evaluateCondition(const nlohmann::json& condition) const;
@@ -179,6 +211,7 @@ private:
 
     DialogueState m_state = DialogueState::Inactive;
     const DialogueTree* m_tree = nullptr;
+    std::unique_ptr<DialogueTree> m_ownedTree;   ///< a speaker-only tree the system keeps alive
     Scene::NPCEntity* m_npc = nullptr;
     std::string m_npcName;
 
@@ -219,10 +252,16 @@ private:
     ConversationEndCallback m_endCallback;
     Core::GameEventLog* m_gameEventLog = nullptr;
     AI::TTSService* m_tts = nullptr;
+    LinePlayer m_linePlay;
+    LineStopper m_lineStop;
+    int m_lineHandle = -1;
     EventSink m_eventSink;
+    void emitEvent(const std::string& type, const nlohmann::json& data);   // log + sink
     ActionExecutor m_actionExecutor;
     VariableResolver m_variableResolver;
     SkillBonusResolver m_skillBonusResolver;
+    ItemCount m_itemCount;
+    ItemConsume m_itemConsume;
     Core::DiceSystem m_checkDice;   ///< d20 for dialogue skill checks
 };
 

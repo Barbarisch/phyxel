@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 
+#include "core/AssetManager.h"
 #include "core/ItemPropManager.h"
 #include "core/ItemRegistry.h"
 #include "core/ItemDefinition.h"
@@ -290,6 +291,41 @@ TEST(ItemPropPhysics, PathQualifiedResolutionDefeatsStemShadowing) {
     // And the legacy entry is untouched under its own key.
     EXPECT_NE(mgr.getTemplate("_shadow_probe"), nullptr);
     EXPECT_FALSE(mgr.getTemplate("_shadow_probe")->isFineGrid());
+}
+
+// Feedback 2026-12-20 (EndarSpire2): a project-authored holdable item whose template lives only in the open project's
+// resources/templates was refused ("missing template"): only the engine library was searched. The project's file is
+// found by the same relative path, and an engine template of the same path is neither taken nor shadowed.
+TEST(ItemPropPhysics, ProjectTemplatesResolveFirstWithoutShadowingTheEngine) {
+    ObjectTemplateManager mgr(nullptr);
+    KinematicVoxelManager kvm;
+    PlacedObjectManager placed(nullptr, &mgr, nullptr);
+    ItemPropManager props;
+    props.setDependencies(&placed, &mgr, &kvm, nullptr);
+
+    const fs::path proj = fs::temp_directory_path() / "_phx_item_proj";
+    fs::remove_all(proj);
+    fs::create_directories(proj / "resources" / "templates" / "weapons");
+    { std::ofstream f(proj / "resources" / "templates" / "weapons" / "_proj_only_saber.voxel");
+      f << "# grid: 81\nV 0 0 0 Metal\nV 0 1 0 Metal\nV 0 2 0 Metal\n"; }
+    auto& am = AssetManager::instance();
+    const std::string prevProj = am.projectDir();
+    am.setProjectDir(proj.string());
+
+    const auto* t = props.resolveItemTemplate("weapons/_proj_only_saber.voxel");
+    const auto* again = props.resolveItemTemplate("weapons/_proj_only_saber");
+    // no project open: the project-only template is not found, and nothing leaked under the engine key
+    am.setProjectDir("");
+    const auto* closed = props.resolveItemTemplate("weapons/_proj_only_saber.voxel");
+    am.setProjectDir(prevProj);
+    fs::remove_all(proj);
+
+    ASSERT_NE(t, nullptr) << "the project's own item template was not found";
+    EXPECT_TRUE(t->isFineGrid());
+    EXPECT_EQ(t->fineVoxels.size(), 3u);
+    EXPECT_EQ(again, t) << "cached under one key";
+    EXPECT_EQ(closed, nullptr) << "a project template must not answer for the engine's key";
+    EXPECT_EQ(mgr.getTemplate("weapons/_proj_only_saber"), nullptr);
 }
 
 // ---------------------------------------------------------------------------

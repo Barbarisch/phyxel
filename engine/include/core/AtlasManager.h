@@ -69,6 +69,16 @@ public:
     /// Set the directory containing source PNGs (e.g. "resources/textures/source")
     void setSourceDirectory(const std::string& dir) { sourceDirectory_ = dir; }
 
+    /// A game project's resources/ folder (empty = none). Its textures/source PNGs are found
+    /// before the engine's (same file name = the project's wins), and its materials.json and
+    /// PNGs are part of the BC7 cache key, so editing them re-encodes.
+    void setProjectResourcesDir(const std::string& dir) { projectResourcesDir_ = dir; }
+    const std::string& projectResourcesDir() const { return projectResourcesDir_; }
+
+    /// Where a source PNG is read from: the project's textures/source if it has the file,
+    /// else the engine's source directory.
+    std::string sourcePath(const std::string& file) const;
+
     /// Build both resolution-class arrays from MaterialRegistry + source PNGs. With a valid
     /// BC7 cache for a class (albedo + normal/rough) the PNG decode is SKIPPED - the encoded
     /// mip chains upload directly (boot: ~30 s of decode + encode -> a file read). Pass
@@ -88,7 +98,8 @@ public:
     /// Number of texture array layers in class 0 (512).
     int getLayerCount() const { return atlas_[0].layerCount; }
 
-    bool hotReload(Vulkan::VulkanDevice* device);
+    /// forceDecode=false reuses a matching BC7 cache (a project switch); true re-decodes (edits).
+    bool hotReload(Vulkan::VulkanDevice* device, bool forceDecode = true);
     bool reloadMaterial(const std::string& materialName, Vulkan::VulkanDevice* device);
 
     /// Write a single texture slot's pixel data (encoded textureIndex → class + layer).
@@ -139,6 +150,7 @@ private:
                       const std::vector<uint8_t>& data, const std::vector<size_t>& offsets, int mips) const;
 
     std::string sourceDirectory_ = "resources/textures/source";
+    std::string projectResourcesDir_;
     AtlasInfo atlas_[NUM_CLASSES];   // [0] = 512, [1] = 1024
 };
 

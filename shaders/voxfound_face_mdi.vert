@@ -161,9 +161,13 @@ void main() {
     vTint = vec3(1.0);
     vState = 0u;
     const uint texWord = faceTex[((inFaceB >> 16) & 0xFFu) * 6u + faceID];
+    // core/MaterialVariant.h: a variant's hidden face (bit 27, MaterialFaceFlags.h kVoxFoundHiddenFaceBit) is not
+    // drawn -- every vertex of the quad goes to one point outside the clip volume. Bits 11-14 of the flags are the
+    // damage value in voxel.frag, so the bit is cleared before it gets there.
+    if ((texWord & (1u << 27u)) != 0u) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     textureIndex = texWord & 0xFFFFu;
     // F2.14: voxel.frag picks the level per pixel when the on bit is pushed (the level bits alone do nothing)
-    flags = ((texWord >> 16) & 0xFFFFu) |
+    flags = ((texWord >> 16) & 0xF7FFu) |
             (pushConstants.lodBits != 0u ? (pushConstants.lodBits | uint(drawOrigin[gl_DrawIDARB].w)) : 0u);
     texCoord = uv;
     vSkyLight = 1.0;

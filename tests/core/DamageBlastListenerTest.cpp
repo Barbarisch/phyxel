@@ -1,4 +1,4 @@
-// docs/VoxFoundMerge.md step 4, miss 4: the water feels EVERY blast (WaterCore E1, DamageSystem::setBlastListener),
+// docs/archive/VoxFoundMerge.md step 4, miss 4: the water feels EVERY blast (WaterCore E1, DamageSystem::setBlastListener),
 // whichever world breaks. Red on the merge rehearsal: the switched world's destruction override (F7.5) returned first,
 // so on the switched world the listener never ran and a blast beside a pond moved no water.
 #include <gtest/gtest.h>

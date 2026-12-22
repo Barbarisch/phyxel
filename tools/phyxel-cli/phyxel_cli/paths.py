@@ -101,7 +101,11 @@ def engine_binary(home: Path, promoted: bool = True) -> Optional[Path]:
         home / "build" / "editor" / "Release" / name,
         home / "build" / "editor" / name,
     ]
-    return next((c for c in candidates if c.is_file()), None)
+    # The NEWEST build, not the first one found: the repo-root copy is refreshed by a post-build step that fails
+    # while an engine runs from it, so it goes stale; picking it first relaunched a game on a binary hours old
+    # (feedback 2026-12-16: a tool the MCP listed was "Unknown RPG action" after a cold restart).
+    present = [c for c in candidates if c.is_file()]
+    return max(present, key=lambda c: c.stat().st_mtime) if present else None
 
 
 # --- per-project config (committed, portable: just data, no paths) -----------------------

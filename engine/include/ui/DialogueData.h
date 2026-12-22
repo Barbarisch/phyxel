@@ -32,6 +32,14 @@ struct DialogueChoice {
     /// conversation when failNodeId is empty). Empty/null = plain choice.
     nlohmann::json skillCheckJson;
     std::string failNodeId;   ///< where a FAILED check leads ("" = end conversation)
+    /// Optional item cost (serialized "cost"; feedback 2026-12-18 EndarSpire2): the choice is offered only while
+    /// the player holds the count, and picking it consumes them atomically.
+    ///   {"item":"medpac","count":2}                                       fixed
+    ///   {"item":"spike","dc":20,"skill_variable":"computer_use","divisor":4,"minimum":1[,"maximum":8]}
+    ///   {"item":"spike","dc":20,"skill":"Investigation","divisor":4,"minimum":1}   (the player's sheet bonus)
+    /// count = clamp(ceil((dc - skill) / divisor), minimum, maximum). Choice text tokens: {cost} {have} {item}.
+    /// "show_unaffordable": true keeps it listed (picking it is refused); default hides it.
+    nlohmann::json costJson;
 };
 
 /// A single node in a dialogue tree — one "page" of conversation.
@@ -40,6 +48,10 @@ struct DialogueNode {
     std::string speaker;       ///< Name shown above the text (e.g. "Guard")
     std::string text;          ///< The dialogue text content
     std::string emotion;       ///< Optional emotion tag (e.g. "happy", "angry")
+    /// Optional recorded line ("voices/guide_001.wav", resolved like play_sound: the project's sounds first).
+    /// Plays when the node is entered and is cut when the conversation advances or ends; a node with audio is
+    /// never TTS-spoken or AI-rephrased (the recording is the line). Needs a line player on the DialogueSystem.
+    std::string audio;
     std::vector<DialogueChoice> choices;  ///< Player choices (empty = linear advance)
     std::string nextNodeId;    ///< Next node if no choices (empty = end of conversation)
     /// Optional declarative actions executed when this node is ENTERED, e.g.
@@ -81,6 +93,7 @@ struct DialogueTree {
                 node.speaker = nodeJson.value("speaker", "");
                 node.text = nodeJson.value("text", "");
                 node.emotion = nodeJson.value("emotion", "");
+                node.audio = nodeJson.value("audio", "");
                 node.nextNodeId = nodeJson.value("nextNodeId", "");
                 if (nodeJson.contains("actions") && nodeJson["actions"].is_array()) {
                     node.actions = nodeJson["actions"];
@@ -106,6 +119,8 @@ struct DialogueTree {
                             if (choice.failNodeId.empty())
                                 choice.failNodeId = choice.skillCheckJson.value("failNodeId", "");
                         }
+                        if (choiceJson.contains("cost") && choiceJson["cost"].is_object())
+                            choice.costJson = choiceJson["cost"];
                         node.choices.push_back(std::move(choice));
                     }
                 }
@@ -127,6 +142,7 @@ struct DialogueTree {
             nodeJson["speaker"] = node.speaker;
             nodeJson["text"] = node.text;
             nodeJson["emotion"] = node.emotion;
+            if (!node.audio.empty()) nodeJson["audio"] = node.audio;
             nodeJson["nextNodeId"] = node.nextNodeId;
             if (node.actions.is_array() && !node.actions.empty()) {
                 nodeJson["actions"] = node.actions;
@@ -134,6 +150,11 @@ struct DialogueTree {
             nlohmann::json choicesArr = nlohmann::json::array();
             for (const auto& choice : node.choices) {
                 nlohmann::json cj = {{"text", choice.text}, {"targetNodeId", choice.targetNodeId}};
+                if (choice.skillCheckJson.is_object()) {   // round-trip (they were dropped on save)
+                    cj["skillCheck"] = choice.skillCheckJson;
+                    if (!choice.failNodeId.empty()) cj["failNodeId"] = choice.failNodeId;
+                }
+                if (choice.costJson.is_object()) cj["cost"] = choice.costJson;
                 if (choice.conditionJson.is_object() && !choice.conditionJson.empty()) {
                     cj["condition"] = choice.conditionJson;
                 }

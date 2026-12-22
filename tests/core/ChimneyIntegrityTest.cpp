@@ -18,7 +18,7 @@ using namespace Phyxel::Core;
 //
 // This replaces ChimneyPlannerTest, which measured a stack the furnish pass
 // stamped into the finished world. The stack is now part of the SHELL
-// (HearthForge -> MicroCanvas, docs/structure-generation/ChimneyForgePlan.md),
+// (HearthForge -> MicroCanvas, docs/archive/structure-generation/ChimneyForgePlan.md),
 // so the invariants can be measured where they actually matter: on the canvas
 // every downstream gate reads.
 //

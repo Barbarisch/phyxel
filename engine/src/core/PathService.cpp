@@ -166,7 +166,9 @@ static bool pathTouchesColumn(const NavGraph::PathResult& r, int x, int z, int r
 void PathService::invalidateCacheNear(int x, int z, int radius) {
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto it = m_cache.begin(); it != m_cache.end(); ) {
-        if (pathTouchesColumn(it->second.result, x, z, radius)) {
+        // A cached failure has no nodes to test, and any change may have opened its route (a door finished opening):
+        // drop every failure on any invalidation (feedback 2026-12-20, walk_npc_to through a door).
+        if (!it->second.result.found || pathTouchesColumn(it->second.result, x, z, radius)) {
             m_lru.erase(it->second.lruIt);
             it = m_cache.erase(it);
         } else {
@@ -180,7 +182,7 @@ void PathService::invalidateCacheRegion(const glm::ivec2& minXZ, const glm::ivec
     const int z0 = std::min(minXZ.y, maxXZ.y) - margin, z1 = std::max(minXZ.y, maxXZ.y) + margin;
     std::lock_guard<std::mutex> lock(m_mutex);
     for (auto it = m_cache.begin(); it != m_cache.end(); ) {
-        bool hit = false;
+        bool hit = !it->second.result.found;   // failures: see invalidateCacheNear
         for (const NavNodeId& n : it->second.result.nodes) {
             if (n.x >= x0 && n.x <= x1 && n.z >= z0 && n.z <= z1) { hit = true; break; }
         }

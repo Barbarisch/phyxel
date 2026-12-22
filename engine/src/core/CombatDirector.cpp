@@ -86,6 +86,26 @@ bool CombatDirector::isPlayerSide(const std::string& entityId) const {
     return it != m_side.end() && it->second;
 }
 
+CombatDirector::SweepResult CombatDirector::removeFallen(const std::function<bool(const std::string&)>& isAlive) {
+    SweepResult r;
+    if (!m_inCombat || !isAlive) return r;
+    for (const auto& kv : m_side)
+        if (!isAlive(kv.first)) r.removed.push_back(kv.first);
+    if (r.removed.empty()) return r;
+    for (const auto& id : r.removed) {
+        m_side.erase(id);
+        m_tracker.removeParticipant(id);
+    }
+    const bool playerGone = playerSideWiped();
+    const bool enemyGone = enemySideWiped() || m_side.empty();
+    if (playerGone || enemyGone) {
+        r.defeat = playerGone;
+        r.victory = !playerGone && enemyGone;
+        endEncounter();
+    }
+    return r;
+}
+
 void CombatDirector::removeCombatant(const std::string& entityId) {
     if (!m_inCombat) return;
     m_side.erase(entityId);

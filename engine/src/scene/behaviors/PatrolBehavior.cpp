@@ -35,6 +35,61 @@ void PatrolBehavior::setFollowMode(const std::string& targetId, float followDist
     m_waypoints.clear();    // seeded from the live target each frame
 }
 
+void PatrolBehavior::setGoToMode(const glm::vec3& point, const std::string& targetEntityId, float radius) {
+    m_goTo = true;
+    m_follow = false;
+    m_wander = false;
+    m_goToEntity = targetEntityId;
+    m_goToRadius = std::max(ARRIVAL_THRESHOLD, radius);   // the path itself ends within ARRIVAL_THRESHOLD
+    m_goToState = GoToState::Moving;
+    m_goToFailure.clear();
+    m_waitTime = 0.0f;
+    m_waiting = false;
+    m_waypoints = {point};
+    m_currentWaypoint = 0;
+    m_lastFollowGoal = point;
+    invalidatePath();
+}
+
+bool PatrolBehavior::updateGoTo(NPCContext& ctx, const glm::vec3& pos) {
+    if (m_goToState != GoToState::Moving) {
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return true;
+    }
+    if (!m_goToEntity.empty()) {
+        Entity* target = ctx.entityRegistry ? ctx.entityRegistry->getEntity(m_goToEntity) : nullptr;
+        if (!target) {
+            m_goToState = GoToState::Failed;
+            m_goToFailure = "target entity '" + m_goToEntity + "' is gone";
+            ctx.self->setMoveVelocity(glm::vec3(0.0f));
+            return true;
+        }
+        const glm::vec3 goal = target->getPosition();
+        if (glm::length(glm::vec2(goal.x - m_lastFollowGoal.x, goal.z - m_lastFollowGoal.z)) > 1.0f) {
+            m_waypoints = {goal};   // it moved: repath (not every frame - A* is not free)
+            m_lastFollowGoal = goal;
+            invalidatePath();
+        } else {
+            m_waypoints = {goal};
+        }
+    }
+    const glm::vec3 goal = m_waypoints.front();
+    if (glm::length(glm::vec2(goal.x - pos.x, goal.z - pos.z)) <= m_goToRadius) {
+        m_goToState = GoToState::Arrived;
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        invalidatePath();
+        return true;
+    }
+    if (m_consecutiveFailedPaths >= kGoToMaxFailedPaths) {
+        m_goToState = GoToState::Failed;
+        m_goToFailure = "no route to the goal (" + std::to_string(m_consecutiveFailedPaths) + " path searches failed)";
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return true;
+    }
+    m_waiting = false;   // a go-to never lingers at an intermediate stop
+    return false;
+}
+
 bool PatrolBehavior::updateFollowTarget(NPCContext& ctx, const glm::vec3& pos) {
     // Registry lookup (NOT ctx.getEntityPosition — that helper returns origin
     // for a missing entity, which would send the follower sprinting to 0,0,0).
@@ -110,6 +165,7 @@ bool PatrolBehavior::updateFollowTarget(NPCContext& ctx, const glm::vec3& pos) {
 void PatrolBehavior::update(float dt, NPCContext& ctx) {
     if (!ctx.self) return;
     if (m_follow && updateFollowTarget(ctx, ctx.self->getPosition())) return;
+    if (m_goTo && updateGoTo(ctx, ctx.self->getPosition())) return;
     if (m_waypoints.empty()) return;
 
     // The NavGraph (when the host built one) is the router; remember it for wander picks.
@@ -166,6 +222,7 @@ void PatrolBehavior::update(float dt, NPCContext& ctx) {
         return;
     }
 
+    if (m_doorGrace > 0.0f) m_doorGrace -= dt;
     // Path retry cooldown
     if (m_pathRetryTimer > 0.0f) {
         m_pathRetryTimer -= dt;
@@ -192,9 +249,13 @@ void PatrolBehavior::update(float dt, NPCContext& ctx) {
                 } else {
                     m_pathComputed = false;
                     ++m_consecutiveFailedPaths;
-                    if (m_follow && ctx.requestDoorTraversal &&
+                    if (m_doorGrace > 0.0f) {   // a door we asked for is still opening: not a failure yet
+                        m_consecutiveFailedPaths = 0;
+                        m_pathRetryTimer = 0.25f;
+                    } else if ((m_follow || m_goTo) && ctx.requestDoorTraversal &&
                         ctx.requestDoorTraversal(pos, target)) {
                         m_consecutiveFailedPaths = 0;
+                        m_doorGrace = kDoorGraceSeconds;
                         m_pathRetryTimer = 0.25f;
                         LOG_INFO("PatrolBehavior", "Follow route requested a nearby door after async no-path");
                     } else {
@@ -237,6 +298,16 @@ void PatrolBehavior::update(float dt, NPCContext& ctx) {
             ++m_currentPathNode;
             m_linkJumpTriggered = false; // reset for the next node
             if (m_currentPathNode >= m_pathNodes.size()) {
+                // A move order's goal is an exact point, but the route ends at its column's centre with a 0.5 m
+                // arrival: a goal off that centre stayed outside the order's radius and the NPC stood a cell short
+                // until "blocked" (feedback 2026-12-20, walk_npc_to). Finish with a short straight approach.
+                const float left = glm::length(glm::vec2(target.x - pos.x, target.z - pos.z));
+                if (m_goTo && left > m_goToRadius && left < kFinalApproachMax) {
+                    m_pathNodes.clear();   // m_pathComputed stays true: the direct-line branch walks to the goal
+                    m_pathNodeTypes.clear();
+                    m_currentPathNode = 0;
+                    return;
+                }
                 // Reached end of path = arrived at waypoint
                 goto arrived;
             }
@@ -498,9 +569,15 @@ void PatrolBehavior::computePath(NPCContext& ctx, const glm::vec3& from, const g
             if (res.found && !res.waypoints.empty()) { adoptGraphPath(ctx, std::move(res), from, to); return; }
             ++m_consecutiveFailedPaths;
             m_pathComputed = false;
-            if (m_follow && ctx.requestDoorTraversal &&
+            if (m_doorGrace > 0.0f) {   // a door we asked for is still opening: not a failure yet
+                m_consecutiveFailedPaths = 0;
+                m_pathRetryTimer = 0.25f;
+                return;
+            }
+            if ((m_follow || m_goTo) && ctx.requestDoorTraversal &&
                 ctx.requestDoorTraversal(from, to)) {
                 m_consecutiveFailedPaths = 0;
+                m_doorGrace = kDoorGraceSeconds;
                 m_pathRetryTimer = 0.25f;
                 LOG_INFO("PatrolBehavior", "Follow route requested a nearby door after no-path");
                 return;

@@ -1,6 +1,6 @@
 # Archetype Data Sheets
 
-Deep, per-archetype specifications. [`StructureGenerationPlacers.md`](../StructureGenerationPlacers.md) Part 6 is
+Deep, per-archetype specifications. [`StructureGenerationPlacers.md`](../../archive/structure-generation/StructureGenerationPlacers.md) Part 6 is
 the **index** (a one-line program + signature + function-test per archetype); the files in this directory are the
 **depth** — enough that generation is deterministic, not guesswork. **No archetype is built in 3D until its data
 sheet exists.** These are design-of-record toward a future `structure_archetypes.json`.

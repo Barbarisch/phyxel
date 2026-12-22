@@ -1,5 +1,5 @@
 #pragma once
-// Merge miss 6a (docs/VoxFoundMerge.md section 6): which of the switched world's grass chunks the view pass draws.
+// Merge miss 6a (docs/archive/VoxFoundMerge.md section 6): which of the switched world's grass chunks the view pass draws.
 // Main's chunk grass rode on the static-geometry chunks that survived the frustum cull; the switched world's grass has
 // its own per-chunk list, so it is culled here by the same two tests: the padded grass radius (distance from the chunk
 // centre) and the camera frustum against the chunk's 32 m box, raised by the blades' reach.

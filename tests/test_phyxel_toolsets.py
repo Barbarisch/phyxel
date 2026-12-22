@@ -47,7 +47,7 @@ def test_game_toolset_hides_engine_tools(listings):
     assert "build_project" not in game, "game sessions can rebuild the shared engine binary"
     assert not (game & toolsets.ENGINE_ONLY)
     for keep in ("screenshot", "load_game_definition", "create_game_npc", "launch_engine",
-                 "engine_identity", "generate_asset", "package_game"):
+                 "engine_identity", "meshy_import", "package_game"):
         assert keep in game, keep
 
 

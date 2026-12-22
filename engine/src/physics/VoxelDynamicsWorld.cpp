@@ -272,7 +272,7 @@ void VoxelDynamicsWorld::substep(float dt) {
         });
     }
 
-    // Soft-step solve (docs/PhysicsRestOverhaul.md): warm start → biased iterations →
+    // Soft-step solve (docs/archive/PhysicsRestOverhaul.md): warm start → biased iterations →
     // integrate positions → bias-free relax (removes injected correction energy) →
     // restitution pass → persist impulses for next step's warm start.
     const auto solveStart = std::chrono::high_resolution_clock::now();
@@ -293,7 +293,7 @@ void VoxelDynamicsWorld::substep(float dt) {
     cleanupDead();
 }
 
-// ---- Rest overhaul helpers (docs/PhysicsRestOverhaul.md) ------------------------
+// ---- Rest overhaul helpers (docs/archive/PhysicsRestOverhaul.md) ------------------------
 
 void VoxelDynamicsWorld::wakeChain(VoxelRigidBody* body) {
     std::vector<VoxelRigidBody*> stack{body};
@@ -507,7 +507,7 @@ void VoxelDynamicsWorld::generateContacts() {
     // (they cannot move) but MUST stay body-body collision candidates: an awake body
     // rests against them (sleeper solved as static) or wakes them on impact. Excluding
     // them entirely let falling bodies tunnel clean through slept piles
-    // (docs/PhysicsRestOverhaul.md diagnosis #4).
+    // (docs/archive/PhysicsRestOverhaul.md diagnosis #4).
     struct AwakeBody { VoxelRigidBody* body; glm::vec3 mn, mx; };
     std::vector<AwakeBody> awake;
     awake.reserve(n);

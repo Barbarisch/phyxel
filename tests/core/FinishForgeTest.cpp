@@ -7,7 +7,7 @@
 using namespace Phyxel::Core;
 
 // ============================================================================
-// finish_forge P1 — FRAMED OPENINGS (docs/structure-generation/FinishDetailPlan.md)
+// finish_forge P1 — FRAMED OPENINGS (docs/archive/structure-generation/FinishDetailPlan.md)
 //
 // The realizer carves door/window/arch openings as RAW full-cube holes (the P
 // "gaps only" state of the cut_openings placer). These tests pin the P1 frame

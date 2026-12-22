@@ -2,6 +2,7 @@
 #include "core/ItemPropManager.h"
 
 #include "core/ItemEffectSystem.h"
+#include "core/AssetManager.h"
 #include "core/ItemRegistry.h"
 #include "core/KinematicVoxelManager.h"
 #include "core/MaterialRegistry.h"
@@ -237,14 +238,35 @@ const VoxelTemplate* ItemPropManager::resolveItemTemplate(const std::string& tem
     std::replace(key.begin(), key.end(), '\\', '/');
     if (const auto dot = key.rfind(".voxel"); dot != std::string::npos) key.erase(dot);
 
+    std::string rel = templateFile;
+    if (fs::path(rel).extension().empty()) rel += ".voxel";
+
+    // The open project's resources/templates first, by the same exact relative path, cached under its own key so a
+    // project item never takes (or shadows) an engine template of the same name. A project-authored holdable item
+    // was refused because only the engine's library was searched (feedback 2026-12-20, EndarSpire2).
+    const std::string projRes = AssetManager::instance().projectResourcesDir();
+    std::string projPath;
+    if (!projRes.empty()) {
+        std::error_code ec;
+        const fs::path pp = fs::path(projRes) / "templates" / rel;
+        if (fs::is_regular_file(pp, ec)) {
+            projPath = pp.string();
+            const std::string projKey = "project:" + pp.lexically_normal().generic_string();
+            if (const auto* t = m_templates->getTemplate(projKey)) return t;
+            if (m_templates->loadTemplate(projPath, projKey)) return m_templates->getTemplate(projKey);
+        }
+    }
+
     if (const auto* t = m_templates->getTemplate(key)) return t;
 
-    std::string path = "resources/templates/" + templateFile;
-    if (fs::path(path).extension().empty()) path += ".voxel";
+    const std::string path = "resources/templates/" + rel;
     if (fs::exists(path) && m_templates->loadTemplate(path, key))
         return m_templates->getTemplate(key);
 
-    LOG_WARN("ItemPropManager", "Template '{}' not found (tried '{}')", templateFile, path);
+    LOG_WARN("ItemPropManager", "Template '{}' not found (tried {}'{}')", templateFile,
+             projPath.empty() ? (projRes.empty() ? std::string() : "'" + (fs::path(projRes) / "templates" / rel).string() + "', ")
+                              : "'" + projPath + "' (did not parse), ",
+             path);
     return nullptr;
 }
 

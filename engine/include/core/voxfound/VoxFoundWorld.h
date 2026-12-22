@@ -46,7 +46,6 @@
 #include "scripting/ScriptingSystem.h"
 #include "ai/AIEnhancer.h"
 #include "ai/AIConversationService.h"
-#include "ui/GameMenuRenderer.h"
 #include "core/EntityRegistry.h"
 #include "core/APICommandQueue.h"
 #include "core/CommandRegistry.h"
@@ -172,6 +171,10 @@ public:
                                      const std::string& name);
 
     WorldEditHit voxFoundPick(const glm::vec3& origin, const glm::vec3& dir, float maxMetres) const;
+    /// How the LIVE switched world draws a material (feedback 2026-12-16, glass readback): its region palette slot,
+    /// and from the uploaded face words the transparent bit + alpha byte the OIT pass reads, plus the mesher's clear
+    /// (seen-through) mark. {"in_palette":false} when no voxel of the region has used it yet.
+    nlohmann::json voxFoundMaterialRenderInfo(const std::string& name) const;
     size_t voxFoundBrush(const glm::ivec3& voxel, int size, const std::string& material);
     std::unique_ptr<Core::VoxFound::FaceBuilderGpu> voxFoundBuilder;   // F2.2 1/8 m face preview builder (lazy)
     std::unique_ptr<Core::VoxFound::LodBuilderGpu> voxFoundLodBuilder;   // F2.14e GPU level build (lazy)
@@ -208,7 +211,7 @@ public:
     bool voxFoundDamageStub = false;                                    // F7.5 (tests): the destruction override ignored
     // merge miss 5: lab E/T = (energy / toughness)^p. 2.25 = fitted to main at the default blast (energy 400 r 2 on soil:
     // main 8 m^3, switched 9.4 m^3 mean of 4 spots); below toughness stays below 1 (main's threshold) for any p.
-    // Not matched across energies (200: 4 vs ~0.1 m^3; 800: 8 vs ~140 m^3) -- docs/VoxFoundMerge.md miss 5.
+    // Not matched across energies (200: 4 vs ~0.1 m^3; 800: 8 vs ~140 m^3) -- docs/archive/VoxFoundMerge.md miss 5.
     float voxFoundBlastExponent = 2.25f;
     bool voxFoundSaveStub = false;                                      // F7.6a (tests): save_world skips the region
     Core::VoxFound::EditHistory voxFoundHistory;                        // F7.6b: undo / redo of switched-world edits
@@ -340,8 +343,23 @@ public:
     nlohmann::json voxFoundPlaceCanvas(const Core::MicroCanvas& canvas, int floorTopCell, int originX, int originZ,
                                        int seatBaseEighth);
     /// F7.10: one undoable edit of listed cells (world voxels, palette ids) on the region -- what placers write through
-    nlohmann::json voxFoundPaintCells(const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells);
+    /// verifyFull: also rebuild every touched chunk fully on the device and report mismatches against the edit's
+    /// incremental lists ("verify" in the result) -- the A/B check for the device rows path big paints take.
+    nlohmann::json voxFoundPaintCells(const std::string& label, const std::vector<std::pair<glm::ivec3, uint8_t>>& cells,
+                                      bool verifyFull = false);
+    /// The full-rebuild check of chunks `rebuilt` (FaceBuilderGpu over each chunk's current voxels vs its lists).
+    nlohmann::json voxFoundVerifyFull(const std::vector<size_t>& rebuilt, bool replaceWithFull = false);
     nlohmann::json voxFoundSpawnTemplate(const nlohmann::json& params);
+    // The definition ledger (world_meta "definition_ledger", saved with the voxels): every game.json structure this
+    // world holds, by the loader's key -> {kind, how it was placed}. A load over a saved world skips the entries it
+    // already holds and clears the cells of entries game.json no longer has (back to the generated world).
+    nlohmann::json voxFoundDefLedger = nlohmann::json::object();
+    std::vector<std::pair<glm::ivec3, uint8_t>> voxFoundDryCells;   // spawn_template dry_run output
+    nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
+    /// A game.json "heightfield" structure (core/voxfound/Heightfield.h): params {def, base_dirs, ledger_key, dry_run}.
+    /// dry_run fills voxFoundDryCells instead of painting.
+    nlohmann::json voxFoundPaintHeightfield(const nlohmann::json& params);
+    static std::string voxFoundFileSig(const std::string& path);
     // F7.9c: background shifts -- the entering chunks generated off-thread, prepared one per frame, swapped in one
     struct VoxFoundStreamJob {
         glm::ivec3 lo{0}, hi{0};
@@ -439,6 +457,8 @@ public:
     /// 4.7 CHUNK-SWAP: per resident chunk, the snapshot the worker rebuilds it from, and the rebuilt result.
     struct VoxFoundRegenJob {
         uint64_t key = 0;
+        std::vector<std::string> missingMaterials;   // names the worker met outside the region palette
+        int paletteRetried = 0;                      // how many palette-add retries came before this run (max 3)
         double g = 0;                                                     // the state it applies
         std::vector<WorldRecipe::FloraStandAgeOverride> stand;
         std::shared_ptr<const Core::VoxFound::FloraRecordIndex> records;
@@ -484,6 +504,9 @@ public:
         double genMs = 0;
         ~VoxFoundRegenJob() { if (worker.joinable()) worker.join(); }   // never destroyed with a running worker
     };
+    int voxFoundRegenPaletteTries = 0;
+    std::string voxFoundRegionSource = "generator";   // where the resident region came from (generator | today | world_db)
+    bool voxFoundRegenPaletteRetry = false;   // the next re-stamp is the retry after a palette add
     std::unique_ptr<VoxFoundRegenJob> voxFoundRegenJob;
     /// phase 4 budget (2026-12-08): a re-stamp whose snapshot is still being copied (~2.5 ms of chunk copies a frame;
     /// a 32-chunk forest snapshot was one 18 ms frame). Each chunk's revision is taken when it is copied, so the swap's

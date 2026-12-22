@@ -173,8 +173,8 @@ remain anywhere under `tests/`.)
 
 ### Manual Execution
 ```bash
-# Unit tests
-build/tests/Debug/phyxel_tests.exe
+# Unit tests (parallel, Release, tiered: see CLAUDE.md "Testing")
+python tools/run_unit_tests.py --tier all
 
 # Integration tests
 build/tests/integration/Debug/phyxel_integration_tests.exe

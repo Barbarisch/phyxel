@@ -84,7 +84,8 @@ public:
     void playSound3D(const std::string& filePath, const glm::vec3& position,
                      AudioChannel channel = AudioChannel::SFX, float volume = 1.0f,
                      const glm::vec3& velocity = glm::vec3(0.0f), float pitch = 1.0f,
-                     float minDistance = 1.0f, const std::string& eventId = {});
+                     float minDistance = 1.0f, const std::string& eventId = {},
+                     float maxDistance = 0.0f);   ///< > minDistance: linear rolloff, silent at maxDistance
 
     // Background music (looping, one track at a time). fadeMs > 0 crossfades:
     // the outgoing track fades out while the new one fades in (equal duration).
@@ -106,13 +107,25 @@ public:
 
     /// Start a looping source. 2D when `position` is null, 3D at *position
     /// otherwise. Streams from disk (beds are minutes long). Returns a handle
-    /// id, or -1 on load failure.
+    /// id, or -1 on load failure. loop=false plays it ONCE but keeps the
+    /// handle (a recorded dialogue line the host must be able to cut short);
+    /// it is reaped in update() when it ends, and stopLoop() on it is safe.
     int  playLoop(const std::string& filePath, AudioChannel channel = AudioChannel::Ambience,
                   float volume = 1.0f, unsigned fadeInMs = 0,
-                  const glm::vec3* position = nullptr, const std::string& eventId = {});
+                  const glm::vec3* position = nullptr, const std::string& eventId = {},
+                  bool loop = true, float minDistance = 1.0f, float maxDistance = 0.0f, float pitch = 1.0f);
 
     /// Fade out (fadeOutMs = 0 → hard stop) and release a loop. Unknown ids no-op.
     void stopLoop(int id, unsigned fadeOutMs = 0);
+
+    /// A PCM stream the HOST feeds (a video soundtrack): interleaved float at any rate / channel count (the engine
+    /// resamples). Holds ~1 s; pushStream() drops what does not fit and returns the frames taken. An empty buffer
+    /// plays silence (the stream never ends on its own). Returns a handle, or -1.
+    int    openStream(int sampleRate, int channels, AudioChannel channel = AudioChannel::Music, float volume = 1.0f);
+    size_t pushStream(int id, const float* interleaved, size_t frames);
+    /// Frames buffered and not yet played.
+    size_t streamQueued(int id) const;
+    void   closeStream(int id);
 
     /// Loops currently playing (fading-out ones count until reaped).
     size_t activeLoopCount() const;

@@ -62,7 +62,7 @@ design below in a focused session.
 ## Baseline 2026-07-03 — shader-math + greedy-mesh campaigns (Increment 0)
 
 Fresh capture for the shader-math pass +
-[`BinaryGreedyMeshingPlan.md`](BinaryGreedyMeshingPlan.md). **DEBUG build @ commit `6e9f55e`
+[`BinaryGreedyMeshingPlan.md`](archive/BinaryGreedyMeshingPlan.md). **DEBUG build @ commit `6e9f55e`
 (main) + Phase 1 culling**, StructGenTest flat world (pristine reset), one v2 tavern built by the
 engine generator: `POST /api/structure/build {"schema":"v2","typology":"tavern","function":"tavern",
 "style":"medieval","footprint":[16,7],"stories":[{},{}],"position":{"x":8,"y":16,"z":8}}` —

@@ -1,4 +1,4 @@
-# T0 — Off-thread meshing RED baseline (docs/OffThreadMeshingPlan.md §T0)
+# T0 — Off-thread meshing RED baseline (docs/archive/OffThreadMeshingPlan.md §T0)
 # Purpose: DIRECTLY measure the per-call cost of ChunkRenderManager::rebuildAllFaces (the op the
 # plan proposes to move off-thread) and the edit-frame stutter it is assumed to cause, BEFORE any
 # threading change. Red-before-green.

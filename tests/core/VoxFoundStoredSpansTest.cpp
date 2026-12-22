@@ -1,4 +1,4 @@
-// docs/VoxFoundMerge.md step 4, miss 3: water a main-made world STORES (the v2 water section of each PXB2 chunk blob)
+// docs/archive/VoxFoundMerge.md step 4, miss 3: water a main-made world STORES (the v2 water section of each PXB2 chunk blob)
 // must reach the switched world's span store, as main's chunk load gave it. Red on the merge rehearsal: the fill took
 // the generator's spans for every chunk, so WaterBench_Small's / WaterBench_Scenes' ponds read 0 m^3 in the record.
 #include <gtest/gtest.h>

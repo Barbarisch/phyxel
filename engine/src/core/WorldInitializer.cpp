@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "core/WorldInitializer.h"
 #include "core/MaterialRegistry.h"
 #include "core/AtlasManager.h"
@@ -396,21 +397,36 @@ bool WorldInitializer::initializeVulkan() {
     return true;
 }
 
+std::string WorldInitializer::loadProjectMaterials(const std::string& projectResourcesDir) {
+    namespace fs = std::filesystem;
+    auto& registry = Core::MaterialRegistry::instance();
+    std::string summary;
+    if (!registry.loadFromJson("resources/materials.json")) {
+        LOG_WARN("WorldInitializer", "Failed to load materials.json, using defaults");
+        summary = "engine materials.json FAILED to load";
+    } else {
+        summary = "engine materials: " + std::to_string(registry.getMaterialCount());
+    }
+    std::error_code ec;
+    const fs::path projMats = projectResourcesDir.empty() ? fs::path() : fs::path(projectResourcesDir) / "materials.json";
+    if (!projMats.empty() && fs::is_regular_file(projMats, ec)) {
+        const int merged = registry.mergeFromJson(projMats.string());
+        summary += merged < 0 ? "; project materials.json FAILED (" + projMats.string() + ")"
+                              : "; project materials merged: " + std::to_string(merged) + " (" + projMats.string() + ")";
+    }
+    Core::AtlasManager::instance().setProjectResourcesDir(projectResourcesDir);
+    return summary + "; total " + std::to_string(registry.getMaterialCount());
+}
+
 bool WorldInitializer::initializeTextureAtlas() {
     LOG_INFO("WorldInitializer", "Initializing texture atlas system...");
 
-    // Load material registry from JSON
-    {
-        auto& registry = Core::MaterialRegistry::instance();
-        std::string materialsPath = "resources/materials.json";
-        if (!registry.loadFromJson(materialsPath)) {
-            LOG_WARN("WorldInitializer", "Failed to load materials.json, using defaults");
-        }
-    }
-
-    // Build atlas from source PNGs via AtlasManager
+    // Load material registry from JSON (the engine's, then the project's merged over it)
     auto& atlas = Core::AtlasManager::instance();
     atlas.setSourceDirectory("resources/textures/source");
+    LOG_INFO("WorldInitializer", loadProjectMaterials(AssetManager::instance().projectResourcesDir()));
+
+    // Build atlas from source PNGs via AtlasManager
 
     if (atlas.buildAtlas()) {
         // Upload the built atlas to the GPU

@@ -309,6 +309,22 @@ namespace Scene {
         const std::vector<int>& spineChain() const { return m_spineChain; }
         /// Resolved plan headBone (-1 when the plan declares none).
         int headBoneId() const { return m_headBoneId; }
+
+        // ---- Head-only look (feedback 2026-12-18): turn the head + neck toward a direction or point while the
+        // body keeps whatever clip it plays. Procedural, applied after sampling like the posture lean; eased at
+        // a fixed angular speed so it never snaps; clamped to a human range (yaw +-75 deg, pitch +-40 deg).
+        /// Look `yawDeg` (positive = the character's RIGHT) and `pitchDeg` (positive = UP) relative to the body.
+        /// holdSeconds < 0 = until cleared. turnSeconds = time to turn 90 degrees.
+        void setHeadLook(float yawDeg, float pitchDeg, float holdSeconds = -1.0f, float turnSeconds = 0.35f);
+        /// Keep looking at a world point (re-aimed every frame as the body moves or turns).
+        void setHeadLookAt(const glm::vec3& worldPoint, float holdSeconds = -1.0f, float turnSeconds = 0.35f);
+        /// Ease the head back to the clip's own pose.
+        void clearHeadLook(float turnSeconds = 0.35f);
+        /// The head-look offset applied this frame, degrees (x = yaw right, y = pitch up).
+        glm::vec2 headLookApplied() const { return {m_hlCurYaw, m_hlCurPitch}; }
+        bool headLookActive() const { return m_hlActive || m_hlCurYaw != 0.0f || m_hlCurPitch != 0.0f; }
+        static constexpr float kHeadLookMaxYawDeg = 75.0f;
+        static constexpr float kHeadLookMaxPitchDeg = 40.0f;
         /// A3 procedural modifiers (parameter TABLE, not clips — docs/AnimationSystemV3Plan.md §3b):
         /// extra forward lean in degrees from load + condition, and the cadence factor that scales
         /// locomotion playback AND the input-path move speed together (feet stay planted).
@@ -520,6 +536,24 @@ namespace Scene {
         /// exactly where setPosition() puts it. Used by the anim editor.
         void setKinematicFrozen(bool frozen) { m_kinFrozen = frozen; if (frozen) m_kinVelocity = glm::vec3(0.0f); }
         bool isKinematicFrozen() const { return m_kinFrozen; }
+
+        /// Hold in place (no gravity) until there is collidable ground under the feet, or `timeoutSec` passes.
+        /// For a character staged into a world whose content is still arriving (deferred structures are written
+        /// over several frames): without it the character fell ~0.5 s before the floor existed and landed on
+        /// whatever was below (feedback 2026-12-16: an authored NPC 1.35 m under its floor). Gravity is not
+        /// changed; it only starts once there is ground to stand on.
+        void holdUntilGround(float timeoutSec = 5.0f) {
+            m_groundHoldLeft = timeoutSec;
+            m_kinFrozen = true;
+            m_kinVelocity = glm::vec3(0.0f);
+        }
+        bool isHoldingForGround() const { return m_groundHoldLeft > 0.0f; }
+        /// True when the physics occupancy (what movement stands on) has ground within 0.25 m under the feet.
+        bool groundUnderFeet() const;
+        /// The top of the collision floor (physics occupancy, what movement stands on) under `feet`, searched from
+        /// `above` metres over it down to `below` metres under it, for this body's width. False when there is none in
+        /// that band (or no physics world). Used to put a teleported body ON a floor it was placed a little inside.
+        bool floorTopNear(const glm::vec3& feet, float above, float below, float* topY) const;
         void setPlaybackSpeed(float s) { m_playbackSpeed = std::max(0.01f, s); }
         float getPlaybackSpeed() const { return m_playbackSpeed; }
         glm::vec3 getSeatSurfacePos() const { return m_seatSurfacePos; }
@@ -767,6 +801,7 @@ namespace Scene {
         // Animation Mapping
         void setAnimationMapping(const std::string& stateName, const std::string& animName);
         std::string getAnimationMapping(const std::string& stateName) const;
+        const std::map<std::string, std::string>& getAnimationMappings() const { return animationMapping; }
         void removeAnimationMapping(const std::string& stateName);
         void setAnimationRotationOffset(const std::string& animName, float rotationDegrees);
         void setAnimationPositionOffset(const std::string& animName, const glm::vec3& offset);
@@ -1249,6 +1284,7 @@ namespace Scene {
         int m_anchorClipIndex = -1;           // clip index of the anchored animation
 
         bool m_kinFrozen = false;             // suppresses gravity + ground snap (anim editor use)
+        float m_groundHoldLeft = 0.0f;        // holdUntilGround: seconds left; > 0 = frozen until ground
         float m_playbackSpeed      = 1.0f;   // animation time multiplier (editor slow-mo)
         // A0 #5: external-velocity (behaviour-driven) movement scales playback to
         // bodySpeed / clip.Speed so stance feet stay planted; 1.0 on every other path.
@@ -1265,7 +1301,14 @@ namespace Scene {
         std::vector<PoseLayer> m_layers;
         std::map<std::string, std::vector<uint8_t>> m_masks;   // name -> per-bone membership
         std::vector<int> m_spineChain;                          // plan spineChain resolved to ids
-        int m_headBoneId = -1;                                  // plan headBone resolved
+        int m_headBoneId = -1;
+        // head look state (degrees; see setHeadLook)
+        bool      m_hlActive = false, m_hlAtPoint = false;
+        glm::vec3 m_hlPoint{0.0f};
+        float     m_hlTargetYaw = 0.0f, m_hlTargetPitch = 0.0f, m_hlCurYaw = 0.0f, m_hlCurPitch = 0.0f;
+        float     m_hlHold = -1.0f, m_hlDegPerSec = 90.0f / 0.35f;
+        void      updateHeadLook(float dt);
+        void      applyHeadLook();                                  // plan headBone resolved
         // A3 off-hand pin state (see setOffHandTarget / applyOffHandPin).
         std::array<int, 3> m_offHandChain{-1, -1, -1};
         // A4 seated solve state (see applySeatSolve).
@@ -1359,7 +1402,6 @@ namespace Scene {
         void createController(const glm::vec3& position);
         void resizeController();
         float computeSkeletonHeight() const;
-        void rebuildCompoundShape();       // no-op: compound was for Bullet terrain, replaced by occupancy grid
         void updateCompoundTransforms();   // no-op
         void resolveKinematicMovement(float dt);
         void resolveKinematicMovementImpl(float dt);

@@ -1,4 +1,10 @@
+#include <unordered_map>
+#include "core/Decals.h"
+#include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
+#include "core/voxfound/Heightfield.h"
+#include <cctype>
+#include <set>
 #include <chrono>
 #include "core/PlayBounds.h"
 #include "core/TransitionMarkers.h"
@@ -67,11 +73,19 @@ json GameDefinitionResult::toJson() const {
     if (!skippedSections.empty()) j["skipped_sections"] = skippedSections;
     j["chunks_generated"] = chunksGenerated;
     j["structures_placed"] = structuresPlaced;
+    j["structures_failed"] = structuresFailed;
+    j["structures_already_present"] = structuresAlreadyPresent;
+    j["structures_removed"] = structuresRemoved;
     j["doors_placed"] = doorsPlaced;
+    j["decals_placed"] = decalsPlaced;
+    j["props_placed"] = propsPlaced;
     j["npcs_spawned"] = npcsSpawned;
     j["npcs_skipped_slain"] = npcsSkippedSlain;
     j["locations_registered"] = locationsRegistered;
     j["player_spawned"] = playerSpawned;
+    if (playerSpawnPointSet)
+        j["spawn_point"] = {{"x", playerSpawnPoint.x}, {"y", playerSpawnPoint.y}, {"z", playerSpawnPoint.z},
+                            {"authored", playerSpawnPointAuthored}};
     j["camera_set"] = cameraSet;
     j["story_loaded"] = storyLoaded;
     j["day_night_loaded"] = dayNightLoaded;
@@ -87,6 +101,15 @@ struct Deferred {
     json structures;
     json doors;
     json triggers;
+    // Decals are placed at load (they need no world), but their "inside solid geometry" check cannot see structures
+    // that are not placed yet: re-checked once they are (feedback 2026-12-19, EndarSpire2: a project-file decal
+    // inside a floor loaded as visible while the live add refused the same placement).
+    json decals;
+    // Characters authored while the switched world is not up yet fall through the floors the deferred structures
+    // are about to place (feedback 2026-12-16: an NPC landed 1.35 m low, a player fell for minutes). Each is put
+    // back at its authored position once the world content is in (restage).
+    struct Restage { bool player = false; std::string id; glm::vec3 pos{0.0f}; };
+    std::vector<Restage> restage;
     GameSubsystems sub;
 };
 Deferred s_deferred;
@@ -166,6 +189,21 @@ NavSurfacePolicy navPolicy(const json& value) {
     return NavSurfacePolicy::Inherit;
 }
 
+// An integer point as {x, y, z} or [x, y, z]. "world" from/to have always been written as arrays in the docs and the
+// fill loader only read objects: an array fill placed nothing and never said so (2026-12-19).
+bool intXyz(const json& j, int& x, int& y, int& z) {
+    if (j.is_array() && j.size() == 3 && j[0].is_number() && j[1].is_number() && j[2].is_number()) {
+        x = j[0].get<int>(); y = j[1].get<int>(); z = j[2].get<int>();
+        return true;
+    }
+    if (j.is_object() && j.value("x", json()).is_number() && j.value("y", json()).is_number() &&
+        j.value("z", json()).is_number()) {
+        x = j["x"].get<int>(); y = j["y"].get<int>(); z = j["z"].get<int>();
+        return true;
+    }
+    return false;
+}
+
 bool navPoint(const json& j, glm::vec3& out) {
     if (!j.is_object()) return false;
     out = {j.value("x", 0.0f), j.value("y", 0.0f), j.value("z", 0.0f)};
@@ -208,6 +246,14 @@ void registerStructureNavigation(const json& structure, GameSubsystems& sub,
 }
 }  // namespace
 
+// game.json world types are case-insensitive ("flat" == "Flat"), matching the switched-world boot
+// (VoxFoundWorld::defaultBootConfig). "Empty" is an authored-interior world: no terrain is generated.
+std::string GameDefinitionLoader::normalizeWorldType(std::string t) {
+    for (size_t k = 0; k < t.size(); ++k)
+        t[k] = char(k == 0 ? std::toupper(uint8_t(t[k])) : std::tolower(uint8_t(t[k])));
+    return t;
+}
+
 bool GameDefinitionLoader::parseDayNight(const json& definition, DayNightSettings& out) {
     if (!definition.is_object() || !definition.contains("dayNight")) return false;
     const json& block = definition["dayNight"];
@@ -220,6 +266,52 @@ bool GameDefinitionLoader::parseDayNight(const json& definition, DayNightSetting
 // Validation
 // ============================================================================
 
+namespace {
+bool lightVec3(const json& v) {
+    return v.is_object() && v.contains("x") && v.contains("y") && v.contains("z") && v["x"].is_number() &&
+           v["y"].is_number() && v["z"].is_number();
+}
+bool lightColor(const json& c) {
+    return (c.is_array() && c.size() == 3 && c[0].is_number() && c[1].is_number() && c[2].is_number()) ||
+           (c.is_object() && c.contains("r") && c.contains("g") && c.contains("b"));
+}
+}  // namespace
+
+std::string GameDefinitionLoader::validateLights(const json& lights) {
+    if (!lights.is_array()) return "'lights' must be an array";
+    std::set<std::string> ids;
+    for (size_t i = 0; i < lights.size(); ++i) {
+        const auto& l = lights[i];
+        const std::string at = "Light at index " + std::to_string(i);
+        if (!l.is_object()) return at + " must be an object";
+        if (!l.contains("id") || !l["id"].is_string() || l["id"].get<std::string>().empty())
+            return at + " needs a non-empty string 'id'";
+        const std::string id = l["id"];
+        if (!ids.insert(id).second) return at + " has a duplicate id '" + id + "'";
+        const std::string type = l.value("type", std::string("point"));
+        if (type != "point" && type != "spot") return at + " ('" + id + "') type must be 'point' or 'spot'";
+        if (!l.contains("position") || !lightVec3(l["position"]))
+            return at + " ('" + id + "') needs a 'position' {x,y,z}";
+        if (l.contains("color") && !lightColor(l["color"]))
+            return at + " ('" + id + "') 'color' must be [r,g,b] or {r,g,b}";
+        for (const char* k : {"intensity", "radius"})
+            if (l.contains(k) && (!l[k].is_number() || l[k].get<float>() < 0.0f))
+                return at + " ('" + id + "') '" + k + "' must be a number >= 0";
+        if (l.contains("castShadows") && !l.value("castShadows", true))
+            return at + " ('" + id + "') castShadows:false is not supported (no per-light shadow opt-out yet)";
+        if (type == "spot") {
+            if (l.contains("direction")) {
+                if (!lightVec3(l["direction"]) || glm::length(glm::vec3(l["direction"]["x"].get<float>(), l["direction"]["y"].get<float>(), l["direction"]["z"].get<float>())) < 1e-6f)
+                    return at + " ('" + id + "') 'direction' must be a non-zero {x,y,z}";
+            }
+            const float inner = l.value("innerConeDeg", 25.0f), outer = l.value("outerConeDeg", 37.0f);
+            if (!(inner > 0.0f && inner <= outer && outer < 90.0f))
+                return at + " ('" + id + "') needs 0 < innerConeDeg <= outerConeDeg < 90";
+        }
+    }
+    return "";
+}
+
 std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definition) {
     if (!definition.is_object()) {
         return {false, "Game definition must be a JSON object"};
@@ -230,10 +322,13 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         const auto& world = definition["world"];
         if (!world.is_object()) return {false, "'world' must be an object"};
         if (world.contains("type")) {
-            std::string type = world["type"].get<std::string>();
-            if (type != "Random" && type != "Perlin" && type != "Flat" && type != "Empty" &&
-                type != "Mountains" && type != "Caves" && type != "City") {
-                return {false, "Invalid world type: " + type};
+            if (!world["type"].is_string()) return {false, "'world.type' must be a string"};
+            const std::string raw = world["type"].get<std::string>();
+            const std::string type = normalizeWorldType(raw);
+            if (type != "Random" && type != "Perlin" && type != "Flat" && type != "Mountains" &&
+                type != "Caves" && type != "City" && type != "Empty") {
+                return {false, "Invalid world type: " + raw +
+                               " (expected Perlin, Mountains, Flat, Caves, City, Random or Empty)"};
             }
         }
     }
@@ -297,6 +392,13 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
     // Validate player
     if (definition.contains("player")) {
         if (!definition["player"].is_object()) return {false, "'player' must be an object"};
+        for (const char* k : {"spawnPoint", "spawn_point"})
+            if (definition["player"].contains(k)) {
+                const auto& sp = definition["player"][k];
+                if (!sp.is_object() || !sp.contains("x") || !sp.contains("y") || !sp.contains("z") ||
+                    !sp["x"].is_number() || !sp["y"].is_number() || !sp["z"].is_number())
+                    return {false, std::string("'player.") + k + "' must be {x, y, z} in metres"};
+            }
     }
 
     if (definition.contains("camera")) {
@@ -346,12 +448,53 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             std::string stype = s["type"].get<std::string>();
             // Allow fill, template, place_voxel, and procedural structure types
             static const std::unordered_set<std::string> validTypes = {
-                "fill", "template", "place_voxel",
+                "fill", "template", "place_voxel", "heightfield",
                 "house", "tavern", "tower", "wall", "room", "box",
                 "staircase", "table", "chair", "counter", "bed"
             };
             if (validTypes.find(stype) == validTypes.end()) {
                 return {false, "Invalid structure type '" + stype + "' at index " + std::to_string(i)};
+            }
+            if (stype == "heightfield") {   // the shape, without reading files (they resolve against the project at load)
+                json probe = s;
+                const bool hasFiles = probe.contains("heights_file") || probe.contains("material_map_file");
+                if (hasFiles) {
+                    probe.erase("heights_file");
+                    probe.erase("material_map_file");
+                    if (!probe.contains("heights") && probe.contains("size") && probe["size"].is_array() &&
+                        probe["size"].size() == 2 && probe["size"][0].is_number_integer() &&
+                        probe["size"][1].is_number_integer())
+                        probe["heights"] = json::array();   // replaced below by a placeholder of the right length
+                }
+                if (hasFiles && probe["heights"].is_array() && probe["heights"].empty()) {
+                    const size_t n = size_t(std::max(0, probe["size"][0].get<int>())) *
+                                     size_t(std::max(0, probe["size"][1].get<int>()));
+                    if (n <= VoxFound::kHeightfieldMaxSamples) probe["heights"] = json(std::vector<json>(n, nullptr));
+                    if (probe.contains("material_palette") && !probe.contains("material_map")) probe.erase("material_palette");
+                }
+                VoxFound::HeightfieldSpec spec;
+                const std::string e = VoxFound::parseHeightfield(probe, {}, spec);
+                if (!e.empty()) return {false, e + " (structure at index " + std::to_string(i) + ")"};
+                // its footprint must lie in the editable region world.from/to declares (inclusive chunks of 256
+                // voxels): outside it the whole field is refused at load and the player falls (feedback 2026-12-20)
+                int fx, fy, fz, tx, ty, tz;
+                if (definition.contains("world") && definition["world"].is_object() &&
+                    definition["world"].contains("from") && definition["world"].contains("to") &&
+                    intXyz(definition["world"]["from"], fx, fy, fz) && intXyz(definition["world"]["to"], tx, ty, tz)) {
+                    const int rx0 = std::min(fx, tx) * 256, rx1 = (std::max(fx, tx) + 1) * 256 - 1;
+                    const int ry0 = std::min(fy, ty) * 256, ry1 = (std::max(fy, ty) + 1) * 256 - 1;
+                    const int rz0 = std::min(fz, tz) * 256, rz1 = (std::max(fz, tz) + 1) * 256 - 1;
+                    const int hx0 = spec.origin.x, hx1 = spec.origin.x + spec.w * spec.cell - 1;
+                    const int hz0 = spec.origin.y, hz1 = spec.origin.y + spec.d * spec.cell - 1;
+                    if (hx0 < rx0 || hx1 > rx1 || hz0 < rz0 || hz1 > rz1 || spec.baseY < ry0 || spec.baseY > ry1)
+                        return {false, "heightfield at index " + std::to_string(i) + " spans voxels x [" +
+                                std::to_string(hx0) + ", " + std::to_string(hx1) + "] z [" + std::to_string(hz0) +
+                                ", " + std::to_string(hz1) + "] from base_y " + std::to_string(spec.baseY) +
+                                ", outside the editable region world.from/to declares: voxels x [" +
+                                std::to_string(rx0) + ", " + std::to_string(rx1) + "] y [" + std::to_string(ry0) +
+                                ", " + std::to_string(ry1) + "] z [" + std::to_string(rz0) + ", " +
+                                std::to_string(rz1) + "] (one chunk = 256 voxels = 32 m) - widen world.from/to"};
+                }
             }
             // Unknown material names render as a magenta missing-texture
             // checkerboard at runtime — catch them here instead. Skipped when
@@ -400,16 +543,94 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
     }
 
 
+    if (definition.contains("lights")) {
+        // Authored scene lights - applied by the host (Graphics::SceneLights; core does not depend on graphics).
+        if (std::string bad = validateLights(definition["lights"]); !bad.empty())
+            return {false, bad};
+    }
+
+    if (definition.contains("decals")) {
+        if (!definition["decals"].is_array()) return {false, "'decals' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["decals"].size(); ++i) {
+            DecalDef d;
+            std::string why;
+            if (!parseDecal(definition["decals"][i], d, why))
+                return {false, "Decal at index " + std::to_string(i) + ": " + why};
+            if (!ids.insert(d.id).second)
+                return {false, "Decal at index " + std::to_string(i) + ": duplicate id '" + d.id + "'"};
+        }
+    }
+
+    if (definition.contains("props")) {
+        if (!definition["props"].is_array()) return {false, "'props' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["props"].size(); ++i) {
+            PropDef d;
+            std::string why;
+            if (!parseProp(definition["props"][i], d, why))
+                return {false, "Prop at index " + std::to_string(i) + ": " + why};
+            if (!ids.insert(d.id).second)
+                return {false, "Prop at index " + std::to_string(i) + ": duplicate id '" + d.id + "'"};
+        }
+    }
+
     if (definition.contains("doors")) {
         if (!definition["doors"].is_array()) return {false, "'doors' must be an array"};
         for (size_t i = 0; i < definition["doors"].size(); ++i) {
             const auto& door = definition["doors"][i];
             if (!door.is_object())
                 return {false, "Door at index " + std::to_string(i) + " must be an object"};
-            if (!door.contains("template") || !door["template"].is_string())
-                return {false, "Door at index " + std::to_string(i) + " missing 'template'"};
-            if (!door.contains("position") || !door["position"].is_object())
-                return {false, "Door at index " + std::to_string(i) + " missing 'position'"};
+            const std::string at = "Door at index " + std::to_string(i);
+            // "position" and "origin" are the same field (the live register_door API calls it origin -
+            // feedback 2026-12-16). Both given and different is an authoring mistake, refused.
+            const bool hasPos = door.contains("position") && door["position"].is_object();
+            const bool hasOrigin = door.contains("origin") && door["origin"].is_object();
+            if (!hasPos && !hasOrigin)
+                return {false, at + " missing 'position' (or 'origin') {x,y,z}"};
+            if (hasPos && hasOrigin && door["position"] != door["origin"])
+                return {false, at + " has both 'position' and 'origin' and they differ"};
+            const std::string motion = door.value("motion", std::string("swing"));
+            if (motion == "slide") {
+                // Sliding / multi-leaf: "leaves": [{"template", "offset":{x,y,z}, "open":{x,y,z}}, ...] (metres, door frame)
+                if (!door.contains("leaves") || !door["leaves"].is_array() || door["leaves"].empty())
+                    return {false, at + ": a sliding door needs a non-empty 'leaves' array"};
+                for (size_t k = 0; k < door["leaves"].size(); ++k) {
+                    const auto& l = door["leaves"][k];
+                    const std::string lat = at + " leaf " + std::to_string(k);
+                    if (!l.is_object() || !l.contains("template") || !l["template"].is_string())
+                        return {false, lat + " missing 'template'"};
+                    if (!l.contains("open") || !l["open"].is_object())
+                        return {false, lat + " missing 'open' (its travel {x,y,z} in metres)"};
+                }
+                if (door.contains("speed") && (!door["speed"].is_number() || door["speed"].get<double>() <= 0.0))
+                    return {false, at + ": 'speed' must be a positive number (m/s)"};
+            } else if (motion == "swing") {
+                if (!door.contains("template") || !door["template"].is_string())
+                    return {false, at + " missing 'template'"};
+            } else {
+                return {false, at + ": 'motion' must be \"swing\" or \"slide\""};
+            }
+        }
+    }
+
+    // "containers": world containers (LootContainerManager; editor + standalone). Each needs a stable id and a
+    // position; ids are unique (they key the saved contents).
+    if (definition.contains("containers")) {
+        if (!definition["containers"].is_array()) return {false, "'containers' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["containers"].size(); ++i) {
+            const auto& c = definition["containers"][i];
+            const std::string at = "Container at index " + std::to_string(i);
+            if (!c.is_object()) return {false, at + " must be an object"};
+            if (!c.contains("id") || !c["id"].is_string() || c["id"].get<std::string>().empty())
+                return {false, at + " missing 'id' (a stable id: it keys the saved contents)"};
+            if (!ids.insert(c["id"].get<std::string>()).second)
+                return {false, at + ": duplicate id '" + c["id"].get<std::string>() + "'"};
+            if (!c.contains("position") || !c["position"].is_object())
+                return {false, at + " missing 'position'"};
+            if (c.contains("contents") && !c["contents"].is_array())
+                return {false, at + ": 'contents' must be an array of {item, count}"};
         }
     }
 
@@ -529,17 +750,55 @@ json GameDefinitionLoader::applyDeferred() {
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
+    int decalsRemoved = 0;
+    if (d.decals.is_array() && d.sub.kinematicVoxelManager) {
+        for (const auto& dj : d.decals) {
+            DecalDef dd;
+            std::string why;
+            if (!parseDecal(dj, dd, why)) continue;   // already reported by load()
+            why = decalPlacementProblem(dd);
+            if (why.empty() || !removeDecal(*d.sub.kinematicVoxelManager, dd.id)) continue;
+            ++decalsRemoved;
+            r.warnings.push_back("Decal not placed: " + why);
+            appendUnique(r.skippedSections, "decals");
+            LOG_WARN("GameDefinitionLoader", "Decal not placed: {}", why);
+        }
+    }
+    int restaged = 0;
+    for (const auto& rs : d.restage) {
+        Scene::Entity* e = nullptr;
+        if (rs.player) e = d.sub.entityRegistry ? d.sub.entityRegistry->getEntity(rs.id) : nullptr;
+        else if (d.sub.npcManager) e = d.sub.npcManager->getNPC(rs.id);
+        if (!e) continue;
+        e->setPosition(rs.pos);   // resets fall velocity and grounding
+        // The structures' cells arrive over the next frames: hold the body until the floor under it exists, so it
+        // cannot fall through before there is anything to stand on (an NPC landed 1.35 m low, feedback 2026-12-16).
+        Scene::AnimatedVoxelCharacter* body = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+        if (!body)
+            if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) body = npc->getAnimatedCharacter();
+        if (body) body->holdUntilGround();
+        ++restaged;
+    }
+    if (restaged)
+        LOG_INFO("GameDefinitionLoader", "Restaged {} character(s) at their authored positions now the world is in",
+                 restaged);
+    if (d.sub.triggerSystem) d.sub.triggerSystem->onEvent("game_started", {{"deferred", true}});
     const std::string deferredSummary = "Deferred world content applied on the switched world: " +
-        std::to_string(r.structuresPlaced) + " structures, " +
-        std::to_string(r.doorsPlaced) + " doors";
-    if (r.skippedSections.empty())
+        std::to_string(r.structuresPlaced) + " structures (" + std::to_string(r.structuresAlreadyPresent) +
+        " already in the saved world, " + std::to_string(r.structuresRemoved) + " removed), " +
+        std::to_string(r.structuresFailed) + " failed, " +
+        std::to_string(r.doorsPlaced) + " doors" +
+        (decalsRemoved ? ", " + std::to_string(decalsRemoved) + " decal(s) removed (inside solid geometry)" : "");
+    if (r.skippedSections.empty() && r.structuresFailed == 0)
         LOG_INFO("GameDefinitionLoader", deferredSummary);
     else
         LOG_WARN("GameDefinitionLoader", deferredSummary + " (PARTIAL; skipped=" +
                  json(r.skippedSections).dump() + ")");
-    return {{"deferred", true}, {"structures_placed", r.structuresPlaced},
-            {"doors_placed", r.doorsPlaced}, {"error", r.error},
-            {"partial", !r.skippedSections.empty()}, {"warnings", r.warnings},
+    return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"characters_restaged", restaged},
+            {"structures_failed", r.structuresFailed},
+            {"structures_already_present", r.structuresAlreadyPresent}, {"structures_removed", r.structuresRemoved},
+            {"doors_placed", r.doorsPlaced}, {"decals_removed", decalsRemoved}, {"error", r.error},
+            {"partial", !r.skippedSections.empty() || r.structuresFailed > 0}, {"warnings", r.warnings},
             {"skipped_sections", r.skippedSections}};
 }
 
@@ -600,6 +859,59 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
         }
     }
 
+    // Render-only decals (core/Decals.h): they need no world, so never deferred. A load replaces every decal an
+    // earlier load of a definition placed (a reload must not leave the old set behind or double it).
+    if (subsystems.kinematicVoxelManager) {
+        const size_t cleared = clearDecals(*subsystems.kinematicVoxelManager);
+        if (cleared) LOG_INFO("GameDefinitionLoader", "Replaced {} decal(s) from an earlier load", cleared);
+    }
+    if (definition.contains("decals")) {
+        if (!subsystems.kinematicVoxelManager) {
+            result.warnings.push_back("'decals' skipped: this host has no kinematic renderer");
+            appendUnique(result.skippedSections, "decals");
+        } else {
+            for (const auto& dj : definition["decals"]) {
+                DecalDef d;
+                std::string why;
+                if (parseDecal(dj, d, why) && addDecal(*subsystems.kinematicVoxelManager, d, why)) {
+                    ++result.decalsPlaced;
+                } else {
+                    result.warnings.push_back("Decal not placed: " + why);
+                    appendUnique(result.skippedSections, "decals");
+                }
+            }
+            LOG_INFO("GameDefinitionLoader", "Decals: placed {} of {}", result.decalsPlaced, definition["decals"].size());
+            if (s_deferred.has && !s_deferred.structures.is_null())
+                s_deferred.decals = definition["decals"];   // re-checked once the structures are in
+        }
+    }
+
+    // Movable props (core/Props.h): kinematic, so like decals they need no world and are never deferred; a load
+    // replaces every prop an earlier load placed.
+    if (subsystems.kinematicVoxelManager) {
+        const size_t cleared = clearProps(*subsystems.kinematicVoxelManager);
+        if (cleared) LOG_INFO("GameDefinitionLoader", "Replaced {} prop(s) from an earlier load", cleared);
+    }
+    if (definition.contains("props")) {
+        if (!subsystems.kinematicVoxelManager || !subsystems.doorManager) {
+            result.warnings.push_back("'props' skipped: this host has no kinematic renderer / template loader");
+            appendUnique(result.skippedSections, "props");
+        } else {
+            for (const auto& pj : definition["props"]) {
+                PropDef d;
+                std::string why;
+                if (parseProp(pj, d, why) && addProp(*subsystems.kinematicVoxelManager, *subsystems.doorManager, d, why)) {
+                    ++result.propsPlaced;
+                } else {
+                    result.warnings.push_back("Prop not placed: " + why);
+                    LOG_WARN("GameDefinitionLoader", "Prop not placed: {}", why);
+                    appendUnique(result.skippedSections, "props");
+                }
+            }
+            LOG_INFO("GameDefinitionLoader", "Props: placed {} of {}", result.propsPlaced, definition["props"].size());
+        }
+    }
+
     if (definition.contains("doors")) {
         if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {
             s_deferred.has = true;
@@ -615,6 +927,14 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     if (definition.contains("player")) {
         loadPlayer(definition["player"], subsystems, result);
         if (!result.error.empty()) return result;
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady && result.playerSpawned) {
+            const auto& pd = definition["player"];
+            const json pos = pd.value("position", json::object());
+            s_deferred.has = true;
+            s_deferred.sub = subsystems;
+            s_deferred.restage.push_back({true, pd.value("id", std::string("player")),
+                                          glm::vec3(pos.value("x", 16.0f), pos.value("y", 20.0f), pos.value("z", 16.0f))});
+        }
     }
 
     if (definition.contains("camera")) {
@@ -668,6 +988,16 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     if (definition.contains("npcs")) {
         loadNPCs(definition["npcs"], subsystems, result);
         if (!result.error.empty()) return result;
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady && definition["npcs"].is_array()) {
+            for (const auto& nd : definition["npcs"]) {
+                if (!nd.is_object() || !nd.contains("name") || !nd["name"].is_string()) continue;
+                const json pos = nd.value("position", json::object());
+                s_deferred.has = true;
+                s_deferred.sub = subsystems;
+                s_deferred.restage.push_back({false, nd["name"].get<std::string>(),
+                                              glm::vec3(pos.value("x", 0.0f), pos.value("y", 20.0f), pos.value("z", 0.0f))});
+            }
+        }
     }
 
     if (definition.contains("story")) {
@@ -694,6 +1024,11 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     }
 
     result.success = true;
+    // "game_started" (trigger event): the world content is in place. With nothing deferred that is now; a switched
+    // boot still placing structures fires it from applyDeferred instead. Feedback 2026-12-17 (skytest): a scene-start
+    // cinematic (camera pose, ride) waited on a 1 s timer, so the first frames showed the unposed rig.
+    if (!s_deferred.has && subsystems.triggerSystem)
+        subsystems.triggerSystem->onEvent("game_started", {{"game", gameName}, {"deferred", false}});
     const std::string summary = "Game definition loaded: " + gameName +
         " (chunks=" + std::to_string(result.chunksGenerated) +
         ", structures=" + std::to_string(result.structuresPlaced) +
@@ -720,7 +1055,7 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
         return;
     }
 
-    std::string typeStr = worldDef.value("type", "Perlin");
+    const std::string typeStr = normalizeWorldType(worldDef.value("type", std::string("Perlin")));
     uint32_t seed = worldDef.value("seed", 0u);
 
     WorldGenerator::GenerationType genType = WorldGenerator::GenerationType::Perlin;
@@ -889,10 +1224,10 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
     // far terrain to the horizon, so the player never sees the last chunk from inside.
     // Default ON for height-based terrain; `streaming: false` opts out EXPLICITLY. Random /
     // City / Custom keep the old default (their "surround" would be noise or void).
-    const bool heightBased = genType == WorldGenerator::GenerationType::Perlin ||
+    const bool heightBased = (genType == WorldGenerator::GenerationType::Perlin ||
                              genType == WorldGenerator::GenerationType::Flat ||
                              genType == WorldGenerator::GenerationType::Mountains ||
-                             genType == WorldGenerator::GenerationType::Caves;
+                             genType == WorldGenerator::GenerationType::Caves);
     const bool streaming = worldDef.value("streaming", heightBased);
     result.streaming = streaming;
     if (!streaming) {
@@ -944,8 +1279,9 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
             chunkCoords.emplace_back(c.value("x", 0), c.value("y", 0), c.value("z", 0));
         }
     } else if (worldDef.contains("from") && worldDef.contains("to")) {
-        int fx = worldDef["from"].value("x", 0), fy = worldDef["from"].value("y", 0), fz = worldDef["from"].value("z", 0);
-        int tx = worldDef["to"].value("x", 0), ty = worldDef["to"].value("y", 0), tz = worldDef["to"].value("z", 0);
+        int fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0;
+        if (!intXyz(worldDef["from"], fx, fy, fz) || !intXyz(worldDef["to"], tx, ty, tz))
+            LOG_ERROR("GameDefinitionLoader", "world from/to must be [x, y, z] or {x, y, z} chunk coordinates");
         for (int cx = std::min(fx, tx); cx <= std::max(fx, tx); cx++)
             for (int cy = std::min(fy, ty); cy <= std::max(fy, ty); cy++)
                 for (int cz = std::min(fz, tz); cz <= std::max(fz, tz); cz++)
@@ -987,12 +1323,49 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         return;
     }
 
+    // The definition ledger (switched world): each entry's key is its JSON (plus its occurrence, for identical
+    // entries). Entries the saved world holds that game.json no longer has are removed first; the rest that it already
+    // holds are not placed again (a restart over a saved world used to re-stamp every fill and template, and kept the
+    // ones game.json had dropped - feedback 2026-12-17/18 skytest). If anything was removed, everything is placed
+    // again (an overlapping survivor may have lost cells to the removal).
+    std::vector<std::string> ledgerKeys;
+    std::unordered_set<std::string> ledgerPresent;
+    if (ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn) {
+        std::unordered_map<std::string, int> seen;
+        json keep = json::array();
+        for (const auto& s : structures) {
+            uint64_t hsh = 1469598103934665603ull;
+            for (unsigned char ch : s.dump()) hsh = (hsh ^ ch) * 1099511628211ull;
+            const std::string base = std::to_string(hsh);
+            ledgerKeys.push_back(base + "#" + std::to_string(seen[base]++));
+            keep.push_back(ledgerKeys.back());
+        }
+        json pr;
+        if (s_switchedEditFn("definition_prune", {{"keep", keep}}, pr) && pr.value("success", false)) {
+            result.structuresRemoved = static_cast<int>(pr.value("removed", json::array()).size());
+            if (result.structuresRemoved > 0)
+                LOG_INFO("GameDefinitionLoader", "Removed {} structure(s) game.json no longer has ({} cells restored)",
+                         result.structuresRemoved, pr.value("cells_restored", size_t(0)));
+        }
+        json lr;
+        if (result.structuresRemoved == 0 && s_switchedEditFn("definition_ledger", json::object(), lr))
+            for (const auto& k : lr.value("keys", json::array())) ledgerPresent.insert(k.get<std::string>());
+    }
+    size_t structureIndex = 0;
     for (const auto& s : structures) {
+        const std::string ledgerKey = structureIndex < ledgerKeys.size() ? ledgerKeys[structureIndex] : std::string();
+        ++structureIndex;
         std::string stype = s["type"].get<std::string>();
 
         if (stype == "fill") {
-            int x1 = s["from"].value("x", 0), y1 = s["from"].value("y", 0), z1 = s["from"].value("z", 0);
-            int x2 = s["to"].value("x", 0), y2 = s["to"].value("y", 0), z2 = s["to"].value("z", 0);
+            int x1 = 0, y1 = 0, z1 = 0, x2 = 0, y2 = 0, z2 = 0;
+            if (!s.contains("from") || !s.contains("to") || !intXyz(s["from"], x1, y1, z1) ||
+                !intXyz(s["to"], x2, y2, z2)) {
+                result.structuresFailed++;
+                LOG_ERROR("GameDefinitionLoader", "Skipping fill #{}: 'from' and 'to' must each be [x, y, z] or "
+                          "{{x, y, z}}", structureIndex);
+                continue;
+            }
             std::string material = s.value("material", "");
             bool hollow = s.value("hollow", false);
             // "replace": true overwrites occupied voxels. Default fills only
@@ -1016,22 +1389,47 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             int minZ = std::min(z1, z2), maxZ = std::max(z1, z2);
             const glm::ivec3 navLo(minX, minY, minZ), navHi(maxX, maxY, maxZ);
 
+            // "units": "voxel" = from/to are 1/8 m voxels (the canonical grid); default "cube" = metres.
+            const std::string fillUnits = s.value("units", std::string("cube"));
+            if (fillUnits != "cube" && fillUnits != "voxel") {
+                result.structuresFailed++;
+                result.warnings.push_back("Fill structure refused: units must be \"cube\" or \"voxel\" (got \"" +
+                                          fillUnits + "\")");
+                appendUnique(result.skippedSections, "structures");
+                continue;
+            }
+            const bool fillVoxels = fillUnits == "voxel";
+            const glm::ivec3 navLoV = fillVoxels ? glm::ivec3(glm::floor(glm::vec3(navLo) / 8.0f)) : navLo;
+            const glm::ivec3 navHiV = fillVoxels ? glm::ivec3(glm::floor(glm::vec3(navHi) / 8.0f)) : navHi;
+
             int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
-            if (volume > 100000) {
+            if (volume > (fillVoxels ? 100000 * 512 : 100000)) {
                 LOG_WARN("GameDefinitionLoader", "Skipping fill structure: volume " +
                          std::to_string(volume) + " exceeds 100k limit");
                 continue;
             }
 
             if (ChunkStreamingManager::todayWorldDisabled()) {   // D3c-1: the switched world's fill (cube units)
+                if (!ledgerKey.empty() && ledgerPresent.count(ledgerKey)) {   // the saved world already holds it
+                    result.structuresPlaced++;
+                    result.structuresAlreadyPresent++;
+                    registerStructureNavigation(s, sub, &navLoV, &navHiV);
+                    continue;
+                }
                 json r;
-                const json p = {{"x1", minX}, {"y1", minY}, {"z1", minZ}, {"x2", maxX}, {"y2", maxY}, {"z2", maxZ},
-                                {"material", material.empty() ? std::string("Stone") : material},
-                                {"hollow", hollow}, {"replace", replace}};
+                json p = {{"x1", minX}, {"y1", minY}, {"z1", minZ}, {"x2", maxX}, {"y2", maxY}, {"z2", maxZ},
+                          {"material", material.empty() ? std::string("Stone") : material},
+                          {"hollow", hollow}, {"replace", replace}, {"units", fillUnits}};
+                if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 const bool ok = s_switchedEditFn && s_switchedEditFn("fill_region", p, r) && r.value("success", false);
                 if (ok) {
                     result.structuresPlaced++;
-                    registerStructureNavigation(s, sub, &navLo, &navHi);
+                    registerStructureNavigation(s, sub, &navLoV, &navHiV);
+                } else {
+                    result.structuresFailed++;
+                    result.warnings.push_back("Fill structure was not placed: " +
+                                              r.value("error", std::string("switched-world fill failed")));
+                    appendUnique(result.skippedSections, "structures");
                 }
                 LOG_INFO("GameDefinitionLoader", std::string("Fill structure on the switched world: ") +
                          (ok ? "placed " + std::to_string(r.value("placed", size_t(0))) + " voxels" : "FAILED " + r.dump()));
@@ -1040,10 +1438,54 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // (Today's Chunk fill went with D4: only the switched world above places voxels.)
             LOG_WARN("GameDefinitionLoader", "Fill structure skipped: the switched world is not active (today's chunk store was deleted in D4)");
             continue;
+        } else if (stype == "heightfield") {
+            // Authored 1/8 m terrain / graded roads (core/voxfound/Heightfield.h). Files resolve against the
+            // definition's folder, then its resources/.
+            if (!ChunkStreamingManager::todayWorldDisabled() || !s_switchedEditFn) {
+                result.structuresFailed++;
+                result.warnings.push_back("Heightfield structure skipped: the switched world is not active");
+                appendUnique(result.skippedSections, "structures");
+                continue;
+            }
+            if (!ledgerKey.empty() && ledgerPresent.count(ledgerKey)) {   // the saved world already holds it
+                result.structuresPlaced++;
+                result.structuresAlreadyPresent++;
+                continue;
+            }
+            namespace fs = std::filesystem;
+            const fs::path defRoot = sub.definitionDirectory.empty() ? fs::current_path() : fs::path(sub.definitionDirectory);
+            json p = {{"def", s}, {"base_dirs", json::array({defRoot.string(), (defRoot / "resources").string()})}};
+            if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
+            json r;
+            const bool ok = s_switchedEditFn("paint_heightfield", p, r) && r.value("success", false);
+            const std::string hid = s.value("id", std::string("heightfield"));
+            if (ok) {
+                result.structuresPlaced++;
+            } else {
+                result.structuresFailed++;
+                result.warnings.push_back("Heightfield '" + hid + "' was not placed: " +
+                                          r.value("error", std::string("switched-world placement failed")));
+                appendUnique(result.skippedSections, "structures");
+            }
+            LOG_INFO("GameDefinitionLoader", "Heightfield '" + hid + "' on the switched world: " +
+                     (ok ? "placed " + std::to_string(r.value("cells", size_t(0))) + " cells (" +
+                               std::to_string(r.value("voxels_changed", size_t(0))) + " changed)"
+                         : "FAILED " + r.dump()));
+            continue;
         } else if (stype == "template") {
             std::string templateName = s.value("template", "");
+            // "name" is what docs/GameCreationGuide.md has always shown ({"type":"template","name":"tree.voxel"}) -
+            // it was silently refused as "no template name". Accepted, with or without the .voxel extension.
+            if (templateName.empty() && s.contains("name") && s["name"].is_string()) {
+                templateName = s["name"].get<std::string>();
+                if (templateName.size() > 6 && templateName.compare(templateName.size() - 6, 6, ".voxel") == 0)
+                    templateName.resize(templateName.size() - 6);
+            }
+            if (templateName.empty() && s.contains("path") && s["path"].is_string())
+                templateName = std::filesystem::path(s["path"].get<std::string>()).stem().string();
             if (templateName.empty()) {
-                LOG_WARN("GameDefinitionLoader", "Skipping template structure: no template name");
+                LOG_WARN("GameDefinitionLoader", "Skipping template structure: no template name or path");
+                result.structuresFailed++;
                 continue;
             }
             float x = s["position"].value("x", 0.0f);
@@ -1058,6 +1500,13 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // of placing an imported room with snap:false at an exact authored
             // elevation. `rotation` remains the loader's public degrees value;
             // the switched command consumes quarter turns.
+            if (ChunkStreamingManager::todayWorldDisabled() && isStatic && !ledgerKey.empty() &&
+                ledgerPresent.count(ledgerKey)) {   // the saved world already holds it (same entry, same template file)
+                result.structuresPlaced++;
+                result.structuresAlreadyPresent++;
+                registerStructureNavigation(s, sub);
+                continue;
+            }
             if (ChunkStreamingManager::todayWorldDisabled() && isStatic) {
                 const int degrees = s.value("rotation", 0);
                 const int quarterTurns = (((degrees % 360) + 360) % 360) / 90;
@@ -1067,7 +1516,11 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     {"position", {{"x", x}, {"y", y}, {"z", z}}},
                     {"rotation", quarterTurns},
                     {"snap", s.value("snap", true)},
+                    // A reload (or a cold boot over a saved world) finds the copy an earlier load placed: land on it,
+                    // never on top of it (core/voxfound/TemplateSnap.h).
+                    {"reuse_existing", true},
                 };
+                if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
                 if (!resolvedPath.empty()) p["path"] = resolvedPath;
                 const bool ok = s_switchedEditFn &&
@@ -1077,12 +1530,16 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                     result.structuresPlaced++;
                     registerStructureNavigation(s, sub);
                 } else {
+                    result.structuresFailed++;
                     const std::string detail = r.value("error", std::string("switched-world placement failed"));
                     result.warnings.push_back("Template structure '" + templateName + "' was not placed: " + detail);
                     appendUnique(result.skippedSections, "structures");
                 }
+                // timing_ms: where a slow cold load spent its time (parse / expand / snap / paint), per template
                 LOG_INFO("GameDefinitionLoader", std::string("Grid-8 template on the switched world: ") +
-                         (ok ? "placed " + templateName : "FAILED " + r.dump()));
+                         (ok ? "placed " + templateName + " (" + std::to_string(r.value("template_cells", size_t(0))) +
+                                   " cells, timing_ms " + (r.contains("timing_ms") ? r["timing_ms"].dump() : "{}") + ")"
+                             : "FAILED " + r.dump()));
                 continue;
             }
 
@@ -1109,6 +1566,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 registerStructureNavigation(s, sub);
                 LOG_DEBUG("GameDefinitionLoader", "Template: spawned " + templateName);
             } else {
+                result.structuresFailed++;
                 LOG_WARN("GameDefinitionLoader", "Failed to spawn template: " + templateName);
             }
 
@@ -1254,8 +1712,64 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
         return;
     }
 
+    // A reload REPLACES the definition's doors (found live 2026-12-16: every reload stacked another copy of each
+    // door in the same frame). Definition doors carry metadata "source_id"; doors made through the API do not
+    // and are left alone.
+    {
+        std::vector<std::string> previous;
+        for (const auto& [objectId, state] : sub.doorManager->getDoors()) {
+            (void)state;
+            const auto* po = sub.placedObjectManager->get(objectId);
+            if (po && po->metadata.contains("source_id")) previous.push_back(objectId);
+        }
+        for (const auto& objectId : previous) {
+            sub.doorManager->unregisterDoor(objectId);
+            sub.placedObjectManager->remove(objectId);
+        }
+        if (!previous.empty())
+            LOG_INFO("GameDefinitionLoader", "Replaced {} door(s) from an earlier load of the definition", previous.size());
+    }
+
+    auto v3 = [](const json& o) {
+        return o.is_object() ? glm::vec3(o.value("x", 0.0f), o.value("y", 0.0f), o.value("z", 0.0f)) : glm::vec3(0.0f);
+    };
     for (size_t i = 0; i < doors.size(); ++i) {
         const auto& d = doors[i];
+        if (d.value("motion", std::string("swing")) == "slide") {
+            // Sliding / multi-leaf door: leaves are 1/8 m templates (project templates_g8 first) translating in the
+            // door's frame. The fixture is the door's addressable record (id, lock, persistence, interaction).
+            const glm::vec3 origin = v3(d.contains("position") ? d["position"] : d.value("origin", json::object()));
+            const int rotation = d.value("rotation", 0);
+            std::vector<DoorLeafSpec> specs;
+            for (const auto& l : d.value("leaves", json::array()))
+                specs.push_back({l.value("template", std::string()), v3(l.value("offset", json::object())),
+                                 v3(l.value("open", json::object()))});
+            const std::string name = d.value("id", std::string("sliding_door"));
+            const glm::ivec3 cell(glm::floor(origin));
+            const std::string objectId =
+                sub.placedObjectManager->registerFixture(name, origin, rotation, cell, cell + glm::ivec3(1));
+            std::string why;
+            if (objectId.empty() ||
+                !sub.doorManager->registerSlidingDoor(objectId, origin, rotation, specs, d.value("speed", 1.0f), &why)) {
+                if (!objectId.empty()) sub.placedObjectManager->remove(objectId);
+                const std::string warning = "Door '" + name + "' (slide) not placed: " + why;
+                result.warnings.push_back(warning);
+                appendUnique(result.skippedSections, "doors");
+                LOG_WARN("GameDefinitionLoader", warning);
+                continue;
+            }
+            sub.placedObjectManager->setMetadata(objectId, "source_id", d.value("id", objectId));
+            {
+                const std::string key = d.value("keyItemId", std::string());
+                sub.doorManager->setLocked(objectId, d.value("locked", false), &key, /*emitEvent=*/false);
+            }
+            sub.doorManager->setNpcAutoOpen(objectId, d.value("npcAutoOpen", false));
+            if (d.value("open", false)) sub.doorManager->open(objectId);
+            ++result.doorsPlaced;
+            LOG_INFO("GameDefinitionLoader", "Door '{}': sliding, {} leaves, registered as '{}'", name, specs.size(),
+                     objectId);
+            continue;
+        }
         const std::string templateName = d.value("template", "");
         const auto* tmpl = sub.templateManager->getTemplate(templateName);
         if (!tmpl) {
@@ -1267,7 +1781,7 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
         // Standalone-authored doors must install them here so their handle is a
         // real InteractionManager target in the packaged game too.
         sub.placedObjectManager->registerTemplateDefs(templateName, tmpl->interactionPoints);
-        const auto& p = d["position"];
+        const json& p = d.contains("position") ? d["position"] : d["origin"];   // validated: one of them exists
         const glm::vec3 hinge(p.value("x", 0.0f), p.value("y", 0.0f), p.value("z", 0.0f));
         const int rotation = d.value("rotation", 0);
         const std::string objectId =
@@ -1284,7 +1798,10 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
             continue;
         }
         sub.placedObjectManager->setMetadata(objectId, "source_id", d.value("id", objectId));
-        sub.doorManager->setLocked(objectId, d.value("locked", false), d.value("keyItemId", ""));
+        {
+            const std::string key = d.value("keyItemId", std::string());
+            sub.doorManager->setLocked(objectId, d.value("locked", false), &key, /*emitEvent=*/false);
+        }
         sub.doorManager->setNpcAutoOpen(objectId, d.value("npcAutoOpen", false));
         if (d.value("open", false)) sub.doorManager->open(objectId);
         ++result.doorsPlaced;
@@ -1309,6 +1826,15 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
         y = playerDef["position"].value("y", 20.0f);
         z = playerDef["position"].value("z", 16.0f);
     }
+    // The respawn point: player.spawnPoint (validated as {x,y,z}), else where the player starts.
+    result.playerSpawnPointSet = true;
+    result.playerSpawnPoint = glm::vec3(x, y, z);
+    for (const char* k : {"spawnPoint", "spawn_point"})
+        if (playerDef.contains(k) && playerDef[k].is_object()) {
+            const auto& sp = playerDef[k];
+            result.playerSpawnPoint = glm::vec3(sp.value("x", x), sp.value("y", y), sp.value("z", z));
+            result.playerSpawnPointAuthored = true;
+        }
     // Race/appearance-aware players resolve through the shared visual path;
     // plain players keep the legacy default appearance + recolor.
     const bool hasVisualDef = playerDef.contains("race") || playerDef.contains("raceId") ||
@@ -1316,7 +1842,17 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
     std::string playerName = playerDef.value("id", "player");
     auto visual = CharacterVisualResolver::resolve(playerDef, playerName);
 
-    Scene::Entity* entity = sub.entitySpawner(type, glm::vec3(x, y, z), visual.animFile);
+    // A definition loaded again into a running game (hot reload, load_game_definition) REUSES the player it already
+    // has: spawning another left two players at the same spot, the old one keeping the id and the new one an
+    // orphan "animated_N" (feedback 2026-12-16). The reused player moves to the definition's position and takes
+    // its faction and appearance, exactly as a fresh one would.
+    Scene::Entity* existing = sub.entityRegistry ? sub.entityRegistry->getEntity(playerName) : nullptr;
+    Scene::Entity* entity = existing ? existing : sub.entitySpawner(type, glm::vec3(x, y, z), visual.animFile);
+    if (existing) {
+        existing->setPosition(glm::vec3(x, y, z));
+        LOG_INFO("GameDefinitionLoader", "Player '{}' already exists: reused and moved to the definition's position",
+                 playerName);
+    }
     if (entity) {
         // FACTION for the player, same vocabulary as NPCs. Without this the
         // player is always UNALIGNED — which means hostile to everyone, so a
@@ -1337,21 +1873,26 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
                 // the red one, with the bounds reported correctly by the API.
                 if (sub.chunkManager && !animChar->hasChunkManager())
                     animChar->setChunkManager(sub.chunkManager);
+                // The structures this load (re)placed get their collision over the next frames: a reloaded
+                // definition dropped every character through the floor it had just been put back on. Hold until
+                // there is ground (released on the first frame there is; times out into a normal fall).
+                animChar->holdUntilGround();
                 if (hasVisualDef) {
                     // Full rebuild so proportions apply too (recolor alone
                     // silently dropped them).
                     animChar->setAppearance(visual.appearance);
                     animChar->rebuildWithAppearance(visual.appearance);
-                } else {
+                } else if (!playerDef.contains("animFile")) {
                     animChar->setAppearance(Scene::CharacterAppearance{});
                     animChar->recolorFromAppearance();
-                }
+                }   // an authored animFile keeps its own colours: the default palette repainted a custom rig red/blue
+                    // by bone name, so it read as the generic humanoid (feedback 2026-12-20, EndarSpire2)
             }
         }
 
         // Register with optional custom ID
         std::string id = playerDef.value("id", "player");
-        if (sub.entityRegistry) {
+        if (sub.entityRegistry && !existing) {
             sub.entityRegistry->registerEntity(entity, id, type);
         }
         result.playerSpawned = true;
@@ -1475,6 +2016,154 @@ std::string canonicalWeaponId(const std::string& name) {
 
 }  // namespace
 
+bool GameDefinitionLoader::parseNpcBehavior(const std::string& behavior, const json& npcDef, NPCBehaviorType* out) {
+    NPCBehaviorType t = NPCBehaviorType::Idle;
+    if (behavior == "idle" || behavior.empty()) t = NPCBehaviorType::Idle;
+    else if (behavior == "patrol") t = NPCBehaviorType::Patrol;
+    else if (behavior == "wander") t = NPCBehaviorType::Wander;
+    else if (behavior == "follow") t = NPCBehaviorType::Follow;
+    else if (behavior == "behavior_tree") t = NPCBehaviorType::BehaviorTree;
+    else if (behavior == "scheduled") t = NPCBehaviorType::Scheduled;
+    else if (behavior == "combat" || behavior == "aggressive") {
+        t = NPCBehaviorType::Combat;   // real-time melee...
+        // ...unless the weapon is a ranged item: feedback 2026-12-17, a pistol NPC closed to melee and swung it.
+        if (npcDef.is_object() && npcDef.contains("weapon") && npcDef["weapon"].is_string()) {
+            const auto* def = ItemRegistry::instance().getItem(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
+            if (def && def->ranged.enabled) t = NPCBehaviorType::RangedWeapon;
+        }
+    }
+    else if (behavior == "caster") t = NPCBehaviorType::RangedCaster;
+    else if (behavior == "ranged") t = NPCBehaviorType::RangedWeapon;
+    else { if (out) *out = NPCBehaviorType::Idle; return false; }
+    if (out) *out = t;
+    return true;
+}
+
+bool GameDefinitionLoader::setNpcBehavior(Scene::NPCEntity* npc, const json& params, GameSubsystems& sub,
+                                          std::string* error, json* report) {
+    auto fail = [error](std::string m) { if (error) *error = std::move(m); return false; };
+    if (!npc) return fail("set_npc_behavior: no such NPC");
+    if (!sub.npcManager) return fail("set_npc_behavior: no NPC manager");
+    // The NPC's own game.json entry supplies the loadout the call does not restate.
+    json def = json::object();
+    if (!npc->authoredDefinition().empty()) {
+        def = json::parse(npc->authoredDefinition(), nullptr, false);
+        if (!def.is_object()) def = json::object();
+    }
+    if (!def.contains("faction") && !npc->faction().empty()) def["faction"] = npc->faction();
+    for (auto it = params.begin(); it != params.end(); ++it)
+        if (it.key() != "name" && it.key() != "npc" && it.key() != "type" && it.key() != "delay") def[it.key()] = it.value();
+    const std::string behaviorStr = def.value("behavior", std::string());
+    if (behaviorStr.empty()) return fail("set_npc_behavior: needs \"behavior\"");
+    NPCBehaviorType type = NPCBehaviorType::Idle;
+    if (!parseNpcBehavior(behaviorStr, def, &type))
+        return fail("set_npc_behavior: unknown behavior '" + behaviorStr + "' (known: idle, patrol, wander, follow, "
+                    "combat, aggressive, ranged, caster, behavior_tree, scheduled)");
+    if (type == NPCBehaviorType::RangedWeapon) {
+        const auto* item = ItemRegistry::instance().getItem(canonicalWeaponId(def.value("weapon", std::string())));
+        if (!item || !item->ranged.enabled)
+            return fail("set_npc_behavior: '" + behaviorStr + "' needs \"weapon\" naming an item with a ranged block"
+                        " (got '" + def.value("weapon", std::string()) + "')");
+    }
+    std::vector<glm::vec3> waypoints;
+    if (def.contains("waypoints") && def["waypoints"].is_array())
+        for (const auto& wp : def["waypoints"])
+            waypoints.emplace_back(wp.value("x", 0.0f), wp.value("y", 0.0f), wp.value("z", 0.0f));
+    auto behavior = sub.npcManager->makeBehavior(type, waypoints, def.value("walkSpeed", 2.0f),
+                                                 def.value("waitTime", 2.0f), npc->getPosition());
+    if (!behavior) return fail("set_npc_behavior: could not build '" + behaviorStr + "'");
+    if (type == NPCBehaviorType::Wander && def.contains("radius"))
+        if (auto* p = dynamic_cast<Scene::PatrolBehavior*>(behavior.get()))
+            p->setWanderMode(npc->getPosition(), def.value("radius", 12.0f));
+    npc->setBehavior(std::move(behavior));
+    npc->setBehaviorSuspended(false);
+    if (def.contains("hostile") && def["hostile"].is_boolean()) npc->setHostile(def["hostile"].get<bool>());
+    applyCombatLoadout(npc, type, def, sub);
+    if (report) {
+        static const char* kNames[] = {"idle", "patrol", "wander", "follow", "behavior_tree", "scheduled",
+                                       "combat", "caster", "ranged"};
+        const char* n = type == NPCBehaviorType::Patrol ? kNames[1] : type == NPCBehaviorType::Wander ? kNames[2]
+                      : type == NPCBehaviorType::Follow ? kNames[3] : type == NPCBehaviorType::BehaviorTree ? kNames[4]
+                      : type == NPCBehaviorType::Scheduled ? kNames[5] : type == NPCBehaviorType::Combat ? kNames[6]
+                      : type == NPCBehaviorType::RangedCaster ? kNames[7] : type == NPCBehaviorType::RangedWeapon ? kNames[8]
+                      : kNames[0];
+        *report = {{"behavior", n}, {"faction", npc->faction()}, {"weapon", def.value("weapon", std::string())}};
+    }
+    return true;
+}
+
+void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType behaviorType,
+                                              const json& npcDef, GameSubsystems& sub) {
+    if (!npc) return;
+    const std::string faction = npcDef.value("faction", "");
+    if (!faction.empty()) npc->setFaction(faction);
+    if (behaviorType == NPCBehaviorType::Combat) {
+        if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {
+            if (!faction.empty()) cb->setFaction(faction);
+            // CANONICALISE THE WEAPON NAME ONCE, HERE. CombatBehavior resolves
+            // its melee moveset with ItemRegistry::getItem(weaponId); a friendly
+            // profile name like "longsword" is not an item id, the lookup returns
+            // null, and the fighter swings the UNARMED boxing chain while visibly
+            // holding a sword. Aliasing in the loader means the moveset AND the
+            // visible model resolve from the same id — two mapping layers that can
+            // disagree is what produced that split in the first place.
+            if (npcDef.contains("weapon"))
+                cb->setWeapon(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
+            // TACTICAL: "intelligence" (3-18) drives reaction speed, cover
+            // discipline, obedience and target choice; the chunk manager
+            // gives it line-of-sight so it can find cover at all.
+            if (npcDef.contains("intelligence"))
+                cb->setIntelligence(npcDef["intelligence"].get<int>());
+            cb->setChunkManager(sub.chunkManager);
+            // Shared async pathfinder: without it approach is a straight
+            // line and any wall stops the fighter dead against its face.
+            if (sub.npcManager) cb->setPathService(sub.npcManager->getPathService());
+            if (sub.commandStructure) cb->setCommandStructure(sub.commandStructure);
+            if (npcDef.contains("aggro_range"))    cb->setAggroRange(npcDef["aggro_range"].get<float>());
+            if (npcDef.contains("attack_damage"))  cb->setAttackDamage(npcDef["attack_damage"].get<float>());
+            if (npcDef.contains("attack_cooldown"))cb->setAttackCooldown(npcDef["attack_cooldown"].get<float>());
+        }
+    } else if (behaviorType == NPCBehaviorType::RangedCaster) {
+        if (auto* rb = dynamic_cast<Scene::RangedCasterBehavior*>(npc->getBehavior())) {
+            if (!faction.empty()) rb->setFaction(faction);
+            // Line of sight: without the world, a caster fires through walls.
+            rb->setChunkManager(sub.chunkManager);
+            if (npcDef.contains("spells") && npcDef["spells"].is_array()) {
+                std::vector<std::string> spells;
+                for (const auto& s : npcDef["spells"]) spells.push_back(s.get<std::string>());
+                rb->setSpells(std::move(spells));
+            }
+            if (npcDef.contains("aggro_range"))     rb->setAggroRange(npcDef["aggro_range"].get<float>());
+            if (npcDef.contains("preferred_range")) rb->setPreferredRange(npcDef["preferred_range"].get<float>());
+            if (npcDef.contains("cast_cooldown"))   rb->setCastCooldown(npcDef["cast_cooldown"].get<float>());
+            if (npcDef.contains("spell_damage"))    rb->setDamage(npcDef["spell_damage"].get<float>());
+        }
+    } else if (behaviorType == NPCBehaviorType::RangedWeapon) {
+        if (auto* rb = dynamic_cast<Scene::RangedWeaponBehavior*>(npc->getBehavior())) {
+            if (!faction.empty()) rb->setFaction(faction);
+            rb->setChunkManager(sub.chunkManager);
+            const std::string weapon = canonicalWeaponId(npcDef.value("weapon", ""));
+            rb->setWeapon(weapon);
+            if (const auto* def = ItemRegistry::instance().getItem(weapon);
+                def && def->ranged.enabled) {
+                rb->setAggroRange(def->ranged.range);
+                rb->setPreferredRange(def->ranged.range * 0.45f);
+                rb->setFireCooldown(def->ranged.cooldown);
+            } else {
+                LOG_WARN("GameDefinitionLoader",
+                         "NPC '{}': ranged behavior requires an item with a ranged block ('{}')",
+                         npc->getName(), weapon);
+            }
+            if (npcDef.contains("aggro_range"))
+                rb->setAggroRange(npcDef["aggro_range"].get<float>());
+            if (npcDef.contains("preferred_range"))
+                rb->setPreferredRange(npcDef["preferred_range"].get<float>());
+            if (npcDef.contains("fire_cooldown"))
+                rb->setFireCooldown(npcDef["fire_cooldown"].get<float>());
+        }
+    }
+}
+
 void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, GameDefinitionResult& result) {
     if (!sub.npcManager) {
         result.error = "NPCManager not available for NPC spawning";
@@ -1519,16 +2208,9 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             behaviorType = NPCBehaviorType::Wander;   // roam near spawn (fauna)
         } else if (behaviorStr == "follow") {
             behaviorType = NPCBehaviorType::Follow;   // party companion: follow the player
-        } else if (behaviorStr == "behavior_tree") {
-            behaviorType = NPCBehaviorType::BehaviorTree;
-        } else if (behaviorStr == "scheduled") {
-            behaviorType = NPCBehaviorType::Scheduled;
-        } else if (behaviorStr == "combat") {
-            behaviorType = NPCBehaviorType::Combat;        // real-time melee
-        } else if (behaviorStr == "caster") {
-            behaviorType = NPCBehaviorType::RangedCaster;  // real-time spellcaster
-        } else if (behaviorStr == "ranged") {
-            behaviorType = NPCBehaviorType::RangedWeapon;  // real-time projectile weapon
+        } else if (!parseNpcBehavior(behaviorStr, npcDef, &behaviorType) && !behaviorStr.empty() &&
+                   behaviorStr != "idle") {
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': unknown behavior '{}' - idle", name, behaviorStr);
         }
 
         std::string npcRole = npcDef.value("role", "");
@@ -1545,6 +2227,8 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             continue;
         }
         result.npcsSpawned++;
+        // Same as the player: hold until the (re)placed floor's collision exists.
+        if (auto* body = npc->getAnimatedCharacter()) body->holdUntilGround();
 
         // Optional party formation slot for follow-mode NPCs:
         // "follow": {"target":"player", "distance":0.75,
@@ -1578,6 +2262,13 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
         if (!faction.empty()) npc->setFaction(faction);
         // "hostile": true — fights the player on sight / when engaged (G-137).
         if (npcDef.value("hostile", false)) npc->setHostile(true);
+        // "interactable": false -- never an interaction target (encounter actors, cinematic extras).
+        if (npcDef.contains("interactable")) {
+            if (npcDef["interactable"].is_boolean())
+                npc->setInteractable(npcDef["interactable"].get<bool>());
+            else
+                LOG_WARN("GameDefinitionLoader", "NPC '{}': 'interactable' must be true or false", npc->getName());
+        }
         // "torch": "night" | "dark" | "always" | "never" (NpcTorchPolicy). Unset = the game
         // default for townsfolk, "never" for hostiles. An unknown value is refused loudly.
         if (npcDef.contains("torch")) {
@@ -1606,71 +2297,8 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
                 sq->rally += (glm::vec3(x, y, z) - sq->rally) / n;
             }
         }
-        if (behaviorType == NPCBehaviorType::Combat) {
-            if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {
-                if (!faction.empty()) cb->setFaction(faction);
-                // CANONICALISE THE WEAPON NAME ONCE, HERE. CombatBehavior resolves
-                // its melee moveset with ItemRegistry::getItem(weaponId); a friendly
-                // profile name like "longsword" is not an item id, the lookup returns
-                // null, and the fighter swings the UNARMED boxing chain while visibly
-                // holding a sword. Aliasing in the loader means the moveset AND the
-                // visible model resolve from the same id — two mapping layers that can
-                // disagree is what produced that split in the first place.
-                if (npcDef.contains("weapon"))
-                    cb->setWeapon(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
-                // TACTICAL: "intelligence" (3-18) drives reaction speed, cover
-                // discipline, obedience and target choice; the chunk manager
-                // gives it line-of-sight so it can find cover at all.
-                if (npcDef.contains("intelligence"))
-                    cb->setIntelligence(npcDef["intelligence"].get<int>());
-                cb->setChunkManager(sub.chunkManager);
-                // Shared async pathfinder: without it approach is a straight
-                // line and any wall stops the fighter dead against its face.
-                if (sub.npcManager) cb->setPathService(sub.npcManager->getPathService());
-                if (sub.commandStructure) cb->setCommandStructure(sub.commandStructure);
-                if (npcDef.contains("aggro_range"))    cb->setAggroRange(npcDef["aggro_range"].get<float>());
-                if (npcDef.contains("attack_damage"))  cb->setAttackDamage(npcDef["attack_damage"].get<float>());
-                if (npcDef.contains("attack_cooldown"))cb->setAttackCooldown(npcDef["attack_cooldown"].get<float>());
-            }
-        } else if (behaviorType == NPCBehaviorType::RangedCaster) {
-            if (auto* rb = dynamic_cast<Scene::RangedCasterBehavior*>(npc->getBehavior())) {
-                if (!faction.empty()) rb->setFaction(faction);
-                // Line of sight: without the world, a caster fires through walls.
-                rb->setChunkManager(sub.chunkManager);
-                if (npcDef.contains("spells") && npcDef["spells"].is_array()) {
-                    std::vector<std::string> spells;
-                    for (const auto& s : npcDef["spells"]) spells.push_back(s.get<std::string>());
-                    rb->setSpells(std::move(spells));
-                }
-                if (npcDef.contains("aggro_range"))     rb->setAggroRange(npcDef["aggro_range"].get<float>());
-                if (npcDef.contains("preferred_range")) rb->setPreferredRange(npcDef["preferred_range"].get<float>());
-                if (npcDef.contains("cast_cooldown"))   rb->setCastCooldown(npcDef["cast_cooldown"].get<float>());
-                if (npcDef.contains("spell_damage"))    rb->setDamage(npcDef["spell_damage"].get<float>());
-            }
-        } else if (behaviorType == NPCBehaviorType::RangedWeapon) {
-            if (auto* rb = dynamic_cast<Scene::RangedWeaponBehavior*>(npc->getBehavior())) {
-                if (!faction.empty()) rb->setFaction(faction);
-                rb->setChunkManager(sub.chunkManager);
-                const std::string weapon = canonicalWeaponId(npcDef.value("weapon", ""));
-                rb->setWeapon(weapon);
-                if (const auto* def = ItemRegistry::instance().getItem(weapon);
-                    def && def->ranged.enabled) {
-                    rb->setAggroRange(def->ranged.range);
-                    rb->setPreferredRange(def->ranged.range * 0.45f);
-                    rb->setFireCooldown(def->ranged.cooldown);
-                } else {
-                    LOG_WARN("GameDefinitionLoader",
-                             "NPC '{}': ranged behavior requires an item with a ranged block ('{}')",
-                             name, weapon);
-                }
-                if (npcDef.contains("aggro_range"))
-                    rb->setAggroRange(npcDef["aggro_range"].get<float>());
-                if (npcDef.contains("preferred_range"))
-                    rb->setPreferredRange(npcDef["preferred_range"].get<float>());
-                if (npcDef.contains("fire_cooldown"))
-                    rb->setFireCooldown(npcDef["fire_cooldown"].get<float>());
-            }
-        }
+        applyCombatLoadout(npc, behaviorType, npcDef, sub);
+        npc->setAuthoredDefinition(npcDef.dump());
 
         // Race/definition gait flavor: FSM state -> clip overrides (halfling
         // scamper, ogre prowl) resolved by CharacterVisualResolver.

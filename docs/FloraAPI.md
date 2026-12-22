@@ -82,6 +82,14 @@ succulent) — count plant voxels by that, never by a name prefix.
 
 ## Limits worth knowing
 
+- **Plants need a generated region.** A plant lands by re-generating its chunks from the world generator, so the
+  plant-editing actions (`place_plant`, `plant`, `damage`, `clear_lot`, `stand_age`, `growth` with parameters) are
+  refused, with the reason, on a region converted from authored or saved chunks (`region_source` `today` /
+  `world_db` - e.g. a game.json with no `world` block). Every flora reply then carries `restamp_blocked` naming why.
+  In such a world place trees as templates (`resources/templates_g8/nature/*`), or give game.json a generated
+  `world` (`type`, `from`, `to`).
+- A re-stamp whose re-generated margin holds terrain materials the region never had (a region that starts at the
+  surface has no Dirt in it) adds them to the region palette and runs again (at most three times).
 - A whole-forest growth jump costs one long frame (measured worst ~110 ms over 32 forest chunks) — controlled moments
   only. A small change (one plant) costs a few ms of main-thread work plus a water-skin rebuild (recorded, owned by
   the water system).

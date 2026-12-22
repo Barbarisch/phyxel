@@ -139,8 +139,18 @@ public:
         pitchClampMin = -85.0f;
         pitchClampMax = 45.0f;
     }
-    /// World occupancy for camera collision (a cube is solid?). Null = no collision.
+    /// World occupancy for camera collision (is this cell solid?). Null = no collision.
     std::function<bool(const glm::ivec3&)> solidAt;
+    /// Called once at the start of each update before any probe (the host refreshes per-frame obstacle data that
+    /// solidAt reads, e.g. door leaves). Optional.
+    std::function<void()> beforeProbe;
+    /// World units per solidAt cell: 1 = metre cubes, 0.125 = the 1/8 m voxels (GameShell::wireCameraCollision), so a
+    /// thin interior wall stops the boom at its face rather than at the edge of its 1 m block.
+    float solidCellSize = 1.0f;
+    /// game.json camera.collision: false lets the boom pass through geometry. On by default whenever solidAt is wired.
+    bool collisionEnabled = true;
+    /// Distance kept between the camera and the first solid cell (game.json camera.collisionPadding, alias
+    /// collisionRadius).
     float collisionPadding = 0.35f;
     /// Signed camera-right displacement in world units. Zero preserves the
     /// classic centred boom; positive frames over the camera's right shoulder.
@@ -148,6 +158,13 @@ public:
     /// Try the mirrored shoulder, and finally a centred boom, when authored-side
     /// geometry would compress the view. Ignored when shoulderOffset is zero.
     bool adaptiveShoulder = true;
+    /// Centred cameras (shoulderOffset 0) in tight interiors (feedback 2026-12-18): when a wall or column squeezes
+    /// the boom below 70 % of `distance`, slide up to this many metres sideways toward the side with materially more
+    /// room. 0 = off (the default; game.json camera.compressedShoulder).
+    float compressedShoulder = 0.0f;
+    /// Clear distance from the player's body at which the player starts to fade out (game.json
+    /// camera.ownerFadeDistance, default 0.85 m). Raise it so a short boom fades the player before it fills the view.
+    float ownerFadeDistance = 0.85f;
     /// Maximum lateral slide in world units per second when the selected shoulder
     /// changes. This avoids a one-frame camera pop at corridor corners.
     float shoulderTransitionSpeed = 4.0f;
@@ -162,10 +179,11 @@ public:
     /// Boom length actually clear of geometry from `from` looking back along `dir`
     /// (unit), at most `wanted`. Pure; exposed for tests.
     float clearBoom(const glm::vec3& from, const glm::vec3& dir, float wanted) const {
-        if (!solidAt || wanted <= 0.0f) return wanted;
-        const Utils::VoxelRayHit h = Utils::marchVoxels(from, dir, wanted, solidAt);
+        if (!solidAt || !collisionEnabled || wanted <= 0.0f) return wanted;
+        const float cell = solidCellSize > 0.0f ? solidCellSize : 1.0f;
+        const Utils::VoxelRayHit h = Utils::marchVoxels(from / cell, dir, wanted / cell, solidAt);
         if (!h.hit) return wanted;
-        return std::max(0.0f, h.t - collisionPadding);
+        return std::max(0.0f, h.t * cell - collisionPadding);
     }
 
     void update(Camera& cam, const glm::vec3& target,
@@ -173,6 +191,7 @@ public:
         cam.setProjectionMode(ProjectionMode::Perspective);
         cam.setYaw(yaw);
         cam.setPitch(pitch);
+        cam.setOwnerFadeDistance(ownerFadeDistance);
         const glm::vec3 center = target + glm::vec3(0.0f, eyeHeight, 0.0f);
         if (distance <= kFirstPersonBelow) {
             shoulderInitialized_ = false;
@@ -182,9 +201,13 @@ public:
             cam.setPosition(center);
             return;
         }
+        if (beforeProbe && solidAt && collisionEnabled) beforeProbe();
         const glm::vec3 back = -cam.getFront();
         const glm::vec3 right = cam.getRight();
 
+        // One straight ray from the head to the camera: whatever it clears, the camera can see the player from.
+        // (A sideways-then-back pivot was tried for compressedShoulder and put the column BETWEEN the camera and
+        // the player - 2026-12-19, CamTest.)
         auto clearDisplacement = [&](float lateral) {
             const glm::vec3 wanted = back * distance + right * lateral;
             const float wantedLength = glm::length(wanted);
@@ -197,7 +220,7 @@ public:
         };
 
         float selectedShoulder = shoulderOffset;
-        if (adaptiveShoulder && std::abs(shoulderOffset) > 1e-4f && solidAt) {
+        if (adaptiveShoulder && std::abs(shoulderOffset) > 1e-4f && solidAt && collisionEnabled) {
             constexpr float kSwapMargin = 0.25f;
             const float preferredClearance = backClearance(shoulderOffset);
             const float mirroredClearance = backClearance(-shoulderOffset);
@@ -214,6 +237,22 @@ public:
             if (bestClearance < severeCompression &&
                 centeredClearance > bestClearance + kSwapMargin) {
                 selectedShoulder = 0.0f;
+            }
+        }
+
+        if (std::abs(shoulderOffset) <= 1e-4f && compressedShoulder > 1e-4f && solidAt && collisionEnabled) {
+            constexpr float kSideMargin = 0.25f;
+            const float centred = backClearance(0.0f);
+            if (centred < distance * 0.7f) {
+                float best = centred;
+                for (float side : {compressedShoulder, -compressedShoulder}) {
+                    const float c = backClearance(side);
+                    if (c > best + kSideMargin) { best = c; selectedShoulder = side; }
+                }
+                // keep the side already in use while it is still as good: no flip-flop between equal sides
+                if (std::abs(currentShoulderOffset_) > 1e-4f && selectedShoulder != 0.0f &&
+                    backClearance(currentShoulderOffset_ > 0.0f ? compressedShoulder : -compressedShoulder) + 1e-3f >= best)
+                    selectedShoulder = currentShoulderOffset_ > 0.0f ? compressedShoulder : -compressedShoulder;
             }
         }
 

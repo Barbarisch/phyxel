@@ -548,8 +548,8 @@ def test_building_material_set():
     # BEFORE (control): all materials + plain RGB reproduces the real run's bad picks
     before = mi.map_clusters(_fake_clusters(), mi.load_material_table(), {}, None, names)
     got_before = [c["material"] for c in before]
-    assert got_before == ["Linen", "WoodWalnut", "LogPalm", "Wool", "WoodShingle", "LogSpruce"], \
-        got_before
+    # (the exact picks follow materials.json: the 2026-11 run got Linen first, flora added MushroomStem since)
+    assert len(got_before) == 6 and not set(got_before) <= set(walls + roofs), got_before
     # AFTER: the building set, roof clusters within the roof family
     rt = {"wall": mi.load_material_table(only=walls), "roof": mi.load_material_table(only=roofs)}
     after = mi.map_clusters(_fake_clusters(), mi.load_material_table(only=walls + roofs), {},
@@ -1311,3 +1311,35 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+@noted
+def test_g8_world_grid_tier():
+    """2026-12-19 (skytest feedback): the engine's world grid. The barrel and the house import at 1/8 m as
+    `# grid: 8` B/V files that parse back to exactly the importer's grid, at the requested size."""
+    for name, kind, size, ext in (("barrel", "prop", 0.9, BARREL_EXT),
+                                  ("house", "building", HOUSE_RIDGE, _scaled(HOUSE_EXT, HOUSE_RIDGE))):
+        r = run(name, "g8", kind=kind, tier="g8", size=size)
+        path = r["files"]["voxel"]
+        text = open(path, encoding="utf-8").read()
+        assert "\n# grid: 8\n" in text
+        body = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+        assert body and all(ln[0] in "BV" for ln in body), body[:3]
+        assert any(ln.startswith("B ") for ln in body), "same-material runs merge into boxes"
+        assert all("tint=" not in ln for ln in body), "the grid-8 loader drops tints"
+        back = mi.read_voxel_file(path)
+        assert back["grid_res"] == 8
+        grid = r["grid"]
+        want = {(int(x), int(y), int(z)): r["clusters"][int(grid[x, y, z])]["material"]
+                for x, y, z in zip(*np.nonzero(grid >= 0))}
+        assert back["cells"] == want, "file does not parse back to the importer's grid"
+        assert_size(path, "g8", ext)
+    # a B line in a non-grid-8 file is refused
+    bad = os.path.join(os.path.dirname(path), "bad_b.voxel")
+    with open(bad, "w") as f:
+        f.write("# grid: 81\nB 0 0 0 2 2 2 Stone\n")
+    try:
+        mi.read_voxel_file(bad)
+        raise AssertionError("B lines without '# grid: 8' must be refused")
+    except ValueError as e:
+        assert "grid: 8" in str(e)

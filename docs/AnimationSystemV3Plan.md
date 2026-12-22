@@ -14,10 +14,10 @@
 > **A4 (the chair) gated READY, BUILT and CLOSED 2026-09-30** (SeatFit engine-side, v2 sidecars,
 > W1, one seated origin + per-frame seated solve, 102-cell matrix, live gauntlet 21/21; the
 > approach walk is DEFERRED to its own gate; ledger in §4b). A5 gated 2026-09-30: NEEDS WORK (5 items) → folded → re-gated READY → **BUILT the same day** (items 1–5, default ON; the float bar is the one unmet number — ledger in §4b).
-> **Supersedes nothing, extends everything:** [`CharacterAnimationV2.md`](CharacterAnimationV2.md)
+> **Supersedes nothing, extends everything:** [`CharacterAnimationV2.md`](archive/CharacterAnimationV2.md)
 > (2026-07-09) remains the paradigm analysis this builds on; its rules are restated in §2, not
-> re-argued. Companion facts: [`LessonsLearned_ProceduralAnimation.md`](LessonsLearned_ProceduralAnimation.md),
-> [`MotionBricksIntegrationPlan.md`](MotionBricksIntegrationPlan.md),
+> re-argued. Companion facts: [`LessonsLearned_ProceduralAnimation.md`](archive/LessonsLearned_ProceduralAnimation.md),
+> [`MotionBricksIntegrationPlan.md`](archive/MotionBricksIntegrationPlan.md),
 > [`UniMateIntegrationPlan.md`](UniMateIntegrationPlan.md), [`CharacterLibraryPlan.md`](CharacterLibraryPlan.md),
 > [`InteractionPipeline.md`](InteractionPipeline.md), [`FunctionalWiringBacklog.md`](FunctionalWiringBacklog.md)
 > (the USER DIRECTION block on seating).

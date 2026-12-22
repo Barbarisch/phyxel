@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "core/CombatDirector.h"
 #include "core/DiceSystem.h"
+#include <set>
 
 using namespace Phyxel::Core;
 
@@ -165,4 +166,59 @@ TEST_F(CombatDirectorTest, JsonRoundTrip) {
     EXPECT_EQ(restored.currentEntityId(), d.currentEntityId());
     EXPECT_TRUE(restored.isPlayerSide("hero"));
     EXPECT_FALSE(restored.isPlayerSide("goblin"));
+}
+
+// Feedback 2026-12-17: enemies killed through the health API (not CombatSystem damage) left a real-time encounter
+// in_combat forever. removeFallen sweeps every dead/missing combatant and ends the encounter when a side empties.
+TEST_F(CombatDirectorTest, RemoveFallenEndsRealTimeEncounterWhenEnemiesDie) {
+    CombatDirector d;   // RealTime
+    d.beginEncounter({{"player", true, 0, 30}, {"b1", false, 0, 30}, {"b2", false, 0, 30}}, dice);
+    std::set<std::string> dead;
+    auto alive = [&](const std::string& id) { return dead.count(id) == 0; };
+
+    auto r0 = d.removeFallen(alive);
+    EXPECT_TRUE(r0.removed.empty());
+    EXPECT_TRUE(d.inCombat());
+
+    dead.insert("b1");
+    auto r1 = d.removeFallen(alive);
+    ASSERT_EQ(r1.removed.size(), 1u);
+    EXPECT_FALSE(r1.victory);
+    EXPECT_TRUE(d.inCombat());
+
+    dead.insert("b2");
+    auto r2 = d.removeFallen(alive);
+    EXPECT_TRUE(r2.victory);
+    EXPECT_FALSE(r2.defeat);
+    EXPECT_FALSE(d.inCombat());
+    EXPECT_TRUE(d.removeFallen(alive).removed.empty());   // inert once over
+}
+
+TEST_F(CombatDirectorTest, RemoveFallenReportsDefeatWhenThePlayerSideFalls) {
+    CombatDirector d;
+    d.beginEncounter({{"player", true, 0, 30}, {"b1", false, 0, 30}}, dice);
+    auto r = d.removeFallen([](const std::string& id) { return id != "player"; });
+    EXPECT_TRUE(r.defeat);
+    EXPECT_FALSE(r.victory);
+    EXPECT_FALSE(d.inCombat());
+}
+
+// Feedback 2026-12-20: the turn-based HUD (round banner, initiative list, turn label) showed "COMBAT - Round 0" and an
+// empty Initiative panel in a real-time game. It is gated on turnOrderActive, which only a turn-based encounter with
+// an order sets.
+TEST_F(CombatDirectorTest, TurnOrderActiveOnlyForATurnBasedEncounterWithAnOrder) {
+    CombatDirector rt;
+    rt.setMode(CombatMode::RealTime);
+    EXPECT_FALSE(rt.turnOrderActive());
+    rt.beginEncounter(heroVsGoblin(), dice);
+    EXPECT_TRUE(rt.inCombat());
+    EXPECT_FALSE(rt.turnOrderActive()) << "real-time combat has no turn order to show";
+
+    CombatDirector tb;
+    tb.setMode(CombatMode::TurnBased);
+    EXPECT_FALSE(tb.turnOrderActive()) << "not in combat";
+    tb.beginEncounter(heroVsGoblin(), dice);
+    EXPECT_TRUE(tb.turnOrderActive());
+    tb.endEncounter();
+    EXPECT_FALSE(tb.turnOrderActive());
 }

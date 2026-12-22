@@ -10,6 +10,7 @@
 #include "core/GameShell.h"
 #include "graphics/Camera.h"
 #include "graphics/CameraRig.h"
+#include "utils/CapsuleOcclusion.h"
 #include "input/ControlScheme.h"
 #include "input/InputManager.h"
 #include "physics/PhysicsWorld.h"
@@ -427,4 +428,129 @@ TEST(MmoControlsTest, RunStrafeLeansTheDrawnBodyNotTheLogicalFacing) {
     ASSERT_TRUE(ch.loadModel("resources/animated_characters/humanoid.anim"));
     ch.setFacingYaw(0.0f);
     EXPECT_FLOAT_EQ(ch.getDrawYaw(), ch.getYaw()) << "no input: drawn = logical";
+}
+
+
+// Feedback 2026-12-16: third person + FPS scheme, A moved the character RIGHT and D moved it LEFT. The camera-relative
+// move must put D on the camera's right = cross(cameraForward, +Y) in this right-handed, Y-up world.
+TEST(CameraRelativeMove, DStrafesToTheCamerasRightAndWWalksAhead) {
+    using C = Phyxel::Core::GameplayCameraController;
+    auto expectNear = [](glm::vec2 got, glm::vec2 want, const char* what) {
+        EXPECT_NEAR(got.x, want.x, 1e-5f) << what;
+        EXPECT_NEAR(got.y, want.y, 1e-5f) << what;
+    };
+    // Looking down -Z (yaw -90): right is +X.
+    expectNear(C::cameraRelativeMove(-1.0f, 0.0f, -90.0f), {0.0f, -1.0f}, "W looking -Z");
+    expectNear(C::cameraRelativeMove(0.0f, 1.0f, -90.0f), {1.0f, 0.0f}, "D looking -Z");
+    expectNear(C::cameraRelativeMove(0.0f, -1.0f, -90.0f), {-1.0f, 0.0f}, "A looking -Z");
+    // Looking down +X (yaw 0): right is +Z.
+    expectNear(C::cameraRelativeMove(-1.0f, 0.0f, 0.0f), {1.0f, 0.0f}, "W looking +X");
+    expectNear(C::cameraRelativeMove(0.0f, 1.0f, 0.0f), {0.0f, 1.0f}, "D looking +X");
+    // Every yaw: right == cross(forward, up).
+    for (float yaw = -180.0f; yaw <= 180.0f; yaw += 15.0f) {
+        const glm::vec2 f = C::cameraRelativeMove(-1.0f, 0.0f, yaw), r = C::cameraRelativeMove(0.0f, 1.0f, yaw);
+        const glm::vec3 cr = glm::cross(glm::vec3(f.x, 0.0f, f.y), glm::vec3(0.0f, 1.0f, 0.0f));
+        EXPECT_NEAR(r.x, cr.x, 1e-5f) << "yaw " << yaw;
+        EXPECT_NEAR(r.y, cr.z, 1e-5f) << "yaw " << yaw;
+    }
+}
+
+// Feedback 2026-12-16 (EndarSpire2): in a confined 1/8 m interior the chase camera sat inside the wall. The boom now
+// collides against the world's 1/8 m voxels (GameShell::wireCameraCollision, called by the editor AND the standalone),
+// so a one-voxel-thick wall stops it at the wall's face; game.json can turn collision off and set its padding.
+TEST(MmoControlsTest, TheBoomStopsAtAThinOneEighthMetreWall) {
+    Graphics::MmoRig rig;
+    // One voxel thick: world z in [5.0, 5.125), as 1/8 m cells z == 40.
+    rig.solidAt = [](const glm::ivec3& v) { return v.z == 40 && v.y >= 0 && v.y < 48 && v.x >= -80 && v.x < 80; };
+    rig.solidCellSize = 0.125f;
+    rig.distance = 8.0f;
+    rig.eyeHeight = 1.0f;
+    Graphics::Camera cam;
+    const glm::vec3 target{0.5f, 0.0f, 7.5f};
+    rig.update(cam, target, 90.0f, 0.0f, kDt);   // looking +z: the boom runs back through the wall
+    EXPECT_NEAR(cam.getPosition().z, 5.125f + rig.collisionPadding, 0.02f) << "stops at the thin wall's face";
+
+    rig.collisionEnabled = false;
+    rig.update(cam, target, 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(cam.getPosition().z, 7.5f - 8.0f, 1e-3f) << "collision off: the full boom";
+}
+
+TEST(MmoControlsTest, GameJsonCameraCollisionKnobs) {
+    Graphics::MmoRig rig;
+    Core::GameShell::applyCameraRigDefinition(rig, nlohmann::json{{"collision", false}, {"collisionRadius", 0.6f}});
+    EXPECT_FALSE(rig.collisionEnabled);
+    EXPECT_FLOAT_EQ(rig.collisionPadding, 0.6f);
+    Core::GameShell::applyCameraRigDefinition(rig, nlohmann::json{{"collision", true}, {"collisionPadding", 9.0f}});
+    EXPECT_TRUE(rig.collisionEnabled);
+    EXPECT_FLOAT_EQ(rig.collisionPadding, 2.0f) << "padding is clamped to 0..2 m";
+
+    // No world: the host's wiring leaves the rig without collision instead of a dangling query.
+    rig.solidAt = [](const glm::ivec3&) { return true; };
+    Core::GameShell::wireCameraCollision(rig, nullptr);
+    EXPECT_FALSE(static_cast<bool>(rig.solidAt));
+    EXPECT_TRUE(Core::GameShell::cameraRigMatchesMode(rig, "third_person"));
+    EXPECT_FALSE(Core::GameShell::cameraRigMatchesMode(rig, "chase"));
+}
+
+// Feedback 2026-12-18 (EndarSpire2): a CENTRED third-person camera behind a column was squeezed to ~1.3 m with the
+// player filling the view, and adaptiveShoulder did nothing (it only acts on an authored shoulder offset).
+// camera.compressedShoulder slides a squeezed centred boom sideways to the clear side; 0 keeps the old behaviour.
+TEST(MmoControlsTest, CompressedShoulderSlidesASqueezedCentredBoomToTheClearSide) {
+    // a 1 m column right behind the player: target z 7.5 looking +z (yaw 90), so the boom runs toward -z
+    auto column = [](const glm::ivec3& c) { return c.x == 0 && c.z == 5 && c.y >= 0 && c.y <= 5; };
+    const glm::vec3 target{0.5f, 0.0f, 7.5f};
+    Graphics::Camera cam;
+
+    Graphics::MmoRig off;
+    off.distance = 4.0f; off.eyeHeight = 1.0f; off.solidAt = column;
+    off.update(cam, target, 90.0f, 0.0f, kDt);
+    const float squeezed = 7.5f - cam.getPosition().z;
+    EXPECT_LT(squeezed, 1.5f) << "the column squeezes the centred boom";
+    EXPECT_NEAR(cam.getPosition().x, 0.5f, 1e-3f) << "compressedShoulder 0: unchanged, centred";
+
+    Graphics::MmoRig on;
+    on.distance = 4.0f; on.eyeHeight = 1.0f; on.solidAt = column;
+    on.compressedShoulder = 1.5f;   // wide enough for the head-to-camera line to pass the 1 m column (x 0..1)
+    on.shoulderTransitionSpeed = 1000.0f;
+    on.update(cam, target, 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(std::fabs(on.resolvedShoulderOffset()), 1.5f, 1e-3f) << "slid to a clear side";
+    EXPECT_GT(std::fabs(cam.getPosition().x - 0.5f), 1.0f) << "the camera itself moved sideways";
+    EXPECT_GT(7.5f - cam.getPosition().z, 3.5f) << "and got the boom back";
+    // The line from the camera to the head stays clear of the column (the player is never hidden behind it).
+    const glm::vec3 head = target + glm::vec3(0.0f, on.eyeHeight, 0.0f);
+    for (int i = 0; i <= 100; ++i) {
+        const glm::vec3 p = glm::mix(head, cam.getPosition(), float(i) / 100.0f);
+        EXPECT_FALSE(column(glm::ivec3(glm::floor(p)))) << "sight line blocked at step " << i;
+    }
+    // A slide too small to see past the column does nothing (the fade handles that case).
+    Graphics::MmoRig small;
+    small.distance = 4.0f; small.eyeHeight = 1.0f; small.solidAt = column;
+    small.compressedShoulder = 0.3f;
+    small.update(cam, target, 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(small.resolvedShoulderOffset(), 0.0f, 1e-3f);
+    for (int i = 0; i < 30; ++i) {   // stays on that side frame after frame (no flip-flop between equal sides)
+        const float side = on.resolvedShoulderOffset();
+        on.update(cam, target, 90.0f, 0.0f, kDt);
+        EXPECT_EQ(on.resolvedShoulderOffset(), side);
+    }
+
+    // open space: never slides
+    Graphics::MmoRig open;
+    open.distance = 4.0f; open.eyeHeight = 1.0f; open.compressedShoulder = 1.5f;
+    open.solidAt = [](const glm::ivec3&) { return false; };
+    open.update(cam, target, 90.0f, 0.0f, kDt);
+    EXPECT_NEAR(open.resolvedShoulderOffset(), 0.0f, 1e-3f);
+    EXPECT_NEAR(cam.ownerFadeDistance(), 0.85f, 1e-6f) << "the default fade distance reaches the camera";
+
+    // the fade distance is authored and travels with the camera to the renderer
+    Graphics::MmoRig cfg;
+    Core::GameShell::applyCameraRigDefinition(cfg, nlohmann::json{{"compressedShoulder", 0.8f}, {"ownerFadeDistance", 1.6f}});
+    EXPECT_FLOAT_EQ(cfg.compressedShoulder, 0.8f);
+    EXPECT_FLOAT_EQ(cfg.ownerFadeDistance, 1.6f);
+    cfg.update(cam, target, 90.0f, 0.0f, kDt);
+    EXPECT_FLOAT_EQ(cam.ownerFadeDistance(), 1.6f);
+    // and a short boom now partly fades the player (it was fully opaque with the 0.85 m default)
+    const Utils::BodyCapsule body{glm::vec3(0.0f, -1.0f, 1.6f), 1.8f, 0.55f};   // ~1.05 m clear of the body
+    EXPECT_EQ(Utils::cameraOwnerOpacity(glm::vec3(0.0f), body, 0.05f, 0.85f), 1.0f);
+    EXPECT_LT(Utils::cameraOwnerOpacity(glm::vec3(0.0f), body, 0.05f, 1.6f), 1.0f);
 }

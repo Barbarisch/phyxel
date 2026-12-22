@@ -10,7 +10,7 @@ namespace Core {
 
 /// Manages player death, respawn delay, and spawn point.
 /// Wire into Application: on death → startDeathSequence(), in update() → update(dt),
-/// in render → call renderDeathOverlay() when isPlayerDead().
+/// in render → the host feeds the hud_death UISystem panel (player.dead / player.death_text) when isPlayerDead().
 class RespawnSystem {
 public:
     void setSpawnPoint(const glm::vec3& pos) { m_spawnPoint = pos; }

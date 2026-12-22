@@ -1,4 +1,4 @@
-// Merge miss 6a (docs/VoxFoundMerge.md section 6): the switched world's grass chunks are culled like main's chunk grass
+// Merge miss 6a (docs/archive/VoxFoundMerge.md section 6): the switched world's grass chunks are culled like main's chunk grass
 // was -- by the padded grass radius AND the camera frustum. The rule before the fix was distance only, so a grass
 // chunk right behind the camera was drawn (CharacterTestbed: Grass 3.83 ms merged vs 1.38 ms main, same frame).
 #include "graphics/VoxFoundGrassCull.h"

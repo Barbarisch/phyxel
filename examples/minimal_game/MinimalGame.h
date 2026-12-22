@@ -6,7 +6,8 @@
 #include "core/HealthComponent.h"
 #include "core/GameSettings.h"
 #include "ui/GameScreen.h"
-#include "ui/GameMenus.h"
+#include "ui/MenuDefinition.h"
+#include <string>
 
 namespace Examples {
 
@@ -15,8 +16,7 @@ namespace Examples {
  *
  * Demonstrates:
  * - Flat voxel platform with pillars
- * - Main menu / pause menu / HUD / inventory screen via GameScreen + GameMenus
- * - Settings screen with graphics, audio, and keybinding config
+ * - Main menu / pause menu / HUD / inventory / settings on the UISystem (data-driven, no ImGui)
  * - Free camera to fly around
  *
  * Usage:
@@ -42,6 +42,7 @@ public:
 
 private:
     void applySettings(Phyxel::Core::EngineRuntime& engine);
+    Phyxel::UI::MenuActions menuActions(Phyxel::Core::EngineRuntime& engine);
 
     // Standalone test-API ownership. These expose the actual game subsystems,
     // allowing the production harness to observe this executable rather than
@@ -57,7 +58,8 @@ private:
     Phyxel::Core::Inventory inventory_;
     Phyxel::Core::HealthComponent health_{100.0f};
     Phyxel::Core::GameSettings settings_;
-    Phyxel::UI::KeybindRebindState rebindState_;
+    std::string activeDataScreen_;   // the data-driven screen now loaded ("mainmenu", "pause", "settings")
+    bool menuSceneActive_ = false;   // a sceneType:"menu" scene owns the screen
 };
 
 } // namespace Examples

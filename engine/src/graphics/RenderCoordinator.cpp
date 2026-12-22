@@ -273,7 +273,7 @@ RenderCoordinator::RenderCoordinator(
         vulkanDevice->getSwapChainExtent()
     );
 
-    // Initialize Water surface pipeline (see docs/Water.md, docs/Water.md).
+    // Initialize Water surface pipeline (see docs/archive/Water.md, docs/archive/Water.md).
     // Built against the WATER render pass — water draws after the scene pass so it can sample
     // scene colour + depth (Phase 1).
     waterPipeline = std::make_unique<WaterRenderPipeline>();
@@ -1055,7 +1055,7 @@ bool RenderCoordinator::initUISystem() {
     // bright-pass threshold (1.0/exposure = 0.125) and bloomed harder than the sunlit world, and
     // an authored 0.5 tonemapped as AgX(4.0), i.e. near-white.
     //
-    // UI belongs in display space, after the grade. See docs/UnifiedLightingPlan.md D18 for the
+    // UI belongs in display space, after the grade. See docs/archive/UnifiedLightingPlan.md D18 for the
     // measurements, and note this RESTORES the original contract still documented on
     // UISystem::render ("call inside the post-process render pass").
     //
@@ -3564,7 +3564,7 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
 
     // Iterate chunks and draw
     // D1 diagnosis: count chunks/instances actually drawn (vs the frustum-culled main pass's
-    // visibleChunkCount) + pipeline stats for the shadow chunk draws. See docs/RenderDensityPlan.md.
+    // visibleChunkCount) + pipeline stats for the shadow chunk draws. See docs/archive/RenderDensityPlan.md.
     int shadowChunks = 0;
     long long shadowInstances = 0;
     // D1c: light-frustum cull. lightSpaceMatrix is the fitted ortho shadow volume; a chunk whose AABB
@@ -5024,7 +5024,7 @@ void RenderCoordinator::drawFrame() {
     // Water is NO LONGER drawn here — it moved to its own pass after the scene pass
     // (renderWaterPass(), called from drawFrame) so it can sample the scene color + depth it is
     // blending over: refraction, depth-based absorption, soft shorelines. See
-    // docs/Water.md Phase 1.
+    // docs/archive/Water.md Phase 1.
 
     // Mirror surface pass (inside scene render pass, after all opaque/entity geometry)
     if (hasMirrorVoxels && renderPipeline->getMirrorPipeline() != VK_NULL_HANDLE) {
@@ -5032,7 +5032,7 @@ void RenderCoordinator::drawFrame() {
     }
 
     // Game HUD / custom UI moved to the post-scene OVERLAY pass below, so water (which now
-    // also draws after the scene pass) cannot paint over it. See docs/Water.md Phase 1.
+    // also draws after the scene pass) cannot paint over it. See docs/archive/Water.md Phase 1.
 
     // End Scene Render Pass
     } // End Scene Pass Scope
@@ -5168,7 +5168,7 @@ void RenderCoordinator::drawFrame() {
 
         // (Game HUD / custom UI MOVED OUT of the scene pass 2026-08-30 — it is drawn in the
         //  post-process pass, after the grade, so it is neither bloomed nor tonemapped.
-        //  See docs/UnifiedLightingPlan.md D18 and the draw site after ImGui below.)
+        //  See docs/archive/UnifiedLightingPlan.md D18 and the draw site after ImGui below.)
 
         postProcessor->endWaterRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
     }
@@ -5214,7 +5214,7 @@ void RenderCoordinator::drawFrame() {
     // Game HUD / custom UI (non-ImGui) — AFTER the grade, so it is neither bloomed nor
     // tonemapped, and AFTER ImGui, which is not optional: in the editor the viewport is an
     // ImGui *image* of the offscreen texture, so a HUD drawn before ImGui would be painted
-    // over by that image and disappear. See docs/UnifiedLightingPlan.md D18.
+    // over by that image and disappear. See docs/archive/UnifiedLightingPlan.md D18.
     //
     // Placement: the host sets a viewport rect (editor -> its docked viewport rect; standalone
     // -> leaves it unset, meaning fill the window).
@@ -5537,7 +5537,8 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         float ownerAlpha = 1.0f;
         if (ch == cameraOwner && cameraOwner && inMain) {
             const Utils::BodyCapsule own{rel, m_cameraOwnerHeight, m_cameraOwnerRadius};
-            ownerAlpha = Utils::cameraOwnerOpacity(glm::vec3(0.0f), own);
+            ownerAlpha = Utils::cameraOwnerOpacity(glm::vec3(0.0f), own, 0.05f,
+                                                   std::max(0.1f, camera->ownerFadeDistance()));
             m_cameraOwnerAlpha = ownerAlpha;
             if (ownerAlpha <= 0.0f) {
                 inMain = false;
@@ -5906,7 +5907,8 @@ bool RenderCoordinator::ensureScreenshotReadbackResources() {
     } catch (const std::exception& e) {
         LOG_ERROR("RenderCoordinator", "Could not allocate screenshot readback buffers: {}", e.what());
         destroyScreenshotReadbackResources(false);
-        m_screenshotCaptureEnabled = false;
+        m_screenshotCaptureEnabled = false;   // a capture request re-enables it (retry), see captureScreenshot
+        m_screenshotAllocFailed = true;
         return false;
     }
 
@@ -5982,11 +5984,30 @@ glm::uvec2 RenderCoordinator::getSwapChainSize() const {
 }
 
 std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
-    if (!vulkanDevice || !m_screenshotCaptureEnabled || !m_hasScreenshotReadback ||
-        m_lastScreenshotReadbackSlot >= m_screenshotReadbacks.size()) {
+    // Say WHY there is no picture (feedback 2026-12-17: a bare "Screenshot capture failed" 500 after a cold restart).
+    if (!vulkanDevice) {
+        m_screenshotError = "no Vulkan device";
+        return {};
+    }
+    const VkExtent2D swapExtent = vulkanDevice->getSwapChainExtent();
+    if (swapExtent.width == 0 || swapExtent.height == 0) {
+        m_screenshotError = "the window is minimized (zero-size swapchain): restore it and retry";
+        return {};
+    }
+    if (!m_screenshotCaptureEnabled) {
+        // A failed readback allocation turned capture off; turn it back on so the next frame retries.
+        m_screenshotCaptureEnabled = true;
+        m_screenshotError = m_screenshotAllocFailed
+                                ? "the screenshot readback buffers could not be allocated (GPU memory); retrying on the next frame"
+                                : "screenshot capture was off; enabled now - retry after the next frame";
+        return {};
+    }
+    if (!m_hasScreenshotReadback || m_lastScreenshotReadbackSlot >= m_screenshotReadbacks.size()) {
+        m_screenshotError = "no frame has been drawn with capture enabled yet (engine still booting?) - retry shortly";
         LOG_WARN("RenderCoordinator", "Screenshot requested before an enabled frame was available");
         return {};
     }
+    m_screenshotError.clear();
 
     VkDevice device = vulkanDevice->getDevice();
     const uint32_t width = m_screenshotReadbackExtent.width;
@@ -6007,6 +6028,7 @@ std::vector<uint8_t> RenderCoordinator::captureScreenshot() {
     void* data = nullptr;
     if (vkMapMemory(device, readback.memory, 0, m_screenshotReadbackBytes, 0, &data) != VK_SUCCESS || !data) {
         LOG_ERROR("RenderCoordinator", "Could not map screenshot readback buffer");
+        m_screenshotError = "could not map the screenshot readback buffer";
         return {};
     }
 

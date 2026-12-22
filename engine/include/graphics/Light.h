@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <string>
 
 namespace Phyxel {
 namespace Graphics {
@@ -24,6 +25,7 @@ enum class LightSource : uint8_t {
     Api,                ///< HTTP/MCP add_point_light / add_spot_light, and tests
     Editor,             ///< the editor's lighting panel
     Flora,              ///< glowing plants: <= glow.maxLights per PLANT, stable ids (docs/TreeSystemPlan.md §3.12)
+    Scene,              ///< authored game.json "lights" (Graphics::SceneLights), replaced on reload
     Count
 };
 
@@ -36,6 +38,7 @@ inline const char* lightSourceName(LightSource s) {
         case LightSource::Api: return "api";
         case LightSource::Editor: return "editor";
         case LightSource::Flora: return "flora";
+        case LightSource::Scene: return "scene";
         default: return "invalid";
     }
 }
@@ -61,6 +64,7 @@ struct PointLight {
     glm::vec3 lobeCenterOffset[MAX_POINT_LIGHT_LOBES]{};
     glm::vec3 lobeHalfExtent[MAX_POINT_LIGHT_LOBES]{};
     bool enabled = true;
+    std::string name;   ///< CPU-only: an authored scene light's stable id (empty for engine-made lights)
 };
 
 struct SpotLight {
@@ -75,6 +79,7 @@ struct SpotLight {
     float innerCone = 0.9f;   // cos(~25 degrees)
     float outerCone = 0.8f;   // cos(~37 degrees)
     bool enabled = true;
+    std::string name;   ///< CPU-only: an authored scene light's stable id (empty for engine-made lights)
 };
 
 /// GPU-packed point light for SSBO upload (std430 layout compatible)

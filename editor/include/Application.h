@@ -2,6 +2,7 @@
 #include "core/WorldForgeBuildService.h"   // WorldForgeLazyRealizer (unique_ptr member)
 
 #define GLFW_INCLUDE_VULKAN
+#include <optional>
 #include <GLFW/glfw3.h>
 #include <array>
 #include <atomic>
@@ -14,6 +15,7 @@
 #include "graphics/Camera.h"
 #include "graphics/CameraManager.h"
 #include "core/GameplayCameraController.h"
+#include "core/HostActions.h"
 #include "scene/VoxelInteractionSystem.h"
 #include "physics/PhysicsWorld.h"
 #include "utils/Timer.h"
@@ -50,7 +52,6 @@
 #include "BestiaryHall.h"
 #include "BestiaryPanel.h"
 #include "MenuEditorPanel.h"
-#include "ui/GameMenuRenderer.h"
 #include "core/EntityRegistry.h"
 #include "core/APICommandQueue.h"
 #include "core/CommandRegistry.h"
@@ -58,6 +59,9 @@
 #include "core/JobSystem.h"
 #include "core/MainThreadJobs.h"
 #include "core/Inventory.h"
+#include "core/LootContainerManager.h"
+#include "core/WorldFixtures.h"
+#include "core/AmbientEmitters.h"
 #include "core/HealthComponent.h"
 #include "core/RespawnSystem.h"
 #include "core/MusicPlaylist.h"
@@ -92,6 +96,11 @@
 #include "core/ItemPropManager.h"
 #include "core/ItemEffectSystem.h"
 #include "core/NpcHeldItems.h"
+#include "core/RangedWeaponSystem.h"
+#include "core/PathMotion.h"
+#include "core/NpcMoveOrders.h"
+#include "core/Subtitles.h"
+#include "core/VideoPlayback.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
 #include "ui/SpeechBubbleManager.h"
@@ -147,6 +156,7 @@
 namespace Phyxel {
 
 class WorldGenerator;   // 51.4 step 2
+namespace Core { struct MaterialDef; }
 
 /// Editor mode — Edit for development workflow, Play for game testing.
 enum class EditorMode {
@@ -175,6 +185,8 @@ public:
     
     // Pause control
     void togglePause();
+    /// A video holds the keyboard: true when one plays (the key is consumed); skips it when it is skippable.
+    bool videoTakesKey();
     bool isPaused() const { return gamePaused; }
     void setPaused(bool paused);
 
@@ -327,6 +339,7 @@ private:
     // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world lives in phyxel_core (VoxFoundWorld);
     // the editor keeps its HTTP dispatch. Host pointers are re-bound every frame (vfwBind).
     std::unique_ptr<VoxFoundWorld> vfw;
+    void addMaterialRenderInfo(nlohmann::json& entry, const Core::MaterialDef& mat) const;
     void vfwBind();
     void applyWaterSpanEdit(int x, int y, int z, bool solid);          // Phase D2: edits never create water (docs/WaterCore.md 16.3)
     long m_waterHeldEdits = 0;                                          // Phase D2: edits held because a run reaches into a non-resident chunk
@@ -520,14 +533,19 @@ private:
     std::unique_ptr<Core::WorldForgeLazyRealizer> worldForgeLazy;
     std::thread m_animWarmThread;  // background pre-parse of the default character .anim into the cache
     std::unique_ptr<Core::Inventory> inventory;
+    // Authored world containers (game.json "containers"), the same manager + UI the standalone shell uses.
+    std::unique_ptr<Core::LootContainerManager> lootContainers;
+    std::unique_ptr<Core::WorldFixtures> worldFixtures;   // game.json "fixtures" (shared with the standalone)
     std::unique_ptr<Core::GameEventLog> gameEventLog;
     std::unique_ptr<Core::TriggerSystem> triggerSystem;
+    std::string m_activeEncounterId;        // authored start_combat encounter_id, reported in combat_victory
     Core::GameSubsystems m_sceneSubsystems; // persistent â€” SceneManager keeps a pointer to it
     std::unique_ptr<Core::SnapshotManager> snapshotManager;
     std::unique_ptr<Core::PlacedObjectManager> placedObjectManager;
 
     // Combat
     std::unique_ptr<Core::CombatSystem> combatSystem;
+    std::unique_ptr<Core::RangedWeaponSystem> m_rangedWeapons;   // NPC firearms/bows (Core::RangedWeaponHost)
 
     // Axe tree-chopping â€” accumulates chop progress per tree (keyed by trunk
     // base) and fires onTreeFelled once. Changes no voxels; the destruction
@@ -536,7 +554,15 @@ private:
 
     // D&D RPG Layer (Phase 8)
     Core::Party             m_rpgParty;
-    Core::CombatDirector    m_combatDirector;   // single source of truth: mode + initiative + lifecycle
+    Core::CombatDirector    m_combatDirector;
+    Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
+    Core::NpcMoveOrders     m_npcMoves;         // walk_npc_to (core/NpcMoveOrders.h): finite NPC move orders
+    Core::SubtitleQueue     m_subtitles;        // show_subtitle (core/Subtitles.h): timed non-interactive captions
+    Core::VideoPlayback     m_video;            // play_video (core/VideoPlayback.h): full-screen pre-rendered movies
+    int                     m_videoStream = -1; // its soundtrack's AudioSystem stream
+    int                     m_videoStreamRate = 0;
+    bool                    m_videoSkipHeld = false;   // edge-detect the skip keys
+    void wirePathMotion();   // single source of truth: mode + initiative + lifecycle
     Core::CombatAISystem    m_combatAI;
     Core::PlayerTurnController m_playerTurn;     // player's turn execution (S5)
     // Persistent TurnActor body adapters (one per character), handed to the
@@ -649,6 +675,33 @@ private:
     // Camera panel or the set_camera MCP tool â€” e.g. "overhead"/"isometric");
     // pressing V clears the override. See docs/CameraControlSystem.md.
     Core::GameplayCameraController cameraCtl_;
+    // Authored camera beats (set_camera_pose / release_camera trigger actions, shared Core::HostActions): while
+    // active the camera is parked at the pose and the gameplay rig is skipped. The pre-pose projection is restored on
+    // release.
+    bool m_authoredCameraActive = false;
+    Core::HostActions::CameraPose m_authoredCamera;
+    Graphics::ProjectionMode m_preAuthoredProjection = Graphics::ProjectionMode::Perspective;
+    float m_preAuthoredZoom = 45.0f;
+    float m_preAuthoredOrthoHalfHeight = 10.0f;
+    nlohmann::json m_lastCameraValidation;
+    // set_world_overlays_visible: hides speech bubbles and interaction prompts for camera beats (not the HUD).
+    bool m_worldOverlaysVisible = true;
+    void releaseAuthoredCamera();
+    // game.json "camera" (mode + rig knobs) and the rig it was last applied to (see the Camera Sync block).
+    nlohmann::json m_gameCameraDefinition = nlohmann::json::object();
+    const Graphics::CameraRig* m_configuredGameRig = nullptr;
+    bool m_pendingResume = false;        // pause overlay Resume, applied after the UI input pass
+    void queueWorldOverlayLabels();      // bubbles + interact prompt as UISystem world labels
+    bool m_gameLookEngaged = false;      // fps look captures only after a real click into the viewport (feedback 2026-12-20)
+    bool m_gameLookButtonsDown = false;  // real mouse buttons last frame (edge detect)
+    void setGameLookEngaged(bool engaged);  // also locks / frees the OS cursor
+    bool m_mmoInteractBinding = false;   // Interact moved E -> F for the WoW scheme (its Q/E strafe)
+public:
+    /// "[E] " / "[F] ": the key Interact is bound to, for prompts.
+    std::string interactKeyLabel() const {
+        return inputManager && inputManager->getActionKey("Interact") == GLFW_KEY_F ? "[F] " : "[E] ";
+    }
+private:
     std::string gameplayRigOverride_;
 
     // Player health & respawn
@@ -689,6 +742,14 @@ private:
     // Game state
     EditorMode m_editorMode = EditorMode::Edit;
     bool gamePaused = false;
+    // The end-of-game screen a trigger put up in the editor ("victory" | "credits" | "game_over"; empty = none):
+    // the same data-driven UISystem screens the standalone shows (feedback 2026-12-19: show_victory drew nothing).
+    std::string m_editorGameScreen;
+    void showEditorGameScreen(const std::string& name, const std::string& title, const std::string& trigger);
+    void closeEditorGameScreen();
+    struct PendingGameScreen { std::string name, title, trigger; };
+    std::optional<PendingGameScreen> m_pendingGameScreen;   // a button's swap, applied at the start of the next frame
+    bool m_pendingGameScreenClose = false;
     float m_playtimeSeconds = 0.0f;  // unpaused gameplay time ({{playtime}} in menus)
 
     // Performance overlay
@@ -793,6 +854,9 @@ private:
     Core::SettlementBuildService::Deps makeSettlementBuildDeps();
     void registerWorldForgeCommands();   // worldforge_*: world-scale plan preview/apply/status/map (docs/WorldForge.md)
     void registerDoorCommands();
+    /// (Re)load game.json "containers": drops the previous containers and their interaction fixtures first, so a
+    /// reload never doubles them. Returns how many were registered.
+    int loadContainers(const nlohmann::json& gameDef);
     void registerLightCommands();
     void registerSnapshotCommands();
     void registerProfilingCommands();
@@ -867,6 +931,7 @@ private:
     std::string m_assetEditorFile;                          // Full path to the .voxel template being edited
     glm::ivec3 m_assetTemplateOrigin{13, 16, 13};
     nlohmann::json m_assetEditorLastSpawn;   // D3-core part 3
+    std::string m_assetEditorFineKinId;      // a fine (# grid 27/81) item shown as one kinematic group
     nlohmann::json saveAssetTemplateGrid8();          // World position where the template is placed
     std::string m_assetEditorMaterial{"Wood"};              // Currently selected placement material
     bool m_assetRefCharVisible = false;                     // Whether the humanoid reference char is spawned
@@ -1098,7 +1163,6 @@ private:
     std::unique_ptr<Editor::MenuEditorPanel> m_menuEditorPanel; // Menu scene canvas editor
     bool m_showMenuEditor = false;         // Visible when active scene is type "menu"
 
-    std::unique_ptr<UI::GameMenuRenderer> m_gameMenuRenderer; // Runtime game menu renderer
     bool m_showGameMenuPreview = false;    // Show full-screen menu preview in editor
 
 #ifdef _WIN32

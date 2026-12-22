@@ -2,7 +2,7 @@
 
 // ============================================================================
 // CornerPolicy — the ONE definition of the footprint-corner zone (Claims Ledger
-// increment 4; docs/structure-generation/ClaimsLedger.md).
+// increment 4; docs/archive/structure-generation/ClaimsLedger.md).
 //
 // The corner of a masonry footprint is structural (quoins / corner posts): no
 // opening may be cut through it (KI-5a: blocked-slot shifting used to clamp

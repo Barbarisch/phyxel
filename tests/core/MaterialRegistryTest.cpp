@@ -352,7 +352,79 @@ TEST_F(MaterialRegistryTest, SaveAndReload_Roundtrip) {
         EXPECT_EQ(orig->name, copy->name);
         EXPECT_EQ(orig->category, copy->category);
         EXPECT_FLOAT_EQ(orig->physics.mass, copy->physics.mass);
+        EXPECT_FLOAT_EQ(orig->alpha, copy->alpha) << orig->name;   // a save used to drop alpha (glass came back opaque)
+        EXPECT_EQ(orig->isMirror, copy->isMirror) << orig->name;
     }
 
     std::filesystem::remove(tmpPath);
+}
+
+// ============================================================================
+// Project materials (feedback 2026-12-16, EndarSpire2): a project's
+// resources/materials.json is merged over the engine's -- new names appended,
+// engine IDs unchanged, a same-name entry replaced in place.
+// ============================================================================
+
+TEST_F(MaterialRegistryTest, MergeFromJson_AddsNewAndReplacesSameName) {
+    ASSERT_TRUE(loaded_);
+    const int engineCount = registry_->getMaterialCount();
+    const int stoneID = registry_->getMaterialID("Stone");
+    const int woodID = registry_->getMaterialID("Wood");
+    ASSERT_GE(stoneID, 0);
+
+    const auto path = (std::filesystem::temp_directory_path() / "phyxel_project_materials_test.json").string();
+    {
+        nlohmann::json proj = {{"materials", nlohmann::json::array({
+            {{"name", "ProjWallA"}, {"physics", {{"mass", 3.5}}}},
+            {{"name", "ProjWallB"}},
+            {{"name", "Stone"}, {"description", "project stone"}, {"physics", {{"mass", 9.0}}}},
+        })}};
+        std::ofstream(path) << proj.dump();
+    }
+    EXPECT_EQ(registry_->mergeFromJson(path), 3);
+    std::filesystem::remove(path);
+
+    EXPECT_EQ(registry_->getMaterialCount(), engineCount + 2);
+    EXPECT_TRUE(registry_->hasMaterial("ProjWallA"));
+    EXPECT_EQ(registry_->getMaterialID("ProjWallA"), engineCount);       // appended
+    EXPECT_EQ(registry_->getMaterialID("ProjWallB"), engineCount + 1);
+    EXPECT_EQ(registry_->getMaterialID("Stone"), stoneID);               // replaced in place
+    EXPECT_EQ(registry_->getMaterialID("Wood"), woodID);                 // untouched
+    EXPECT_FLOAT_EQ(registry_->getMaterial("Stone")->physics.mass, 9.0f);
+    EXPECT_FLOAT_EQ(registry_->getMaterial("ProjWallA")->physics.mass, 3.5f);
+    // texture slots follow: each appended material gets 6 layers of its own (engine materials
+    // may share layers -- aliases own none; the top bit of an index is the resolution class).
+    std::set<uint16_t> engineIdx, projIdx;
+    for (int m = 0; m < registry_->getMaterialCount(); ++m)
+        for (int f = 0; f < 6; ++f)
+            (m >= engineCount ? projIdx : engineIdx).insert(registry_->getTextureIndex(m, f));
+    EXPECT_EQ(static_cast<int>(projIdx.size()), 2 * 6);
+    for (uint16_t t : projIdx) EXPECT_EQ(engineIdx.count(t), 0u) << "project layer " << t << " reused";
+}
+
+TEST_F(MaterialRegistryTest, MergeFromJson_BadFileLeavesRegistryAlone) {
+    ASSERT_TRUE(loaded_);
+    const int engineCount = registry_->getMaterialCount();
+    EXPECT_EQ(registry_->mergeFromJson("no/such/materials.json"), -1);
+    EXPECT_EQ(registry_->getMaterialCount(), engineCount);
+}
+
+// Feedback 2026-12-16 (EndarSpire2): a project Glass with alpha 0.02 stayed visibly grey because the pane's coverage is
+// max(texture alpha, material alpha). "alphaSource": "material" makes the material alpha the coverage; it round-trips.
+TEST_F(MaterialRegistryTest, AlphaSourceMaterialIsParsedMergedAndSaved) {
+    ASSERT_TRUE(loaded_);
+    ASSERT_NE(registry_->getMaterial("Glass"), nullptr);
+    EXPECT_FALSE(registry_->getMaterial("Glass")->alphaFromMaterial);   // engine Glass keeps its signed-off look
+    const auto path = (std::filesystem::temp_directory_path() / "phyxel_alpha_source_test.json").string();
+    std::ofstream(path) << nlohmann::json{{"materials", nlohmann::json::array({
+        {{"name", "Glass"}, {"alpha", 0.02}, {"alphaSource", "material"}}})}}.dump();
+    EXPECT_EQ(registry_->mergeFromJson(path), 1);
+    EXPECT_TRUE(registry_->getMaterial("Glass")->alphaFromMaterial);
+    EXPECT_FLOAT_EQ(registry_->getMaterial("Glass")->alpha, 0.02f);
+    ASSERT_TRUE(registry_->saveToJson(path));
+    MaterialRegistry reloaded;
+    ASSERT_TRUE(reloaded.loadFromJson(path));
+    EXPECT_TRUE(reloaded.getMaterial("Glass")->alphaFromMaterial);
+    EXPECT_FLOAT_EQ(reloaded.getMaterial("Glass")->alpha, 0.02f);
+    std::filesystem::remove(path);
 }

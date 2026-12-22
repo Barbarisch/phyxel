@@ -10,7 +10,7 @@ using namespace Phyxel::Core;
 class RoofForgeTest : public ::testing::TestWithParam<int> {};
 
 // ============================================================================
-// finish_forge P2.5 Ã¢â‚¬â€ ROOF SLOPE RESOLUTION (docs/structure-generation/FinishDetailPlan.md)
+// finish_forge P2.5 Ã¢â‚¬â€ ROOF SLOPE RESOLUTION (docs/archive/structure-generation/FinishDetailPlan.md)
 //
 // The gable pass honors the grounded pitch_deg but rasterizes it horizontally
 // CUBE-quantized: the slope advances one full cube (1 m) of run per step, rising

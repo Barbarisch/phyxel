@@ -97,11 +97,10 @@ SolidAABBFn NPCManager::staticSolidQuery() const {
     };
 }
 
-Scene::NPCEntity* NPCManager::spawnNPC(const std::string& name, const std::string& animFile,
-                                        const glm::vec3& position, NPCBehaviorType behaviorType,
-                                        const std::vector<glm::vec3>& waypoints,
-                                        float walkSpeed, float waitTime,
-                                        const Scene::CharacterAppearance& appearance) {
+std::unique_ptr<Scene::NPCBehavior> NPCManager::makeBehavior(NPCBehaviorType behaviorType,
+                                                           const std::vector<glm::vec3>& waypoints,
+                                                           float walkSpeed, float waitTime,
+                                                           const glm::vec3& anchor) {
     std::unique_ptr<Scene::NPCBehavior> behavior;
 
     switch (behaviorType) {
@@ -113,7 +112,7 @@ Scene::NPCEntity* NPCManager::spawnNPC(const std::string& name, const std::strin
             // overrides per-species via spawnNPCWithBehavior.
             auto patrol = std::make_unique<Scene::PatrolBehavior>(
                 std::vector<glm::vec3>{}, walkSpeed, waitTime);
-            patrol->setWanderMode(position, 12.0f);
+            patrol->setWanderMode(anchor, 12.0f);
             behavior = std::move(patrol);
             break;
         }
@@ -160,6 +159,15 @@ Scene::NPCEntity* NPCManager::spawnNPC(const std::string& name, const std::strin
             break;
     }
 
+    return behavior;
+}
+
+Scene::NPCEntity* NPCManager::spawnNPC(const std::string& name, const std::string& animFile,
+                                        const glm::vec3& position, NPCBehaviorType behaviorType,
+                                        const std::vector<glm::vec3>& waypoints,
+                                        float walkSpeed, float waitTime,
+                                        const Scene::CharacterAppearance& appearance) {
+    auto behavior = makeBehavior(behaviorType, waypoints, walkSpeed, waitTime, position);
     return spawnNPCWithBehavior(name, animFile, position, std::move(behavior), appearance);
 }
 

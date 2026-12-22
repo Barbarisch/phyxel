@@ -91,8 +91,11 @@ MATERIALS_JSON = os.path.join(ROOT, "resources", "materials.json")
 TEXTURE_SRC = os.path.join(ROOT, "resources", "textures", "source")
 TEMPLATES = os.path.join(ROOT, "resources", "templates")
 
-TIER_RES = {"fine": 81, "micro": 9, "subcube": 3}     # cells per cube (= per metre)
-TIER_ALIASES = {"furniture": "micro", "architecture": "micro", "sub": "subcube"}
+# g8 = the engine's world grid (1/8 m; `# grid: 8` + B/V lines, docs/VoxelFoundationPlan.md) - what a
+# game.json structure / resources/templates_g8 template uses. micro/subcube are the legacy library tiers.
+TIER_RES = {"fine": 81, "micro": 9, "g8": 8, "subcube": 3}     # cells per cube (= per metre)
+TIER_ALIASES = {"furniture": "micro", "architecture": "micro", "sub": "subcube",
+                "grid8": "g8", "world": "g8"}
 KIND_DEFAULT_TIER = {"item": "fine", "prop": "micro", "building": "micro"}
 KIND_DEFAULT_FILL = {"item": "solid", "prop": "solid", "building": "shell"}
 KIND_HEADER_CATEGORY = {"item": "item", "prop": "prop", "building": "reference"}
@@ -102,9 +105,9 @@ MAX_GRID_CELLS = 16_000_000   # dense label grid + fill working set
 
 # Tiers a kind may be imported at, finest first. An item is the fine-voxel class;
 # a building REFERENCE is never fine (docs/MeshyImport.md, Limits).
-TIER_ORDER = ["fine", "micro", "subcube"]
-KIND_ALLOWED_TIERS = {"item": ["fine"], "prop": ["fine", "micro", "subcube"],
-                      "building": ["micro", "subcube"]}
+TIER_ORDER = ["fine", "micro", "g8", "subcube"]
+KIND_ALLOWED_TIERS = {"item": ["fine"], "prop": ["fine", "micro", "g8", "subcube"],
+                      "building": ["micro", "g8", "subcube"]}
 SIZE_AXES = ("x", "y", "z", "longest")
 IMAGE_MIME = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
               "webp": "image/webp"}       # what Meshy image-to-3D accepts
@@ -678,8 +681,24 @@ def emit_lines(grid, clusters, tier, emit_tint, compact):
         return s
 
     lines = []
-    counts = {"C": 0, "S": 0, "M": 0, "V": 0}
+    counts = {"C": 0, "S": 0, "M": 0, "V": 0, "B": 0}
     xs, ys, zs = np.nonzero(grid >= 0)
+    if tier == "g8":
+        # world grid: greedy same-material boxes (tools/voxgrid.py). The grid-8 loader drops tints, so
+        # cells carry the material only.
+        if TOOLS_DIR not in sys.path:
+            sys.path.insert(0, TOOLS_DIR)
+        import voxgrid
+        cells = {(int(x), int(y), int(z)): clusters[int(grid[x, y, z])]["material"]
+                 for x, y, z in zip(xs, ys, zs)}
+        for (x, y, z, sx, sy, sz, mat) in voxgrid.greedy_boxes(cells):
+            if sx == sy == sz == 1:
+                lines.append(f"V {x} {y} {z} {mat}")
+                counts["V"] += 1
+            else:
+                lines.append(f"B {x} {y} {z} {sx} {sy} {sz} {mat}")
+                counts["B"] += 1
+        return lines, counts
     if tier == "fine":
         order = np.lexsort((zs, ys, xs))
         for i in order:
@@ -739,7 +758,7 @@ def read_voxel_file(path):
     dict(grid_res, cells {(x,y,z) at the file's finest lattice: material},
          counts, tints {material: set}).
     The lattice is the `# grid:` value for V files, 9 cells per cube otherwise."""
-    counts = {"C": 0, "S": 0, "M": 0, "V": 0}
+    counts = {"C": 0, "S": 0, "M": 0, "V": 0, "B": 0}
     grid_res = None
     raw = []
     with open(path, encoding="utf-8") as f:
@@ -755,7 +774,7 @@ def read_voxel_file(path):
             kind = p[0]
             if kind not in counts:
                 raise ValueError(f"{path}: unknown line kind '{kind}'")
-            nint = {"C": 3, "S": 6, "M": 9, "V": 3}[kind]
+            nint = {"C": 3, "S": 6, "M": 9, "V": 3, "B": 6}[kind]
             ints = [int(v) for v in p[1:1 + nint]]
             mat = p[1 + nint]
             extras = p[2 + nint:]
@@ -764,14 +783,21 @@ def read_voxel_file(path):
                     raise ValueError(f"{path}: bad trailing token '{e}'")
             counts[kind] += 1
             raw.append((kind, ints, mat))
-    if counts["V"] and (counts["C"] or counts["S"] or counts["M"]):
-        raise ValueError(f"{path}: V lines mixed with C/S/M (one lattice per file)")
-    if counts["V"] and grid_res not in (27, 81):
-        raise ValueError(f"{path}: V lines need '# grid: 27|81' (got {grid_res})")
+    if (counts["V"] or counts["B"]) and (counts["C"] or counts["S"] or counts["M"]):
+        raise ValueError(f"{path}: V/B lines mixed with C/S/M (one lattice per file)")
+    if counts["B"] and grid_res != 8:
+        raise ValueError(f"{path}: B lines need '# grid: 8' (got {grid_res})")
+    if counts["V"] and grid_res not in (8, 27, 81):
+        raise ValueError(f"{path}: V lines need '# grid: 8|27|81' (got {grid_res})")
     cells = {}
-    lattice = grid_res if counts["V"] else 9
+    lattice = grid_res if (counts["V"] or counts["B"]) else 9
     for kind, i, mat in raw:
-        if kind == "V":
+        if kind == "B":
+            for dx in range(i[3]):
+                for dy in range(i[4]):
+                    for dz in range(i[5]):
+                        cells[(i[0] + dx, i[1] + dy, i[2] + dz)] = mat
+        elif kind == "V":
             cells[(i[0], i[1], i[2])] = mat
         elif kind == "C":
             for dx in range(9):
@@ -1848,6 +1874,8 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
                    **m}
 
     src_desc = {"meshy": "Meshy AI mesh", "local-mesh": "local mesh"}[source]
+    prim_desc = (f"{counts['B']} B + {counts['V']} V" if tier == "g8" else
+                 f"{counts['C']} C + {counts['S']} S + {counts['M']} M + {counts['V']} V")
     header = [
         "# ==========================================================",
         "# ASSET METADATA",
@@ -1860,7 +1888,7 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
         f"{dims[2] * pitch:.3f}D m  ({dims[0]}x{dims[1]}x{dims[2]} cells at 1/{res} m; "
         f"requested {size} m along {vox['size_axis']})",
         f"# size basis:   {size_basis}",
-        f"# primitives:   {counts['C']} C + {counts['S']} S + {counts['M']} M + {counts['V']} V"
+        f"# primitives:   {prim_desc}"
         f"  ({n_surface + n_interior} voxels: {n_surface} surface + {n_interior} interior, "
         f"fill={fill})",
         f"# source:       {source}"
@@ -1876,6 +1904,8 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
     header.append("# ==========================================================")
     if tier == "fine":
         header += [f"# grid: {res}", "# category: item"]
+    elif tier == "g8":
+        header += ["# grid: 8"]
     header.append("")
 
     voxel_path = os.path.join(out_dir, stem + ".voxel")
@@ -2034,7 +2064,7 @@ IMPORT_KEYS = ("kind", "tier", "size", "size_axis", "fill", "clusters", "merge_d
                "map_overrides", "default_material", "color_table", "only_materials",
                "exclude_materials", "emit", "compact", "up", "preview", "check_library",
                "all_materials", "color_metric", "keep_islands", "island_fraction",
-               "era", "note", "size_basis")
+               "era", "note", "size_basis", "stem_prefix")
 
 
 def import_all(input_path, name, out_dir, spec, source="local-mesh", prompt=None,

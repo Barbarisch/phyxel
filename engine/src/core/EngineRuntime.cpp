@@ -8,6 +8,8 @@
 #include "core/AudioSystem.h"
 #include "core/SoundRegistry.h"
 #include "core/AmbienceDirector.h"
+#include "core/AmbientEmitters.h"
+#include <filesystem>
 #include "core/WorldGenerator.h"
 #include "ai/TTSService.h"
 #include "core/LocationRegistry.h"
@@ -15,7 +17,6 @@
 #include "core/SceneManager.h"
 #include "ui/WindowManager.h"
 #include "ui/ImGuiRenderer.h"
-#include "ui/GameMenuRenderer.h"
 #include "input/InputManager.h"
 #include "vulkan/VulkanDevice.h"
 #include "vulkan/RenderPipeline.h"
@@ -98,6 +99,30 @@ bool EngineRuntime::initialize(const EngineConfig& config) {
     // Non-critical (missing config = no ambience); the biome sampler goes
     // through the streaming generator, so non-streaming worlds simply hold
     // silence (sampler returns false).
+    // Authored positional emitters (game.json "ambient_emitters"): loaded by the host with the level, ticked with
+    // the listener in both hosts (feedback 2026-12-18 EndarSpire2).
+    ambientEmitters_ = std::make_unique<AmbientEmitters>();
+    {
+        auto chan = [](const std::string& c) { return c == "sfx" ? AudioChannel::SFX : AudioChannel::Ambience; };
+        ambientEmitters_->setPlayer(
+            [this, chan](const std::string& f, const glm::vec3& p, const std::string& c, float v, float pi, float mn,
+                         float mx) {
+                if (!audioSystem_) return false;
+                audioSystem_->playSound3D(f, p, chan(c), v, glm::vec3(0.0f), pi, mn, "ambient_emitter", mx);
+                return true;
+            },
+            [this, chan](const std::string& f, const glm::vec3& p, const std::string& c, float v, float pi, float mn,
+                         float mx) {
+                return audioSystem_ ? audioSystem_->playLoop(f, chan(c), v, 1000, &p, "ambient_emitter", true, mn, mx, pi)
+                                    : -1;
+            },
+            [this](int id) { if (audioSystem_) audioSystem_->stopLoop(id, 1000); });
+        ambientEmitters_->setResolver([](const std::string& name) -> std::string {
+            const std::string r = AssetManager::instance().resolveSound(name);
+            std::error_code ec;
+            return std::filesystem::is_regular_file(r, ec) ? r : std::string();
+        });
+    }
     ambienceDirector_ = std::make_unique<AmbienceDirector>();
     ambienceDirector_->setAudioSystem(audioSystem_.get());
     ambienceDirector_->setSoundRegistry(soundRegistry_.get());
@@ -158,13 +183,6 @@ bool EngineRuntime::initialize(const EngineConfig& config) {
     sceneManager_ = std::make_unique<Core::SceneManager>();
     sceneManager_->setWorldsDir(config_.worldsDir);
 
-    // Game menu renderer — activated when a Menu-type scene is loaded
-    gameMenuRenderer_ = std::make_unique<UI::GameMenuRenderer>();
-    gameMenuRenderer_->onTransitionScene = [this](const std::string& sceneId) {
-        if (sceneManager_) sceneManager_->transitionTo(sceneId);
-    };
-    gameMenuRenderer_->onQuit = [this]() { quit(); };
-
     // Sync InputManager with Camera state
     inputManager_->setCameraPosition(camera_->getPosition());
     inputManager_->setYawPitch(camera_->getYaw(), camera_->getPitch());
@@ -181,14 +199,11 @@ void EngineRuntime::run(GameCallbacks& game) {
         return;
     }
 
-    // Wire scene-lifecycle callbacks so GameMenuRenderer activates on menu scenes
-    // and GameCallbacks gets notified of scene transitions.
+    // Wire scene-lifecycle callbacks so GameCallbacks gets notified of scene transitions (the game builds a menu
+    // scene's layout on the UISystem itself, UI::loadMenuInto).
     if (sceneManager_) {
         Core::SceneCallbacks cbs;
         cbs.onMenuSceneLoaded = [this, &game](const Core::SceneDefinition& sceneDef) {
-            if (gameMenuRenderer_ && !sceneDef.menuLayout.is_null()) {
-                gameMenuRenderer_->load(sceneDef.menuLayout, vulkanDevice_.get());
-            }
             game.onMenuSceneLoaded(*this, sceneDef.id);
         };
         // Synthetic input must not survive a scene change: a held walk key injected by
@@ -198,11 +213,6 @@ void EngineRuntime::run(GameCallbacks& game) {
             if (inputManager_) inputManager_->releaseAllInjected();
         };
         cbs.onSceneReady = [this, &game](const std::string& sceneId) {
-            // Leaving a menu scene — unload the renderer
-            const auto* active = sceneManager_->getActiveScene();
-            if (!active || active->sceneType != Core::SceneType::Menu) {
-                if (gameMenuRenderer_) gameMenuRenderer_->unload();
-            }
             game.onSceneReady(*this, sceneId);
         };
         sceneManager_->setCallbacks(cbs);
@@ -238,10 +248,6 @@ void EngineRuntime::shutdown() {
     if (imguiRenderer_) imguiRenderer_->cleanup();
 
     // Game menu renderer (may hold Vulkan textures — cleanup before device)
-    if (gameMenuRenderer_) {
-        gameMenuRenderer_->unload();
-        gameMenuRenderer_.reset();
-    }
 
     // Render pipelines hold Vulkan resources
     if (renderPipeline_)        renderPipeline_->cleanup();
@@ -375,6 +381,7 @@ void EngineRuntime::endFrame() {
 
         // Biome soundscape follows the same listener.
         if (ambienceDirector_) ambienceDirector_->update(lastDeltaTime_, pos);
+        if (ambientEmitters_) ambientEmitters_->update(lastDeltaTime_, pos);
     }
 
     ++frameCount_;
@@ -400,6 +407,7 @@ ChunkManager*               EngineRuntime::getChunkManager()           const { r
 AudioSystem*                EngineRuntime::getAudioSystem()            const { return audioSystem_.get(); }
 SoundRegistry*              EngineRuntime::getSoundRegistry()          const { return soundRegistry_.get(); }
 AmbienceDirector*           EngineRuntime::getAmbienceDirector()       const { return ambienceDirector_.get(); }
+AmbientEmitters*            EngineRuntime::getAmbientEmitters()        const { return ambientEmitters_.get(); }
 AI::TTSService*             EngineRuntime::getTTSService()             const { return ttsService_.get(); }
 Input::InputManager*        EngineRuntime::getInputManager()           const { return inputManager_.get(); }
 UI::ImGuiRenderer*          EngineRuntime::getImGuiRenderer()          const { return imguiRenderer_.get(); }
@@ -410,7 +418,6 @@ Graphics::CameraManager*    EngineRuntime::getCameraManager()          const { r
 Core::PerfCapture* EngineRuntime::getPerfCapture() const { return perfCapture_.get(); }
 Core::LocationRegistry*     EngineRuntime::getLocationRegistry()       const { return locationRegistry_.get(); }
 Core::SceneManager*         EngineRuntime::getSceneManager()           const { return sceneManager_.get(); }
-UI::GameMenuRenderer*       EngineRuntime::getGameMenuRenderer()       const { return gameMenuRenderer_.get(); }
 
 } // namespace Core
 } // namespace Phyxel

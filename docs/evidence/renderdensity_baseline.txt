@@ -1,4 +1,4 @@
-# D0 — Render-density baseline / hitch attribution (docs/RenderDensityPlan.md Increment D0)
+# D0 — Render-density baseline / hitch attribution (docs/archive/RenderDensityPlan.md Increment D0)
 # Direct GPU-pass timing (GpuProfiler timestamp scopes) + a VK_QUERY_TYPE_PIPELINE_STATISTICS
 # overdraw counter around the Static Geometry pass, on the dense scene. Measure the wall BEFORE
 # building D1. Falsifiable: per-pass GPU ms via GET /api/debug/gpu_scopes; FPS via

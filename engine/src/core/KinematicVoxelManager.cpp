@@ -484,6 +484,23 @@ glm::vec3 KinematicVoxelManager::computeHalfExtents(const std::vector<KinematicV
     return (mx - mn) * 0.5f;
 }
 
+std::string KinematicVoxelManager::addFaces(const std::string& idHint, std::vector<KinematicFaceData> faces,
+                                             const glm::mat4& initialTransform, const glm::vec3& localMin,
+                                             const glm::vec3& localMax) {
+    std::string id = generateId(idHint);
+    KinematicVoxelObject obj;
+    obj.id = id;
+    obj.faces = std::move(faces);
+    obj.currentTransform = initialTransform;
+    obj.localMin = localMin;
+    obj.localMax = localMax;
+    obj.localCenter = (localMin + localMax) * 0.5f;
+    obj.boundingRadius = std::max(glm::length(localMax - localMin) * 0.5f, 0.01f);
+    m_objects[id] = std::move(obj);
+    m_bufferDirty = true;
+    return id;
+}
+
 std::string KinematicVoxelManager::generateId(const std::string& hint) {
     int& counter = m_idCounters[hint];
     ++counter;

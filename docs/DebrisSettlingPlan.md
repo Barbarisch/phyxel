@@ -262,10 +262,10 @@ Both show piles that hit, tumble briefly and go dead still.
 
 **Scope:** the GPU debris solver `GpuParticlePhysics` (`shaders/solver_*.comp`). That is the
 path blast/break debris takes (`DamageSystem::spawnDebris` → `queueSpawn`). The CPU
-`VoxelDynamicsWorld` already had its Box3D overhaul (`docs/PhysicsRestOverhaul.md` Phase 1)
+`VoxelDynamicsWorld` already had its Box3D overhaul (`docs/archive/PhysicsRestOverhaul.md` Phase 1)
 and is out of scope unless the harness shows otherwise.
 
-Prior reading (all still accurate unless noted): `docs/PhysicsRestOverhaul.md` (Phase 2 = GPU
+Prior reading (all still accurate unless noted): `docs/archive/PhysicsRestOverhaul.md` (Phase 2 = GPU
 sleep), the AVBD audit (retired; its open items are in DynamicVoxelPhysics.md).
 
 ---

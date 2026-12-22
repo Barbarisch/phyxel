@@ -62,6 +62,22 @@ public:
         return p;
     }
     const Placement& placement() const { return placement_; }
+    /// Where the rendered surface is SHOWN, when that is not the whole window: the editor draws the game view into
+    /// its Viewport panel (x, y, w, h in window px) while the UI is laid out for the full `surfaceW` x `surfaceH`
+    /// image. The real mouse is then remapped panel -> surface before hit testing (feedback 2026-12-16: container
+    /// buttons never received a real click in the editor; API-injected clicks, already in surface px, worked).
+    /// w or h <= 0 turns the remap off (the standalone: the surface IS the window).
+    void setInputViewport(float x, float y, float w, float h, float surfaceW, float surfaceH) {
+        inputViewport_ = {x, y, w, h};
+        inputSurface_ = {surfaceW, surfaceH};
+    }
+    /// The real mouse position (window px) -> surface px, through the input viewport when one is set.
+    glm::vec2 mouseToSurface(glm::vec2 windowPx) const {
+        if (inputViewport_.z <= 0.0f || inputViewport_.w <= 0.0f) return windowPx;
+        return {(windowPx.x - inputViewport_.x) / inputViewport_.z * inputSurface_.x,
+                (windowPx.y - inputViewport_.y) / inputViewport_.w * inputSurface_.y};
+    }
+
     /// Window pixels -> logical canvas pixels (input and world-anchored labels arrive in window px).
     glm::vec2 toLogical(glm::vec2 windowPx) const {
         return (windowPx - glm::vec2(placement_.x, placement_.y)) / std::max(1e-6f, placement_.scale);
@@ -252,6 +268,8 @@ private:
     uint32_t screenWidth_;
     uint32_t screenHeight_;
     Placement placement_;   // logical canvas -> window (setWindowSize)
+    glm::vec4 inputViewport_{0.0f};   // setInputViewport: x, y, w, h (window px); w/h <= 0 = off
+    glm::vec2 inputSurface_{0.0f};
     bool initialized_ = false;
 
     // Input state

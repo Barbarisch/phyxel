@@ -29,7 +29,7 @@ using json = nlohmann::json;
 
 namespace {
 
-// Helper: handle debug dynamic spawn commands (Bullet cubes / GPU particles)
+// Helper: handle debug dynamic spawn commands (GPU particles)
 bool handleDebugDynamicSpawnCommand(
     const Core::APICommand& cmd,
     nlohmann::json& response,

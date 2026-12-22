@@ -2,6 +2,7 @@
 
 #include "Light.h"
 #include <vector>
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <cstdint>
@@ -63,6 +64,9 @@ public:
 
     /// Get copies of all point lights (with id fields populated).
     std::vector<PointLight> getPointLights() const;
+    /// Was this light among the ones the last frame uploaded (the viewer's most relevant MAX_POINT_LIGHTS)?
+    bool pointUploaded(int id) const { return std::find(uploadedPointIds_.begin(), uploadedPointIds_.end(), id) != uploadedPointIds_.end(); }
+    bool spotUploaded(int id) const { return std::find(uploadedSpotIds_.begin(), uploadedSpotIds_.end(), id) != uploadedSpotIds_.end(); }
     /// Get copies of all spot lights (with id fields populated).
     std::vector<SpotLight> getSpotLights() const;
 

@@ -12,6 +12,7 @@
 #include "physics/VoxelDynamicsWorld.h"
 #include "physics/VoxelOccupancyGrid.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "../core/CubeWorldReads.h"
 
 using Phyxel::ChunkManager;
 using Phyxel::Scene::AnimatedVoxelCharacter;
@@ -297,4 +298,207 @@ TEST(CharacterStandingTest, TheShippedBarrowFloorIsSolidThroughTheRealLoader) {
     for (int i = 0; i < 120; ++i) ch->update(1.0f / 60.0f);
     EXPECT_NEAR(ch->getPosition().y, 17.0f, 0.02f)
         << "shipped barrow: the character stands one cube INSIDE the StoneTiles floor";
+}
+
+
+// Feedback 2026-12-16: a character staged into a world whose floor is still being written fell before the floor
+// existed. holdUntilGround keeps it exactly where it was put (no gravity) until there is ground under its feet or the
+// timeout runs out; then gravity resumes as normal. Here there is no switched world, so only the timeout releases it.
+TEST(CharacterStageHold, HoldsInPlaceUntilGroundOrTimeout) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(5.0f, 40.0f, 5.0f));
+    ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+    ch->setChunkManager(&cm);
+    ch->setPosition(glm::vec3(5.0f, 40.0f, 5.0f));
+    ch->holdUntilGround(1.0f);
+    EXPECT_FALSE(ch->groundUnderFeet());
+    for (int i = 0; i < 45; ++i) ch->update(1.0f / 60.0f);   // 0.75 s: still held
+    EXPECT_TRUE(ch->isHoldingForGround());
+    EXPECT_NEAR(ch->getPosition().y, 40.0f, 1e-4f);
+    for (int i = 0; i < 60; ++i) ch->update(1.0f / 60.0f);   // past the timeout: gravity resumes
+    EXPECT_FALSE(ch->isHoldingForGround());
+    EXPECT_FALSE(ch->isKinematicFrozen());
+    EXPECT_LT(ch->getPosition().y, 39.9f);
+}
+
+
+// Feedback 2026-12-16 (reopened): the floor's VOXELS exist before its COLLISION is published (a large deferred
+// interior), and the hold released on the voxels - the NPC fell through and landed 1.35 m low. The hold must wait for
+// the collision the body will stand on.
+TEST(CharacterStageHold, WaitsForTheFloorsCollisionNotJustItsVoxels) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    Phyxel::Testing::CubeWorldReads reads;   // the voxels: a floor of cubes at y = 15 (top 16)
+    for (int x = 0; x < 32; ++x)
+        for (int z = 0; z < 32; ++z) reads.addCube(glm::ivec3(x, 15, z));
+    reads.install(cm);
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(5.5f, 16.0f, 5.5f));
+    ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+    ch->setChunkManager(&cm);
+    ch->setPosition(glm::vec3(5.5f, 16.0f, 5.5f));
+    ch->holdUntilGround(5.0f);
+    for (int i = 0; i < 60; ++i) ch->update(1.0f / 60.0f);   // 1 s: voxels there, no collision yet
+    EXPECT_TRUE(ch->isHoldingForGround()) << "released on voxels that cannot be stood on";
+    EXPECT_NEAR(ch->getPosition().y, 16.0f, 1e-3f);
+
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();   // collision published
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    for (int x = 0; x < 32; ++x)
+        for (int z = 0; z < 32; ++z) g->setCube(glm::ivec3(x, 15, z), true);
+    physics->getVoxelWorld()->registerGrid(g.get());
+    for (int i = 0; i < 60; ++i) ch->update(1.0f / 60.0f);
+    EXPECT_FALSE(ch->isHoldingForGround());
+    EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "stands on the floor once it is solid";
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}
+
+
+// A spawn authored a few cm inside its floor is lifted out by the spawn gate (one 1/3 m step), and the hold then saw no
+// ground "under its feet" and kept the character floating for the full 5 s before it dropped (StageTest Guide,
+// 2026-12-16). Ground a spawn-gate step below counts; a floor a storey down still does not.
+TEST(CharacterStageHold, ReleasesWhenTheFloorIsASpawnGateStepBelow) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    for (int x = 0; x < 32; ++x)
+        for (int z = 0; z < 32; ++z) g->setCube(glm::ivec3(x, 15, z), true);   // floor top at y = 16
+    physics->getVoxelWorld()->registerGrid(g.get());
+
+    auto lifted = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(5.5f, 16.0f + 1.0f / 3.0f, 5.5f));
+    ASSERT_TRUE(lifted->loadModel("resources/animated_characters/humanoid.anim"));
+    lifted->setChunkManager(&cm);
+    lifted->setPosition(glm::vec3(5.5f, 16.0f + 1.0f / 3.0f, 5.5f));
+    lifted->holdUntilGround(5.0f);
+    for (int i = 0; i < 6; ++i) lifted->update(1.0f / 60.0f);
+    EXPECT_FALSE(lifted->isHoldingForGround()) << "held in the air above a floor 1/3 m down";
+
+    auto storey = std::make_unique<AnimatedVoxelCharacter>(physics.get(), glm::vec3(20.5f, 17.25f, 20.5f));
+    ASSERT_TRUE(storey->loadModel("resources/animated_characters/humanoid.anim"));
+    storey->setChunkManager(&cm);
+    storey->setPosition(glm::vec3(20.5f, 17.25f, 20.5f));
+    storey->holdUntilGround(5.0f);
+    for (int i = 0; i < 6; ++i) storey->update(1.0f / 60.0f);
+    EXPECT_TRUE(storey->isHoldingForGround()) << "a floor 1.25 m down is not the floor it was authored on";
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}
+
+// Feedback 2026-12-20 (EndarSpire2): an NPC authored 4 cm below a deck's top (y 31.9575, deck top 32) cold-loaded,
+// was restaged there once the world was in, and fell forever (y -24,281; grounding probe_ok [false, false]). The log:
+// "No ground under (75.9826, 32.2075, 66.5973) after the stage hold" < 1 s after the restage - the hold timed out on
+// one long frame before the deck's collision existed. A stalled frame must not spend the hold.
+TEST(CharacterStageHold, ACharacterAuthoredJustInsideItsFloorStandsOnIt) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    // A deck one 1/8 m voxel thick (y 15.875..16), answered the way the live world answers it (external query of
+    // 1/8 m boxes), with nothing under it - the shape of a ship's deck over open space.
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    g->setExternalQuery([](const glm::vec3& lo, const glm::vec3& hi, std::vector<Phyxel::Physics::OccupiedBox>& out) {
+        const float e = 1.0f / 8.0f;
+        if (hi.y < 15.875f || lo.y > 16.0f) return;
+        for (int ix = std::max(0, int(std::floor(lo.x / e))); ix <= std::min(255, int(std::floor(hi.x / e))); ++ix)
+            for (int iz = std::max(0, int(std::floor(lo.z / e))); iz <= std::min(255, int(std::floor(hi.z / e))); ++iz)
+                out.push_back({glm::vec3((ix + 0.5f) * e, 15.9375f, (iz + 0.5f) * e), glm::vec3(e * 0.5f)});
+    });
+    const glm::vec3 authored(5.98f, 16.0f - 0.0425f, 6.6f);
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), authored);
+    ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+    ch->setChunkManager(&cm);
+    ch->setPosition(authored);   // the restage: exactly where it was authored
+    ch->holdUntilGround(5.0f);
+    // The cold boot: placing the level stalls the main thread, so the first frame after the restage is seconds long,
+    // and the deck's collision is published only after it. In the live log all 34 restaged NPCs timed out < 1 s after
+    // the restage; the hold spent its 5 s on that one frame.
+    ch->update(6.0f);
+    EXPECT_TRUE(ch->isHoldingForGround()) << "one stalled frame used up the whole hold";
+    EXPECT_NEAR(ch->getPosition().y, authored.y, 1e-3f);
+    physics->getVoxelWorld()->registerGrid(g.get());   // the deck's collision is published
+    for (int i = 0; i < 180; ++i) ch->update(1.0f / 60.0f);   // 3 s
+    EXPECT_FALSE(ch->isHoldingForGround());
+    EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "fell through the floor it was authored 4 cm inside";
+    EXPECT_NEAR(ch->getPosition().x, authored.x, 1e-3f);
+    EXPECT_NEAR(ch->getPosition().z, authored.z, 1e-3f);
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}
+
+// Feedback 2026-12-20 (EndarSpire2, second report): an actor authored 0.17 m into a deck (two 1/8 m voxels thick) was
+// released by the hold and fell forever (y -92,322); authored 0.25 m higher it stood. The hold's probe starts 0.1 m
+// above the feet, so a top higher than that was never found. A held character within 0.35 m under a floor's top is
+// stood on that top when the floor is there.
+TEST(CharacterStageHold, ACharacterAuthoredDeeperInsideItsDeckIsStoodOnItsTop) {
+    auto physics = std::make_unique<Phyxel::Physics::PhysicsWorld>();
+    physics->initialize();
+    ChunkManager cm;
+    cm.initialize(VK_NULL_HANDLE, VK_NULL_HANDLE);
+    auto g = std::make_unique<Phyxel::Physics::VoxelOccupancyGrid>();
+    g->setChunkOrigin(glm::ivec3(0, 0, 0));
+    g->setExternalQuery([](const glm::vec3& lo, const glm::vec3& hi, std::vector<Phyxel::Physics::OccupiedBox>& out) {
+        const float e = 1.0f / 8.0f;
+        for (int iy = 126; iy <= 127; ++iy) {   // y 15.75..16
+            const float y0 = iy * e;
+            if (hi.y < y0 || lo.y > y0 + e) continue;
+            for (int ix = std::max(0, int(std::floor(lo.x / e))); ix <= std::min(255, int(std::floor(hi.x / e))); ++ix)
+                for (int iz = std::max(0, int(std::floor(lo.z / e))); iz <= std::min(255, int(std::floor(hi.z / e))); ++iz)
+                    out.push_back({glm::vec3((ix + 0.5f) * e, y0 + 0.5f * e, (iz + 0.5f) * e), glm::vec3(e * 0.5f)});
+        }
+    });
+    physics->getVoxelWorld()->registerGrid(g.get());
+    for (float depth : {0.1675f, 0.3f}) {
+        const glm::vec3 authored(5.98f, 16.0f - depth, 6.6f);
+        auto ch = std::make_unique<AnimatedVoxelCharacter>(physics.get(), authored);
+        ASSERT_TRUE(ch->loadModel("resources/animated_characters/humanoid.anim"));
+        ch->setChunkManager(&cm);
+        ch->setPosition(authored);
+        ch->holdUntilGround(5.0f);
+        for (int i = 0; i < 180; ++i) ch->update(1.0f / 60.0f);
+        EXPECT_FALSE(ch->isHoldingForGround()) << "depth " << depth;
+        EXPECT_NEAR(ch->getPosition().y, 16.0f, 0.02f) << "authored " << depth << " m inside the deck";
+    }
+    physics->getVoxelWorld()->unregisterGrid(g.get());
+}
+
+// Feedback 2026-12-19 (EndarSpire2): an imported rig (its own bone names - the humanoid body plan resolves no legs)
+// rendered crumpled into the floor, or not at all, while the same rig with foot IK switched off was fine. The foot
+// IK update returned early for a rig without resolvable legs BEFORE snapping the visual body to the capsule, so the
+// model stayed drawn where the body was last set (its spawn) instead of where the capsule came to rest.
+TEST(CharacterDoorFunnelTest, ARigWithoutResolvableLegsIsDrawnAtTheCapsule) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "phyxel_unnamed_legs_rig";
+    std::filesystem::create_directories(dir);
+    const std::string file = (dir / "imported.anim").string();
+    {
+        std::ofstream o(file);
+        o << "SKELETON\nBoneCount 3\n"
+             "Bone 0 armature -1 0 0 0 0 0 0 1 1 1 1\n"
+             "Bone 1 pelvis_g 0 0 1.0 0 0 0 0 1 1 1 1\n"
+             "Bone 2 lfoot_g 1 0 -0.9 0 0 0 0 1 1 1 1\n"
+             "MODEL\nBoxCount 2\n"
+             "Box 1 0.3 0.4 0.2 0 0 0 0.8 0.8 0.8\n"
+             "Box 2 0.1 0.1 0.2 0 0 0 0.8 0.8 0.8\n"
+             "ANIMATION idle\nDuration 1.0\nBoneChannelCount 1\nChannel 1 2 2 0\n"
+             "PosKey 0.0 0 1.0 0\nPosKey 1.0 0 1.0 0\nRotKey 0.0 0 0 0 1\nRotKey 1.0 0 0 0 1\n";
+    }
+    DoorWorld w(false);
+    const float floorTop = 16.0f;
+    auto ch = std::make_unique<AnimatedVoxelCharacter>(w.physics.get(), glm::vec3(10.0f, floorTop + 1.5f, 5.0f));
+    ASSERT_TRUE(ch->loadModel(file));
+    ch->setChunkManager(&w.cm);
+    for (int i = 0; i < 180; ++i) ch->update(1.0f / 60.0f);   // fall 1.5 m and settle
+    ASSERT_NEAR(ch->getPosition().y, floorTop, 0.2f) << "the capsule rests on the floor";
+    glm::vec3 pelvis;
+    glm::quat rot;
+    ASSERT_TRUE(ch->getBoneWorldTransform("pelvis_g", pelvis, rot));
+    // The pelvis sits ~its bind height above the floor - not 1.5 m higher where the character was spawned.
+    EXPECT_LT(std::abs((pelvis.y - ch->getPosition().y) - 1.0f), 0.4f)
+        << "pelvis " << pelvis.y << " capsule " << ch->getPosition().y;
+    std::filesystem::remove_all(dir);
 }

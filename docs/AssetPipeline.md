@@ -87,7 +87,7 @@ The engine uses a custom binary format (`.anim`) for animated characters. This f
 1.  **Prepare Source Files**:
     *   Create a folder for your character (e.g., `my_character/`).
     *   Place the **Skin** (T-Pose) file in it (e.g., `skin.fbx` or `tpose.fbx`).
-    *   Place **Animation** files in it. Rename them according to the [Naming Conventions](CharacterAnimationGuide.md) (e.g., `idle.fbx`, `walk.fbx`, `run.fbx`).
+    *   Place **Animation** files in it. Rename them according to the naming conventions (e.g., `idle.fbx`, `walk.fbx`, `run.fbx`).
 2.  **Run Import Tool**:
     Use `batch_import_anims.py` to process the folder.
 

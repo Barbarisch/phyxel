@@ -6,6 +6,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <algorithm>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #pragma comment(lib, "ws2_32.lib")
@@ -911,46 +912,108 @@ void EngineAPIServer::setupRoutes() {
                 for (auto& v : params["views"]) requested.insert(v.get<std::string>());
             }
 
-            // Warm-up: position camera at the first active view and wait 2 frames so
-            // chunk render buffers have been uploaded to the GPU before capture starts.
-            for (const auto& v : allViews) {
-                if (!requested.empty() && requested.find(v.name) == requested.end()) continue;
-                json warmup = {
-                    {"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}},
-                    {"yaw", v.yaw}, {"pitch", v.pitch}
-                };
-                queueAndWait("set_camera", warmup); // tick 1 — camera moved
-                queueAndWait("set_camera", warmup); // tick 2 — chunks uploaded, ready to capture
-                break;
+            // Bounded (feedback 2026-12-18: four views on a stalled frame loop ran ~70 s with no overall limit -
+            // two 5 s warm-ups + 4 x (5 s move + 10 s capture) - and left the camera wherever it stopped).
+            // One deadline covers the whole call ("timeout_ms", default 20 s, max 60 s); the first step that
+            // misses it stops the orbit with the step named, and the camera always goes back to where it was.
+            const int budgetMs = std::clamp(params.value("timeout_ms", 20000), 1000, 60000);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(budgetMs);
+            auto msLeft = [&]() {
+                return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now()).count());
+            };
+            json original = m_cameraHandler ? m_cameraHandler() : json();
+            // A game camera (third/first person, a rig) re-places itself on the player every frame, so a pose set
+            // on it never shows: the orbit used to capture the player-follow view (feedback 2026-12-19: close-ups
+            // and an empty frame while the player fell). Orbit in FREE mode; the original mode comes back below.
+            const std::string originalMode = original.is_object() ? original.value("mode", std::string()) : "";
+            const std::string originalRig = original.is_object() ? original.value("rig", std::string()) : "";
+            const bool freeForOrbit = !originalMode.empty() && originalMode != "free";
+            std::string failedStep, failedDetail;
+            auto step = [&](const std::string& what, const std::string& action, const json& p, int capMs) -> json {
+                const int left = msLeft();
+                if (left < 200) { failedStep = what; failedDetail = "orbit deadline reached"; return json(); }
+                json r = queueAndWait(action, p, std::min(capMs, left));
+                if (r.contains("error")) { failedStep = what; failedDetail = r.value("error", std::string("error")); }
+                return r;
+            };
+            auto camFor = [freeForOrbit](const View& v) {
+                json c = {{"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}}, {"yaw", v.yaw}, {"pitch", v.pitch}};
+                if (freeForOrbit) c["mode"] = "free";
+                return c;
+            };
+
+            std::vector<View> views;
+            std::vector<std::string> unknown;
+            for (const auto& v : allViews)
+                if (requested.empty() || requested.count(v.name)) views.push_back(v);
+            for (const auto& n : requested) {
+                bool known = false;
+                for (const auto& v : allViews) known = known || v.name == n;
+                if (!known) unknown.push_back(n);
+            }
+            if (!unknown.empty()) {
+                res.status = 400;
+                res.set_content(json{{"error", "unknown view(s)"}, {"unknown", unknown},
+                                     {"valid", {"north", "south", "east", "west", "top", "iso"}}}.dump(),
+                                "application/json");
+                return;
             }
 
+            // Warm-up: two ticks at the first view so chunk buffers are uploaded before capture.
+            if (!views.empty()) {
+                step("warm-up 1", "set_camera", camFor(views[0]), 5000);
+                if (failedStep.empty()) step("warm-up 2", "set_camera", camFor(views[0]), 5000);
+            }
             json screenshots = json::array();
-            for (const auto& v : allViews) {
-                if (!requested.empty() && requested.find(v.name) == requested.end()) continue;
-
-                json camParams = {
-                    {"position", {{"x", v.cx}, {"y", v.cy}, {"z", v.cz}}},
-                    {"yaw",   v.yaw},
-                    {"pitch", v.pitch}
-                };
-                queueAndWait("set_camera", camParams);
-
-                json cap = queueAndWait("capture_screenshot", json::object(), 10000);
-                if (!cap.contains("error")) {
-                    screenshots.push_back({
-                        {"view",   v.name},
-                        {"path",   cap.value("path", "")},
-                        {"width",  cap.value("width", 0)},
-                        {"height", cap.value("height", 0)}
-                    });
-                }
+            for (const auto& v : views) {
+                if (!failedStep.empty()) break;
+                step("move to " + v.name, "set_camera", camFor(v), 5000);
+                if (!failedStep.empty()) break;
+                // One more frame at the pose: the capture reads the last PRESENTED frame, so capturing straight
+                // after the move showed the previous view (2026-12-19: every shot was one view behind).
+                step("settle " + v.name, "set_camera", camFor(v), 5000);
+                if (!failedStep.empty()) break;
+                json cap = step("capture " + v.name, "capture_screenshot", json::object(), 10000);
+                if (!failedStep.empty()) break;
+                screenshots.push_back({
+                    {"view",   v.name},
+                    {"path",   cap.value("path", "")},
+                    {"width",  cap.value("width", 0)},
+                    {"height", cap.value("height", 0)}
+                });
             }
 
+            // Put the camera back (its own short wait, outside the orbit budget).
+            bool restored = false;
+            if (original.is_object() && original.contains("position")) {
+                json back = {{"position", original["position"]}};
+                if (original.contains("yaw")) back["yaw"] = original["yaw"];
+                if (original.contains("pitch")) back["pitch"] = original["pitch"];
+                if (freeForOrbit) back["mode"] = originalRig.empty() ? originalMode : originalRig;
+                restored = !queueAndWait("set_camera", back, 3000).contains("error");
+            } else if (!views.empty()) {
+                // A host with no camera getter (the standalone --test API): its set_camera parked the camera on
+                // each view; hand it back to the game (set_camera {mode} != "free" re-attaches it).
+                restored = !queueAndWait("set_camera", json{{"mode", "third_person"}}, 3000).contains("error");
+            }
+
+            if (!failedStep.empty()) {
+                // 200 with success:false so clients that raise on 5xx still get the partial result + reason.
+                res.set_content(json{{"success", false},
+                                     {"error", "orbit stopped at '" + failedStep + "': " + failedDetail},
+                                     {"screenshots", screenshots},
+                                     {"captured", screenshots.size()}, {"requested", views.size()},
+                                     {"timeout_ms", budgetMs}, {"camera_restored", restored}}.dump(),
+                                "application/json");
+                return;
+            }
             json result = {
                 {"success",     true},
                 {"screenshots", screenshots},
                 {"target",      {{"x", ax}, {"y", ay}, {"z", az}}},
-                {"radius",      r}
+                {"radius",      r},
+                {"camera_restored", restored}
             };
             res.set_content(result.dump(), "application/json");
 
@@ -1259,7 +1322,7 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("set_emitter_merge", params, 30000).dump(), "application/json");
     });
 
-    // POST /api/debug/fine_merge — toggle sub/microcube greedy-merge (docs/BinaryGreedyMeshingPlan.md),
+    // POST /api/debug/fine_merge — toggle sub/microcube greedy-merge (docs/archive/BinaryGreedyMeshingPlan.md),
     // then re-mesh all chunks for a live A/B. Body: { "enabled": bool }
     srv.Post("/api/debug/fine_merge", [this](const httplib::Request& req, httplib::Response& res) {
         try {
@@ -1400,6 +1463,12 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // POST /api/asset-editor/save -- docs/VoxelFoundationPlan.md D3-core part 3: Ctrl+S (the switched world's cells as a
     // `# grid: 8` template). Returns {success, path, cells, per_material, from, legacy_source, spawn}.
+    // GET /api/asset-editor/info -- what the asset editor painted: {spawn {bounds {min,max} metres, template_cells, ...},
+    // origin, ref_character_position}. inspect_template frames its views from the bounds (feedback 2026-12-18).
+    srv.Get("/api/asset-editor/info", [this](const httplib::Request&, httplib::Response& res) {
+        json result = queueAndWait("asset_info", json::object());
+        res.set_content(result.dump(), "application/json");
+    });
     srv.Post("/api/asset-editor/save", [this](const httplib::Request& req, httplib::Response& res) {
         json result = queueAndWait("asset_save", json::object());
         res.set_content(result.dump(), "application/json");
@@ -2193,7 +2262,7 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // GET /api/debug/engine_timing — Full engine frame timing stats
     // Returns: FPS, cpu/gpu frame time, physics time, draw calls,
-    //          culling stats, active Bullet/GPU counts
+    //          culling stats, active CPU/GPU body counts
     // ====================================================================
     srv.Get("/api/debug/engine_timing", [this](const httplib::Request& req, httplib::Response& res) {
         if (!m_engineTimingHandler) {
@@ -2321,7 +2390,7 @@ void EngineAPIServer::setupRoutes() {
     srv.Post("/api/debug/debris_position_log",  waterEndpoint("debris_position_log"));  // 25.26 K: debris drift (CSV)
     srv.Post("/api/debug/water_validate",       waterEndpoint("water_validate"));
     srv.Post("/api/debug/water_find_river",     waterEndpoint("water_find_river"));
-    // Near-field probes (docs/Water.md small-scale Phase 0.4).
+    // Near-field probes (docs/archive/Water.md small-scale Phase 0.4).
     srv.Post("/api/debug/water_bake_info",      waterEndpoint("water_bake_info"));
     srv.Post("/api/debug/water_bodies",         waterEndpoint("water_bodies"));  // tangible-water A
 
@@ -3523,6 +3592,44 @@ void EngineAPIServer::setupRoutes() {
             json err = {{"error", "Invalid JSON"}, {"detail", e.what()}};
             res.status = 400;
             res.set_content(err.dump(), "application/json");
+        }
+    });
+
+    // ====================================================================
+    // Render-only decals (core/Decals.h): GET /api/decals, POST /api/decals/add {decal}, POST /api/decals/remove {id}
+    // ====================================================================
+    // Full-screen video (core/VideoPlayback.h): GET /api/video, POST /api/video/{play|stop|skip}
+    srv.Get("/api/video", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("video_state", json::object()).dump(), "application/json");
+    });
+    srv.Post(R"(/api/video/(play|stop|skip))", [this](const httplib::Request& req, httplib::Response& res) {
+        json body = json::object();
+        if (!req.body.empty()) {
+            try { body = json::parse(req.body); } catch (const std::exception& e) {
+                res.status = 400;
+                res.set_content(json{{"error", std::string("bad JSON: ") + e.what()}}.dump(), "application/json");
+                return;
+            }
+        }
+        body["op"] = req.matches[1].str();
+        res.set_content(queueAndWait("video_control", body).dump(), "application/json");
+    });
+    srv.Get("/api/subtitle", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("subtitle_state", json::object()).dump(), "application/json");
+    });
+    srv.Get("/api/paths", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("list_paths", json::object()).dump(), "application/json");
+    });
+    srv.Get("/api/decals", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("list_decals", json::object()).dump(), "application/json");
+    });
+    srv.Post(R"(/api/decals/(add|remove))", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            res.set_content(queueAndWait(req.matches[1].str() + "_decal", params).dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json({{"error", "Invalid JSON"}, {"detail", e.what()}}).dump(), "application/json");
         }
     });
 

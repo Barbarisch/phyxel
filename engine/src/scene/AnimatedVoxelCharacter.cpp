@@ -1,3 +1,4 @@
+#include "core/AssetManager.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/motion/MotionOracleSampling.h"
 #include "graphics/ClipMetaSchema.h"
@@ -118,7 +119,56 @@ static constexpr float kControllerHeadClearance = 0.05f;
         if (glm::length(m_pushVel) < 1e-3f) m_pushVel = glm::vec2(0.0f);
     }
 
+    bool AnimatedVoxelCharacter::groundUnderFeet() const {
+        // The ground the body will really stand on: the physics occupancy movement collides against, NOT the voxel
+        // store. The store has a structure's cells before its collision is published, and in a large interior that
+        // gap was long enough for an NPC to be released, fall through the not-yet-solid floor and land on the slab
+        // below (feedback 2026-12-16, reopened). Ground within 0.45 m under the feet (or 0.1 m into them) counts: the
+        // spawn gate lifts a spawn authored a few cm inside its floor by one 1/3 m step, and that character must drop
+        // onto the floor, not float out the whole hold. A floor a storey down (>= 1 m) is never taken for it.
+        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (!voxelWorld) return false;
+        const glm::vec3 probe(worldPosition.x, worldPosition.y + 0.1f, worldPosition.z);
+        const float groundY = voxelWorld->groundHeight(probe, m_originalHalfWidth, 0.55f);
+        return groundY > worldPosition.y - 0.45f;
+    }
+
+    bool AnimatedVoxelCharacter::floorTopNear(const glm::vec3& feet, float above, float below, float* topY) const {
+        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (!voxelWorld) return false;
+        const glm::vec3 probe(feet.x, feet.y + above, feet.z);
+        const float g = voxelWorld->groundHeight(probe, m_originalHalfWidth, above + below);
+        if (!(g > feet.y - below) || g > feet.y + above) return false;
+        if (topY) *topY = g;
+        return true;
+    }
+
     void AnimatedVoxelCharacter::resolveKinematicMovementImpl(float dt) {
+        if (m_groundHoldLeft > 0.0f) {   // holdUntilGround: frozen until the floor under the feet exists
+            // A frame counts for at most 0.1 s: the cold boot's first frames are seconds long (placing the level
+            // stalls the main thread) and the floor's collision is published only after them. Spending the hold on
+            // frame time let one 6 s frame release 34 restaged NPCs before their deck could be stood on - they fell
+            // forever (feedback 2026-12-20). The hold now lasts at least timeout / 0.1 frames.
+            m_groundHoldLeft -= std::clamp(dt, 0.0f, 0.1f);
+            // A character authored up to 0.35 m inside its floor stands on the floor's top: the ground probe starts
+            // 0.1 m above the feet, so a deck top higher than that was never seen and the hold ran out into an endless
+            // fall (feedback 2026-12-20: authored 0.17 m into a 1/8 m deck).
+            float liftTop = 0.0f;
+            if (floorTopNear(worldPosition, 0.35f, 0.0f, &liftTop) && liftTop > worldPosition.y) {
+                worldPosition.y = liftTop;
+                m_kinVelocity.y = 0.0f;
+            }
+            if (groundUnderFeet() || m_groundHoldLeft <= 0.0f) {
+                if (m_groundHoldLeft <= 0.0f)
+                    LOG_WARN_FMT("AnimatedVoxelCharacter", "No ground under (" << worldPosition.x << ", "
+                                 << worldPosition.y << ", " << worldPosition.z
+                                 << ") after the stage hold; gravity resumes");
+                m_groundHoldLeft = 0.0f;
+                m_kinFrozen = false;
+            } else {
+                return;
+            }
+        }
         if (m_kinFrozen) return;  // anim editor: position is set externally
         // A long frame is integrated as several short ones. The axis-separated resolve
         // only tests the END of each step, so a step longer than the body (a 7 s frame
@@ -925,7 +975,10 @@ static constexpr float kControllerHeadClearance = 0.05f;
         if ((enoughFrames && enoughTime) || m_oracleFrames.size() >= kOracleMaxFrames) m_oracleRecording = false;
     }
 
-    bool AnimatedVoxelCharacter::loadModel(const std::string& animFile) {
+    bool AnimatedVoxelCharacter::loadModel(const std::string& requestedAnimFile) {
+        // A project-relative path ("resources/animated_characters/x.anim") names the open project's own rig when the
+        // project has that file (imported characters live there), else the engine's (feedback 2026-12-16).
+        const std::string animFile = Core::AssetManager::instance().resolveProjectRelative(requestedAnimFile);
         // Parse archetype from .anim file header (e.g. "# archetype: humanoid_normal")
         {
             std::ifstream animIn(animFile);
@@ -1536,6 +1589,92 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
     }
 
+    void AnimatedVoxelCharacter::setHeadLook(float yawDeg, float pitchDeg, float holdSeconds, float turnSeconds) {
+        m_hlActive = true;
+        m_hlAtPoint = false;
+        m_hlTargetYaw = glm::clamp(yawDeg, -kHeadLookMaxYawDeg, kHeadLookMaxYawDeg);
+        m_hlTargetPitch = glm::clamp(pitchDeg, -kHeadLookMaxPitchDeg, kHeadLookMaxPitchDeg);
+        m_hlHold = holdSeconds;
+        m_hlDegPerSec = 90.0f / std::max(turnSeconds, 0.01f);
+    }
+
+    void AnimatedVoxelCharacter::setHeadLookAt(const glm::vec3& worldPoint, float holdSeconds, float turnSeconds) {
+        m_hlActive = true;
+        m_hlAtPoint = true;
+        m_hlPoint = worldPoint;
+        m_hlHold = holdSeconds;
+        m_hlDegPerSec = 90.0f / std::max(turnSeconds, 0.01f);
+    }
+
+    void AnimatedVoxelCharacter::clearHeadLook(float turnSeconds) {
+        m_hlActive = false;
+        m_hlAtPoint = false;
+        m_hlTargetYaw = m_hlTargetPitch = 0.0f;
+        m_hlDegPerSec = 90.0f / std::max(turnSeconds, 0.01f);
+    }
+
+    void AnimatedVoxelCharacter::updateHeadLook(float dt) {
+        if (m_hlActive && m_hlHold >= 0.0f) {
+            m_hlHold -= dt;
+            if (m_hlHold <= 0.0f) clearHeadLook(90.0f / m_hlDegPerSec);
+        }
+        if (m_hlActive && m_hlAtPoint) {
+            // Aim from the head (last frame's render pose; 1.5 m above the feet when unknown). Yaw is measured
+            // from the body's forward (sin y, 0, cos y): facing +Z the right hand is -X.
+            glm::vec3 headPos = worldPosition + glm::vec3(0.0f, 1.5f, 0.0f);
+            glm::quat unusedRot;
+            if (m_headBoneId >= 0 && m_headBoneId < (int)skeleton.bones.size())
+                getBoneWorldTransform(skeleton.bones[m_headBoneId].name, headPos, unusedRot);
+            const glm::vec3 d = m_hlPoint - headPos;
+            const glm::vec3 flat(d.x, 0.0f, d.z);
+            if (glm::length(flat) > 1e-3f || std::fabs(d.y) > 1e-3f) {
+                const glm::vec3 fwd = getForwardDirection();
+                const glm::vec3 right(-fwd.z, 0.0f, fwd.x);
+                const float yaw = glm::degrees(std::atan2(glm::dot(flat, right), glm::dot(flat, fwd)));
+                const float pitch = glm::degrees(std::atan2(d.y, std::max(glm::length(flat), 1e-3f)));
+                m_hlTargetYaw = glm::clamp(yaw, -kHeadLookMaxYawDeg, kHeadLookMaxYawDeg);
+                m_hlTargetPitch = glm::clamp(pitch, -kHeadLookMaxPitchDeg, kHeadLookMaxPitchDeg);
+            }
+        }
+        const float step = m_hlDegPerSec * std::max(dt, 0.0f);
+        auto approach = [step](float cur, float tgt) {
+            const float diff = tgt - cur;
+            return std::fabs(diff) <= step ? tgt : cur + (diff > 0.0f ? step : -step);
+        };
+        m_hlCurYaw = approach(m_hlCurYaw, m_hlTargetYaw);
+        m_hlCurPitch = approach(m_hlCurPitch, m_hlTargetPitch);
+    }
+
+    void AnimatedVoxelCharacter::applyHeadLook() {
+        if ((m_hlCurYaw == 0.0f && m_hlCurPitch == 0.0f) || m_headBoneId < 0 ||
+            m_headBoneId >= (int)skeleton.bones.size())
+            return;
+        // Split over the head and its parent (the neck) so the turn bends instead of hinging at one joint; a head
+        // parented straight to the root takes all of it. Model space: +Y up, the face looks +Z; turning right
+        // swings +Z toward -X (negative about +Y); looking up lifts +Z toward +Y (negative about +X).
+        const int parent = skeleton.bones[m_headBoneId].parentId;
+        const bool split = parent >= 0 && parent < (int)skeleton.bones.size() && skeleton.bones[parent].parentId >= 0;
+        struct Share { int id; float w; };
+        // neck first: the head's parent chain then already carries the neck's share
+        const Share shares[2] = {{parent, split ? 0.4f : 0.0f}, {m_headBoneId, split ? 0.6f : 1.0f}};
+        auto modelRotOf = [this](int id) {   // the bone's rotation in model space from this frame's local poses
+            glm::quat q(1.0f, 0.0f, 0.0f, 0.0f);
+            for (int b = id; b >= 0 && b < (int)skeleton.bones.size(); b = skeleton.bones[b].parentId)
+                q = skeleton.bones[b].currentRotation * q;
+            return q;
+        };
+        for (const auto& sh : shares) {
+            if (sh.w <= 0.0f) continue;
+            auto& bone = skeleton.bones[sh.id];
+            // A model-space turn (yaw about the body's vertical, pitch about its right/left axis), conjugated into
+            // the bone's parent frame so a tilted neck does not turn a yaw into a nod.
+            const glm::quat yawQ = glm::angleAxis(glm::radians(-m_hlCurYaw * sh.w), glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::quat pitchQ = glm::angleAxis(glm::radians(-m_hlCurPitch * sh.w), glm::vec3(1.0f, 0.0f, 0.0f));
+            const glm::quat P = modelRotOf(bone.parentId);
+            bone.currentRotation = glm::inverse(P) * (yawQ * pitchQ) * P * bone.currentRotation;
+        }
+    }
+
     void AnimatedVoxelCharacter::resizeController() {
         std::vector<glm::mat4> globalTransforms(skeleton.bones.size(), glm::mat4(1.0f));
         for (size_t i = 0; i < skeleton.bones.size(); ++i) {
@@ -1989,10 +2128,6 @@ static constexpr float kControllerHeadClearance = 0.05f;
                 totalPush = glm::normalize(totalPush) * maxPush;
             worldPosition += totalPush;
         }
-    }
-
-    void AnimatedVoxelCharacter::rebuildCompoundShape() {
-        // No-op: compound shape replaced by kinematic VoxelOccupancyGrid queries
     }
 
     void AnimatedVoxelCharacter::updateCompoundTransforms() {
@@ -3166,9 +3301,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     void AnimatedVoxelCharacter::die(bool backward) {
         if (currentState == AnimatedCharacterState::Death) return;
+        // creature_forge rigs name their one death clip plain "death" (feedback 2026-12-17: without this a raptor
+        // entered Death holding idle, i.e. visibly alive)
         m_deathClip = (backward && hasClip("death_back")) ? "death_back"
                     : (hasClip("death_front") ? "death_front"
-                       : (hasClip("death_back") ? "death_back" : ""));
+                       : (hasClip("death_back") ? "death_back" : (hasClip("death") ? "death" : "")));
         currentState = AnimatedCharacterState::Death;
         stateTimer = 0.0f;
         m_hitReactRequested = false;
@@ -4927,6 +5064,8 @@ static constexpr float kControllerHeadClearance = 0.05f;
         }
 
         applyPostureLean();
+        updateHeadLook(deltaTime);
+        applyHeadLook();
         animSystem.updateGlobalTransforms(skeleton);
 
         // Hook for subclass IK corrections (e.g. HybridCharacter)
@@ -5251,9 +5390,14 @@ static constexpr float kControllerHeadClearance = 0.05f;
             m_grounding     = {};
             return;
         }
-        if (!m_footIKEnabled) {
-            // Foot IK off: keep the visual body snapped to the capsule so the model still
-            // renders at the right height (no terrain foot-planting / body spring).
+        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (m_footIKEnabled && voxelWorld && !m_footIKCacheReady) resolveFootBoneIds();
+        if (!m_footIKEnabled || !voxelWorld || !m_footIKCacheReady) {
+            // Foot IK off - or a rig whose legs the body plan cannot resolve (an imported skeleton
+            // with its own bone names): keep the visual body snapped to the capsule so the model
+            // still renders at the capsule's height. The no-legs case used to return BEFORE this
+            // snap, so the model stayed drawn wherever the body was last set (2026-12-19: an
+            // imported rig rendered crumpled into the floor, or not at all, while IK-off was fine).
             m_grounding      = {};          // no stale corrections in the readback
             m_visualBodyY    = worldPosition.y;
             m_visualBodyVel  = 0.0f;
@@ -5263,12 +5407,6 @@ static constexpr float kControllerHeadClearance = 0.05f;
             m_rightFootLock  = {};
             return;
         }
-        auto* voxelWorld = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
-        if (!voxelWorld) return;
-
-        if (!m_footIKCacheReady)
-            resolveFootBoneIds();
-        if (!m_footIKCacheReady) return;
 
         // Per-clip foot planting knobs — fall back to struct defaults if no clip loaded.
         // surfaceReach: how close the foot must be to a surface before the lock engages.

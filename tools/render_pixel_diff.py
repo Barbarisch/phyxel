@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Render regression pixel-diff — compare two engine screenshots, cropped to the 3D viewport.
 
-Used to verify a render change is perceptually lossless (docs/RenderDensityPlan.md D1). Reports the
+Used to verify a render change is perceptually lossless (docs/archive/RenderDensityPlan.md D1). Reports the
 max / mean absolute per-channel pixel delta and the fraction of pixels exceeding small thresholds,
 over a crop that excludes the ImGui panels and the dynamic status-bar text (FPS counter etc.).
 

@@ -166,3 +166,27 @@ TEST_F(PathServiceTest, ConcurrentQueriesDuringRebuild) {
     }
     EXPECT_EQ(delivered, static_cast<int>(handles.size()));
 }
+
+// A cached "no route" has no nodes, so it crossed no column and no region change ever evicted it: once a closed door
+// made a goal unreachable, the answer stayed "unreachable" after the door opened and the NavGraph had a route
+// (feedback 2026-12-20 EndarSpire2, walk_npc_to through a door). Any change may open a route: every invalidation
+// drops the cached failures, and keeps found paths it does not touch.
+TEST_F(PathServiceTest, AnyInvalidationDropsCachedFailures) {
+    NavGraph::PathResult fail, ok;
+    ASSERT_TRUE(waitForResult(*svc, svc->requestPath(humanoid(), {0.5f, 1, 0.5f}, {500.5f, 1, 500.5f}), fail));
+    ASSERT_FALSE(fail.found);
+    ASSERT_TRUE(waitForResult(*svc, svc->requestPath(humanoid(), {0.5f, 1, 0.5f}, {3.5f, 1, 3.5f}), ok));
+    ASSERT_TRUE(ok.found);
+    ASSERT_EQ(svc->cacheSize(), 2u) << "the failure is cached alongside the path";
+
+    svc->invalidateCacheRegion({12, 12}, {14, 14}, 0);   // touches neither result's nodes
+    EXPECT_EQ(svc->cacheSize(), 1u) << "the cached failure must go: the change may have opened its route";
+    NavGraph::PathResult again;
+    ASSERT_TRUE(waitForResult(*svc, svc->requestPath(humanoid(), {0.5f, 1, 0.5f}, {3.5f, 1, 3.5f}), again));
+    EXPECT_EQ(svc->cacheHits(), 1u) << "the untouched found path is still served from cache";
+
+    ASSERT_TRUE(waitForResult(*svc, svc->requestPath(humanoid(), {0.5f, 1, 0.5f}, {500.5f, 1, 500.5f}), fail));
+    ASSERT_EQ(svc->cacheSize(), 2u);
+    svc->invalidateCacheNear(14, 14, 0);
+    EXPECT_EQ(svc->cacheSize(), 1u) << "invalidateCacheNear drops cached failures too";
+}

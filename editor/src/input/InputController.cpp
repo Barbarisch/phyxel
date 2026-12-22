@@ -97,6 +97,7 @@ void InputController::initializeBindings() {
 void InputController::setupKeyboardBindings() {
     // ESC - Toggle pause (or end dialogue if active)
     m_inputManager->registerAction(GLFW_KEY_ESCAPE, "Pause", [this]() {
+        if (m_app->videoTakesKey()) return;   // ESC skips a playing video (never pauses over it)
         auto* ds = m_app->getDialogueSystem();
         if (ds && ds->isActive()) {
             ds->endConversation();
@@ -200,8 +201,10 @@ void InputController::setupKeyboardBindings() {
         m_app->toggleInteractionTuner();
     });
 
-    // E - Interact with NPC
-    m_inputManager->registerAction(GLFW_KEY_E, "Interact / Grab Furniture", [this]() {
+    // Interact with NPC / grab furniture: on whichever of E / F the "Interact" action is bound to (the WoW control
+    // scheme strafes on E and moves Interact to F, as the standalone does).
+    auto interact = [this](int key) {
+        if (m_inputManager->getActionKey("Interact") != key) return;
         // If grabbing furniture, release it
         auto* furnitureMgr = m_app->getDynamicFurnitureManager();
         if (furnitureMgr && furnitureMgr->isGrabbing()) {
@@ -219,7 +222,9 @@ void InputController::setupKeyboardBindings() {
                 furnitureMgr->grab(furnitureId);
             }
         }
-    });
+    };
+    m_inputManager->registerAction(GLFW_KEY_E, "Interact / Grab Furniture", [interact]() { interact(GLFW_KEY_E); });
+    m_inputManager->registerAction(GLFW_KEY_F, "Interact (WoW scheme)", [interact]() { interact(GLFW_KEY_F); });
 
     // Enter - Advance dialogue (when active, non-AI mode)
     m_inputManager->registerAction(GLFW_KEY_ENTER, "Advance Dialogue", [this]() {

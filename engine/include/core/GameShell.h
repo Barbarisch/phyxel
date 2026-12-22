@@ -12,6 +12,7 @@
 
 namespace Phyxel {
 class VoxFoundWorld;   // docs/VoxelFoundationPlan.md step 7 D3-core
+class ChunkManager;
 namespace Graphics { class RenderCoordinator; }
 namespace Scene { class AnimatedVoxelCharacter; }
 namespace UI { class GameScreen; }
@@ -32,6 +33,10 @@ class PlayerTurnController;
 class RealTimePlayerCombat;
 class PartyCommandController;
 class CinematicTimeline;
+class PathMotion;
+class NpcMoveOrders;
+class SubtitleQueue;
+class VideoPlayback;
 class ClickToMove;
 struct CharacterSheet;   // a STRUCT (CharacterSheet.h) - MSVC mangles the key
 class Party;
@@ -40,6 +45,8 @@ class InteractionManager;
 class DoorManager;
 class Inventory;
 class LootContainerManager;
+class WorldFixtures;
+class AmbientEmitters;
 
 // Engine-side base for standalone game hosts. Scaffolded games subclass THIS
 // instead of GameCallbacks, so shell behavior lives in the engine and fixes
@@ -64,6 +71,12 @@ public:
     /// standard scene/root-definition path.
     static void applyCameraRigDefinition(Graphics::CameraRig& rig,
                                          const nlohmann::json& definition);
+    /// Does `rig` implement the game.json camera "mode" (third_person/mmo, chase, first_person, overhead...)?
+    static bool cameraRigMatchesMode(const Graphics::CameraRig& rig, const std::string& mode);
+    /// Give a third-person (MmoRig) boom wall collision against the world's colliding 1/8 m voxels. Both hosts call
+    /// this so the editor's game view and the shipped game frame the same. Null chunks clears it. `doors`: door
+    /// leaves (kinematic objects, not world voxels) also stop the boom.
+    static void wireCameraCollision(Graphics::CameraRig& rig, ChunkManager* chunks, const DoorManager* doors = nullptr);
     GameplayCameraController& gameplayCamera() { return cameraController_; }
 
     // docs/VoxelFoundationPlan.md step 7 D3-core: the switched world (1/8 m) in a standalone game, the same
@@ -206,6 +219,10 @@ protected:
     virtual RealTimePlayerCombat* apiRealTimePlayerCombat() { return nullptr; }
     virtual PartyCommandController* apiPartyCommands() { return nullptr; }
     virtual CinematicTimeline*      apiCinematicTimeline() { return nullptr; }
+    virtual PathMotion*             apiPathMotion() { return nullptr; }
+    virtual NpcMoveOrders*          apiNpcMoves() { return nullptr; }
+    virtual SubtitleQueue*          apiSubtitles() { return nullptr; }
+    virtual VideoPlayback*          apiVideo() { return nullptr; }
     virtual ClickToMove*          apiClickToMove()    { return nullptr; }  // walk_to (G-75)
     /// The host's left click at viewport pixels (pointer_click). Default: not available.
     virtual nlohmann::json        apiPointerClick(float, float, const std::string&) { return nlohmann::json{{"error", "no pointer click handler"}}; }
@@ -214,6 +231,8 @@ protected:
     virtual ObjectiveTracker*     apiObjectiveTracker() { return nullptr; } // journal (G-168)
     virtual Inventory*            apiInventory()      { return nullptr; }  // loot/persistence
     virtual LootContainerManager* apiLootContainers() { return nullptr; }
+    virtual WorldFixtures* apiWorldFixtures() { return nullptr; }
+    virtual AmbientEmitters* apiAmbientEmitters() { return nullptr; }   ///< game.json "ambient_emitters"
     virtual void                  apiSaveProfile() {}
     virtual UI::DialogueSystem*   apiDialogueSystem() { return nullptr; }  // dialogue_state (G-47)
     virtual InteractionManager*   apiInteractionManager() { return nullptr; }  // start_dialogue (G-182)
@@ -257,6 +276,7 @@ private:
     DebrisRuntime  debris_;
     const Graphics::CameraRig*  configuredRig_ = nullptr;     // last rig given its world hooks
     const Input::ControlScheme* configuredScheme_ = nullptr;  // last scheme given its bindings
+    bool videoSkipHeld_ = false;   // edge-detect the video skip keys (Space / Enter / click)
     /// WoW scheme: Q/E strafe, so Interact leaves E for F; bags on B. Restored otherwise.
     void applyMmoBindings(Input::InputManager& input, bool mmo);
 };

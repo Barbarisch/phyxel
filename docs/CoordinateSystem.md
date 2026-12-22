@@ -119,6 +119,11 @@ This is the most important concept to understand, as it was the source of the X/
 
 #### Cube Creation Loop Order (X-Major) — historical framing, formula still current
 
+> **2026-12-14:** `Chunk`, `Chunk.cpp` and `ChunkVoxelStore` named below were deleted with the Chunk
+> store in D4 (VoxelFoundationPlan). The Z-minor index formula survives as the chunk-blob layout in
+> `engine/include/core/ChunkBlobCodec.h` ("index = z + y*32 + x*1024") and the packed position
+> helpers in `engine/include/core/Types.h`. The class/file names in the next two notes are history.
+
 > **Post chunk-storage-rewrite correction:** there is no longer a literal `ChunkManager::populateChunk()`
 > triple-nested loop. A freshly filled chunk goes through `Chunk::populateWithCubes()`
 > (`engine/src/core/Chunk.cpp`), which does an **O(1) palette-store fill**
@@ -450,8 +455,7 @@ size_t index = z + (y << 5) + (x << 10);   // equivalent to z + y*32 + x*1024
 > Paths corrected 2026-07-21 — `docs/` and `engine/` are sibling directories at repo root, so a
 > `../include/...` link (as if `docs/` were inside `engine/`) 404s; the real prefix is `../engine/include/...`.
 
-- [`Chunk.h`](../engine/include/core/Chunk.h) / [`Chunk.cpp`](../engine/src/core/Chunk.cpp) — `localToIndex`/`indexToLocal` (index calculation)
-- [`ChunkVoxelStore.h`](../engine/include/core/ChunkVoxelStore.h) — palette-compressed static voxel storage (post chunk-storage-rewrite); same flat z-minor index
+- [`ChunkBlobCodec.h`](../engine/include/core/ChunkBlobCodec.h) — chunk blob layout; same flat z-minor index (`Chunk.h`/`ChunkVoxelStore.h` were deleted in D4)
 - [`ChunkManager.h`](../engine/include/core/ChunkManager.h) / [`ChunkManager.cpp`](../engine/src/core/ChunkManager.cpp) — `worldToChunkCoord`/`worldToLocalCoord`/`chunkCoordToOrigin` forwarders
 - [`CoordinateUtils.h`](../engine/include/utils/CoordinateUtils.h) / [`CoordinateUtils.cpp`](../engine/src/utils/CoordinateUtils.cpp) — actual floor-division/modulo implementation
 - [`Math.cpp`](../engine/src/utils/Math.cpp) — alternative indexing helpers

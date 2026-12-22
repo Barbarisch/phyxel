@@ -71,6 +71,9 @@ struct MaterialDef {
     std::string category;       // "material", "system" (system = editor-only like hover/placeholder)
     bool emissive = false;
     float alpha = 1.0f;     ///< 1.0 = fully opaque, <1.0 = transparent (OIT)
+    /// "alphaSource": "material" -> a transparent face's coverage IS `alpha` (its texture's alpha is ignored). Default
+    /// ("texture"): coverage = max(texture alpha, alpha), so a smudged texture can only add opacity -- engine Glass.
+    bool alphaFromMaterial = false;
     bool isMirror = false;  ///< True = reflective surface (mirror pass)
     /// Procedural tiling variation: hash-rotate each tile in the fragment shader to
     /// break the per-cube grid repeat (docs/VoxelOrientation.md, Phase A). Static cube
@@ -150,6 +153,11 @@ public:
     /// Load materials from JSON file. Returns true on success.
     bool loadFromJson(const std::string& path);
 
+    /// Merge a second materials file (a project's resources/materials.json) over the loaded
+    /// set: new names are appended (engine IDs stay stable), a name that already exists is
+    /// replaced in place at the same ID. Returns materials merged, or -1 if the file failed.
+    int mergeFromJson(const std::string& path);
+
     /// Save current materials back to JSON file.
     bool saveToJson(const std::string& path) const;
 
@@ -167,6 +175,9 @@ public:
 
     /// Get full material definition by ID. Returns nullptr if out of range.
     const MaterialDef* getMaterial(int materialID) const;
+
+    /// core/MaterialVariant.h: the base material of a valid "<base>#<modifiers>" name, else nullptr.
+    const MaterialDef* variantBase(const std::string& name) const;
 
     /// Get the placeholder fallback texture index (placeholder bottom face)
     uint16_t getPlaceholderIndex() const { return placeholderIndex_; }

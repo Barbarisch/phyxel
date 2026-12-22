@@ -65,6 +65,12 @@ public:
     bool initializeWindow();
     bool initializeVulkan();
     bool initializeTextureAtlas();
+
+    /// The material set for a project: the engine's resources/materials.json, then the
+    /// project's resources/materials.json merged over it (when projectResourcesDir has one),
+    /// and the atlas pointed at the project's textures/source. Returns a JSON-able summary
+    /// line for logs. Used at boot and when a project is opened at runtime.
+    static std::string loadProjectMaterials(const std::string& projectResourcesDir);
     bool initializeScene();
     bool initializePhysics();
     bool loadAssets();

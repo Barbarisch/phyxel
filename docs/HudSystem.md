@@ -47,7 +47,7 @@ HUD kickoff doc only saw one of them. Verified in code:
 | Path | Backend | Authoring | Renders | Ships | Visible in editor viewport |
 |------|---------|-----------|---------|-------|----------------------------|
 | `ImGuiRenderer` (`engine/src/ui/ImGuiRenderer.cpp`) | ImGui windows | code | editor pass | ❌ | yes (editor only) — hosts the **misplaced `renderCombatHUD`** |
-| `GameMenuRenderer` (`engine/src/ui/GameMenuRenderer.cpp`, owned by `EngineRuntime`) | ImGui `ImDrawList` | **JSON** (`SceneDefinition.menuLayout`) | foreground draw list | ✅ | yes (`renderToForeground_` hack draws over the dockspace) |
+| ~~`GameMenuRenderer`~~ | DELETED 2026-12-20 — menu scenes are built on the UISystem by `UI::loadMenuInto` in the editor and packaged games; the menu element tools act on those screens (`UI::menuElementInfo` / `setMenuElement` / `addMenuElement` / `removeMenuElement` / `openMenuSubmenu` / `closeMenuSubmenu`) | | | | |
 | **`UISystem` + `MenuDefinition`** (`engine/src/ui/UISystem.cpp`, owned by `RenderCoordinator`) | **custom Vulkan** retained widget tree | **JSON** (`MenuDefinition`) | **post-process / swapchain pass** | ✅ | **no** (post-process only shows in packaged builds) |
 
 `UISystem` already provides the HUD bones:
@@ -73,9 +73,11 @@ invisible in the editor today.** Fixing this is the core editor-preview task (§
 
 ### Consolidation note (committed direction — see §11a)
 
-Per the no-ImGui principle (§2a), `GameMenuRenderer` (ImGui menus), the `GameMenus.cpp` ImGui
-screens, and the ImGui countdown HUD are **migration targets, not foundations** — they must move
-onto `UISystem`. The end state is *one* game-UI system (`UISystem`) with ImGui editor-only. The
+Per the no-ImGui principle (§2a), `GameMenuRenderer` (ImGui menus) is a **migration target, not a
+foundation** — it must move onto `UISystem`. (2026-12-20: the `GameMenus.cpp` ImGui screens and the
+ImGui countdown HUD are DELETED; the editor game view, packaged games and `examples/minimal_game` draw
+every in-game screen — HUD, death, countdown, pause, main menu, settings, inventory, containers,
+speech bubbles, the interaction prompt — on `UISystem`.) The end state is *one* game-UI system (`UISystem`) with ImGui editor-only. The
 features `UISystem` must absorb to fully replace them: per-element **animations** (fade/slide),
 **TTF fonts** (required for the BG3 look — `UIRenderer` is R8 bitmap today), `{{token}}`
 **interpolation** (becomes §6 bindings), and **MCP live-control**. Do it incrementally (user pref:
@@ -434,8 +436,8 @@ End state: a packaged game does **not initialize ImGui for UI** — only an opti
   `GameMenuRenderer` at parity — schedule with §11a, not v1.
 - On-ground combat decorations (movement ring, path spline) are **world-space**, not 2D HUD — they
   belong with a VFX/debug-draw path, not `UIRenderer`; scope them separately.
-- Don't add new game-facing features to `GameMenuRenderer`/`GameMenus` ImGui paths — it widens the
-  migration gap (§11a).
+- Don't add new game-facing features to the `GameMenuRenderer` ImGui path — it widens the
+  migration gap (§11a). (`GameMenus` is deleted.)
 ```
 
 ## Open Items / Remaining Work
@@ -468,21 +470,25 @@ packaged/standalone build** (can't run a standalone in this environment).
 - [ ] **`examples/minimal_game`** is **disabled in CMake** (re-enabling forces a full reconfigure —
   the ~38–48 min build hang; do it deliberately as a backgrounded targeted build if needed). Wire it
   as the compilable reference OR delete it; it still uses the ImGui `renderGameHUD`/ScreenState UI.
-- [ ] **Standalone `GameMenuRenderer` in `EngineRuntime`**: `EngineRuntime` still owns/uses the ImGui
-  `GameMenuRenderer` (its `getGameMenuRenderer()` + onMenuSceneLoaded wiring). Route via
-  `UI::loadMenuInto` and remove it from the shipping path.
+- [x] **Standalone `GameMenuRenderer` in `EngineRuntime`**: DELETED 2026-12-20 (the class, `EngineRuntime`'s copy, the
+  editor's copy and the scaffold's copy). Menu scenes go through `UI::loadMenuInto`; the scaffold keeps only the
+  `{{token}}` resolver (`menuTokenResolver_`). The get/set/add/remove_menu_element + open/close_menu_submenu tools
+  had been acting on the never-loaded ImGui renderer (every call failed while a menu was up); they now act on the
+  UISystem menu (`MenuElementTools` unit test; live on the editor).
 - [x] **Bundle assets into packaged games** (`tools/package_game.py`): `default_hud.json` added to
   REQUIRED_RESOURCES; the TTF font is already copied by the fonts step. So packaged games ship the
   HUD definition + font. (Copy mechanism verified by reading; not run end-to-end — full packaging
   needs a built game binary.)
 
 ### 2. Screens & remaining ImGui game UI
-- [ ] **Intro / Victory / Credits screens** (`engine/src/ui/GameMenus.cpp`
-  `renderIntro/Victory/CreditsScreen`, driven by `ScreenState`) → UISystem screens.
-  Standalone-shell-driven; verify via a packaged run. (NOTE: editor path migrated per §11a; the
-  remaining gap is standalone verification.)
-- [ ] **Countdown HUD** (`UI::renderCountdownHud`, ImGui) → a UISystem HUD module
-  (Repeater/StatReadout bound to the timer trigger). (Editor path migrated per §11a; standalone open.)
+- [x] **Intro / Victory / Credits screens** → UISystem `*_screen.json` (the ImGui `GameMenus.cpp`
+  versions are deleted, 2026-12-20).
+- [x] **Countdown HUD** → `hud_countdown` (`countdown.active` / `countdown.text`), editor and
+  standalone; the ImGui `renderCountdownHud` is deleted (2026-12-20).
+- [x] **Death screen** → `hud_death_scrim` + `hud_death` (`player.dead` / `player.death_text`),
+  editor (2026-12-20).
+- [x] **Player inventory** → `hud_inventory` (`UI::registerInventoryHud`, `engine/src/ui/InventoryHud.cpp`),
+  packaged games and `examples/minimal_game` (2026-12-20).
 - [ ] **AI-conversation dialogue** — needs scrollable-container + text-input widgets to fully leave
   ImGui in the standalone (editor path migrated per §11a).
 

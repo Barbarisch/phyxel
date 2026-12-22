@@ -1,7 +1,7 @@
 {
   "name": "WaterBench_Coast",
   "version": "1.0",
-  "description": "WATER v4 bench #2 (docs/WaterRethink.md WP0-WP2, WP5). A streaming Perlin coastline at the engine-default sea level 16 - the ocean, the shore band, far water and the camera-walk probe. Recipe = the old WaterTest world (Water.md sec. 5): seed 20260804, whose documented shore rect (37,708)-(293,964) held 62,965 chunk-resident spans with every top at 16.0, and whose nearest sea from the dry highland spawn was at (165,16,890). Camera and player are placed AT THE SHORE, not the highland; poses marked PROVISIONAL are re-measured by `python tools/water_bench.py verify coast` and written back.",
+  "description": "WATER v4 bench #2 (docs/archive/WaterRethink.md WP0-WP2, WP5). A streaming Perlin coastline at the engine-default sea level 16 - the ocean, the shore band, far water and the camera-walk probe. Recipe = the old WaterTest world (Water.md sec. 5): seed 20260804, whose documented shore rect (37,708)-(293,964) held 62,965 chunk-resident spans with every top at 16.0, and whose nearest sea from the dry highland spawn was at (165,16,890). Camera and player are placed AT THE SHORE, not the highland; poses marked PROVISIONAL are re-measured by `python tools/water_bench.py verify coast` and written back.",
   "world": {
     "type": "Perlin",
     "seed": 20260804,

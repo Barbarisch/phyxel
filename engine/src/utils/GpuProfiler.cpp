@@ -44,7 +44,7 @@ void GpuProfiler::init(Vulkan::VulkanDevice* device, uint32_t maxFramesInFlight)
         }
     }
 
-    // D0 pipeline-statistics pools (docs/RenderDensityPlan.md) — only if the feature is enabled.
+    // D0 pipeline-statistics pools (docs/archive/RenderDensityPlan.md) — only if the feature is enabled.
     pipelineStatsEnabled = device->pipelineStatsSupported();
     if (pipelineStatsEnabled) {
         statsPools.resize(maxFrames * NUM_STATS_SLOTS);

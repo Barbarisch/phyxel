@@ -34,6 +34,7 @@ import os
 import re
 import logging
 import subprocess
+import shutil
 import asyncio
 import random
 import httpx
@@ -55,7 +56,9 @@ import production_tracker  # noqa: E402
 import engine_identity  # noqa: E402
 import toolsets  # noqa: E402
 import feedback_inbox  # noqa: E402
+import engine_spawn  # noqa: E402
 import engine_guide  # noqa: E402
+import engine_port  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -460,27 +463,31 @@ def _all_tools() -> list[Tool]:
         # ================================================================
         Tool(
             name="place_voxel",
-            description="Place a single voxel (cube) at world coordinates. Optionally specify a material.",
+            description="Place a single voxel (cube) at world coordinates. Optionally specify a material. units=\"voxel\" places on the 1/8 m grid (size = brush edge in voxels).",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "x": {"type": "integer", "description": "X coordinate"},
                     "y": {"type": "integer", "description": "Y coordinate"},
                     "z": {"type": "integer", "description": "Z coordinate"},
-                    "material": {"type": "string", "description": "Material name (e.g., 'stone', 'wood', 'dirt')"}
+                    "material": {"type": "string", "description": "Material name (e.g., 'stone', 'wood', 'dirt')"},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"},
+                    "size": {"type": "integer", "description": "With units=voxel: brush edge in voxels (default 1)"}
                 },
                 "required": ["x", "y", "z"]
             }
         ),
         Tool(
             name="remove_voxel",
-            description="Remove a voxel (cube) at world coordinates.",
+            description="Remove a voxel (cube) at world coordinates. units=\"voxel\" removes on the 1/8 m grid.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "x": {"type": "integer", "description": "X coordinate"},
                     "y": {"type": "integer", "description": "Y coordinate"},
-                    "z": {"type": "integer", "description": "Z coordinate"}
+                    "z": {"type": "integer", "description": "Z coordinate"},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"},
+                    "size": {"type": "integer", "description": "With units=voxel: brush edge in voxels (default 1)"}
                 },
                 "required": ["x", "y", "z"]
             }
@@ -512,7 +519,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="place_voxels_batch",
-            description="Place multiple voxels at once. More efficient than calling place_voxel repeatedly. Pass an array of voxel positions with optional materials.",
+            description="Place multiple voxels at once. More efficient than calling place_voxel repeatedly. Pass an array of voxel positions with optional materials. units=\"voxel\" = every position is on the 1/8 m grid (one undo entry). For authored terrain/roads that must rebuild from source, use a game.json \"heightfield\" structure instead (docs/GameCreationGuide.md).",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -529,7 +536,8 @@ def _all_tools() -> list[Tool]:
                             },
                             "required": ["x", "y", "z"]
                         }
-                    }
+                    },
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"}
                 },
                 "required": ["voxels"]
             }
@@ -696,11 +704,6 @@ def _all_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {"x1": {"type": "integer"}, "z1": {"type": "integer"}, "x2": {"type": "integer"}, "z2": {"type": "integer"}, "y1": {"type": "integer"}, "y2": {"type": "integer"}}, "required": ["x1", "z1", "x2", "z2"]}
         ),
         Tool(
-            name="water_validate",
-            description="L3 bake-vs-terrain rim-leak check over a rect (POST /api/debug/water_validate {x1,z1,x2,z2,maxY}). rim_leaks == 0 is the acceptance test for 'water tied to terrain'.",
-            inputSchema={"type": "object", "properties": {"x1": {"type": "integer"}, "z1": {"type": "integer"}, "x2": {"type": "integer"}, "z2": {"type": "integer"}, "maxY": {"type": "integer"}}, "required": ["x1", "z1", "x2", "z2"]}
-        ),
-        Tool(
             name="worldforge_status",
             description="WorldForge: enabled/applied state, plan hash, site/road counts, the build ledger (per-site built/refused) and site_list (the applied plan's sites with x/z/tier/surfaceY - aim a probe or the camera at a built site) for the current world.",
             inputSchema={"type": "object", "properties": {}}
@@ -761,7 +764,7 @@ def _all_tools() -> list[Tool]:
         # ================================================================
         Tool(
             name="register_door",
-            description="Register a placed template object as an animated door. The template's static voxels are removed and replaced by a kinematic object that can swing open/closed around a Y-axis hinge. Place the template first with spawn_template, then register it as a door.",
+            description="Register an animated door. SWING (default): a placed template object (spawn_template first) becomes a kinematic leaf rotating about a Y-axis hinge. SLIDE (motion=\"slide\"): a sliding / multi-leaf door built from 1/8 m templates (project resources/templates_g8 first, by name or path) - give origin {x,y,z} and leaves [{template, offset{x,y,z}, open{x,y,z}}] in metres in the door frame; a paired door is two leaves with opposite open vectors. No placed_object_id needed (one is created and returned). Refused with a reason when a leaf does not resolve.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -773,9 +776,16 @@ def _all_tools() -> list[Tool]:
                     "hinge": {"type": "object", "description": "World position of hinge (defaults to placed object origin)", "properties": {
                         "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}
                     }},
-                    "thickness": {"type": "integer", "description": "Door thickness in microcubes (1-16, default 16 = full cube). 2 = thin door.", "default": 16}
+                    "thickness": {"type": "integer", "description": "Door thickness in microcubes (1-16, default 16 = full cube). 2 = thin door.", "default": 16},
+                    "motion": {"type": "string", "enum": ["swing", "slide"], "description": "swing (default) or slide (sliding / multi-leaf)"},
+                    "origin": {"type": "object", "description": "slide: world position (m) of the door origin", "properties": {
+                        "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}
+                    }},
+                    "leaves": {"type": "array", "description": "slide: [{template, offset{x,y,z}, open{x,y,z}}] metres, door frame", "items": {"type": "object"}},
+                    "speed": {"type": "number", "description": "slide: metres per second along the longest leaf travel", "default": 1.0},
+                    "id": {"type": "string", "description": "slide: optional name for the door record"}
                 },
-                "required": ["placed_object_id", "template_name"]
+                "required": []
             }
         ),
         Tool(
@@ -812,6 +822,49 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="loot_containers",
+            description="World containers from game.json \"containers\" (chests, lockers): list them (contents, locked, open, empty, position), or open / take_all / close one by its stable id. open takes the player's path (lock + key, first-open event, loot generation); open/empty events reach triggers as container_opened / container_emptied (or the container's own open_event / empty_event).",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "open", "take_all", "close"], "default": "list"},
+                    "id": {"type": "string", "description": "container id (open / take_all)"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="ambient_emitters",
+            description="Authored positional sound emitters from game.json \"ambient_emitters\" (humming consoles, drips, a distant alarm). action=list (default) reports each emitter's definition and live state: shots, played, skipped_out_of_range, next_in, last {sound, position, volume, pitch, time, played}, loop_playing (continuous), listener_distance. set_active {id, active} turns one on/off (trigger action set_ambient_emitter does the same). reset restarts every schedule and random sequence from its seed - after a reset the same definition plays the same sounds at the same positions, for cold-load verification.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "set_active", "reset"], "default": "list"},
+                    "id": {"type": "string", "description": "set_active: the emitter id"},
+                    "active": {"type": "boolean", "description": "set_active: on or off"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="decals",
+            description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). Alpha-MASKED only (texels under the cutout threshold are not drawn). A game.json load/reload replaces every decal.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string", "enum": ["list", "add", "remove"]},
+                    "decal": {"type": "object", "description": "add: the decal entry"},
+                    "id": {"type": "string", "description": "remove: the decal id"}
+                },
+                "required": ["op"]
+            }
+        ),
+        Tool(
+            name="list_paths",
+            description="List running timed paths (trigger action move_along_path: target, elapsed/duration, current position, riders, cues fired) and the game.json props (movable kinematic templates) with their current pose.",
+            inputSchema={"type": "object", "properties": {}, "required": []}
+        ),
+        Tool(
             name="list_doors",
             description="List all registered doors with their current state (open/closed, angle, locked, hinge position).",
             inputSchema={
@@ -822,15 +875,20 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="set_door_lock",
-            description="Lock or unlock a door. Locked doors cannot be opened until unlocked. Optionally require a specific item key.",
+            description="Lock or unlock a door by its game.json door id (door_id) or its runtime placed_object_id. "
+                        "Locked doors cannot be opened until unlocked. Optionally require a specific item key "
+                        "(omitted = the door keeps its key). Fails with an error for an unknown door. Emits "
+                        "door_locked / door_unlocked events (see poll_events). Triggers can do the same with the "
+                        "lock_door / unlock_door actions.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "placed_object_id": {"type": "string", "description": "ID of the door's placed object"},
+                    "door_id": {"type": "string", "description": "The door's game.json id (or its placed object id)"},
+                    "placed_object_id": {"type": "string", "description": "ID of the door's placed object (alternative to door_id)"},
                     "locked": {"type": "boolean", "description": "True to lock, false to unlock"},
-                    "key_item_id": {"type": "string", "description": "Item ID required to unlock (empty = no key needed)", "default": ""}
+                    "key_item_id": {"type": "string", "description": "Item ID required to unlock (empty = no key needed; omit to keep the door's key)"}
                 },
-                "required": ["placed_object_id", "locked"]
+                "required": ["locked"]
             }
         ),
         Tool(
@@ -928,7 +986,8 @@ def _all_tools() -> list[Tool]:
                     "z2": {"type": "integer", "description": "Opposite corner Z"},
                     "material": {"type": "string", "description": "Material name (e.g. 'Stone', 'Wood', 'Metal', 'Glass', 'glow'). Use list_materials to see all."},
                     "hollow": {"type": "boolean", "description": "If true, only fill the outer shell (walls/floor/ceiling)", "default": False},
-                    "replace": {"type": "boolean", "description": "If true, overwrite voxels that are already occupied (default: skip them, counted as failed)", "default": False}
+                    "replace": {"type": "boolean", "description": "If true, overwrite voxels that are already occupied (default: skip them, counted as failed)", "default": False},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"}
                 },
                 "required": ["x1", "y1", "z1", "x2", "y2", "z2"]
             }
@@ -1094,7 +1153,9 @@ def _all_tools() -> list[Tool]:
                 "All images are embedded so Claude can see them directly. "
                 "Pass the asset's world-space center (x, y, z) and its approximate radius in voxels. "
                 "The camera is automatically positioned at each angle and the scene is rendered before capture. "
-                "Optionally restrict to a subset of views with the 'views' parameter."
+                "Optionally restrict to a subset of views with the 'views' parameter. "
+                "Bounded: the whole orbit stops at timeout_ms (default 20000, max 60000) with success:false, "
+                "the step that missed the deadline in 'error', any shots already taken, and the camera put back."
             ),
             inputSchema={
                 "type": "object",
@@ -1108,7 +1169,8 @@ def _all_tools() -> list[Tool]:
                         "items": {"type": "string", "enum": ["north", "south", "east", "west", "top", "iso"]},
                         "description": "Subset of views to capture (default: all 6)"
                     },
-                    "port":   {"type": "integer", "description": "Engine API port (default: 8090 for game, 8091 for asset editor)"}
+                    "timeout_ms": {"type": "integer", "description": "Deadline for the whole orbit in ms (default 20000, max 60000)"},
+                    "port":   {"type": "integer", "description": "Engine API port (default: this session's engine; 8091 for the asset editor)"}
                 },
                 "required": ["x", "y", "z"]
             }
@@ -1225,7 +1287,8 @@ def _all_tools() -> list[Tool]:
                     "z1": {"type": "integer", "description": "First corner Z"},
                     "x2": {"type": "integer", "description": "Opposite corner X"},
                     "y2": {"type": "integer", "description": "Opposite corner Y"},
-                    "z2": {"type": "integer", "description": "Opposite corner Z"}
+                    "z2": {"type": "integer", "description": "Opposite corner Z"},
+                    "units": {"type": "string", "enum": ["cube", "voxel"], "description": "Coordinate units: \"cube\" (default) = 1 m cubes; \"voxel\" = the canonical 1/8 m grid (8 per metre)"}
                 },
                 "required": ["x1", "y1", "z1", "x2", "y2", "z2"]
             }
@@ -1930,12 +1993,17 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="set_npc_behavior",
-            description="Change an NPC's behavior (idle or patrol with waypoints).",
+            description="Change a live NPC's behavior. combat/aggressive (melee; a weapon with a ranged block makes it ranged), ranged, caster use the NPC's game.json loadout (faction, weapon, ranges) unless given here. Fails with a reason on an unknown behavior or a ranged NPC without a ranged weapon. The same change is the trigger action {type:set_npc_behavior, npc, behavior}.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "NPC name"},
-                    "behavior": {"type": "string", "description": "Behavior type: idle or patrol", "enum": ["idle", "patrol", "wander"]},
+                    "behavior": {"type": "string", "description": "Behavior type", "enum": ["idle", "patrol", "wander", "follow", "combat", "aggressive", "ranged", "caster", "behavior_tree", "scheduled"]},
+                    "faction": {"type": "string", "description": "Faction (default: the NPC's own)"},
+                    "weapon": {"type": "string", "description": "Weapon item id (default: the NPC's game.json weapon)"},
+                    "aggro_range": {"type": "number"},
+                    "preferred_range": {"type": "number", "description": "ranged/caster stand-off distance"},
+                    "fire_cooldown": {"type": "number", "description": "ranged seconds between shots"},
                     "waypoints": {"type": "array", "description": "Patrol waypoints (for patrol behavior)", "items": {
                         "type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"}}
                     }},
@@ -2280,10 +2348,11 @@ def _all_tools() -> list[Tool]:
                     "version": {"type": "string", "description": "Version string"},
                     "world": {
                         "type": "object",
-                        "description": "World generation config. type: Perlin|Flat|Mountains|Caves|City|Random. "
+                        "description": "World generation config. type: Perlin|Flat|Mountains|Caves|City|Random|Empty "
+                                       "(Empty = authored interior, no terrain; case-insensitive). "
                                        "Specify chunks as array of {x,y,z} or from/to range. Max 64 chunks.",
                         "properties": {
-                            "type": {"type": "string", "enum": ["Perlin", "Flat", "Mountains", "Caves", "City", "Random"]},
+                            "type": {"type": "string", "enum": ["Perlin", "Flat", "Mountains", "Caves", "City", "Random", "Empty"]},
                             "seed": {"type": "integer"},
                             "chunks": {"type": "array", "items": {"type": "object"}},
                             "from": {"type": "object"},
@@ -2472,16 +2541,36 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="add_trigger",
-            description="Add a declarative when/then gameplay trigger (data-driven win condition). "
+            description="Add a declarative when/then gameplay trigger. "
                         "Example: {when: {event: 'player_jumped'}, then: [{type: 'transition_scene', "
-                        "target: 'credits'}]}. Events: player_jumped, player_landed, "
-                        "objective_complete (optional when.id to match a specific objective), "
-                        "timer (when.seconds), entity_reached_region (when.entity + when.region "
-                        "{from,to}). Actions: complete_objective {id}, fail_objective {id}, "
-                        "transition_scene {target}, quit_game; standalone games additionally "
-                        "support show_victory and show_credits (built-in shell screens). 'once' "
-                        "defaults true. Triggers can also be authored in game.json via a "
-                        "top-level 'triggers' array (or inside a scene's definition).",
+                        "target: 'credits'}]}. Events: game_started, player_jumped, player_landed, "
+                        "objective_complete (optional when.id), timer (when.seconds), "
+                        "entity_reached_region (when.entity + when.region {from,to}), or any engine event "
+                        "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
+                        "Actions (the same in the editor and standalone games unless noted): "
+                        "objectives - complete_objective {id}, fail_objective {id}; "
+                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); "
+                        "story - set_story_variable {name, value}; "
+                        "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
+                        "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
+                        "duration}, clear_subtitle; "
+                        "video - play_video {file (resources/videos/*.mpg, made by convert_video), skippable?=true, "
+                        "volume?, on_complete?: [actions], id?} (full-screen, holds the controls; Space/Enter/click/ESC "
+                        "skip; events video_started / video_finished {skipped}), stop_video; "
+                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
+                        "set_npc_behavior, play_npc_animation, look_npc (head-only turn), equip_npc_item, unequip_npc_item, set_npc_dead, "
+                        "start_combat; "
+                        "player - set_player_position, seat_player, play_player_animation; "
+                        "camera - set_camera_pose, release_camera, set_world_overlays_visible "
+                        "(alias set_nameplates_visible); "
+                        "world - open_door / close_door / toggle_door / lock_door / unlock_door {door}, "
+                        "set_fixture_enabled, set_ambient_emitter {id, active}, move_along_path (riders: seat / lead / clip), stop_path, "
+                        "take_seat {name, prop, seat} / leave_seat {name, position?} (props' seats; held until leave), "
+                        "spawn_effect {effect, position, scale?, duration?}, play_sound {event | file, channel?, volume?, position?}. "
+                        "Any action may carry delay (seconds). A failed action is reported in fire_trigger's "
+                        "'failed' list and as a trigger_action_failed event. Field details: "
+                        "docs/GameCreationGuide.md. 'once' defaults true. Triggers can also be authored in "
+                        "game.json via a top-level 'triggers' array (or inside a scene's definition).",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -2512,11 +2601,13 @@ def _all_tools() -> list[Tool]:
             description="Fire a gameplay trigger ON DEMAND to test win/lose wiring without playing to the "
                         "condition. Two modes: pass `id` to run THAT trigger's `then` actions immediately "
                         "(synchronous — effects like transition_scene / complete_objective / set_story_variable "
-                        "are observable in the very next state query, and the response lists what `executed`); "
+                        "are observable in the very next state query; the response lists what `executed` and what "
+                        "`failed` with its error, and success is false if any action failed); "
                         "OR pass `event` (+ optional `data`) to replay the real when->then path (matching "
-                        "triggers fire, actions drain next frame). NOTE: show_victory/show_credits only render "
-                        "in a packaged standalone game; in the editor they no-op — use transition_scene to a "
-                        "menu scene for an editor-observable win, then confirm via get_screen_state.",
+                        "triggers fire, actions drain next frame). show_victory / show_credits / show_game_over "
+                        "put up their end screen in the editor too; confirm with get_screen_state (screen "
+                        "'victory' / 'credits' / 'game_over'). An unknown action type fails naming the closest "
+                        "real one ('did you mean ...').",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -2529,11 +2620,12 @@ def _all_tools() -> list[Tool]:
         Tool(
             name="get_screen_state",
             description="Query the current game screen state: 'playing' | 'paused' | 'menu' | 'cutscene' | "
-                        "'loading' | 'menu_overlay', plus the active scene id/type and any visible overlay "
+                        "'loading' | 'menu_overlay' | 'victory' | 'credits' | 'game_over', plus the active scene id/type and any visible overlay "
                         "menus. Use after fire_trigger to confirm a win/lose terminal actually changed the "
                         "screen (e.g. transition_scene to a menu scene -> screen 'menu'). NOTE: in the editor "
-                        "this is synthesized from scene-type + pause + menu visibility (the editor has no "
-                        "standalone-shell Victory/Credits screen); a packaged game exposes a richer state.",
+                        "this is synthesized from scene-type + pause + menu visibility + the end screen a "
+                        "show_victory / show_credits / show_game_over action put up (game_screen); a packaged "
+                        "game exposes a richer state.",
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
@@ -2734,7 +2826,18 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="engine_running",
-            description="Check if the engine process is currently running and responsive.",
+            description=(
+                "Check if the engine process is currently running and responsive. Also reports "
+                "`window` (title, handle, visible, minimized, foreground) for the engine on this "
+                "MCP's port, or null when it has no window."),
+            inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
+            name="show_engine_window",
+            description=(
+                "Restore the engine's window if it is minimized and ask Windows to bring it to "
+                "the front, so the user can see and play it. Sends no input. Windows may keep "
+                "another window in front (focus-stealing rules); the result says so."),
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
@@ -2867,7 +2970,7 @@ def _all_tools() -> list[Tool]:
                     "config": {
                         "type": "string",
                         "enum": ["Debug", "Release"],
-                        "description": "Build config for auto-launch (default: Debug)"
+                        "description": "Build config for auto-launch (default: Release when built, else Debug)"
                     },
                     "show_reference_character": {
                         "type": "boolean",
@@ -2875,6 +2978,127 @@ def _all_tools() -> list[Tool]:
                     }
                 }
             }
+        ),
+        Tool(
+            name="meshy_import",
+            description=(
+                "Voxelize a mesh file already on disk (GLB/GLTF/OBJ/STL/PLY; convert FBX to GLB first) into a "
+                "PROJECT-LOCAL .voxel template: scaled to an exact size, colours/textures clustered to engine "
+                "materials, solid or shell. Default tier g8 writes <project>/resources/templates_g8/imported/<stem>.voxel "
+                "(placeable from game.json structures by stem); provenance, preview and the source copy go to "
+                "<project>/resources/meshy/<stem>/. No network, no credits. Look at the result with inspect_template."
+            ),
+            inputSchema={"type": "object", "properties": {
+                    "path": {"type": "string", "description": "Mesh file path"},
+                    "name": {"type": "string", "description": "Template stem (default: the file name)"},
+                    "size": {"type": "number", "description": "REQUIRED. Metres along size_axis (1 engine cube = 1 m); the scale is never guessed"},
+                    "size_axis": {"type": "string", "enum": ["y", "x", "z", "longest"], "description": "Axis 'size' measures (default y = height)"},
+                    "kind": {"type": "string", "enum": ["prop", "building", "item"], "description": "prop (default, solid fill), building (shell fill, construction materials, stray pieces dropped), item (fine 1/81 m grid, spawn_item)"},
+                    "tier": {"type": "string", "enum": ["g8", "micro", "subcube", "fine"], "description": "Voxel grid: g8 = the 1/8 m world grid game.json places (default; item -> fine)"},
+                    "fill": {"type": "string", "enum": ["solid", "shell"], "description": "Interior: solid flood fill or surface shell (default by kind)"},
+                    "up": {"type": "string", "enum": ["y", "z", "x", "-y", "-z", "-x"], "description": "The mesh's up axis (default y; many exports are z-up)"},
+                    "clusters": {"type": "integer", "description": "Colour clusters -> materials (default 6)"},
+                    "map": {"description": "Override cluster materials: '0=Stone,2=Wood' or {'0': 'Stone'}"},
+                    "only_materials": {"type": "array", "items": {"type": "string"}, "description": "Restrict nearest-colour matching to these materials"},
+                    "default_material": {"type": "string", "description": "Material for untextured / uncoloured surfaces"},
+                    "preview": {"type": "boolean", "description": "Write preview PNG + ASCII views into the work dir (default true)"},
+                    "size_basis": {"type": "string", "description": "Where the size came from (recorded in provenance)"},
+                    "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"}
+                }, "required": ["path", "size"]}
+        ),
+        Tool(
+            name="import_character",
+            description=(
+                "Convert a RIGGED, ANIMATED model (glTF/GLB; FBX via FBX2glTF or assimp on PATH) into a PROJECT-LOCAL "
+                "voxel character rig: <project>/resources/animated_characters/<name>.anim. Keeps the skeleton "
+                "hierarchy (bone names), skinning (each voxel follows the joint that skins it most), every named clip "
+                "(rename with 'clips'; merge more files with 'animations'), root motion (stripped and recorded as the "
+                "clip's speed) and material colours/textures. Use the result as an NPC's or the player's "
+                "\"animFile\": \"resources/animated_characters/<name>.anim\" (the project's file is found first). "
+                "Nothing is written unless the conversion, a height check and the .anim lint pass. No engine needed."
+            ),
+            inputSchema={"type": "object", "properties": {
+                    "path": {"type": "string", "description": "Rigged model file (.glb / .gltf / .fbx)"},
+                    "name": {"type": "string", "description": "Rig name = file stem (default: the file name)"},
+                    "target_height": {"type": "number", "description": "Standing height in metres (REQUIRED unless 'scale'): the scale is never guessed"},
+                    "scale": {"type": "number", "description": "Explicit scale factor instead of target_height"},
+                    "voxel_size": {"type": "number", "description": "Voxel edge in metres (default 0.05)"},
+                    "clips": {"type": "object", "description": "Rename clips: {\"Armature|Walk\": \"walk\"}. The engine's state machine looks for idle / walk / run / jump / death ..."},
+                    "animations": {"type": "array", "items": {"type": "string"}, "description": "More model files whose clips merge into this rig (same skeleton)"},
+                    "rotate_x": {"type": "number", "description": "Degrees; -90 for a z-up export"},
+                    "rotate_y": {"type": "number"}, "rotate_z": {"type": "number"},
+                    "overwrite": {"type": "boolean", "description": "Replace an existing rig of that name (restart the engine after: the parse cache keeps the old one)"},
+                    "dry_run": {"type": "boolean", "description": "Convert and report (bones, clips, root motion, height) without writing"},
+                    "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"}
+                }, "required": ["path"]}
+        ),
+        Tool(
+            name="convert_video",
+            description=(
+                "Convert any video file ffmpeg reads (mp4, mov, webm, avi...) into the engine's movie format for the "
+                "play_video trigger action: MPEG-1 video + MP2 stereo audio, written to the PROJECT's "
+                "resources/videos/<name>.mpg. Width is capped (never upscaled, default 1280), the frame rate snaps to "
+                "the nearest MPEG-1 rate. Returns the file, size, duration and a ready play_video action "
+                "({type:'play_video', file:'<name>.mpg'}). Needs ffmpeg (PATH, PHYXEL_FFMPEG, or winget Gyan.FFmpeg). "
+                "No engine needed."
+            ),
+            inputSchema={"type": "object", "properties": {
+                "path": {"type": "string", "description": "Source video file (absolute path)"},
+                "name": {"type": "string", "description": "Output name (letters, digits, _ -): resources/videos/<name>.mpg"},
+                "project": {"type": "string", "description": "Project folder (default: the loaded project)"},
+                "max_width": {"type": "integer", "description": "Cap the width (64..4096, default 1280)"},
+                "fps": {"type": "number", "description": "Target fps (snapped to 23.976/24/25/29.97/30/50/59.94/60; default: the source's)"},
+                "quality": {"type": "integer", "description": "1 (best, largest) .. 31; default 3"},
+                "audio": {"type": "boolean", "description": "Keep the soundtrack (default true)"},
+                "overwrite": {"type": "boolean", "description": "Replace an existing <name>.mpg (default false)"},
+            }, "required": ["path", "name"]},
+        ),
+        Tool(
+            name="meshy_generate",
+            description=(
+                "Generate a model with Meshy.ai (text-to-3D from 'prompt', or image-to-3D from 'image') and import "
+                "it like meshy_import. SPENDS MESHY CREDITS: the balance is checked first and the call is refused "
+                "if it would drop below the budget floor; every paid call is one line in "
+                "<project>/.phyxel/meshy_ledger.jsonl (task ids, credits before/after). A name generated before is "
+                "re-imported from its saved model instead of paying again (regenerate:true to pay anyway). Runs "
+                "as a background job: returns a job_id at once, poll meshy_job_status. The API key comes from "
+                "MESHY_API_KEY, the repo .env or tools/meshy.local.json and is never echoed. A started job "
+                "cannot be cancelled (Meshy charges at submission)."
+            ),
+            inputSchema={"type": "object", "properties": {
+                    "prompt": {"type": "string", "description": "Text-to-3D description (give prompt OR image)"},
+                    "image": {"type": "string", "description": "Image-to-3D reference: file path or http(s) URL"},
+                    "name": {"type": "string", "description": "REQUIRED. Template stem"},
+                    "size": {"type": "number", "description": "REQUIRED. Metres along size_axis (1 engine cube = 1 m); the scale is never guessed"},
+                    "size_axis": {"type": "string", "enum": ["y", "x", "z", "longest"], "description": "Axis 'size' measures (default y = height)"},
+                    "kind": {"type": "string", "enum": ["prop", "building", "item"], "description": "prop (default, solid fill), building (shell fill, construction materials, stray pieces dropped), item (fine 1/81 m grid, spawn_item)"},
+                    "tier": {"type": "string", "enum": ["g8", "micro", "subcube", "fine"], "description": "Voxel grid: g8 = the 1/8 m world grid game.json places (default; item -> fine)"},
+                    "fill": {"type": "string", "enum": ["solid", "shell"], "description": "Interior: solid flood fill or surface shell (default by kind)"},
+                    "up": {"type": "string", "enum": ["y", "z", "x", "-y", "-z", "-x"], "description": "The mesh's up axis (default y; many exports are z-up)"},
+                    "clusters": {"type": "integer", "description": "Colour clusters -> materials (default 6)"},
+                    "map": {"description": "Override cluster materials: '0=Stone,2=Wood' or {'0': 'Stone'}"},
+                    "only_materials": {"type": "array", "items": {"type": "string"}, "description": "Restrict nearest-colour matching to these materials"},
+                    "default_material": {"type": "string", "description": "Material for untextured / uncoloured surfaces"},
+                    "preview": {"type": "boolean", "description": "Write preview PNG + ASCII views into the work dir (default true)"},
+                    "size_basis": {"type": "string", "description": "Where the size came from (recorded in provenance)"},
+                    "project": {"type": "string", "description": "Project dir (default: PHYXEL_PROJECT or the engine's loaded project)"},
+                    "art_style": {"type": "string", "description": "Meshy art style (text-to-3D), e.g. realistic"},
+                    "ai_model": {"type": "string", "description": "Meshy model id (default the importer's)"},
+                    "texture": {"type": "boolean", "description": "Text-to-3D: run the texturing refine pass (default true)"},
+                    "target_polycount": {"type": "integer", "description": "Meshy remesh target"},
+                    "budget_floor": {"type": "integer", "description": "Refuse if the balance would drop below this (default ~10 % of the allotment)"},
+                    "regenerate": {"type": "boolean", "description": "Pay for a new model even if this name was generated before"}
+                }, "required": ["name", "size"]}
+        ),
+        Tool(
+            name="meshy_job_status",
+            description="Progress and result of a meshy_generate job (running / done / failed, progress lines, the import report). Without job_id, lists jobs.",
+            inputSchema={"type": "object", "properties": {"job_id": {"type": "string"}}}
+        ),
+        Tool(
+            name="meshy_balance",
+            description="Meshy credits left and the budget floor paid calls keep (warns below it). Free.",
+            inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
             name="package_game",
@@ -2955,14 +3179,18 @@ def _all_tools() -> list[Tool]:
         Tool(
             name="create_project",
             description=(
-                "Create a new empty game project. Scaffolds a minimal project directory "
-                "with engine.json and resource folders in the PhyxelProjects directory. "
-                "The project can then be opened with open_project or via the launcher UI."
+                "Create a new empty game project in the PhyxelProjects directory and link it "
+                "for Claude sessions: engine.json + resource folders, plus a per-project API "
+                "port, .phyxel/config.json, .mcp.json, CLAUDE.md and the production tracker "
+                "(same as `phyxel link`). The result's `linked.port` is the port a session "
+                "opened in the project folder will use. Open it with open_project."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "Project name (used as directory name and window title)"}
+                    "name": {"type": "string", "description": "Project name (used as directory name and window title)"},
+                    "genres": {"type": "array", "items": {"type": "string"},
+                               "description": "Optional genre templates for the production tracker (core-only if omitted)"}
                 },
                 "required": ["name"]
             }
@@ -3556,13 +3784,17 @@ def _all_tools() -> list[Tool]:
             name="list_lights",
             description=(
                 "List all lights in the scene (point lights, spot lights) and the ambient light strength. "
-                "Returns light IDs, positions, colors, intensities, radii, and enabled state."
+                "Returns light IDs, positions, colors, intensities, radii, enabled state, and uploaded (drawn this "
+                "frame: the 32 point lights most relevant to the camera; storage is unbounded)."
             ),
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
             name="add_point_light",
-            description="Add a point light to the scene. Returns the light ID. Max 32 point lights.",
+            description=("Add a point light to the scene. Returns the light ID. There is no cap on how many lights a scene "
+                         "holds: each frame the renderer draws the 32 most relevant to the camera (with hysteresis), so a "
+                         "many-room interior keeps every light. list_lights shows which are drawn (uploaded). For persistent "
+                         "lights author them in game.json \"lights\"."),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -3879,7 +4111,7 @@ def _all_tools() -> list[Tool]:
         ),
 
         # ================================================================
-        # Water (docs/WaterRethink.md WP0 — the debug routes, exposed; none were before 2026-10-08)
+        # Water (docs/archive/WaterRethink.md WP0 — the debug routes, exposed; none were before 2026-10-08)
         # ================================================================
         Tool(
             name="water_stats",
@@ -4846,7 +5078,7 @@ def _all_tools() -> list[Tool]:
 _VISUAL_TOOLS   = {"screenshot", "get_visual_diagnostic"}
 _ORBIT_TOOLS    = {"orbit_screenshots"}
 # Tools that build and return list[TextContent] directly (skip json.dumps wrapping)
-_CONTENT_TOOLS  = {"inspect_template", "critique_template", "refine_template", "generate_asset"}
+_CONTENT_TOOLS  = {"inspect_template", "critique_template", "refine_template", "generate_asset", "generate_asset_status"}
 
 
 @server.call_tool()
@@ -4870,7 +5102,7 @@ async def call_tool(name: str, arguments: dict) -> list:
 
 # Tools that are safe to call without a project loaded
 _NO_PROJECT_TOOLS = {
-    "engine_status", "engine_running", "build_project", "build_status", "launch_engine",
+    "engine_status", "engine_running", "show_engine_window", "build_project", "build_status", "launch_engine",
     "stop_engine", "restart_engine", "clear_engine_logs",
     "project_info", "list_projects", "create_project", "open_project",
     "package_game",
@@ -4882,6 +5114,8 @@ _NO_PROJECT_TOOLS = {
     "launch_asset_editor", "close_asset_editor", "reload_asset_editor",
     "inspect_template", "critique_template", "refine_template",
     "list_generated_templates", "search_templates",
+    # Mesh import / Meshy: Python-side, writes into the resolved project dir
+    "meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance", "import_character", "convert_video",
     # Catalog browsing is static — must work during menu scenes / before a world loads
     "list_templates",
     # D&D stateless tools — no engine needed
@@ -5103,14 +5337,17 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- Voxel World ---
     elif name == "place_voxel":
         body = {"x": args["x"], "y": args["y"], "z": args["z"]}
-        if "material" in args:
-            body["material"] = args["material"]
+        for k in ("material", "units", "size"):
+            if k in args:
+                body[k] = args[k]
         return await api_post("/api/world/voxel", body)
 
     elif name == "remove_voxel":
-        return await api_post("/api/world/voxel/remove", {
-            "x": args["x"], "y": args["y"], "z": args["z"]
-        })
+        body = {"x": args["x"], "y": args["y"], "z": args["z"]}
+        for k in ("units", "size"):
+            if k in args:
+                body[k] = args[k]
+        return await api_post("/api/world/voxel/remove", body)
 
     elif name == "query_voxel":
         return await api_get("/api/world/voxel", {
@@ -5118,7 +5355,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         })
 
     elif name == "place_voxels_batch":
-        return await api_post("/api/world/voxel/batch", {"voxels": args["voxels"]})
+        body = {"voxels": args["voxels"]}
+        if "units" in args:
+            body["units"] = args["units"]
+        return await api_post("/api/world/voxel/batch", body)
 
     # --- Templates ---
     elif name == "list_templates":
@@ -5193,6 +5433,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     # --- Doors ---
     elif name == "register_door":
+        if args.get("motion") == "slide":
+            body = {k: args[k] for k in ("motion", "origin", "leaves", "base_rotation", "speed", "id",
+                                         "placed_object_id") if k in args}
+            return await api_post("/api/door/register", body)
         body: dict[str, Any] = {
             "placed_object_id": args["placed_object_id"],
             "template_name": args["template_name"],
@@ -5218,12 +5462,41 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     elif name == "close_door":
         return await api_post("/api/door/close", {"placed_object_id": args["placed_object_id"]})
 
+    elif name == "list_paths":
+        return await api_get("/api/paths")
+
     elif name == "list_doors":
         return await api_get("/api/doors")
 
+    elif name == "decals":
+        op = args.get("op", "list")
+        if op == "list":
+            return await api_get("/api/decals")
+        if op == "add":
+            return await api_post("/api/decals/add", args.get("decal", {}))
+        if op == "remove":
+            return await api_post("/api/decals/remove", {"id": args.get("id", "")})
+        return {"success": False, "error": "op must be list, add or remove"}
+
+    elif name == "ambient_emitters":
+        action = args.get("action", "list")
+        if action == "list":
+            return await api_post("/api/rpg/ambient_emitters", {})
+        body = {k: args[k] for k in ("id", "active") if k in args}
+        return await api_post(f"/api/rpg/ambient_emitters/{action}", body)
+
+    elif name == "loot_containers":
+        action = args.get("action", "list")
+        if action == "list":
+            return await api_post("/api/rpg/loot_containers", {})
+        return await api_post(f"/api/rpg/loot_containers/{action}", {"id": args.get("id", "")})
+
     elif name == "set_door_lock":
+        door = args.get("door_id") or args.get("placed_object_id")
+        if not door:
+            return {"error": "set_door_lock needs door_id (the game.json door id) or placed_object_id"}
         body = {
-            "placed_object_id": args["placed_object_id"],
+            "door_id": door,
             "locked": args["locked"],
         }
         if "key_item_id" in args:
@@ -5282,6 +5555,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             body["hollow"] = args["hollow"]
         if "replace" in args:
             body["replace"] = args["replace"]
+        if "units" in args:
+            body["units"] = args["units"]
         # Route through the JobSystem worker thread so the engine keeps rendering.
         return await submit_job_and_wait("fill_region", body)
 
@@ -5380,10 +5655,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- Region Clear ---
     elif name == "clear_region":
         # Route through the JobSystem worker thread so the engine keeps rendering.
-        return await submit_job_and_wait("clear_region", {
-            "x1": args["x1"], "y1": args["y1"], "z1": args["z1"],
-            "x2": args["x2"], "y2": args["y2"], "z2": args["z2"]
-        })
+        body = {"x1": args["x1"], "y1": args["y1"], "z1": args["z1"],
+                "x2": args["x2"], "y2": args["y2"], "z2": args["z2"]}
+        if "units" in args:
+            body["units"] = args["units"]
+        return await submit_job_and_wait("clear_region", body)
 
     # --- World Save ---
     elif name == "save_world":
@@ -5645,12 +5921,10 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "set_npc_behavior":
         body = {"name": args["name"], "behavior": args["behavior"]}
-        if "waypoints" in args:
-            body["waypoints"] = args["waypoints"]
-        if "walkSpeed" in args:
-            body["walkSpeed"] = args["walkSpeed"]
-        if "waitTime" in args:
-            body["waitTime"] = args["waitTime"]
+        for k in ("waypoints", "walkSpeed", "waitTime", "faction", "weapon", "aggro_range",
+                  "preferred_range", "fire_cooldown"):
+            if k in args:
+                body[k] = args[k]
         return await api_post("/api/npc/behavior", body)
 
     elif name == "get_npc_appearance":
@@ -5936,8 +6210,39 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     elif name == "inspect_template":
         return await _inspect_template(args)
 
+    elif name in ("meshy_import", "meshy_generate", "meshy_job_status", "meshy_balance"):
+        return await _meshy_tool(name, args)
+    elif name == "convert_video":
+        project_dir = args.get("project") or await _resolve_project_dir(args)
+        if not project_dir:
+            return {"error": "no project resolved -- pass 'project', set PHYXEL_PROJECT, or load a project"}
+        sys.path.insert(0, str(PROJECT_ROOT / "tools"))
+        import convert_video as _cv
+        return await asyncio.get_event_loop().run_in_executor(None, lambda: _cv.convert(
+            args.get("path", ""), str(project_dir), args.get("name", ""),
+            int(args.get("max_width", 1280)), args.get("fps"), int(args.get("quality", 3)),
+            bool(args.get("audio", True)), bool(args.get("overwrite", False))))
+    elif name == "import_character":
+        project_dir = await _resolve_project_dir(args)
+        if not project_dir:
+            return {"error": "no project resolved -- pass 'project', set PHYXEL_PROJECT, or load a project"}
+        try:
+            import character_mcp
+        except Exception as e:
+            return {"error": f"character import unavailable: {type(e).__name__}: {e} (pip install pygltflib numpy pillow)"}
+        lines: list = []
+        try:
+            return await asyncio.get_event_loop().run_in_executor(
+                None, lambda: character_mcp.import_character(project_dir, args, log=lines.append))
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}", "progress": lines[-20:]}
+
     elif name == "engine_running":
         return await _check_engine_running()
+
+    elif name == "show_engine_window":
+        st = await _check_engine_running()
+        return engine_spawn.show_window(st.get("pid") or st.get("engine_pid_on_port"))
 
     elif name == "package_game":
         return await _package_game(args)
@@ -5959,7 +6264,20 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_get("/api/projects/list")
 
     elif name == "create_project":
-        return await api_post("/api/projects/create", {"name": args["name"]})
+        result = await api_post("/api/projects/create", {"name": args["name"]})
+        if "error" in result or not result.get("path"):
+            return result
+        # The engine only writes engine.json + folders. Link the project too (per-project
+        # API port, .phyxel/config.json, .mcp.json, CLAUDE.md, production tracker) so a
+        # new Claude session opened in the project folder can drive it straight away.
+        try:
+            sys.path.insert(0, str(PROJECT_ROOT / "tools" / "phyxel-cli"))
+            from phyxel_cli import scaffold as _scaffold
+            link = _scaffold.link(Path(result["path"]), genres=args.get("genres") or [])
+            result["linked"] = {"port": link["port"], "wrote": link["wrote"]}
+        except Exception as e:  # report, never hide: the bare folder still exists
+            result["link_error"] = f"{type(e).__name__}: {e} (run `phyxel link` in the project)"
+        return result
 
     elif name == "open_project":
         return await api_post("/api/projects/open", {"path": args["path"]})
@@ -6920,6 +7238,18 @@ async def _build_status(args: dict) -> dict:
 
 
 _LEVEL_ORDER = {"trace": 0, "debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5}
+_LEVEL_ALIASES = {"warning": "warn", "err": "error", "critical": "fatal", "crit": "fatal"}
+_LOG_LEVEL_RE = re.compile(r"^\[[^\]]*\]\s*\[([A-Za-z]+)\]")
+
+
+def _log_line_level(line: str) -> int:
+    """The level of a log record, read from its own level field (the second bracket:
+    "[time] [LEVEL] [Module] ..."), never from text elsewhere in the line. -1 = no level."""
+    m = _LOG_LEVEL_RE.match(line)
+    if not m:
+        return -1
+    tok = m.group(1).lower()
+    return _LEVEL_ORDER.get(_LEVEL_ALIASES.get(tok, tok), -1)
 
 
 def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | None = None) -> dict:
@@ -6928,24 +7258,24 @@ def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | N
     if not log_path.exists():
         return {"error": "phyxel.log not found", "searched": str(log_path)}
 
+    lvl = (level or "").strip().lower()
+    lvl = _LEVEL_ALIASES.get(lvl, lvl)
+    if lvl and lvl not in _LEVEL_ORDER:
+        return {"error": f"unknown level '{level}'",
+                "valid_levels": list(_LEVEL_ORDER) + list(_LEVEL_ALIASES)}
+    min_level = _LEVEL_ORDER.get(lvl, -1)
+
     try:
         content = log_path.read_text(encoding="utf-8", errors="replace")
         all_lines = content.splitlines()
         total = len(all_lines)
 
-        min_level = _LEVEL_ORDER.get((level or "").lower(), -1)
-
         filtered = []
         for line in all_lines:
             if module and module.lower() not in line.lower():
                 continue
-            if min_level >= 0:
-                matched_level = next(
-                    (v for k, v in _LEVEL_ORDER.items() if f"[{k.upper()}]" in line.upper()),
-                    -1
-                )
-                if matched_level < min_level:
-                    continue
+            if min_level >= 0 and _log_line_level(line) < min_level:
+                continue
             filtered.append(line)
 
         result_lines = filtered[-lines:]
@@ -6954,7 +7284,7 @@ def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | N
             "total_lines":   total,
             "matched_lines": len(filtered),
             "returned":      len(result_lines),
-            "filters":       {"module": module, "level": level},
+            "filters":       {"module": module, "level": lvl or None},
             "content":       "\n".join(result_lines)
         }
     except Exception as e:
@@ -6987,8 +7317,16 @@ async def _orbit_screenshots(args: dict) -> dict:
     if "views" in args:
         payload["views"] = args["views"]
 
-    port = int(args.get("port", 8090))
-    result = await _api_post_port("/api/orbit-screenshots", payload, port, timeout=120.0)
+    if "timeout_ms" in args:
+        payload["timeout_ms"] = int(args["timeout_ms"])
+    # The engine bounds the whole orbit (default 20 s, max 60 s); wait a little longer than that.
+    wait_s = min(60.0, payload.get("timeout_ms", 20000) / 1000.0) + 10.0
+    if "port" in args:
+        result = await _api_post_port("/api/orbit-screenshots", payload, int(args["port"]), timeout=wait_s)
+    else:
+        # This session's engine (PHYXEL_API_PORT / PHYXEL_API_URL), never a hard-coded 8090: a game session on
+        # another port used to orbit whatever engine happened to be on 8090 (feedback 2026-12-18).
+        result = await api_post("/api/orbit-screenshots", payload, timeout=wait_s)
 
     if "error" in result:
         return result
@@ -6999,6 +7337,7 @@ async def _orbit_screenshots(args: dict) -> dict:
         "radius":      result.get("radius", 4),
         "screenshots": result.get("screenshots", []),
         "count":       len(result.get("screenshots", [])),
+        "camera_restored": result.get("camera_restored"),
     }
 
 
@@ -7051,13 +7390,20 @@ _asset_editor_process = None
 _asset_editor_port: int = 8091
 
 
+def _asset_editor_default_config() -> str:
+    """Release when it is built (feedback 2026-12-20: the Debug default launched a weeks-old Debug editor that took over
+    120 s to answer under load at 4 GB); Debug only when no Release editor exists."""
+    rel = PROJECT_ROOT / "build" / "editor" / "Release" / "phyxel.exe"
+    return "Release" if rel.exists() else "Debug"
+
+
 async def _launch_asset_editor(args: dict) -> dict:
     """Launch the engine in asset-editor mode on a separate port."""
     global _asset_editor_process, _asset_editor_port
 
     template_path = args.get("template_path", "")
     port = int(args.get("port", 8091))
-    config = args.get("config", "Debug")
+    config = args.get("config") or _asset_editor_default_config()
     interaction_editor = bool(args.get("interaction_editor", False))
 
     # Resolve template path
@@ -7093,20 +7439,17 @@ async def _launch_asset_editor(args: dict) -> dict:
     editor_flag = "--interaction-editor" if interaction_editor else "--asset-editor"
     cmd = [str(exe_path), editor_flag, str(abs_path), "--port", str(port)]
     try:
-        _asset_editor_process = subprocess.Popen(
-            cmd,
-            cwd=str(PROJECT_ROOT),
-            stdin=subprocess.DEVNULL,   # see _launch_engine: avoid ~7min Py_Initialize stdin stall
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        # see _launch_engine: DEVNULL stdio + out of this server's job object
+        _asset_editor_process, _ = engine_spawn.spawn_detached(cmd, cwd=str(PROJECT_ROOT))
         _asset_editor_port = port
     except Exception as e:
         return {"error": f"Failed to launch asset editor: {e}"}
 
-    # Poll /api/status until ready (up to 45s — engine startup takes ~30s on this machine)
+    # Poll /api/status until ready. Startup is ~30 s on an idle machine and longer while other engines share it
+    # (feedback 2026-12-18: the old 45 s deadline ran out under load and the error claimed 15 s).
     import time
-    deadline = time.monotonic() + 45.0
+    _wait_s = float(args.get("startup_timeout", 120.0))
+    deadline = time.monotonic() + _wait_s
     while time.monotonic() < deadline:
         await asyncio.sleep(1.0)
         if _asset_editor_process.poll() is not None:
@@ -7124,7 +7467,9 @@ async def _launch_asset_editor(args: dict) -> dict:
         except Exception:
             pass
 
-    return {"error": "Asset editor did not become responsive within 15s"}
+    return {"error": f"Asset editor did not become responsive within {_wait_s:.0f}s (process still running, pid "
+                     f"{_asset_editor_process.pid}; other engines on this machine slow startup - retry, or pass "
+                     f"startup_timeout)"}
 
 
 async def _kill_process_on_port(port: int) -> None:
@@ -7202,13 +7547,45 @@ async def _api_post_port(path: str, body: dict, port: int, timeout: float = 10.0
         return {"error": str(e)}
 
 
+def _template_camera_views(info, include_ref: bool) -> list:
+    """Four views (front, right, back-left, top) that fit the painted template box. The editor camera takes yaw/pitch
+    in degrees: yaw 0 looks along +X, -90 along -Z, 180 along -X (memory reference_editor_camera_yaw)."""
+    import math
+    bounds = ((info or {}).get("spawn") or {}).get("bounds") if isinstance(info, dict) else None
+    if not bounds:
+        return [
+            {"pos": [13, 20, 28], "yaw": 180, "pitch": -25, "label": "front"},
+            {"pos": [28, 20, 13], "yaw": 90, "pitch": -25, "label": "right"},
+            {"pos": [2, 22, 2],   "yaw": -45, "pitch": -30, "label": "back-left"},
+            {"pos": [13, 35, 13], "yaw": 180, "pitch": -75, "label": "top"},
+        ]
+    lo = [float(v) for v in bounds["min"]]
+    hi = [float(v) for v in bounds["max"]]
+    if include_ref and info.get("ref_character_position"):
+        r = [float(v) for v in info["ref_character_position"]]
+        lo = [min(lo[0], r[0] - 0.4), min(lo[1], r[1]), min(lo[2], r[2] - 0.4)]
+        hi = [max(hi[0], r[0] + 0.4), max(hi[1], r[1] + 1.9), max(hi[2], r[2] + 0.4)]
+    c = [(lo[i] + hi[i]) / 2 for i in range(3)]
+    radius = max(0.5, 0.5 * math.sqrt(sum((hi[i] - lo[i]) ** 2 for i in range(3))))
+    # Distance that fits a sphere of `radius` in a ~60 deg vertical field of view, with margin.
+    dist = radius / math.sin(math.radians(30)) * 1.15
+
+    def view(label, yaw_deg, pitch_deg):
+        yaw, pitch = math.radians(yaw_deg), math.radians(pitch_deg)
+        fwd = (math.cos(pitch) * math.cos(yaw), math.sin(pitch), math.cos(pitch) * math.sin(yaw))
+        pos = [round(c[i] - fwd[i] * dist, 3) for i in range(3)]
+        return {"pos": pos, "yaw": yaw_deg, "pitch": pitch_deg, "label": label}
+
+    return [view("front", -90, -20), view("right", 180, -20), view("back-left", 45, -30), view("top", -90, -75)]
+
+
 async def _inspect_template(args: dict) -> list:
     """Take multi-angle screenshots in the asset editor and return them inline."""
     global _asset_editor_process, _asset_editor_port
 
     port   = int(args.get("port", _asset_editor_port or 8091))
     angles = int(args.get("angles", 4))
-    config = args.get("config", "Debug")
+    config = args.get("config") or _asset_editor_default_config()
     show_reference_character = args.get("show_reference_character", True)
 
     # Resolve template path
@@ -7223,7 +7600,8 @@ async def _inspect_template(args: dict) -> list:
     if template_path is None:
         return [TextContent(type="text", text="ERROR: provide template_name or template_path")]
 
-    # Ensure asset editor is running with this template
+    # Ensure the asset editor is running WITH THIS template. Feedback 2026-12-18: a running editor was reused as-is,
+    # so the views showed whatever file it had open before ("stale/wrong assets").
     editor_ready = (
         _asset_editor_process is not None and _asset_editor_process.poll() is None
     )
@@ -7233,15 +7611,30 @@ async def _inspect_template(args: dict) -> list:
         })
         if "error" in launch_result:
             return [TextContent(type="text", text=f"ERROR: {launch_result['error']}")]
+        template_path = launch_result.get("template", template_path)
+    else:
+        _want = Path(template_path)
+        if not _want.is_absolute():
+            _want = PROJECT_ROOT / template_path
+        _have = ((await _api_get_port("/api/asset-editor/info", port)).get("spawn") or {}).get("template", "")
+        if not _have or Path(_have).resolve() != _want.resolve():
+            rl = await _reload_asset_editor({"port": port, "path": str(_want)})
+            if not isinstance(rl, dict) or rl.get("error"):
+                return [TextContent(type="text", text=f"ERROR: could not load {_want} into the running asset "
+                                                      f"editor: {rl}")]
 
-    # Camera orbit positions around template origin (13, 16, 13)
-    # (x, y, z, yaw_deg, pitch_deg)  — asset editor camera JSON uses yaw/pitch in degrees
-    camera_views = [
-        {"pos": [13, 20, 28], "yaw": 180, "pitch": -25, "label": "front"},
-        {"pos": [28, 20, 13], "yaw": 90, "pitch": -25, "label": "right"},
-        {"pos": [2, 22, 2],   "yaw": -45, "pitch": -30, "label": "back-left"},
-        {"pos": [13, 35, 13], "yaw": 180, "pitch": -75, "label": "top"},
-    ][:angles]
+    # Frame the views from what the editor actually PAINTED (every record type - C, S, M and V - lands in the
+    # world as cells; /api/asset-editor/info reports their box). Feedback 2026-12-18: fixed views around (13,16,13)
+    # cropped a V-only horse almost entirely off the frame. The reference character (origin + 4 m on x) is
+    # included in the box when shown, so both are in view. Falls back to the old fixed views if the info is absent.
+    info = await _api_get_port("/api/asset-editor/info", port)
+    _spawn = info.get("spawn") if isinstance(info, dict) else None
+    if isinstance(_spawn, dict) and _spawn and not _spawn.get("success", True):
+        # Feedback 2026-12-18: a template with an unknown material painted NOTHING and the tool still returned
+        # screenshots of an empty floor. Say why instead.
+        return [TextContent(type="text", text=f"ERROR: the engine could not paint {template_path}: "
+                                              f"{_spawn.get('error') or _spawn}")]
+    camera_views = _template_camera_views(info, show_reference_character)[:angles]
 
     if show_reference_character:
         await _set_ref_character(True, port)
@@ -7249,7 +7642,10 @@ async def _inspect_template(args: dict) -> list:
     screenshots = []
     for view in camera_views:
         cam_body = {
-            "position": view["pos"],
+            # free: in the asset editor the camera otherwise FOLLOWS the reference character, so every view framed
+            # the humanoid whatever pose was asked for (feedback 2026-12-18).
+            "mode": "free",
+            "position": {"x": view["pos"][0], "y": view["pos"][1], "z": view["pos"][2]},
             "yaw": view["yaw"],
             "pitch": view["pitch"],
         }
@@ -7273,21 +7669,30 @@ async def _inspect_template(args: dict) -> list:
         abs_voxel = PROJECT_ROOT / "resources" / "templates" / (args.get("template_name", "") + ".voxel")
 
     meta: dict = read_voxel_metadata(str(abs_voxel)) if abs_voxel.exists() else {}
+    _boxes = _box_cells = 0
 
     # Fine-grid tier (`# grid: N` + V lines): recount directly so a fine template never
     # reads as empty (belt and braces over the reader).
     if abs_voxel.exists() and "fine_voxels" not in meta.get("primitive_counts", {}):
         _fine = 0
-        for line in abs_voxel.read_text().splitlines():
+        for line in abs_voxel.read_text(encoding="utf-8", errors="replace").splitlines():
             s = line.strip()
             if s.startswith("V "):
                 _fine += 1
+            elif s.startswith("B "):
+                # B x y z sx sy sz Mat: one box of sx*sy*sz cells (tools/voxgrid.py)
+                _boxes += 1
+                try:
+                    _sx, _sy, _sz = (int(v) for v in s.split()[4:7])
+                    _box_cells += _sx * _sy * _sz
+                except ValueError:
+                    pass
             elif s.startswith("# grid:"):
                 try:
                     meta["fine_grid"] = int(s.split(":", 1)[1].strip())
                 except ValueError:
                     pass
-        if _fine:
+        if _fine or _boxes:
             meta.setdefault("primitive_counts", {})["fine_voxels"] = _fine
 
     counts = meta.get("primitive_counts", {})
@@ -7304,11 +7709,16 @@ async def _inspect_template(args: dict) -> list:
         f"Template: {abs_voxel.name}",
         f"Primitives: {cubes}C + {subcubes}S + {microcubes}M = {cubes + subcubes + microcubes} total",
     ]
-    if fine_voxels:
+    if fine_voxels or _boxes:
         summary_lines[-1] = (
-            f"Primitives: {cubes}C + {subcubes}S + {microcubes}M + {fine_voxels}V "
-            f"= {cubes + subcubes + microcubes + fine_voxels} total"
+            f"Primitives: {cubes}C + {subcubes}S + {microcubes}M + {fine_voxels}V + {_boxes}B "
+            f"= {cubes + subcubes + microcubes + fine_voxels + _boxes} total"
         )
+        summary_lines.append(f"File cells: {fine_voxels + _box_cells} ({fine_voxels} from V + {_box_cells} from "
+                             f"{_boxes} B boxes)")
+    if isinstance(_spawn, dict) and "template_cells" in _spawn:
+        summary_lines.append(f"Engine painted: {_spawn.get('cells', 0)} of {_spawn.get('template_cells', 0)} "
+                             f"template cells (clipped outside the stage: {_spawn.get('clipped_outside_region', 0)})")
     if fine_grid:
         summary_lines.append(
             f"Fine grid: {fine_grid} cells/cube (1 cell = {1.0/fine_grid:.4f} u) — kinematic-only")
@@ -7350,6 +7760,71 @@ async def _set_ref_character(visible: bool, port: int) -> None:
         pass  # non-fatal — orbit continues without the character
 
 
+_MESHY_JOBS: dict = {}
+
+
+async def _meshy_tool(name: str, args: dict) -> dict:
+    """meshy_import / meshy_generate / meshy_job_status / meshy_balance (scripts/mcp/meshy_mcp.py)."""
+    import time as _time, uuid as _uuid
+    try:
+        import meshy_mcp
+    except Exception as e:  # trimesh / numpy missing
+        return {"error": f"mesh import unavailable: {type(e).__name__}: {e} (pip install trimesh numpy pillow requests)"}
+    loop = asyncio.get_event_loop()
+    if name == "meshy_balance":
+        try:
+            return await loop.run_in_executor(None, meshy_mcp.balance)
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+    if name == "meshy_job_status":
+        jid = args.get("job_id")
+        if not jid:
+            return {"jobs": [{"job_id": k, "name": j["name"], "state": j["state"]} for k, j in _MESHY_JOBS.items()]}
+        job = _MESHY_JOBS.get(jid)
+        if not job:
+            return {"error": f"no meshy job '{jid}' in this MCP server (jobs do not survive a restart; "
+                             "the ledger and the work dir keep what a finished job made)"}
+        end = job.get("finished", _time.time())
+        return {"job_id": jid, "name": job["name"], "state": job["state"], "elapsed_s": round(end - job["started"], 1),
+                "error": job["error"], "progress": job["lines"][-40:], "result": job.get("result")}
+    project_dir = await _resolve_project_dir(args)
+    if not project_dir:
+        return {"error": "no project resolved -- pass 'project', set PHYXEL_PROJECT, or load a project"}
+    if name == "meshy_import":
+        lines: list = []
+        try:
+            return await loop.run_in_executor(None, lambda: meshy_mcp.import_local(project_dir, args, log=lines.append))
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}", "progress": lines[-20:]}
+    # meshy_generate: validate synchronously (no credits spent on a bad request), then run in the background
+    try:
+        meshy_mcp._spec(args)
+        if bool((args.get("prompt") or "").strip()) == bool((args.get("image") or "").strip()):
+            return {"error": "give exactly one of prompt (text-to-3D) or image (image-to-3D)"}
+        if not args.get("name"):
+            return {"error": "name is required (the template stem)"}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+    jid = "meshy_" + _uuid.uuid4().hex[:8]
+    job = {"name": args.get("name", ""), "state": "running", "started": _time.time(), "lines": [], "error": None}
+
+    def _work():
+        try:
+            job["result"] = meshy_mcp.generate(project_dir, args, log=job["lines"].append)
+            job["state"] = "done"
+        except Exception as e:
+            job["state"], job["error"] = "failed", f"{type(e).__name__}: {e}"
+        job["finished"] = _time.time()
+
+    job["future"] = loop.run_in_executor(None, _work)
+    _MESHY_JOBS[jid] = job
+    return {"job_id": jid, "state": "running", "name": job["name"], "project": project_dir,
+            "note": "poll meshy_job_status {job_id}; a text-to-3D job with texturing takes several minutes"}
+
+
+_GENERATE_ASSET_JOBS: dict = {}
+
+
 def _clear_engine_logs() -> dict:
     """Truncate phyxel.log to zero bytes."""
     log_path = PROJECT_ROOT / "phyxel.log"
@@ -7362,11 +7837,61 @@ def _clear_engine_logs() -> dict:
         return {"success": False, "error": str(e)}
 
 
+def _target_port(extra_args: list | None = None) -> int | None:
+    """The API port this MCP's engine uses: an explicit --port in the launch args, else ENGINE_API_URL's."""
+    args = list(extra_args or [])
+    if "--port" in args and args.index("--port") + 1 < len(args) and str(args[args.index("--port") + 1]).isdigit():
+        return int(args[args.index("--port") + 1])
+    tail = ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")
+    return int(tail) if tail.isdigit() else None
+
+
+async def _wait_port_free(port: int, seconds: float = 8.0) -> bool:
+    import time
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if engine_port.port_owner(port) is None:
+            return True
+        await asyncio.sleep(0.25)
+    return engine_port.port_owner(port) is None
+
+
+async def _stop_port_engine() -> dict | None:
+    """Stop the Phyxel engine holding THIS MCP's port when this server did not launch it (a `phyxel up` engine).
+
+    Without this, stop_engine said "not running" while that engine kept the port and restart_engine started a
+    second engine that could not bind (feedback 2026-12-16). Only a phyxel.exe owner is stopped; anything else on
+    the port is reported, never killed."""
+    port = _target_port(list(_engine_launch_args.get("args", [])))
+    if port is None:
+        return None
+    owner = engine_port.port_owner(port)
+    if owner is None:
+        return None
+    if not owner["is_engine"]:
+        # A just-stopped engine can still hold the port for a moment while it exits, under no readable image name
+        # (feedback 2026-12-17: restart_engine called it "an unknown process" and refused). Give it time to go.
+        if await _wait_port_free(port, 6.0):
+            return None
+        owner = engine_port.port_owner(port) or owner
+    if not owner["is_engine"]:
+        return {"success": False, "error": f"port {port} is held by {owner['image'] or 'an unknown process'} "
+                                           f"(pid {owner['pid']}), not a Phyxel engine; not stopping it"}
+    if not engine_port.stop_pid(owner["pid"]):
+        return {"success": False, "error": f"could not stop the engine on port {port} (pid {owner['pid']})"}
+    if not await _wait_port_free(port):
+        return {"success": False, "error": f"stopped pid {owner['pid']} but port {port} is still in use"}
+    return {"success": True, "message": f"Engine on port {port} (pid {owner['pid']}, not launched by this "
+                                        f"session) stopped"}
+
+
 async def _stop_engine(grace_seconds: float = 5.0) -> dict:
-    """Terminate the engine process if it is running."""
+    """Terminate the engine process if it is running (this server's own launch, else the engine on its port)."""
     global _engine_process
     if _engine_process is None or _engine_process.poll() is not None:
-        return {"success": True, "message": "Engine was not running"}
+        _engine_process = None
+        other = await _stop_port_engine()
+        return other if other is not None else {"success": True, "message": "Engine was not running"}
 
     pid = _engine_process.pid
     _engine_process.terminate()
@@ -7393,10 +7918,45 @@ async def _restart_engine(args: dict) -> dict:
     stop_result = await _stop_engine()
     if not stop_result.get("success"):
         return stop_result
+    # The old engine may still be holding the port after our own process exited (or it was never ours).
+    leftover = await _stop_port_engine()
+    if leftover is not None and not leftover.get("success"):
+        return leftover
     _clear_engine_logs()
-    await asyncio.sleep(1.0)  # brief pause so ports are released
     launch_args = {**_engine_launch_args, **args}  # caller can override any field
+    port = _target_port(list(launch_args.get("args", [])))
+    if port is not None and not await _wait_port_free(port):
+        return {"success": False, "error": f"port {port} is still in use after stopping the engine; not relaunching"}
     return await _launch_engine(launch_args)
+
+
+def _stale_binary_note(exe: Path) -> str | None:
+    """A warning when the chosen engine binary is much older than another engine build on this machine
+    (feedback 2026-12-19: restart_engine {config:'Debug'} ran a three-day-old Debug exe -- missing routes and
+    fixes -- and nothing said so). Hours, so an incremental rebuild of the other config never trips it."""
+    try:
+        mine = exe.stat().st_mtime
+    except OSError:
+        return None
+    others = [PROJECT_ROOT / "build" / "editor" / c / "phyxel.exe" for c in ("Debug", "Release", "RelWithDebInfo")]
+    promoted = _promoted_binary()
+    if promoted is not None:
+        others.append(promoted)
+    newest, newest_path = mine, None
+    for o in others:
+        try:
+            if o.resolve() != exe.resolve() and o.stat().st_mtime > newest:
+                newest, newest_path = o.stat().st_mtime, o
+        except OSError:
+            pass
+    if newest_path is None or newest - mine < 6 * 3600:
+        return None
+    import datetime as _dt
+    fmt = lambda t: _dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
+    return (f"STALE BINARY: {exe} was built {fmt(mine)}, but {newest_path} is from {fmt(newest)} "
+            f"({(newest - mine) / 3600:.0f} h newer). This engine lacks every change since; recent routes may 404 "
+            f"and fixed bugs may reappear. Launch without 'config' (the promoted runtime) or the newer config, "
+            f"or rebuild this one.")
 
 
 def _promoted_binary() -> Path | None:
@@ -7407,6 +7967,52 @@ def _promoted_binary() -> Path | None:
         return exe if exe.is_file() else None
     except (OSError, ValueError, KeyError):
         return None
+
+
+_SHADOW_SUFFIXES = (".exe", ".dll", "._pth")
+
+
+def _shadow_copy(exe_path: Path) -> Path:
+    """Run a build output from a COPY, never in place.
+
+    Windows locks a running exe, so an engine launched from build/editor/<cfg>/ made every later
+    link of the editor fail with LNK1104 until that engine exited - including other sessions'
+    engines (feedback / 2026-12-17: three renames in one evening). The copy lives in
+    .phyxel-runtime/shadow/<cfg>-<exe mtime>/ (exe + DLLs + the Python ._pth), is reused while the
+    build output is unchanged, and old copies are pruned when nothing runs them. The working
+    directory stays the repo root, so shaders and resources are read exactly as before."""
+    src_dir = exe_path.parent
+    try:
+        stamp = int(exe_path.stat().st_mtime)
+    except OSError:
+        return exe_path
+    root = PROJECT_ROOT / ".phyxel-runtime" / "shadow"
+    dest = root / f"{src_dir.name}-{stamp}"
+    target = dest / exe_path.name
+    if not target.is_file():
+        try:
+            tmp = root / f".tmp-{src_dir.name}-{stamp}-{os.getpid()}"
+            if tmp.exists():
+                shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            for f in src_dir.iterdir():
+                if f.is_file() and f.suffix.lower() in _SHADOW_SUFFIXES and ".inuse" not in f.name:
+                    shutil.copy2(f, tmp / f.name)
+            try:
+                tmp.rename(dest)
+            except OSError:
+                shutil.rmtree(tmp, ignore_errors=True)  # another session made it first
+        except OSError as e:
+            logger.warning(f"shadow copy failed ({e}); launching the build output in place")
+            return exe_path
+    # Prune other copies of this config that nothing runs (a running exe's dir cannot be deleted).
+    try:
+        for d in root.iterdir():
+            if d.is_dir() and d != dest and d.name.startswith(src_dir.name + "-"):
+                shutil.rmtree(d, ignore_errors=True)
+    except OSError:
+        pass
+    return target if target.is_file() else exe_path
 
 
 async def _launch_engine(args: dict) -> dict:
@@ -7438,8 +8044,13 @@ async def _launch_engine(args: dict) -> dict:
         exe_path = PROJECT_ROOT / "phyxel.exe"
     if not exe_path.exists():
         return {"error": f"Engine executable not found. Build the project first."}
+    stale_note = _stale_binary_note(exe_path)
+    if exe_path.parent.parent == PROJECT_ROOT / "build" / "editor":
+        exe_path = _shadow_copy(exe_path)
 
     warnings = []
+    if stale_note:
+        warnings.append(stale_note)
     if EXPECTED_PROJECT and "--project" not in extra_args and not any(
             a in extra_args for a in ("--asset-editor", "--anim-editor")):
         # A project-pinned session launches its own project unless told otherwise.
@@ -7464,18 +8075,23 @@ async def _launch_engine(args: dict) -> dict:
                 except Exception:
                     pass  # best-effort warning only
 
+    # Refuse a taken port instead of starting an engine that cannot bind (and reporting success).
+    port = _target_port(extra_args)
+    owner = engine_port.port_owner(port) if port is not None else None
+    if owner is not None:
+        who = "a Phyxel engine" if owner["is_engine"] else (owner["image"] or "another process")
+        return {"success": False,
+                "error": f"port {port} is already held by {who} (pid {owner['pid']}); "
+                         f"use stop_engine / restart_engine, or launch on another --port"}
+
     try:
-        _engine_process = subprocess.Popen(
-            [str(exe_path)] + extra_args,
-            cwd=str(PROJECT_ROOT),
-            stdin=subprocess.DEVNULL,   # CRITICAL: detach from the MCP server's stdin pipe.
-            # The engine's embedded Python Py_Initialize blocks for ~7 MINUTES on an inherited
-            # pipe stdin (the MCP server is a Python/stdio process). DEVNULL stdin -> Py_Initialize
-            # completes in ~30ms. (Measured: 7min -> 8s total boot.) Without this every
-            # launch_engine call stalls the whole boot at "Initializing scripting system...".
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
+        # DEVNULL stdio is CRITICAL: the engine's embedded Python Py_Initialize blocks for ~7
+        # MINUTES on an inherited pipe stdin (measured 7 min -> 8 s boot). spawn_detached also
+        # breaks the engine out of this MCP server's job object, so a client that closes or
+        # restarts the server no longer kills the engine it just launched (skytest 2026-12-20).
+        _engine_process, spawn_warnings = engine_spawn.spawn_detached(
+            [str(exe_path)] + extra_args, cwd=str(PROJECT_ROOT))
+        warnings += spawn_warnings
         _engine_launch_args = dict(args)  # remember for restart
         result = {"success": True, "pid": _engine_process.pid, "executable": str(exe_path),
                   "args": extra_args}
@@ -7518,6 +8134,18 @@ async def _check_engine_running() -> dict:
         "api_responsive": api_ok,
         "pid": _engine_process.pid if process_alive else None,
     }
+    # The window, found by pid: ours, or (after an MCP restart, or an engine started by
+    # `phyxel up`) whatever engine owns this MCP's port.
+    win_pid = info["pid"]
+    if win_pid is None:
+        try:
+            owner = engine_port.port_owner(int(ENGINE_API_URL.rsplit(":", 1)[-1].strip("/")))
+            if owner and owner.get("is_engine"):
+                win_pid = owner["pid"]
+                info["engine_pid_on_port"] = win_pid
+        except Exception:
+            pass
+    info["window"] = engine_spawn.window_state(win_pid)
 
     # Check if a project is loaded.
     #

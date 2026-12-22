@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ui/MenuDefinition.h"
 #include <unordered_map>
 #include "ui/HudDataContext.h"
@@ -168,6 +169,12 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->id = j.value("id", "");
         w->imagePath = j.value("image", j.value("imagePath", ""));
         w->bind = j.value("bind", "");
+        w->fitContain = j.value("fit", std::string("stretch")) == "contain";
+        w->fillParent = j.value("fillParent", false);
+        if (j.contains("background") && j["background"].is_array() && j["background"].size() >= 4) {
+            auto& b = j["background"];
+            w->backColor = {b[0].get<float>(), b[1].get<float>(), b[2].get<float>(), b[3].get<float>()};
+        }
         w->visibleWhen = j.value("visibleWhen", "");
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
@@ -299,6 +306,8 @@ std::unique_ptr<UIPanel> MenuDefinition::buildFromJson(const nlohmann::json& j) 
         panel->maxSize = {j["maxSize"][0].get<float>(), j["maxSize"][1].get<float>()};
     panel->visibleWhen = j.value("visibleWhen", "");
     panel->modal = j.value("modal", false);
+    panel->layer = j.value("layer", 0);
+    panel->fillScreen = j.value("fillScreen", false);
     panel->visible = j.value("visible", true);
     panel->enabled = j.value("enabled", true);
 
@@ -544,6 +553,10 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
         case WidgetType::Button:
             if (auto s = ctx.resolveText(w->bind)) static_cast<UIButton*>(w)->text = *s;
             break;
+        case WidgetType::Image:   // a texture index from a provider (video frames)
+            if (auto v = ctx.resolveFloat(w->bind)) static_cast<UIImage*>(w)->boundTexture = static_cast<int>(*v);
+            else static_cast<UIImage*>(w)->boundTexture = -1;
+            break;
         default: break;
     }
 }
@@ -673,17 +686,24 @@ static void applyRecord(UIWidget* w, const HudRecord& rec, const HudDataContext*
 bool applyModalOverlays(UISystem& ui) {
     // HUD screens are the un-namespaced ones (loadHudInto adds them by panel id: "hud_journal");
     // menu / settings / pause screens live in "<name>:*" namespaces and are not touched.
+    // A modal hides the non-modal HUD screens at or BELOW its layer only: a full-screen video (layer 100) and its
+    // captions (110) started from a dialogue node must draw over the modal dialogue box (layer 0), not vanish under
+    // it (2026-12-19: play_video from a dialogue reported active playback but never showed).
     bool anyModal = false;
+    int modalLayer = 0;
     for (const auto& [name, vis] : ui.getScreenList()) {
         if (name.find(':') != std::string::npos) continue;
         UIPanel* root = ui.getScreen(name);
-        if (root && root->modal && root->visible && vis) { anyModal = true; break; }
+        if (root && root->modal && root->visible && vis) {
+            modalLayer = anyModal ? std::max(modalLayer, root->layer) : root->layer;
+            anyModal = true;
+        }
     }
     if (anyModal) {
         for (const auto& [name, vis] : ui.getScreenList()) {
             if (name.find(':') != std::string::npos) continue;
             UIPanel* root = ui.getScreen(name);
-            if (root && !root->modal) root->visible = false;
+            if (root && !root->modal && root->layer <= modalLayer) root->visible = false;
         }
     }
     ui.setWorldLabelsSuppressed(anyModal);
@@ -1066,12 +1086,33 @@ void loadHudInto(UISystem& ui, const nlohmann::json* gameHud) {
             LOG_ERROR("HUD", "Error parsing HUD panel: {}", e.what());
         }
     };
-    if (hudDef.is_array()) { for (const auto& p : hudDef) buildPanel(p); }
-    else if (hudDef.is_object()) { buildPanel(hudDef); }
+    bool hasVideo = false;
+    auto build = [&](const nlohmann::json& p) {
+        if (p.is_object() && p.value("id", "") == "hud_video") hasVideo = true;
+        buildPanel(p);
+    };
+    if (hudDef.is_array()) { for (const auto& p : hudDef) build(p); }
+    else if (hudDef.is_object()) { build(hudDef); }
+    // The full-screen video surface comes with EVERY HUD (a game HUD replaces the default one wholesale), unless the
+    // game restyles it by defining its own "hud_video" (play_video, core/VideoPlayback.h).
+    if (!hasVideo) {
+        std::ifstream vf("resources/ui/video_overlay.json");
+        nlohmann::json video;
+        if (vf.is_open()) {
+            try { vf >> video; } catch (const std::exception& e) { LOG_ERROR("HUD", "video_overlay.json: {}", e.what()); }
+        }
+        if (video.is_array()) for (const auto& p : video) buildPanel(p);
+    }
+}
+
+static MenuActions& lastMenuActions() {   // what loadMenuInto was given: addMenuElement wires new buttons with it
+    static MenuActions a;
+    return a;
 }
 
 void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions& actions) {
     unloadMenuFrom(ui);
+    lastMenuActions() = actions;
     if (!layout.is_object() || !layout.contains("panels") || !layout["panels"].is_object()) return;
 
     if (layout.contains("theme")) applyTheme(ui, layout["theme"]);
@@ -1211,6 +1252,137 @@ void loadPauseMenuInto(UISystem& ui, const MenuActions& actions) {
     for (const auto& [name, vis] : ui.getScreenList())
         if (name.rfind("pause:", 0) != 0) ui.hideScreen(name);
 }
+
+// ---- the live menu's elements (the menu element tools) ----
+namespace {
+struct FoundWidget {
+    UIWidget* widget = nullptr;
+    UIPanel* parent = nullptr;
+    std::string screen;
+};
+bool findIn(UIPanel* panel, const std::string& id, FoundWidget& out) {
+    for (auto& c : panel->children) {
+        if (!c) continue;
+        if (c->id == id) {
+            out.widget = c.get();
+            out.parent = panel;
+            return true;
+        }
+        if (c->type() == WidgetType::Panel && findIn(static_cast<UIPanel*>(c.get()), id, out)) return true;
+    }
+    return false;
+}
+FoundWidget findMenuWidget(UISystem& ui, const std::string& id) {
+    FoundWidget f;
+    if (id.empty()) return f;
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (name.rfind("menu:", 0) != 0) continue;
+        UIPanel* root = ui.getScreen(name);
+        if (root && findIn(root, id, f)) {
+            f.screen = name;
+            return f;
+        }
+    }
+    return f;
+}
+const char* widgetTypeName(WidgetType t) {
+    switch (t) {
+        case WidgetType::Panel: return "panel";
+        case WidgetType::Label: return "label";
+        case WidgetType::Button: return "button";
+        case WidgetType::Image: return "image";
+        default: return "other";
+    }
+}
+}  // namespace
+
+bool menuLoaded(UISystem& ui) {
+    for (const auto& [name, vis] : ui.getScreenList())
+        if (name.rfind("menu:", 0) == 0) return true;
+    return false;
+}
+
+nlohmann::json menuElementInfo(UISystem& ui, const std::string& id) {
+    const FoundWidget f = findMenuWidget(ui, id);
+    if (!f.widget) return nullptr;
+    nlohmann::json j = {{"id", id}, {"type", widgetTypeName(f.widget->type())},
+                        {"panel", f.screen.substr(5)}, {"visible", f.widget->visible}};
+    if (auto* l = dynamic_cast<UILabel*>(f.widget)) {
+        j["text"] = l->text;
+        j["color"] = {l->customColor.r, l->customColor.g, l->customColor.b, l->customColor.a};
+    } else if (auto* b = dynamic_cast<UIButton*>(f.widget)) {
+        j["text"] = b->text;
+        j["color"] = {b->customColor.r, b->customColor.g, b->customColor.b, b->customColor.a};
+    } else if (auto* im = dynamic_cast<UIImage*>(f.widget)) {
+        j["color"] = {im->tintColor.r, im->tintColor.g, im->tintColor.b, im->tintColor.a};
+    }
+    return j;
+}
+
+std::string setMenuElement(UISystem& ui, const std::string& id, const nlohmann::json& params) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    const FoundWidget f = findMenuWidget(ui, id);
+    if (!f.widget) return "no menu element '" + id + "'";
+    if (params.contains("visible")) {
+        if (!params["visible"].is_boolean()) return "visible must be true or false";
+        f.widget->visible = params["visible"].get<bool>();
+    }
+    if (params.contains("text")) {
+        if (!params["text"].is_string()) return "text must be a string";
+        if (auto* l = dynamic_cast<UILabel*>(f.widget)) l->text = params["text"].get<std::string>();
+        else if (auto* b = dynamic_cast<UIButton*>(f.widget)) b->text = params["text"].get<std::string>();
+        else return "element '" + id + "' has no text (it is a " + widgetTypeName(f.widget->type()) + ")";
+    }
+    if (params.contains("color")) {
+        const auto& c = params["color"];
+        if (!c.is_array() || c.size() < 4) return "color must be [r, g, b, a]";
+        const glm::vec4 col(c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>());
+        if (auto* l = dynamic_cast<UILabel*>(f.widget)) l->customColor = col;
+        else if (auto* b = dynamic_cast<UIButton*>(f.widget)) b->customColor = col;
+        else if (auto* im = dynamic_cast<UIImage*>(f.widget)) im->tintColor = col;
+        else return "element '" + id + "' has no colour (it is a " + widgetTypeName(f.widget->type()) + ")";
+    }
+    return "";
+}
+
+std::string addMenuElement(UISystem& ui, const std::string& panelId, const nlohmann::json& element) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    if (!element.is_object() || element.empty()) return "element definition required";
+    std::string screen = panelId.empty() ? std::string() : "menu:" + panelId;
+    if (screen.empty())
+        for (const auto& [name, vis] : ui.getScreenList())
+            if (vis && name.rfind("menu:", 0) == 0) { screen = name; break; }
+    UIPanel* root = screen.empty() ? nullptr : ui.getScreen(screen);
+    if (!root) return "no menu panel '" + panelId + "'";
+    const std::string id = element.value("id", std::string());
+    if (!id.empty() && findMenuWidget(ui, id).widget) return "a menu element '" + id + "' already exists";
+    const auto it = namespaceStartPanels().find("menu:");
+    const std::string start = it != namespaceStartPanels().end() ? it->second : std::string("main");
+    const float sx = static_cast<float>(ui.width()) / 1280.0f, sy = static_cast<float>(ui.height()) / 720.0f;
+    auto w = buildMenuElement(element, sx, sy, lastMenuActions(), ui, start, "menu:");
+    if (!w) return "element type not supported: " + element.value("type", std::string("(none)"));
+    root->addChild(std::move(w));
+    return "";
+}
+
+std::string removeMenuElement(UISystem& ui, const std::string& id) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    const FoundWidget f = findMenuWidget(ui, id);
+    if (!f.widget) return "no menu element '" + id + "'";
+    auto& kids = f.parent->children;
+    kids.erase(std::remove_if(kids.begin(), kids.end(), [&](const std::unique_ptr<UIWidget>& c) { return c.get() == f.widget; }),
+               kids.end());
+    return "";
+}
+
+std::string openMenuSubmenu(UISystem& ui, const std::string& panelId) {
+    if (!menuLoaded(ui)) return "no menu is loaded";
+    if (!ui.getScreen("menu:" + panelId)) return "no menu panel '" + panelId + "'";
+    showOnlyInNamespace(ui, "menu:", "menu:" + panelId);
+    return "";
+}
+
+bool closeMenuSubmenu(UISystem& ui) { return backOutOfSubmenu(ui, "menu"); }
 
 bool backOutOfSubmenu(UISystem& ui, const std::string& name) {
     const std::string nsPrefix = name + ":";

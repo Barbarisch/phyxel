@@ -268,6 +268,21 @@
   ]
  },
  {
+  "_comment": "Timed non-interactive caption (show_subtitle trigger action, core/Subtitles.h): a cinematic line over the game that never takes input or blocks later cues. Providers: UI::registerSubtitleHud (editor + standalone). Hidden while the dialogue box is open.",
+  "id": "hud_subtitle",
+    "layer": 110,
+  "anchor": "BottomCenter",
+  "offset": [0, -200],
+  "size": [1000, 56],
+  "showBackground": true,
+  "visibleWhen": "subtitle.active && !dialogue.active",
+  "children": [
+   { "type": "label", "id": "subtitle_line", "bind": "subtitle.line", "text": "", "wrapWidth": 960, "size": [960, 40] }
+  ],
+  "autoSize": true,
+  "maxSize": [1000, 160]
+ },
+ {
   "id": "hud_combat_banner",
   "anchor": "TopCenter",
   "offset": [
@@ -279,7 +294,7 @@
    48
   ],
   "showBackground": true,
-  "visibleWhen": "combat.inCombat",
+  "visibleWhen": "combat.turnOrderActive",
   "children": [
    {
     "type": "label",
@@ -307,7 +322,7 @@
    320
   ],
   "showBackground": true,
-  "visibleWhen": "combat.inCombat",
+  "visibleWhen": "combat.turnOrderActive",
   "children": [
    {
     "type": "label",
@@ -357,7 +372,7 @@
    44
   ],
   "showBackground": true,
-  "visibleWhen": "combat.inCombat",
+  "visibleWhen": "combat.turnOrderActive",
   "children": [
    {
     "type": "label",
@@ -539,6 +554,76 @@
       52
      ],
      "frame": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "hud_loot_container",
+  "anchor": "Center",
+  "offset": [
+   0,
+   0
+  ],
+  "size": [
+   420,
+   300
+  ],
+  "showBackground": true,
+  "autoSize": true,
+  "visibleWhen": "loot.open",
+  "children": [
+   {
+    "type": "label",
+    "id": "loot_title",
+    "bind": "loot.name",
+    "text": "",
+    "isTitle": true,
+    "size": [
+     400,
+     30
+    ]
+   },
+   {
+    "type": "repeater",
+    "id": "loot_items",
+    "bind": "loot.items",
+    "itemSpacing": 4,
+    "size": [
+     400,
+     0
+    ],
+    "item": {
+     "type": "button",
+     "id": "loot_row",
+     "bind": "item.label",
+     "tooltipBind": "item.tooltip",
+     "actionBind": "loot.take",
+     "size": [
+      400,
+      34
+     ]
+    }
+   },
+   {
+    "type": "repeater",
+    "id": "loot_buttons",
+    "bind": "loot.buttons",
+    "horizontal": true,
+    "itemSpacing": 8,
+    "size": [
+     400,
+     40
+    ],
+    "item": {
+     "type": "button",
+     "id": "loot_btn",
+     "bind": "item.label",
+     "actionBind": "loot.button",
+     "size": [
+      150,
+      40
+     ]
     }
    }
   ]
@@ -929,5 +1014,8 @@
    }
   ],
   "scrollable": true
- }
+ },
+ {"_comment": "Player death (respawn system): dark-red scrim over the game view. Providers player.dead / player.death_text (editor + standalone hosts). Replaces the ImGui renderDeathOverlay.", "id": "hud_death_scrim", "fillScreen": true, "layer": 90, "showBackground": false, "freeLayout": true, "visibleWhen": "player.dead", "children": [{"type": "image", "id": "death_scrim", "fillParent": true, "tint": [0.22, 0.0, 0.0, 0.66]}]},
+ {"_comment": "Player death text, centred over hud_death_scrim.", "id": "hud_death", "anchor": "Center", "offset": [0, -60], "size": [640, 120], "layer": 91, "showBackground": false, "visibleWhen": "player.dead", "children": [{"type": "label", "id": "death_title", "text": "YOU DIED", "isTitle": true, "size": [600, 56]}, {"type": "label", "id": "death_text", "bind": "player.death_text", "text": "", "size": [600, 36]}], "autoSize": true},
+{"id": "hud_inventory", "anchor": "Center", "offset": [0, 0], "size": [740, 360], "layer": 80, "showBackground": true, "autoSize": true, "modal": true, "visibleWhen": "inventory.open", "children": [{"type": "label", "id": "inv_title", "bind": "inventory.title", "text": "Inventory", "isTitle": true, "size": [724, 34]}, {"type": "repeater", "id": "inv_row0", "bind": "inventory.row0", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot0", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "size": [77, 54]}}, {"type": "repeater", "id": "inv_row1", "bind": "inventory.row1", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot1", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "size": [77, 54]}}, {"type": "repeater", "id": "inv_row2", "bind": "inventory.row2", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot2", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "size": [77, 54]}}, {"type": "repeater", "id": "inv_row3", "bind": "inventory.row3", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot3", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "size": [77, 54]}}, {"type": "repeater", "id": "inv_buttons", "bind": "inventory.buttons", "horizontal": true, "itemSpacing": 8, "size": [724, 40], "item": {"type": "button", "id": "inv_close", "bind": "item.label", "actionBind": "inventory.close", "size": [160, 40]}}]}
 ]

@@ -43,7 +43,8 @@ own code and the intended customization surface. Escalate in order:
    the unauthored defaults) and `onCameraRigResolved(Graphics::CameraRig& rig)` (tweak knobs:
    `rig.distance`, `rig.fov`, `rig.eyeHeight`, `rig.orthoScale`, pitch clamps).
 2. **Custom rig/scheme subclass**: derive from `Graphics::CameraRig` (override `update()` —
-   e.g. a wall-aware third-person that shortens `distance` near geometry) or
+   e.g. a bespoke framing rule; wall collision is already built into `third_person`, tuned
+   from game.json `camera.collision` / `collisionPadding` / `collisionRecoverySpeed`) or
    `Input::ControlScheme` (override `sample()` for bespoke key maps), then install it with
    `gameplayCamera().setRig(std::make_unique<MyRig>())` / `.setScheme(...)` — live-safe on
    any frame. Engine movement convention: **negative `forward` = move forward**.

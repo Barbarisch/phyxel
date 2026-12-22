@@ -7,7 +7,7 @@
 using namespace Phyxel::Core;
 
 // ============================================================================
-// Claims Ledger increment 2 (docs/structure-generation/ClaimsLedger.md):
+// Claims Ledger increment 2 (docs/archive/structure-generation/ClaimsLedger.md):
 // opening reveals + quoin corner zones become plan data, recorded by the passes
 // that paint them. RED state: the realizer carves openings and paints
 // jambs/lintels/sills/leaves/quoins but records NONE of it — OpeningCut.reveal

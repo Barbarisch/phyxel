@@ -506,6 +506,6 @@ caster class present: ~47 (sparse horizon 188).
 - Extends `docs/ContinuousLodPlan.md` (C-series): C3's serve-from-storage machinery stays for
   *saved structures*; the "generated coarse tier" idea is superseded by §3.1/§3.2 for objects
   and terrain respectively. The C5 finding (mid-band chunk coarsening unmeasurable) stands.
-- `docs/WorldLookBacklog.md` A-items terminate here; this doc is their continuation.
+- `docs/archive/WorldLookBacklog.md` A-items terminate here; this doc is their continuation.
 - The quarantined `EvictedLodCache` remains the structure path until M-later revisits saved
   chunks with the §3.1 operator (which would fix its tree problem too, if ever re-enabled).

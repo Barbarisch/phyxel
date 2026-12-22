@@ -217,7 +217,7 @@ public:
     /// Per-purpose SURFACE ITEM set (furnishing_recipes.json "surface_items"):
     /// item ids scattered on table tops as pickable ITEM PROPS (static-first).
     /// Falls back to a tavern-ish default for purposes absent from the JSON.
-    /// (docs/structure-generation/ItemPlacementPlan.md)
+    /// (docs/archive/structure-generation/ItemPlacementPlan.md)
     static std::vector<std::string> surfaceItemsFor(const std::string& purpose);
 
     /// MEASURED top surface of a template in units — the max occupied Y over

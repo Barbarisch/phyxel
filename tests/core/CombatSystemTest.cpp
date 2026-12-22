@@ -574,3 +574,54 @@ TEST(CombatSystemTest, NoSoundRegistryMeansSilentCombatNotCrash) {
                                  DamageType::Physical, glm::vec3(0.0f), "");
     EXPECT_TRUE(ev.killed);  // combat itself unaffected by absent audio
 }
+
+// Feedback 2026-12-17: a fighter's swing killed its own squad-mate standing beside the player.
+TEST(CombatSystemTest, AttackSkipsSameFactionAlliesButHitsOthers) {
+    CombatSystem combat;
+    EntityRegistry registry;
+    auto attacker = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    auto ally = std::make_unique<TestEntity>(glm::vec3(0.3f, 0, -1.0f));
+    auto enemy = std::make_unique<TestEntity>(glm::vec3(-0.3f, 0, -1.0f));
+    auto bystander = std::make_unique<TestEntity>(glm::vec3(0, 0, -1.2f));
+    attacker->setFaction("boarders");
+    ally->setFaction("boarders");
+    enemy->setFaction("crew");
+    bystander->setFaction(Scene::Entity::kNeutralFaction);
+    registry.registerEntity(attacker.get(), "attacker", "test");
+    registry.registerEntity(ally.get(), "ally", "test");
+    registry.registerEntity(enemy.get(), "enemy", "test");
+    registry.registerEntity(bystander.get(), "bystander", "test");
+
+    CombatSystem::AttackParams params;
+    params.attackerId = "attacker";   // no attackerEntity pointer: the faction comes from the registry
+    params.attackerPos = glm::vec3(0, 0, 0);
+    params.attackerForward = glm::vec3(0, 0, -1);
+    params.damage = 25.0f;
+    params.reach = 3.0f;
+    params.coneAngleDeg = 120.0f;
+    auto events = combat.performAttack(params, registry);
+    std::vector<std::string> hit;
+    for (const auto& e : events) hit.push_back(e.targetId);
+    EXPECT_EQ(std::count(hit.begin(), hit.end(), "ally"), 0);
+    EXPECT_EQ(std::count(hit.begin(), hit.end(), "enemy"), 1);
+    EXPECT_EQ(std::count(hit.begin(), hit.end(), "bystander"), 1);   // "neutral" is no side: still strikable
+    EXPECT_FLOAT_EQ(ally->m_health.getHealth(), 100.0f);
+}
+
+// An unaligned attacker (no faction) is hostile to everyone, its own kind included -- unchanged.
+TEST(CombatSystemTest, UnalignedAttackerStillHitsUnalignedNeighbour) {
+    CombatSystem combat;
+    EntityRegistry registry;
+    auto attacker = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    auto other = std::make_unique<TestEntity>(glm::vec3(0, 0, -1.0f));
+    registry.registerEntity(attacker.get(), "attacker", "test");
+    registry.registerEntity(other.get(), "other", "test");
+    CombatSystem::AttackParams params;
+    params.attackerId = "attacker";
+    params.attackerPos = glm::vec3(0, 0, 0);
+    params.attackerForward = glm::vec3(0, 0, -1);
+    params.damage = 10.0f;
+    params.reach = 3.0f;
+    params.coneAngleDeg = 90.0f;
+    EXPECT_EQ(combat.performAttack(params, registry).size(), 1u);
+}

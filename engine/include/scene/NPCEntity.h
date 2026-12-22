@@ -73,6 +73,8 @@ public:
     // Behavior management
     void setBehavior(std::unique_ptr<NPCBehavior> behavior);
     NPCBehavior* getBehavior() const { return m_behavior.get(); }
+    /// Hand the behaviour back (leaving none) - a finite move order keeps it to restore later.
+    std::unique_ptr<NPCBehavior> takeBehavior() { return std::move(m_behavior); }
 
     /// Suspend the behavior while a turn-based encounter owns this body — the
     /// CharacterTurnBody drives it through the same velocity/control inputs the
@@ -80,11 +82,23 @@ public:
     /// steering) stalls the encounter. Hosts toggle this on the combat edges;
     /// the behavior object keeps its state and resumes untouched.
     void setBehaviorSuspended(bool suspended) { m_behaviorSuspended = suspended; }
+    /// The game.json npc entry this NPC was spawned from (serialised JSON; empty for API/procedural spawns).
+    /// set_npc_behavior reuses its loadout (faction, weapon, ranges) when it switches the behavior later.
+    void setAuthoredDefinition(std::string json) { m_authoredDefinition = std::move(json); }
+    const std::string& authoredDefinition() const { return m_authoredDefinition; }
+    /// Where this NPC was spawned (its authored game.json position when it came from one): the target of
+    /// walk_npc_to "to": "start".
+    const glm::vec3& getSpawnPosition() const { return m_spawnPosition; }
+    void setSpawnPosition(const glm::vec3& p) { m_spawnPosition = p; }
     bool isBehaviorSuspended() const { return m_behaviorSuspended; }
 
     // Interaction
     float getInteractionRadius() const { return m_interactionRadius; }
     void setInteractionRadius(float radius) { m_interactionRadius = radius; }
+    /// game.json "interactable": false -- hostile encounter actors and cinematic extras: never an interaction target
+    /// (no "[E] Talk to" prompt, E does nothing for it). Default true.
+    void setInteractable(bool interactable) { m_interactable = interactable; }
+    bool isInteractable() const { return m_interactable; }
 
     // Context wiring (set by NPCManager after construction)
     void setContext(Core::EntityRegistry* registry, Graphics::LightManager* lightManager,
@@ -180,8 +194,11 @@ public:
     bool isHostile() const { return m_hostile; }
 
 private:
+    std::string m_authoredDefinition;
+    glm::vec3 m_spawnPosition{0.0f};
     std::string m_monsterId;
     bool        m_hostile = false;
+    bool        m_interactable = true;
     std::string m_name;
     std::unique_ptr<AnimatedVoxelCharacter> m_character;
     std::unique_ptr<NPCBehavior> m_behavior;

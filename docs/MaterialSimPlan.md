@@ -12,7 +12,7 @@ live in the lab rig (L4) at 1/3 and 1/9 m. 2026-11-29: REASSESSED after the 1/8 
 (b751a1af): the goal is now "the world is the material grid", every world voxel a Noita cell; §0c is the current
 direction and phase order (W0-W6) and supersedes §1's scope, §3a's cell sizes and §6's order where they differ.**
 Supersedes the same-day `LiquidCaLab.md`
-note, folded in here and deleted. Context: [`NoitaGapAnalysis.md`](NoitaGapAnalysis.md) (why: N1–N4,
+note, folded in here and deleted. Context: [`NoitaGapAnalysis.md`](archive/NoitaGapAnalysis.md) (why: N1–N4,
 Tiers 2–3) and [`WaterCore.md`](WaterCore.md) (the water system this must live beside: §4.2 method
 choice, §30.0b locality, §51 levels).
 

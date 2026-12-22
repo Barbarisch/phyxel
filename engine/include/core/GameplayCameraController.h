@@ -89,6 +89,22 @@ public:
     /// gesture claimed it first; while the UI owns it, look is off. The host sets this
     /// each frame from UISystem::dragActive().
     void setLookSuppressed(bool v) { lookSuppressed_ = v; }
+    /// Feedback 2026-12-20: an editor host asks always-on look (fps) to wait for an explicit engage (a click into
+    /// the viewport) instead of capturing on the first driving frame; setLookEngaged(false) releases it (Esc,
+    /// focus lost). Standalone games leave it off and capture at once.
+    void setAlwaysOnLookNeedsEngage(bool v) { alwaysOnNeedsEngage_ = v; }
+    bool alwaysOnLookNeedsEngage() const { return alwaysOnNeedsEngage_; }
+    void setLookEngaged(bool v) { lookEngaged_ = v; }
+    /// The editor host's engage rule for always-on look: a NEW press of a real mouse button while the pointer is over
+    /// the viewport engages; Esc or the window losing focus releases; otherwise it holds. (The host locks the cursor
+    /// while engaged, so an engaged look never follows a free pointer around the window.)
+    static bool editorLookEngaged(bool wasEngaged, bool buttonDown, bool buttonWasDown, bool viewportHovered,
+                                  bool windowFocused, bool escapePressed) {
+        if (!windowFocused || escapePressed) return false;
+        if (wasEngaged) return true;
+        return buttonDown && !buttonWasDown && viewportHovered;
+    }
+    bool lookEngaged() const { return lookEngaged_; }
     bool lookSuppressed() const { return lookSuppressed_; }
     /// A target/action queue owns attack input while ordinary locomotion and
     /// camera steering remain under this controller.
@@ -129,7 +145,8 @@ public:
         // G-150: a UI drag owns the button; nothing may integrate into yaw/pitch while
         // it does. Checked FIRST so it beats both look models.
         if (lookSuppressed_) input.setMouseCaptured(false);
-        else if (scheme_->wantsAlwaysOnLook()) input.setMouseCaptured(driveCharacter);
+        else if (scheme_->wantsAlwaysOnLook())
+            input.setMouseCaptured(driveCharacter && (!alwaysOnNeedsEngage_ || lookEngaged_));
         // MMO schemes: EITHER mouse button held = a look drag (left orbits, right
         // steers). Symmetric with driving for the same reason as above.
         else if (scheme_->leftButtonLooks())
@@ -152,13 +169,7 @@ public:
                 const float mag = std::min(1.0f, std::sqrt(in.forward * in.forward +
                                                            in.strafe * in.strafe));
                 if (mag > 0.05f) {
-                    const float camYaw = glm::radians(90.0f - in.yaw);   // world yaw of camera-forward
-                    // atan2(x,z) convention: dir(θ) = (sin θ, cos θ). Stick
-                    // forward is NEGATIVE in.forward (W drives forward -= 1).
-                    const glm::vec2 fwd(std::sin(camYaw), std::cos(camYaw));
-                    const glm::vec2 right(std::sin(camYaw + glm::half_pi<float>()),
-                                          std::cos(camYaw + glm::half_pi<float>()));
-                    const glm::vec2 move = fwd * (-in.forward) + right * in.strafe;
+                    const glm::vec2 move = cameraRelativeMove(in.forward, in.strafe, in.yaw);
                     character->setFacingYaw(std::atan2(move.x, move.y));
                     character->setControlInput(-mag, 0.0f, 0.0f);   // pure forward
                 } else {
@@ -290,6 +301,18 @@ public:
     static constexpr float kFollowTurnRate = 720.0f;   // deg/s while A/D turn the body
     static constexpr float kFollowMoveRate = 150.0f;   // deg/s while walking after an orbit
 
+    /// World XZ direction (x, z) of a camera-relative stick: `forward` NEGATIVE = forward (W drives forward -= 1),
+    /// `strafe` positive = right, `cameraYawDeg` the InputManager yaw (-90 looks down -Z, 0 down +X).
+    /// Right is the camera direction turned CLOCKWISE seen from above, cross(forward, +Y) in this right-handed,
+    /// Y-up world. It used to be turned +90 deg, i.e. LEFT, so A/D strafed the wrong way in third person with the
+    /// FPS scheme (feedback 2026-12-16).
+    static glm::vec2 cameraRelativeMove(float forward, float strafe, float cameraYawDeg) {
+        const float camYaw = glm::radians(90.0f - cameraYawDeg);   // atan2(x,z) yaw: dir(t) = (sin t, cos t)
+        const glm::vec2 fwd(std::sin(camYaw), std::cos(camYaw));
+        const glm::vec2 right(std::sin(camYaw - glm::half_pi<float>()), std::cos(camYaw - glm::half_pi<float>()));
+        return fwd * (-forward) + right * strafe;
+    }
+
     /// Move `yaw` toward `target` (degrees) by at most `maxStep` along the short arc.
     static float easeYawToward(float yaw, float target, float maxStep) {
         float d = std::fmod(target - yaw + 540.0f, 360.0f) - 180.0f;   // (-180, 180]
@@ -307,6 +330,8 @@ private:
     bool dodgeHeld_  = false;
     bool wasDriving_ = true;   // driveCharacter edge detection (see update)
     bool lookWhileNotDriving_ = false;
+    bool alwaysOnNeedsEngage_ = false;   // editor: fps look waits for a viewport click
+    bool lookEngaged_ = false;
     bool lookSuppressed_ = false;   // G-150: the UI is dragging with the button held
     bool attackSuppressed_ = false;
     bool followExternalMotion_ = false;
