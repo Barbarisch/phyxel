@@ -112,7 +112,7 @@ nlohmann::json setDepthPrepass(Graphics::RenderCoordinator* rc, const nlohmann::
 nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json& params) {
     if (!rc) return {{"success", false}, {"error", "RenderCoordinator not available"}};
     // Validate everything first, so a half-valid request changes nothing.
-    for (const char* k : {"exposure", "bloomThreshold", "bloomKnee", "bloomRadius", "bloomClamp", "autoKey"})
+    for (const char* k : {"exposure", "bloomThreshold", "bloomKnee", "bloomRadius", "bloomClamp", "autoKey", "autoMin", "autoMax"})
         if (params.contains(k) && !params[k].is_number())
             return {{"success", false}, {"error", std::string("'") + k + "' must be a number"}, {"applied", false}};
     for (const char* k : {"bloom", "dither"})
@@ -131,6 +131,8 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
                      params.value("bloomKnee", rc->getBloomKnee()));
     }
     if (params.contains("autoKey")) rc->setAutoExposureKey(params["autoKey"].get<float>());
+    if (params.contains("autoMin") || params.contains("autoMax"))
+        rc->setAutoExposureLimits(params.value("autoMin", -1.0f), params.value("autoMax", -1.0f));
     if (params.contains("clearExposureOverride") && params["clearExposureOverride"].is_boolean() &&
         params["clearExposureOverride"].get<bool>())
         rc->clearExposureOverride();
@@ -156,6 +158,10 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
             {"auto_exposure", {{"active", rc->getAutoExposureState().active},
                                {"metered", rc->getAutoExposureState().metered},
                                {"luminance", rc->getAutoExposureState().luminance},
+                               {"brightness", rc->getAutoExposureState().brightness},
+                               {"factor", rc->getAutoExposureState().factor},
+                               {"min_factor", rc->getAutoExposureMin()},
+                               {"max_factor", rc->getAutoExposureMax()},
                                {"target", rc->getAutoExposureState().target},
                                {"min", rc->getAutoExposureState().lo},
                                {"max", rc->getAutoExposureState().hi},

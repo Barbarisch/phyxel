@@ -486,13 +486,38 @@ own values (13-tap downsamples, bound 2.0, intensity 0.5) and bloomed about eigh
 **Metered exposure** reads that alpha. The smallest level is copied to a mapped buffer each metered frame and
 read a few frames late on the CPU: five patches a quarter of the image on a side, the middle one counting
 0.4 and those in the middles of the four quarters 0.15 each. The mean is of brightness, not its logarithm.
-Target exposure = key / brightness, key 0.5, held between 1 and 5 times the world's authored exposure, moving
-`1 - exp(-3 dt)` of the way per frame. With the knob off the exposure is the authored value exactly.
+The form is the reference's: factor = clamp(key / brightness, minimum, maximum), exposure = the world's
+authored exposure x factor (the authored value compensates on top, so a world that authors a darker look
+keeps it), moving `1 - exp(-3 dt)` of the way per frame, the first reading snapping. `brightness` is the
+metered luminance x 8 (the engine's default exposure), which puts it in the units the key is written in.
+With the knob off the exposure is the authored value exactly.
 A debug exposure or curve (`/api/debug/tonemap`) holds it; `{"clearExposureOverride": true}` releases it.
-⚠️ These are the reference's defaults and they do not fit this engine's worlds as they stand: it can only
-brighten, open daylight in the Look Lab meters 0.16 to 0.22 at the authored exposure 8 and so goes to
-exposure 18 to 26, and night goes to the limit, 40. The reference itself ships with exposure on manual.
-The key and limits need calibrating to our authored radiance before this knob is turned on anywhere.
+The same route takes `autoKey`, `autoMin`, `autoMax` and reports `brightness` and `factor`.
+
+**Calibration (2026-12-22): key 0.12, minimum 1, maximum 1.5.** The reference's defaults are key 0.5,
+1 to 5, written for its scene brightness; with them our daylight went to exposure 18 to 26 and night to
+40. What is kept from the reference is the form, the minimum of 1 (nothing is ever darkened) and its
+stated intent for the maximum ("keeping it low leaves night looking dark rather than lifted to daylight").
+What was measured, exposure held at the authored 8 (`tools/look_exposure.py meter`; rows in
+`docs/evidence/look/p1/exposure/meter_*.json`):
+
+| View | brightness, 10:00 to 14:00 | brightness, 22:00 to 02:00 |
+|---|---|---|
+| Look Lab, open sunlit ground | 0.16 to 0.27 | 0.01 to 0.03 |
+| Ravenmere town street | 0.10 to 0.13 | 0.02 to 0.06 |
+| Ravenmere interior stair | 0.045 | 0.045 |
+| Look Lab, shaded or roofed | 0.01 to 0.09 | 0.002 to 0.007 |
+| Look Lab, lamp-lit sealed bays | 0.05 to 0.07 | 0.05 to 0.07 |
+| Look Lab, emitter filling the view | 3.2 to 7.7 | 3.2 to 7.7 |
+
+- **Key 0.12** is the low end of a daylit game scene (the town street), so daylight keeps the authored
+  exposure: Ravenmere at 14:00 settles at 8.0 to 9.0 and the lab's open poses at 8.0 (they were 18 to 26).
+- **Maximum 1.5** because every view darker than about 0.08 sits ON the maximum, so the maximum is simply
+  how much night and interiors brighten. Judged on stills at 1.5, 2 and 3: at 3 the night town reads as
+  day, at 2 the lamp pool in the alley nears white, at 1.5 night is still night and a dark interior opens
+  up (8 to 12). This one is a look choice and is the owner's to confirm.
+- Not covered: a view looking at the sun, a cave or dungeon scene, and a world with a non-default
+  authored exposure (the form handles it; nothing was measured).
 
 **Dither** adds one uniform value of half an 8-bit step either way, the same for the three channels, after
 the tone map, in the display-encoded domain (the swapchain encode is in hardware, so the composite encodes,
@@ -632,6 +657,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-22 - **post: metered exposure calibrated** - reference form (factor x authored exposure, first reading snaps), key 0.12, 1x to 1.5x, fitted to metered Look Lab and Ravenmere readings; runtime `autoKey`/`autoMin`/`autoMax` on `/api/debug/tonemap`. Still default OFF.
 - 2026-12-22 - **post: P1 reshaped to the reference engine (JC Voxel 8500a96)** on the owner's direction: five levels, brightest-of-four extract with ceiling 0.5 and gain 3, half-and-half upsample, sideways streak, intensity 0.08; meter patches 0.4 / 0.15; exposure key 0.5 within 1x to 5x authored, speed 3; dither half a step, one value per pixel, eight-frame cycle. Still default off.
 - 2026-12-22 - **post: bloom rebuilt as a pyramid, metered exposure, tone-map dither (LookQualityPlan P1); all default OFF.**
   No change to `lighting.glsl` or to any receiver: the scene image is the same. `blur.frag` (ten gaussian passes at one

@@ -945,14 +945,22 @@ public:
     void  setDitherOverride(float steps) { m_ditherOverride = steps; }
     float getDitherOverride() const { return m_ditherOverride; }
     /// Metered exposure (quality `exposure.auto`). Each frame: meter the scene's centre-weighted mean
-    /// luminance, aim for `key / luminance`, clamp to one stop either side of the AUTHORED exposure,
-    /// ease toward it. Inactive (and the exposure returned to the authored value) while the knob is
-    /// off, while POST /api/debug/tonemap holds an exposure or curve, or while a debug view is on.
+    /// luminance, take the factor `key / brightness` held between a minimum and a maximum, multiply
+    /// the AUTHORED exposure by it, ease toward that. Inactive (and the exposure returned to the
+    /// authored value) while the knob is off, while POST /api/debug/tonemap holds an exposure or
+    /// curve, or while a debug view is on. `lo`/`hi`/`target` are exposures; `brightness` is the
+    /// metered luminance in the units the key is written in.
     struct AutoExposureState { bool active = false; bool metered = false; float luminance = 0.0f;
+                               float brightness = 0.0f; float factor = 1.0f;
                                float target = 0.0f; float lo = 0.0f; float hi = 0.0f; };
     const AutoExposureState& getAutoExposureState() const { return m_autoExposure; }
     void  setAutoExposureKey(float k) { if (k > 0.0f) m_autoExposureKey = k; }
     float getAutoExposureKey() const { return m_autoExposureKey; }
+    /// Factor limits (times the authored exposure). Test/calibration hooks; the defaults are in the .cpp.
+    void  setAutoExposureLimits(float mn, float mx) { if (mn > 0.0f) m_autoExposureMin = mn;
+                                                      if (mx > 0.0f) m_autoExposureMax = mx; }
+    float getAutoExposureMin() const { return m_autoExposureMin; }
+    float getAutoExposureMax() const { return m_autoExposureMax; }
     /// What the last composite actually used (after the quality setting and the G5 bypass).
     float getAppliedBloom() const { return m_appliedBloom; }
     float getAppliedDither() const { return m_appliedDither; }
@@ -1364,7 +1372,9 @@ private:
     float m_bloomClampMul = 0.5f;
     float m_ditherOverride = -1.0f;    // < 0 = follow the quality setting
     AutoExposureState m_autoExposure;
-    float m_autoExposureKey = 0.0f;    // post-exposure mean luminance to aim for; set in the .cpp
+    float m_autoExposureKey = 0.0f;    // brightness the metered mean is exposed to; set in the .cpp
+    float m_autoExposureMin = 0.0f;    // factor limits; 0 = take the .cpp default
+    float m_autoExposureMax = 0.0f;
     void updateAutoExposure();
     float m_appliedBloom = 0.0f;
     float m_appliedDither = 0.0f;

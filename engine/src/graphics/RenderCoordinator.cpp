@@ -1125,19 +1125,28 @@ float RenderCoordinator::cameraSubmergence(float& depthBelow) const {
     return 0.0f;
 }
 
-// The reference engine's adaptation (JC Voxel AutoExposure defaults + adapt_exposure): the metered
-// brightness at the authored exposure is brought to the key, the factor held between minimum and
-// maximum times the authored exposure, moving a share 1 - exp(-speed * dt) of the way each frame.
-// Note what these mean here: it only ever BRIGHTENS, and the Look Lab's open daylight meters 0.20 to
-// 0.25 at the authored exposure 8, so daylight goes to about twice the authored exposure.
-static constexpr float kAutoExposureKeyDefault = 0.5f;
-static constexpr float kAutoExposureMin = 1.0f;
-static constexpr float kAutoExposureMax = 5.0f;
+// Metered exposure, in the reference engine's form (JC Voxel AutoExposure + adapt_exposure):
+//   factor   = clamp(key / brightness, minimum, maximum)
+//   exposure = authored exposure * factor          (the authored value compensates on top)
+// eased by a share 1 - exp(-speed * dt) per frame, the first reading snapping to its target.
+//
+// CALIBRATION. The reference's defaults (key 0.5, 1..5) are written for ITS scene brightness; ours
+// is different, so `brightness` here is the metered luminance times kExposureUnit (the engine's
+// calibrated default exposure), and the key and maximum are fitted to our worlds. The fit, measured
+// values and the rule behind it are in docs/LightingPipeline.md section 6 ("Metered exposure").
+// The rule: open daylight keeps the authored exposure (factor 1), nothing is ever darkened
+// (minimum 1, as in the reference), and the maximum is low enough that night still reads as night.
+static constexpr float kExposureUnit = 8.0f;             // == the default m_authoredExposure
+static constexpr float kAutoExposureKeyDefault = 0.12f;  // reference 0.5; fitted 2026-12-22, see the doc
+static constexpr float kAutoExposureMinDefault = 1.0f;
+static constexpr float kAutoExposureMaxDefault = 1.5f;   // reference 5.0; fitted 2026-12-22, see the doc
 static constexpr float kAutoExposureSpeed = 3.0f;
 
 void RenderCoordinator::updateAutoExposure() {
     if (!postProcessor) return;
     if (m_autoExposureKey <= 0.0f) m_autoExposureKey = kAutoExposureKeyDefault;
+    if (m_autoExposureMin <= 0.0f) m_autoExposureMin = kAutoExposureMinDefault;
+    if (m_autoExposureMax <= 0.0f) m_autoExposureMax = kAutoExposureMaxDefault;
     static auto last = std::chrono::steady_clock::now();
     const auto now = std::chrono::steady_clock::now();
     const float dt = std::min(0.25f, std::chrono::duration<float>(now - last).count());
@@ -1151,15 +1160,21 @@ void RenderCoordinator::updateAutoExposure() {
         m_autoExposure = AutoExposureState{};
         return;
     }
+    const bool wasMetered = m_autoExposure.metered;
     m_autoExposure.active = true;
-    m_autoExposure.lo = m_authoredExposure * kAutoExposureMin;
-    m_autoExposure.hi = m_authoredExposure * kAutoExposureMax;
+    const float hiFactor = std::max(m_autoExposureMax, m_autoExposureMin);
+    m_autoExposure.lo = m_authoredExposure * m_autoExposureMin;
+    m_autoExposure.hi = m_authoredExposure * hiFactor;
     float lum = 0.0f;
     m_autoExposure.metered = postProcessor->readMeteredLuminance(lum);
     if (!m_autoExposure.metered) return;                 // hold the current exposure until a reading exists
     m_autoExposure.luminance = lum;
-    m_autoExposure.target = std::clamp(m_autoExposureKey / std::max(lum, 1e-6f), m_autoExposure.lo, m_autoExposure.hi);
-    m_exposure += (m_autoExposure.target - m_exposure) * (1.0f - std::exp(-kAutoExposureSpeed * dt));
+    m_autoExposure.brightness = lum * kExposureUnit;
+    m_autoExposure.factor = std::clamp(m_autoExposureKey / std::max(m_autoExposure.brightness, 1e-6f),
+                                       m_autoExposureMin, hiFactor);
+    m_autoExposure.target = m_authoredExposure * m_autoExposure.factor;
+    if (!wasMetered) m_exposure = m_autoExposure.target;  // the first reading snaps, as in the reference
+    else m_exposure += (m_autoExposure.target - m_exposure) * (1.0f - std::exp(-kAutoExposureSpeed * dt));
 }
 
 void RenderCoordinator::render() {

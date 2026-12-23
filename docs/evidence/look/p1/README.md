@@ -10,23 +10,38 @@ Images, clips and JSON beside this file are git-ignored and exist on the capturi
 
 - **Bloom and dither are ready to judge.** Bloom is now subtle: a thin soft edge on emitters and a faint
   sideways streak on small bright sources.
-- **Metered exposure is not ready.** With the reference's own numbers (key 0.5, 1x to 5x) it washes out
-  daylight and turns night into day in our worlds: `looklab/pair_day_overview.png`,
-  `looklab/pair_night_overview.png`. The "after" side of every pair has it on, so judge bloom from the
-  emitter poses (`pair_*_glow_*`, `pair_night_firefly.png`), where it stays at the authored exposure, and
-  from `diagnosis/ref_*_ab.png`, which are bloom alone (off | on | difference).
+- **Metered exposure is calibrated and ready to judge, in `exposure/`.** It now uses key 0.12 and a range of
+  1x to 1.5x the authored exposure (the reference's 0.5 and 1x to 5x washed out our daylight and turned
+  night into day). Each `exposure/sheet_*.png` shows one pose four ways, left to right: off, the fit,
+  maximum 2, and (Look Lab only) the reference's values; Ravenmere sheets show off, 1.5, 2 and 3. Start
+  with `exposure/sheet_rav_t22_street_from_west.png`, `exposure/sheet_rav_t14_interior_stair.png` and
+  `exposure/sheet_lab_t22_overview.png`. The maximum (how much night and interiors brighten) is a look
+  choice: 1.5 is my pick, 2 is the alternative.
+- **The `pair_*` files in `looklab/` and `ravenmere/` predate the calibration**: their "after" side has
+  metered exposure on with the reference's values, so judge bloom from the emitter poses
+  (`pair_*_glow_*`, `pair_night_firefly.png`), where exposure stays at the authored value, and from
+  `diagnosis/ref_*_ab.png`, which are bloom alone (off | on | difference). They are owed a re-take.
 - `first_version/` keeps three pairs from the version before the reshape (bloom about 8x stronger).
 
-Metered exposure readings (`looklab/auto_exposure_readings.txt`, authored exposure 8):
+Exposure each pose settles at (authored exposure 8; `exposure/stills/*_stills.json`):
 
-| Pose | exposure it settles at |
-|---|---|
-| overview, 14:00 | 18.1 |
-| grass_low, 14:00 | 25.6 |
-| materials, 14:00 | 25.2 |
-| lamp_bay0 (sealed room) | 40 (limit) |
-| glow_3x3 (emitter in frame) | 8 (lower limit) |
-| overview, 23:00 | 40 (limit) |
+| Pose | reference values (key 0.5, 1x to 5x) | calibrated (key 0.12, 1x to 1.5x) |
+|---|---|---|
+| Look Lab overview, 14:00 | 18.1 | 8.0 |
+| Look Lab grass_low, 14:00 | 25.4 | 8.0 |
+| Look Lab materials, 14:00 | 25.2 | 8.0 |
+| Look Lab lamp_bay0 (sealed room) | 40 | 12 |
+| Look Lab glow_3x3 (emitter in frame) | 8 | 8 |
+| Look Lab overview, 22:00 | 40 | 12 |
+| Ravenmere street, 14:00 | not taken | 8.0 to 9.0 |
+| Ravenmere interior stair, 14:00 | not taken | 12 |
+| Ravenmere street, 22:00 | not taken | 12 |
+
+How the fit was made (metered brightness of every pose at eight times of day, and the stills at each
+candidate maximum) is in `LightingPipeline.md` section 6. Provenance: the Look Lab is a hand-placed rig
+(`tools/look_lab.py`); Ravenmere is the engine-loaded town scene of a private copy of that project, the
+active scene and a street voxel checked before metering (a first run that metered the title menu was
+discarded). Tool: `tools/look_exposure.py`.
 
 Turning the knob off returned the exposure to 8.0.
 
