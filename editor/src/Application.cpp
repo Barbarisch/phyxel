@@ -2176,7 +2176,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                                          : Core::HeldHands::weaponBlockHas(*def, "TwoHanded") ? "weapon.properties TwoHanded"
                                          : Core::HeldHands::isTwoHandedGrip(grip) ? "grip class" : "default"},
                               {"second_grip", def->held.hasSecondGrip ? "authored"
-                                              : hands == 2 ? "auto (from the template when held)" : "none"}};
+                                              : hands == 2 ? "auto (from the template when held)" : "none"},
+                              {"contact_tolerance", def->held.contactTolerance()}};
+                if (def->held.hasSecondGrip)
+                    j["hands"]["second_grip_point"] = {def->held.secondGrip.x, def->held.secondGrip.y,
+                                                       def->held.secondGrip.z};
             }
             return j;
         }
@@ -2193,12 +2197,25 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         for (const auto& [slot, itemId] : equipped) {
             slots[Core::equipSlotToString(slot)] = itemId;
         }
-        return nlohmann::json{
+        nlohmann::json out{
             {"entityId", entityId},
             {"equipment", slots},
             {"totalDamage", npc->getEquipment().getTotalDamage()},
             {"totalReach", npc->getEquipment().getTotalReach()}
         };
+        // H2: what each hand actually draws (docs/HandAttachments.md).
+        if (m_npcHeldItems) {
+            const std::string& n = npc->getName();
+            const std::string mainItem = m_npcHeldItems->heldItem(n);
+            const auto* mainDef = mainItem.empty() ? nullptr : Core::ItemRegistry::instance().getItem(mainItem);
+            nlohmann::json off{{"item", m_npcHeldItems->heldOffItem(n)}, {"bone", m_npcHeldItems->offHandBone(n)}};
+            const std::string refused = m_npcHeldItems->offHandRefusal(n);
+            if (!refused.empty()) off["refused"] = refused;
+            if (const auto* eq = npc->getEquipment().getItem(Core::EquipSlot::OffHand)) off["equipped"] = eq->id;
+            out["hands"] = {{"main", {{"item", mainItem}, {"bone", mainDef ? mainDef->held.gripBone : std::string()}}},
+                            {"off", off}};
+        }
+        return out;
     });
 
     apiServer->setMenuListHandler([this]() -> nlohmann::json {
@@ -4320,6 +4337,8 @@ void Application::cleanup() {
     objectTemplateManager.reset();
     inputController.reset();
     
+    // H2: the off-hand holder must not detach from a character that is about to be destroyed.
+    if (m_playerOffHand) m_playerOffHand->abandon();
     // Clear entities BEFORE physics cleanup  --  they hold raw pointers to physics bodies
     entities.clear();
 
@@ -10751,6 +10770,7 @@ void Application::updateHeldItem() {
 
     if (!animatedCharacter) {
         if (!m_heldItemId.empty()) teardown();
+        if (m_playerOffHand) m_playerOffHand->abandon();
         return;
     }
 
@@ -10861,7 +10881,8 @@ void Application::updateHeldItem() {
             // A3: two-handed carry â€” pin the off-hand to the item's second grip (template frame
             // point through the same transform the voxels use). One frame behind the main hand.
             if (m_heldSecondGrip)
-                animatedCharacter->setOffHandTarget(glm::vec3(t * glm::vec4(*m_heldSecondGrip, 1.0f)));
+                animatedCharacter->setOffHandTarget(glm::vec3(t * glm::vec4(*m_heldSecondGrip, 1.0f)),
+                                                    h.contactTolerance());
             else
                 animatedCharacter->clearOffHandTarget();
         } else {
@@ -10870,6 +10891,64 @@ void Application::updateHeldItem() {
             teardown();
         }
     }
+
+    // H2: the off hand. Drawn on the rig's other hand unless the rule refuses it (the reason is
+    // kept for readback); an item that left the inventory leaves the off hand.
+    if (!m_playerOffHandItem.empty() && !inventory->hasItem(m_playerOffHandItem)) m_playerOffHandItem.clear();
+    m_playerOffRefused = m_playerOffHandItem.empty() ? std::string() : playerOffHandRefusal();
+    if (!m_playerOffHand) {
+        m_playerOffHand = std::make_unique<Core::CharacterHeldItem>(
+            "held_player_off", kinematicVoxelManager.get(),
+            [this](const Core::ItemDefinition& d) { return itemPropManager->resolveItemTemplate(d.templateFile); },
+            itemEffectSystem.get());
+        m_playerOffHand->setOffHand(true);
+    }
+    if (m_playerOffHand->character() != animatedCharacter) m_playerOffHand->abandon();
+    m_playerOffHand->setCharacter(animatedCharacter);
+    m_playerOffHand->setItem(m_playerOffRefused.empty() ? m_playerOffHandItem : std::string());
+    m_playerOffHand->update();
+    // A shield in the off hand makes the carry 1h_shield (A3 grip factors), like an NPC's.
+    const std::string drawnOff = m_playerOffHand->heldItem();
+    if (drawnOff != m_playerOffApplied) {
+        m_playerOffApplied = drawnOff;
+        auto& melee = Core::MeleeAnimMapper::instance();
+        const Core::ItemDefinition* heldDef =
+            m_heldItemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(m_heldItemId);
+        const Core::ItemDefinition* offDef =
+            drawnOff.empty() ? nullptr : Core::ItemRegistry::instance().getItem(drawnOff);
+        const auto gf = melee.resolveGripFactors(heldDef, offDef);
+        auto factors = animatedCharacter->compositionFactors();
+        factors.grip = gf.grip;
+        factors.load = gf.load;
+        animatedCharacter->setCompositionFactors(factors);
+    }
+}
+
+std::string Application::playerOffHandRefusal() const {
+    if (m_playerOffHandItem.empty()) return {};
+    const Core::ItemDefinition* off = Core::ItemRegistry::instance().getItem(m_playerOffHandItem);
+    if (!off) return "'" + m_playerOffHandItem + "' is not a registered item";
+    if (off->equipSlot != Core::EquipSlot::MainHand && off->equipSlot != Core::EquipSlot::OffHand)
+        return "'" + off->id + "' is not a hand item";
+    if (inventory && inventory->countItem(off->id) < (m_heldItemId == off->id ? 2 : 1))
+        return "only one '" + off->id + "' is carried and it is in the main hand";
+    auto& melee = Core::MeleeAnimMapper::instance();
+    if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+    const Core::ItemDefinition* main =
+        m_heldItemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(m_heldItemId);
+    return Core::HeldHands::offHandRefusal(main, main ? melee.resolveGripFactors(main, nullptr).grip : std::string(),
+                                           *off, melee.resolveGripFactors(off, nullptr).grip);
+}
+
+nlohmann::json Application::playerHandsJson() const {
+    const Core::ItemDefinition* main =
+        m_heldItemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(m_heldItemId);
+    nlohmann::json off{{"equipped", m_playerOffHandItem},
+                       {"item", m_playerOffHand ? m_playerOffHand->heldItem() : std::string()},
+                       {"bone", m_playerOffHand ? m_playerOffHand->boneName() : std::string()}};
+    const std::string refused = playerOffHandRefusal();
+    if (!refused.empty()) off["refused"] = refused;
+    return {{"main", {{"item", m_heldItemId}, {"bone", main ? main->held.gripBone : std::string()}}}, {"off", off}};
 }
 
 // ============================================================================
@@ -11532,6 +11611,8 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             response["off_hand"] = {{"active", character->offHandPinActive()},
                                     {"target", {oht.x, oht.y, oht.z}},
                                     {"error_units", character->offHandError()},
+                                    {"tolerance", character->offHandTolerance()},
+                                    {"contact", character->offHandContact()},
                                     {"chain_resolved", character->offHandChain()[0] >= 0}};
             // A5 grounding readback (world units / degrees); zero when the solve did not run.
             const auto& gs = character->grounding();
@@ -20009,8 +20090,16 @@ void Application::processAPICommands() {
                                 response = {{"error", "Item not found: " + itemId}};
                             } else {
                                 const std::string instUuid = cmd.params.value("instance_uuid", "");
-                                bool ok = npc->getEquipment().equip(*def, instUuid);
-                                if (ok) {
+                                // H2: "hand": "off" puts a one-hand item in the off hand.
+                                const bool offHand = cmd.params.value("hand", std::string()) == "off";
+                                bool ok = offHand ? npc->getEquipment().equipOffHand(*def)
+                                                  : npc->getEquipment().equip(*def, instUuid);
+                                if (ok && offHand) {
+                                    response = {{"success", true}, {"entityId", entityId}, {"itemId", itemId},
+                                                {"slot", "OffHand"},
+                                                {"note", "drawn on the next frame unless the main-hand item uses "
+                                                         "both hands; GET /api/entity/<id>/equipment -> hands.off"}};
+                                } else if (ok) {
                                     // The held visual is built by updateNpcHeldItems() from the
                                     // equipped MainHand item's real template (fine-voxel), the
                                     // same way as the player's hand â€” no placeholder box here.
@@ -21570,6 +21659,28 @@ void Application::processAPICommands() {
                         response = {{"success", true}, {"material", material},
                                     {"removed", removed}, {"remaining", inventory->countItem(material)}};
                     }
+                }
+
+            } else if (cmd.action == "inventory_offhand") {
+                // H2: put an inventory item in the player's off hand ("item": "" empties it).
+                if (!inventory) {
+                    response = {{"error", "Inventory not available"}};
+                } else if (cmd.params.contains("item") && !cmd.params["item"].is_string()) {
+                    response = {{"error", "item must be an item id string (\"\" empties the off hand)"}};
+                } else if (cmd.params.contains("item")) {
+                    const std::string item = cmd.params["item"].get<std::string>();
+                    if (!item.empty() && !Core::ItemRegistry::instance().getItem(item)) {
+                        response = {{"error", "'" + item + "' is not a registered item"}};
+                    } else if (!item.empty() && !inventory->hasItem(item)) {
+                        response = {{"error", "'" + item + "' is not in the player's inventory"}};
+                    } else {
+                        m_playerOffHandItem = item;
+                        const std::string refused = playerOffHandRefusal();
+                        response = {{"success", true}, {"off_hand", item}, {"hands", playerHandsJson()}};
+                        if (!refused.empty()) response["note"] = "equipped but not drawn: " + refused;
+                    }
+                } else {
+                    response = {{"success", true}, {"hands", playerHandsJson()}};
                 }
 
             } else if (cmd.action == "inventory_select") {

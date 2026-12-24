@@ -1,6 +1,7 @@
 # Hand attachments: two-handed and off-hand items
 
-Status (2026-12-22): **H1 built** (two-handed items, every holder). H2 and H3 are designed, not built.
+Status (2026-12-24): **H1 built** (two-handed items, every holder). **H2 built** (off-hand items: NPCs in the
+editor and packaged games, the player in the editor). H3 is designed, not built.
 Request: EndarSpire2 inbox 2026-12-22 (a two-handed blaster carbine carried one-handed; no off-hand item).
 
 ## What existed
@@ -44,14 +45,29 @@ Known gaps:
 - The derived point assumes the second hand sits on the long axis through the grip. An item that needs a
   side grip (a foregrip below the barrel) should author `held.secondGrip`.
 
-## H2: off-hand items (designed)
+## H2: off-hand items (built 2026-12-24)
 
-- Data: NPC `"offHand": "<item id>"` in game.json; the player's off-hand comes from a new inventory equip
-  (`POST /api/inventory/offhand {slot}` / MCP `equip_offhand`), saved with the inventory.
-- A second held visual on `held.offGripBone` (default `LeftHand`), mirrored grip offset unless authored.
-- Refused, with the reason, when the main item uses two hands (`hands == 2`); the off-hand item is not drawn.
-- Grip class: a shield keeps `1h_shield`; a second weapon gives `1h` (no dual-wield carry pose yet).
-- Readback: `get_entity` / animation state `hands: {main: {item, bone}, off: {item, bone, refused?}}`.
+| What | How |
+|---|---|
+| NPC data | game.json NPC `"offHand": "<item id>"` (any behavior); at runtime `equip_item {entityId, itemId, hand: "off"}` (`POST /api/entity/<id>/equip {itemId, hand:"off"}`). Validation refuses a non-string `offHand`. |
+| Player | `equip_offhand {item}` (`POST /api/inventory/offhand {item}`, `""` empties, `GET` reads) - an item in the player's inventory. Editor only: not saved with the inventory, and packaged games have no player off hand yet. |
+| Which items | `EquipmentSlots::equipOffHand`: a hand item (equipSlot MainHand or OffHand; weapon, tool or equippable). A main-hand weapon carried in the off hand adds no damage until H3. |
+| Where it is drawn | `held.offGripBone` when authored, else the rig's off hand (the other arm of the grip bone, `AnimatedVoxelCharacter::offHandBoneName`), else `LeftHand`. Offset and rotation: `held.offGripOffset` / `held.offGripEulerDeg`, else the main grip's (rig hand bones are usually mirrored, so the same local offset mirrors). |
+| Refused (kept equipped, not drawn) | the main-hand item uses both hands; the off item needs both hands; it has no held model; for the player, the only one carried is in the main hand. The reason is in the readback and the log. |
+| Grip class | the main hand owns it: a shield in the off hand gives `1h_shield`, a second weapon `1h` (no dual-wield carry pose yet). The off item sets no moveset and no second-hand pin. |
+| Readback | `get_equipment` -> `hands {main {item, bone}, off {item, equipped, bone, refused?}}`; `equip_offhand` returns the same for the player. |
+
+One holder class for both hands: `CharacterHeldItem` in off-hand mode (`setOffHand(true)`), which
+`NpcHeldItems` keeps per NPC and the editor keeps for the player.
+
+Measured (HandsLab, P_Male_A_Med_01, 2026-12-24): `dual` (one-hand carbine in each hand) draws the off
+carbine on `lhand`; `refused` (two-handed carbine + one-hand carbine) reports "the main-hand item
+'lab_carbine' uses both hands" and keeps its left-hand pin on the main carbine; the player's off hand is
+refused while the only carbine is in the main hand, drawn once a second is carried, refused again when a
+two-handed carbine is selected, and drawn again on switching back.
+
+Found on the way: `GET /api/entity/<id>/equipment` (MCP `get_equipment`) never answered - the greedy
+`/api/entity/(.*)` route registered first took it and said "Entity not found: <id>/equipment". Fixed.
 
 ## H3: dual-wield combat (designed)
 

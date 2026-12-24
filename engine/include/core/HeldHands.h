@@ -73,4 +73,17 @@ inline std::optional<glm::vec3> secondGripPoint(const ItemDefinition& def, const
     return p;
 }
 
+/// H2: why `off` cannot be drawn in the off hand ("" = it can). `main` is the item in the main
+/// hand (null = empty), with its resolved grip class; `offGrip` is the off item's own grip class.
+inline std::string offHandRefusal(const ItemDefinition* main, const std::string& mainGrip,
+                                  const ItemDefinition& off, const std::string& offGrip) {
+    if (!off.holdable || off.templateFile.empty())
+        return "'" + off.id + "' has no held model (holdable item with a template)";
+    if (handsFor(off, offGrip) == 2)
+        return "'" + off.id + "' needs both hands, so it cannot be an off-hand item";
+    if (main && handsFor(*main, mainGrip) == 2)
+        return "the main-hand item '" + main->id + "' uses both hands";
+    return {};
+}
+
 }  // namespace Phyxel::Core::HeldHands

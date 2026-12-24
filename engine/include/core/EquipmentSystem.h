@@ -21,6 +21,10 @@ public:
     /// Equip carrying a per-instance uuid (for a UNIQUE item), so unequip returns the SAME instance.
     bool equip(const ItemDefinition& item, const std::string& instanceUuid);
 
+    /// H2: equip a one-hand item (its equipSlot MainHand or OffHand) into the OFF hand.
+    /// False when the item is not equippable or belongs in another slot.
+    bool equipOffHand(const ItemDefinition& item);
+
     /// Item-instance uuid equipped in a slot (empty if none / not a unique item).
     std::string getInstanceUuid(EquipSlot slot) const;
 

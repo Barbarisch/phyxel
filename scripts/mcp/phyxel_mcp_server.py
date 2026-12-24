@@ -3693,9 +3693,21 @@ def _all_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "entityId": {"type": "string", "description": "Entity ID of the NPC"},
-                    "itemId": {"type": "string", "description": "Item ID to equip (e.g. 'iron_sword')"}
+                    "itemId": {"type": "string", "description": "Item ID to equip (e.g. 'iron_sword')"},
+                    "hand": {"type": "string", "enum": ["main", "off"],
+                             "description": "'off' puts a one-hand item in the OFF hand (drawn on the rig's other hand; refused with the reason while the main item uses both hands - read get_equipment -> hands.off). Default: the item's own slot."}
                 },
                 "required": ["entityId", "itemId"]
+            }
+        ),
+        Tool(
+            name="equip_offhand",
+            description="Put an item from the PLAYER's inventory in the player's off hand (docs/HandAttachments.md H2). It is drawn on the rig's other hand unless the main-hand item uses both hands, the off item needs both hands, or the only one carried is in the main hand - then it stays equipped and the reason comes back. item \"\" empties the off hand; omit item to read both hands.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string", "description": "Item id in the player's inventory, or \"\" to empty the off hand"}
+                }
             }
         ),
         Tool(
@@ -6685,7 +6697,15 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "equip_item":
         entity_id = args["entityId"]
-        return await api_post(f"/api/entity/{entity_id}/equip", {"itemId": args["itemId"]})
+        body = {"itemId": args["itemId"]}
+        if args.get("hand"):
+            body["hand"] = args["hand"]
+        return await api_post(f"/api/entity/{entity_id}/equip", body)
+
+    elif name == "equip_offhand":
+        if "item" in args:
+            return await api_post("/api/inventory/offhand", {"item": args["item"]})
+        return await api_get("/api/inventory/offhand")
 
     elif name == "unequip_item":
         entity_id = args["entityId"]

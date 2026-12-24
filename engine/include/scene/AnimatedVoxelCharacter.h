@@ -344,7 +344,13 @@ namespace Scene {
         /// Pin the OFF-hand (the arm chain that does not end in the grip bone) to a world point
         /// — the held item's second grip — with the plan's 2-bone arm chain. Eases in/out over
         /// 0.15 s; the target is refreshed every frame by the item's follow code.
-        void setOffHandTarget(const glm::vec3& worldPoint);
+        /// `tolerance` (m): how far the hand may miss and still count as holding (readback only).
+        void setOffHandTarget(const glm::vec3& worldPoint, float tolerance = 0.05f);
+        float offHandTolerance() const { return m_offHandTolerance; }
+        /// "ok" (the hand is within tolerance), "off" (pinned but missing), "inactive" (no pin).
+        const char* offHandContact() const {
+            return !m_offHandActive ? "inactive" : (m_offHandError <= m_offHandTolerance ? "ok" : "off");
+        }
         void clearOffHandTarget();
         bool  offHandPinActive() const { return m_offHandActive; }
         glm::vec3 offHandTarget() const { return m_offHandTarget; }
@@ -352,6 +358,11 @@ namespace Scene {
         float offHandError() const { return m_offHandError; }
         /// Resolved off-hand chain ids {upper, mid, hand}; -1 when the plan has no second arm.
         std::array<int, 3> offHandChain() const { return m_offHandChain; }
+        /// H2: the rig's off-hand bone name (the hand of offHandChain), "" when the rig has none.
+        std::string offHandBoneName() const {
+            const int h = m_offHandChain[2];
+            return (h >= 0 && h < (int)skeleton.bones.size()) ? skeleton.bones[h].name : std::string();
+        }
 
         // ---- A4 seated solve (docs/AnimationSystemV3Plan.md §4 A4) -------------------------
         /// Seat affordances in WORLD space for the seat the character sits on: backrest lean and
@@ -1336,6 +1347,7 @@ namespace Scene {
         bool  m_offHandActive = false;
         float m_offHandBlend  = 0.0f;
         float m_offHandError  = 0.0f;
+        float m_offHandTolerance = 0.05f;
         void resolveOffHandChain();                             // in adoptBodyPlan
         void applyOffHandPin(float deltaTime);                  // after global transforms
         void resolvePoseMasks();                                // from the plan, in adoptBodyPlan

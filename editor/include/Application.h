@@ -95,6 +95,7 @@
 #include "core/ItemPropManager.h"
 #include "core/ItemEffectSystem.h"
 #include "core/NpcHeldItems.h"
+#include "core/CharacterHeldItem.h"
 #include "core/RangedWeaponSystem.h"
 #include "core/PathMotion.h"
 #include "core/NpcMoveOrders.h"
@@ -623,6 +624,14 @@ private:
     std::string m_heldKinId;             // kinematic group id of the held visual
     int         m_heldAnchorId = -1;     // invisible grip-bone attachment id
     std::optional<glm::vec3> m_heldSecondGrip;   // H1: the other hand's grip point (template frame); none = one hand
+    // H2 (docs/HandAttachments.md): the player's off-hand item (an inventory item id, "" = none),
+    // its drawn holder, why it is not drawn ("" = it is), and the item whose grip factors are applied.
+    std::string m_playerOffHandItem;
+    std::unique_ptr<Core::CharacterHeldItem> m_playerOffHand;
+    std::string m_playerOffRefused;
+    std::string m_playerOffApplied;
+    std::string playerOffHandRefusal() const;   // the H2 rule for the player, now
+    nlohmann::json playerHandsJson() const;     // readback: {main:{item,bone}, off:{item,equipped,bone,refused?}}
     bool        m_heldComboInit = false; // attack combo initialized for the boot-state hand
     void updateHeldItem();               // per-frame: sync held visual with selected hotbar slot
     void dropHeldItem();                 // drop one of the selected item as a world prop

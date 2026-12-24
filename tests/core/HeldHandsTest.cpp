@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "core/EquipmentSystem.h"
 #include "core/GameDefinitionLoader.h"
 #include "core/HeldHands.h"
 #include "core/ItemDefinition.h"
@@ -111,6 +112,83 @@ TEST_F(HeldHands_, HandsKeysRoundTripAndBadValuesAreRefused) {
     EXPECT_FALSE(refused(R"({"secondGripDistance":-1})").first);
     EXPECT_TRUE(refused(R"({"hands":2,"secondGrip":"auto"})").first);
     EXPECT_NE(refused(R"({"hands":3})").second.find("held.hands must be 1 or 2"), std::string::npos);
+}
+
+// ============================================================================
+// H2: off-hand items. The rule, the equip, the data and the validation.
+// ============================================================================
+
+ItemDefinition oneHand(const char* id) {
+    return ItemDefinition::fromJson(nlohmann::json::parse(std::string(R"({"id":")") + id +
+        R"(","type":2,"equipSlot":1,"damage":5,"holdable":true,"templateFile":"weapons/dagger.voxel"})"));
+}
+
+TEST_F(HeldHands_, AnOffHandItemIsRefusedWhenEitherItemNeedsBothHands) {
+    const ItemDefinition dagger = oneHand("test_dagger");
+    const ItemDefinition sword = oneHand("test_sword");
+    ItemDefinition rifle = carbine();
+    rifle.templateFile = "weapons/x.voxel";
+    EXPECT_EQ(HeldHands::offHandRefusal(&sword, "1h", dagger, "1h"), "") << "two one-hand items: both drawn";
+    EXPECT_EQ(HeldHands::offHandRefusal(nullptr, "", dagger, "1h"), "") << "an empty main hand";
+    const std::string mainBusy = HeldHands::offHandRefusal(&rifle, "2h_light", dagger, "1h");
+    EXPECT_NE(mainBusy.find("uses both hands"), std::string::npos) << mainBusy;
+    EXPECT_NE(mainBusy.find("test_carbine"), std::string::npos) << "the reason names the main item";
+    const std::string offBig = HeldHands::offHandRefusal(&sword, "1h", rifle, "2h_light");
+    EXPECT_NE(offBig.find("needs both hands"), std::string::npos) << offBig;
+    ItemDefinition noModel = oneHand("test_nomodel");
+    noModel.templateFile.clear();
+    EXPECT_NE(HeldHands::offHandRefusal(&sword, "1h", noModel, "1h").find("no held model"), std::string::npos);
+}
+
+TEST_F(HeldHands_, AOneHandWeaponGoesInTheOffHandAndAddsNoDamageYet) {
+    EquipmentSlots eq;
+    ASSERT_TRUE(eq.equip(oneHand("test_sword")));
+    ASSERT_TRUE(eq.equipOffHand(oneHand("test_dagger")));
+    ASSERT_NE(eq.getItem(EquipSlot::OffHand), nullptr);
+    EXPECT_EQ(eq.getItem(EquipSlot::OffHand)->id, "test_dagger");
+    EXPECT_EQ(eq.getItem(EquipSlot::MainHand)->id, "test_sword") << "the main hand is untouched";
+    EXPECT_FLOAT_EQ(eq.getTotalDamage(), 5.0f) << "no dual-wield strikes until H3";
+    ItemDefinition helmet = ItemDefinition::fromJson(nlohmann::json::parse(
+        R"({"id":"test_helmet","type":5,"equipSlot":3})"));
+    EXPECT_FALSE(eq.equipOffHand(helmet)) << "armor is not a hand item";
+}
+
+TEST_F(HeldHands_, OffHandGripKeysRoundTripAndBadValuesAreRefused) {
+    ItemDefinition a = ItemDefinition::fromJson(nlohmann::json::parse(
+        R"({"id":"x","held":{"gripOffset":[1,2,3],"gripEulerDeg":[0,90,0],
+             "offGripBone":"Lhand_g","offGripOffset":[-1,2,3]}})"));
+    EXPECT_EQ(a.held.offGripBone, "Lhand_g");
+    EXPECT_EQ(a.held.offOffset(), glm::vec3(-1, 2, 3));
+    EXPECT_EQ(a.held.offEulerDeg(), glm::vec3(0, 90, 0)) << "no offGripEulerDeg: the main grip's rotation";
+    const auto j = a.held.toJson();
+    EXPECT_EQ(j["offGripBone"], "Lhand_g");
+    EXPECT_FALSE(j.contains("offGripEulerDeg"));
+    const ItemDefinition b = ItemDefinition::fromJson(nlohmann::json::parse(
+        R"({"id":"y","held":{"gripOffset":[1,2,3]}})"));
+    EXPECT_EQ(b.held.offOffset(), glm::vec3(1, 2, 3)) << "unauthored: the off hand uses the main grip";
+
+    auto refusedItem = [](const char* held) {
+        nlohmann::json def = {{"items", nlohmann::json::array({{{"id", "x"}, {"held", nlohmann::json::parse(held)}}})}};
+        return GameDefinitionLoader::validate(def);
+    };
+    EXPECT_FALSE(refusedItem(R"({"offGripOffset":[1,2]})").first);
+    EXPECT_FALSE(refusedItem(R"({"offGripEulerDeg":"left"})").first);
+    EXPECT_FALSE(refusedItem(R"({"offGripBone":""})").first);
+    EXPECT_TRUE(refusedItem(R"({"offGripBone":"LeftHand","offGripOffset":[0,0,0]})").first);
+    EXPECT_FALSE(refusedItem(R"({"secondGripTolerance":0})").first);
+    EXPECT_TRUE(refusedItem(R"({"secondGripTolerance":0.1})").first);
+    const ItemDefinition tol = ItemDefinition::fromJson(nlohmann::json::parse(
+        R"({"id":"t","held":{"secondGripTolerance":0.12}})"));
+    EXPECT_FLOAT_EQ(tol.held.contactTolerance(), 0.12f);
+    EXPECT_EQ(tol.held.toJson()["secondGripTolerance"], 0.12f);
+    EXPECT_FLOAT_EQ(b.held.contactTolerance(), 0.05f) << "default contact tolerance";
+    auto refusedNpc = [](const char* npc) {
+        nlohmann::json def = {{"npcs", nlohmann::json::array({nlohmann::json::parse(npc)})}};
+        return GameDefinitionLoader::validate(def);
+    };
+    EXPECT_FALSE(refusedNpc(R"({"name":"a","offHand":3})").first);
+    EXPECT_NE(refusedNpc(R"({"name":"a","offHand":3})").second.find("offHand must be an item id"), std::string::npos);
+    EXPECT_TRUE(refusedNpc(R"({"name":"a","offHand":"dagger"})").first);
 }
 
 }  // namespace

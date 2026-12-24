@@ -46,7 +46,16 @@ public:
     CharacterHeldItem& operator=(const CharacterHeldItem&) = delete;
 
     void setCharacter(Scene::AnimatedVoxelCharacter* character);
+    Scene::AnimatedVoxelCharacter* character() const { return character_; }
+    /// Drop the drawn item WITHOUT touching the character (it may already be destroyed).
+    void abandon();
     void setItem(std::string itemId);
+    /// H2: draw the item in the OFF hand (held.offGripBone, else the rig's off hand) with the
+    /// off-hand grip. An off-hand item sets no moveset, no grip factors and no second-hand pin.
+    void setOffHand(bool offHand);
+    bool offHand() const { return offHand_; }
+    /// The bone the drawn item is attached to ("" = not drawn).
+    const std::string& boneName() const { return bone_; }
     void update();
     void clear();
 
@@ -78,6 +87,8 @@ private:
     glm::vec3 previousLongAxis_{0.0f, 1.0f, 0.0f};
     bool hasPreviousLongAxis_ = false;
     std::optional<glm::vec3> secondGrip_;   // H1: where the other hand holds the item; none = one hand
+    bool offHand_ = false;                  // H2: this holder draws the off-hand item
+    std::string bone_;                      // the bone the item is attached to
 };
 
 } // namespace Core

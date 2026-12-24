@@ -394,6 +394,19 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
                 !(h["secondGripDistance"].is_number() && h["secondGripDistance"].get<double>() > 0.0))
                 return {false, at + "held.secondGripDistance must be a positive number of metres (got " +
                                 h["secondGripDistance"].dump() + ")"};
+            if (h.contains("secondGripTolerance") &&
+                !(h["secondGripTolerance"].is_number() && h["secondGripTolerance"].get<double>() > 0.0))
+                return {false, at + "held.secondGripTolerance must be a positive number of metres (got " +
+                                h["secondGripTolerance"].dump() + ")"};
+            // H2 off-hand grip keys.
+            if (h.contains("offGripBone") && !(h["offGripBone"].is_string() && !h["offGripBone"].get<std::string>().empty()))
+                return {false, at + "held.offGripBone must be a bone name (got " + h["offGripBone"].dump() + ")"};
+            for (const char* key : {"offGripOffset", "offGripEulerDeg"}) {
+                if (!h.contains(key)) continue;
+                const auto& v = h[key];
+                if (!(v.is_array() && v.size() == 3 && v[0].is_number() && v[1].is_number() && v[2].is_number()))
+                    return {false, at + "held." + key + " must be [x, y, z] (got " + v.dump() + ")"};
+            }
         }
     }
 
@@ -421,6 +434,9 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!npc.contains("name") || !npc["name"].is_string()) {
                 return {false, "NPC at index " + std::to_string(i) + " missing 'name'"};
             }
+            if (npc.contains("offHand") && !(npc["offHand"].is_string() && !npc["offHand"].get<std::string>().empty()))
+                return {false, "NPC at index " + std::to_string(i) + " offHand must be an item id (got " +
+                               npc["offHand"].dump() + ")"};
             if (npc.contains("follow")) {
                 const std::string prefix = "NPC at index " + std::to_string(i) + " follow";
                 if (npc.value("behavior", std::string("idle")) != "follow")
@@ -2327,6 +2343,18 @@ void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehavior
         else if (!npc->getEquipment().equip(*def))
             LOG_WARN("GameDefinitionLoader", "NPC '{}': weapon '{}' cannot be equipped (needs an equipSlot and a "
                      "weapon/tool/equippable type)", npc->getName(), weapon);
+    }
+    // H2 (docs/HandAttachments.md): an authored off-hand item goes in the off hand, whatever the
+    // behavior. NpcHeldItems draws it on the rig's other hand, or refuses it (with the reason, in
+    // the equipment readback) when the main-hand item uses both hands.
+    if (npcDef.is_object() && npcDef.contains("offHand") && npcDef["offHand"].is_string()) {
+        const std::string offId = canonicalWeaponId(npcDef["offHand"].get<std::string>());
+        const ItemDefinition* def = offId.empty() ? nullptr : ItemRegistry::instance().getItem(offId);
+        if (!def)
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': offHand '{}' is not a registered item", npc->getName(), offId);
+        else if (!npc->getEquipment().equipOffHand(*def))
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': offHand '{}' cannot go in the off hand (needs a MainHand or "
+                     "OffHand equipSlot and a weapon/tool/equippable type)", npc->getName(), offId);
     }
     if (behaviorType == NPCBehaviorType::Combat) {
         if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {

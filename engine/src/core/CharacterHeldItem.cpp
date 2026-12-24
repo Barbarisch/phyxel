@@ -34,14 +34,30 @@ void CharacterHeldItem::setCharacter(Scene::AnimatedVoxelCharacter* character) {
     failedItemId_.clear();
 }
 
+void CharacterHeldItem::abandon() {
+    attachedCharacter_ = nullptr;
+    Scene::AnimatedVoxelCharacter* keep = character_;
+    character_ = nullptr;          // applyMoveset(nullptr) in clear() must not touch it either
+    clear();
+    (void)keep;
+    failedItemId_.clear();
+}
+
 void CharacterHeldItem::setItem(std::string itemId) {
     if (desiredItemId_ == itemId) return;
     desiredItemId_ = std::move(itemId);
     failedItemId_.clear();
 }
 
+void CharacterHeldItem::setOffHand(bool offHand) {
+    if (offHand_ == offHand) return;
+    clear();
+    offHand_ = offHand;
+    failedItemId_.clear();
+}
+
 void CharacterHeldItem::applyMoveset(const ItemDefinition* definition) {
-    if (!character_) return;
+    if (!character_ || offHand_) return;   // the main hand owns the moveset and grip factors
     auto& mapper = MeleeAnimMapper::instance();
     if (!mapper.isLoaded())
         mapper.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
@@ -72,8 +88,10 @@ void CharacterHeldItem::clear() {
     meshId_.clear();
     if (attachedCharacter_ && anchorId_ >= 0)
         attachedCharacter_->detachFromBone(anchorId_);
-    if (attachedCharacter_) attachedCharacter_->clearOffHandTarget();
+    if (attachedCharacter_ && !offHand_) attachedCharacter_->clearOffHandTarget();
     anchorId_ = -1;
+    bone_.clear();
+    secondGrip_.reset();
     heldItemId_.clear();
     attachedCharacter_ = nullptr;
     poseTelemetry_ = {};
@@ -96,7 +114,8 @@ void CharacterHeldItem::rebuild() {
     {
         auto& melee = MeleeAnimMapper::instance();
         if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
-        secondGrip_ = HeldHands::secondGripPoint(*definition, melee.resolveGripFactors(definition, nullptr).grip, voxels);
+        if (!offHand_)
+            secondGrip_ = HeldHands::secondGripPoint(*definition, melee.resolveGripFactors(definition, nullptr).grip, voxels);
     }
     if (voxels.empty()) {
         failedItemId_ = desiredItemId_;
@@ -106,9 +125,16 @@ void CharacterHeldItem::rebuild() {
     }
     meshId_ = kinematic_->add(instanceId_ + "_mesh", std::move(voxels));
     kinematic_->setPushesDebris(meshId_, true);
-    anchorId_ = character_->attachToBone(
-        definition->held.gripBone, glm::vec3(0.02f), definition->held.gripOffset,
-        glm::vec4(0.0f), instanceId_ + "_anchor");
+    std::string bone = definition->held.gripBone;
+    glm::vec3 offset = definition->held.gripOffset;
+    if (offHand_) {
+        bone = !definition->held.offGripBone.empty() ? definition->held.offGripBone
+             : !character_->offHandBoneName().empty() ? character_->offHandBoneName()
+             : std::string("LeftHand");
+        offset = definition->held.offOffset();
+    }
+    anchorId_ = character_->attachToBone(bone, glm::vec3(0.02f), offset,
+                                         glm::vec4(0.0f), instanceId_ + "_anchor");
     if (anchorId_ < 0) {
         kinematic_->remove(meshId_);
         meshId_.clear();
@@ -117,6 +143,7 @@ void CharacterHeldItem::rebuild() {
     }
     attachedCharacter_ = character_;
     heldItemId_ = desiredItemId_;
+    bone_ = bone;
     applyMoveset(definition);
     if (effects_ && !definition->effects.empty()) {
         KinematicVoxelManager* kinematic = kinematic_;
@@ -125,7 +152,8 @@ void CharacterHeldItem::rebuild() {
             [kinematic, mesh] { return kinematic->getTransform(mesh); });
         effectsRegistered_ = true;
     }
-    LOG_INFO("CharacterHeldItem", "'{}' now holds '{}'", instanceId_, heldItemId_);
+    LOG_INFO("CharacterHeldItem", "'{}' now holds '{}' on '{}'{}", instanceId_, heldItemId_, bone_,
+             offHand_ ? " (off hand)" : "");
 }
 
 void CharacterHeldItem::update() {
@@ -140,7 +168,7 @@ void CharacterHeldItem::update() {
         failedItemId_ = desiredItemId_;
         return;
     }
-    const glm::mat4 transform = NpcHeldItems::gripTransform(position, rotation, *definition);
+    const glm::mat4 transform = NpcHeldItems::gripTransform(position, rotation, *definition, offHand_);
     kinematic_->setTransform(meshId_, transform);
 
     // Compare the actual item-frame origin with the authoritative rendered bone
@@ -149,9 +177,8 @@ void CharacterHeldItem::update() {
     // imported mesh uses the same local grip-point convention.
     glm::vec3 boneGripWorld(0.0f);
     glm::quat boneRotation(1.0f, 0.0f, 0.0f, 0.0f);
-    if (character_->getBoneWorldTransform(
-            definition->held.gripBone, boneGripWorld, boneRotation)) {
-        boneGripWorld += boneRotation * definition->held.gripOffset;
+    if (character_->getBoneWorldTransform(bone_, boneGripWorld, boneRotation)) {
+        boneGripWorld += boneRotation * (offHand_ ? definition->held.offOffset() : definition->held.gripOffset);
         const glm::vec3 itemGripWorld(transform[3]);
         glm::vec3 longAxisWorld = glm::vec3(transform * glm::vec4(0, 1, 0, 0));
         const float axisLength = glm::length(longAxisWorld);
@@ -174,8 +201,10 @@ void CharacterHeldItem::update() {
     } else {
         poseTelemetry_.valid = false;
     }
+    if (offHand_) return;   // the off-hand item never drives the off-hand pin
     if (secondGrip_)
-        character_->setOffHandTarget(glm::vec3(transform * glm::vec4(*secondGrip_, 1.0f)));
+        character_->setOffHandTarget(glm::vec3(transform * glm::vec4(*secondGrip_, 1.0f)),
+                                     definition->held.contactTolerance());
     else
         character_->clearOffHandTarget();
 }

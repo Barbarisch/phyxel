@@ -454,7 +454,9 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // GET /api/entity/:id — Get entity details
     // ====================================================================
-    srv.Get("/api/entity/(.*)", [this](const httplib::Request& req, httplib::Response& res) {
+    // Not "/<id>/equipment": that route is registered later and the greedy (.*) swallowed it, so
+    // get_equipment always answered "Entity not found: <id>/equipment" (found 2026-12-24, H2).
+    srv.Get(R"(/api/entity/((?!.*/equipment$).*))", [this](const httplib::Request& req, httplib::Response& res) {
         std::string id = req.matches[1];
         if (id.empty()) {
             json err = {{"error", "Entity ID required"}};
@@ -4370,6 +4372,23 @@ void EngineAPIServer::setupRoutes() {
         }
     });
 
+    // POST /api/inventory/offhand {item} - put an inventory item in the player's off hand ("" empties it);
+    // GET reads what each hand draws (docs/HandAttachments.md H2). Refusals come back with the reason.
+    srv.Post("/api/inventory/offhand", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("inventory_offhand", params);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+    srv.Get("/api/inventory/offhand", [this](const httplib::Request&, httplib::Response& res) {
+        json result = queueAndWait("inventory_offhand", json::object());
+        res.set_content(result.dump(), "application/json");
+    });
+
     // POST /api/inventory/socket {slot, socket, upgrade} — socket (or, with upgrade "", unsocket) a weapon upgrade
     // in the weapon in that slot (docs/WeaponProperties.md W5). Refused with the reason when it does not fit.
     srv.Post("/api/inventory/socket", [this](const httplib::Request& req, httplib::Response& res) {
@@ -4612,6 +4631,7 @@ void EngineAPIServer::setupRoutes() {
         }
         json params = {{"entityId", entityId}, {"itemId", body["itemId"]}};
         if (body.contains("instance_uuid")) params["instance_uuid"] = body["instance_uuid"];  // carry item-instance identity
+        if (body.contains("hand")) params["hand"] = body["hand"];   // H2: "off" = the off hand
         json result = queueAndWait("equip_item", params);
         res.set_content(result.dump(), "application/json");
     });

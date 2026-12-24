@@ -29,6 +29,23 @@ bool EquipmentSlots::equip(const ItemDefinition& item, const std::string& instan
     return true;
 }
 
+bool EquipmentSlots::equipOffHand(const ItemDefinition& item) {
+    if (item.equipSlot != EquipSlot::MainHand && item.equipSlot != EquipSlot::OffHand) {
+        LOG_WARN("Equipment", "Item '{}' is not a hand item; it cannot go in the off hand", item.id);
+        return false;
+    }
+    if (item.type != ItemType::Weapon && item.type != ItemType::Tool &&
+        item.type != ItemType::Equippable) {
+        LOG_WARN("Equipment", "Item '{}' (type {}) cannot be equipped",
+                 item.id, itemTypeToString(item.type));
+        return false;
+    }
+    m_slots[EquipSlot::OffHand] = item;
+    m_instanceUuids.erase(EquipSlot::OffHand);
+    if (m_onChanged) m_onChanged(EquipSlot::OffHand, item.id);
+    return true;
+}
+
 std::string EquipmentSlots::getInstanceUuid(EquipSlot slot) const {
     auto it = m_instanceUuids.find(slot);
     return (it != m_instanceUuids.end()) ? it->second : std::string();
@@ -70,6 +87,9 @@ std::unordered_map<EquipSlot, std::string> EquipmentSlots::getAllEquipped() cons
 float EquipmentSlots::getTotalDamage() const {
     float total = 0.0f;
     for (const auto& [slot, item] : m_slots) {
+        // H2: a main-hand weapon carried in the off hand adds no damage until dual-wield
+        // strikes exist (H3); a true off-hand item (shield) counts as before.
+        if (slot == EquipSlot::OffHand && item.equipSlot == EquipSlot::MainHand) continue;
         total += item.damage;
     }
     return total;

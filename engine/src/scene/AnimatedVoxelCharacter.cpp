@@ -1461,8 +1461,9 @@ static constexpr float kControllerHeadClearance = 0.05f;
         m_offHandChain = {upper, mid, hand};
     }
 
-    void AnimatedVoxelCharacter::setOffHandTarget(const glm::vec3& worldPoint) {
+    void AnimatedVoxelCharacter::setOffHandTarget(const glm::vec3& worldPoint, float tolerance) {
         m_offHandTarget = worldPoint;
+        m_offHandTolerance = tolerance > 0.0f ? tolerance : 0.05f;
         m_offHandActive = true;
     }
 

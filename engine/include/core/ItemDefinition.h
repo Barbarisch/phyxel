@@ -185,6 +185,18 @@ struct HeldItemInfo {
     int hands = 0;
     bool secondGripAuto = false;
     float secondGripDistance = 0.0f;
+    // How far (m) the other hand may miss the second grip and still count as holding it; 0 = 0.05 m.
+    float secondGripTolerance = 0.0f;
+    float contactTolerance() const { return secondGripTolerance > 0.0f ? secondGripTolerance : 0.05f; }
+    // H2: how the item sits in the OFF hand. offGripBone "" = the rig's off hand (the other arm of
+    // the grip bone); offGripOffset / offGripEulerDeg default to gripOffset / gripEulerDeg.
+    std::string offGripBone;
+    bool hasOffGripOffset = false;
+    glm::vec3 offGripOffset{0.0f};
+    bool hasOffGripEuler = false;
+    glm::vec3 offGripEulerDeg{0.0f};
+    glm::vec3 offOffset() const { return hasOffGripOffset ? offGripOffset : gripOffset; }
+    glm::vec3 offEulerDeg() const { return hasOffGripEuler ? offGripEulerDeg : gripEulerDeg; }
 
     // Optional held light (torch, lantern)
     glm::vec3 lightColor{1.0f, 0.8f, 0.5f};
@@ -203,6 +215,10 @@ struct HeldItemInfo {
         else if (secondGripAuto) j["secondGrip"] = "auto";
         if (hands == 1 || hands == 2) j["hands"] = hands;
         if (secondGripDistance > 0.0f) j["secondGripDistance"] = secondGripDistance;
+        if (secondGripTolerance > 0.0f) j["secondGripTolerance"] = secondGripTolerance;
+        if (!offGripBone.empty()) j["offGripBone"] = offGripBone;
+        if (hasOffGripOffset) j["offGripOffset"] = {offGripOffset.x, offGripOffset.y, offGripOffset.z};
+        if (hasOffGripEuler) j["offGripEulerDeg"] = {offGripEulerDeg.x, offGripEulerDeg.y, offGripEulerDeg.z};
         if (hasLight()) {
             j["light"] = {
                 {"color", {lightColor.r, lightColor.g, lightColor.b}},
@@ -234,6 +250,18 @@ struct HeldItemInfo {
         if (j.contains("hands") && j["hands"].is_number_integer()) h.hands = j["hands"].get<int>();
         if (j.contains("secondGripDistance") && j["secondGripDistance"].is_number())
             h.secondGripDistance = j["secondGripDistance"].get<float>();
+        if (j.contains("secondGripTolerance") && j["secondGripTolerance"].is_number())
+            h.secondGripTolerance = j["secondGripTolerance"].get<float>();
+        if (j.contains("offGripBone") && j["offGripBone"].is_string())
+            h.offGripBone = j["offGripBone"].get<std::string>();
+        if (j.contains("offGripOffset") && j["offGripOffset"].is_array() && j["offGripOffset"].size() == 3) {
+            h.hasOffGripOffset = true;
+            h.offGripOffset = vec3("offGripOffset", glm::vec3(0.0f));
+        }
+        if (j.contains("offGripEulerDeg") && j["offGripEulerDeg"].is_array() && j["offGripEulerDeg"].size() == 3) {
+            h.hasOffGripEuler = true;
+            h.offGripEulerDeg = vec3("offGripEulerDeg", glm::vec3(0.0f));
+        }
         if (j.contains("light")) {
             const auto& l = j["light"];
             if (l.contains("color") && l["color"].is_array() && l["color"].size() == 3)
