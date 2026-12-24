@@ -3737,7 +3737,12 @@ def _all_tools() -> list[Tool]:
                         }
                     },
                     "coneAngle": {"type": "number", "description": "Attack cone angle in degrees (default 90)"},
-                    "knockback": {"type": "number", "description": "Knockback force (default 2.0)"}
+                    "knockback": {"type": "number", "description": "Knockback force (default 2.0)"},
+                    "item": {"type": "string", "description": "Strike with this item's weapon block (default: the player's held item)."},
+                    "hand": {"type": "string", "enum": ["main", "off"],
+                             "description": "\"off\" strikes with the item drawn in the attacker's off hand (dual wield, "
+                                            "docs/HandAttachments.md H3); refused with the reason when none is drawn. "
+                                            "Every hit reports its hand."}
                 },
                 "required": ["attackerId"]
             }
@@ -6719,6 +6724,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             body["coneAngle"] = args["coneAngle"]
         if "knockback" in args:
             body["knockback"] = args["knockback"]
+        for key in ("item", "hand"):
+            if key in args:
+                body[key] = args[key]
         return await api_post("/api/combat/attack", body)
 
     # --- Lighting ---

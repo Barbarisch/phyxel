@@ -185,7 +185,13 @@ StrikeResult WeaponStrike::resolve(const WeaponProfile& profile, const StrikeCon
                 text = profile.versatile;
                 r.reasons.push_back("two-handed: versatile " + profile.versatile);
             }
-            flat = ctx.attackerDamageBonus + profile.damageBonus + bonusDamage;
+            int ability = ctx.attackerDamageBonus;
+            if (ctx.offHand && !ctx.twoWeaponFighting && ability > 0) {   // H3, docs/HandAttachments.md
+                r.reasons.push_back("off hand: ability modifier +" + std::to_string(ability) +
+                                    " not added (two-weapon rule)");
+                ability = 0;
+            }
+            flat = ability + profile.damageBonus + bonusDamage;
             primaryDone = true;
         }
         r.parts.push_back(rollPart(ctx, part, expr, text, r.multiplier, flat, "weapon"));
@@ -244,6 +250,8 @@ StrikeContext WeaponStrike::contextFromJson(const json& j, DamageResistances& re
         else if (k == "damageBonus" && v.is_number_integer()) c.attackerDamageBonus = v.get<int>();
         else if (k == "wielderAlignment" && v.is_string()) c.wielderAlignment = v.get<std::string>();
         else if (k == "twoHanded" && v.is_boolean()) c.twoHanded = v.get<bool>();
+        else if (k == "hand" && v.is_string()) c.offHand = v.get<std::string>() == "off";
+        else if (k == "twoWeaponFighting" && v.is_boolean()) c.twoWeaponFighting = v.get<bool>();
         else if (k == "advantage" && v.is_boolean()) c.advantage = v.get<bool>();
         else if (k == "disadvantage" && v.is_boolean()) c.disadvantage = v.get<bool>();
         else if (k == "targetAC" && v.is_number_integer()) c.targetAC = v.get<int>();

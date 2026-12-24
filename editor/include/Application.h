@@ -96,6 +96,7 @@
 #include "core/ItemEffectSystem.h"
 #include "core/NpcHeldItems.h"
 #include "core/CharacterHeldItem.h"
+#include "core/HeldHands.h"
 #include "core/RangedWeaponSystem.h"
 #include "core/PathMotion.h"
 #include "core/NpcMoveOrders.h"
@@ -630,6 +631,7 @@ private:
     std::unique_ptr<Core::CharacterHeldItem> m_playerOffHand;
     std::string m_playerOffRefused;
     std::string m_playerOffApplied;
+    Core::HeldHands::StrikeAlternator m_playerStrikeHands;   // H3: alternates main/off-hand swings
     std::string playerOffHandRefusal() const;   // the H2 rule for the player, now
     nlohmann::json playerHandsJson() const;     // readback: {main:{item,bone}, off:{item,equipped,bone,refused?}}
     bool        m_heldComboInit = false; // attack combo initialized for the boot-state hand

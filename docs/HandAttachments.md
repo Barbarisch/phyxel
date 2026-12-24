@@ -1,7 +1,7 @@
 # Hand attachments: two-handed and off-hand items
 
 Status (2026-12-24): **H1 built** (two-handed items, every holder). **H2 built** (off-hand items: NPCs in the
-editor and packaged games, the player in the editor). H3 is designed, not built.
+editor and packaged games, the player in the editor). **H3 built** (dual-wield strikes alternate hands).
 Request: EndarSpire2 inbox 2026-12-22 (a two-handed blaster carbine carried one-handed; no off-hand item).
 
 ## What existed
@@ -69,9 +69,22 @@ two-handed carbine is selected, and drawn again on switching back.
 Found on the way: `GET /api/entity/<id>/equipment` (MCP `get_equipment`) never answered - the greedy
 `/api/entity/(.*)` route registered first took it and said "Entity not found: <id>/equipment". Fixed.
 
-## H3: dual-wield combat (designed)
+## H3: dual-wield combat (built 2026-12-24)
 
-- Strikes alternate main/off-hand; the off-hand strike resolves its own `weaponFor(wielder, offItem)` profile
-  (sockets included), through the same strike resolver (docs/WeaponProperties.md).
-- Optional 5e two-weapon rule (`combat.twoWeaponFighting`): the off-hand adds no positive ability modifier to damage.
-- Readback in strike events: `hand: "main" | "off"`.
+| Piece | Where |
+|---|---|
+| Which hand swings | `HeldHands::StrikeAlternator`: with a drawn off-hand item that can strike (`HeldHands::canStrike`: flat `damage` > 0 or a `weapon` block), real-time swings go main, off, main, ...; without one every swing is the main hand and the cycle restarts. |
+| NPC swings | `CombatBehavior` hit frame (editor and packaged games): the off item is read from the NPC's OffHand equipment on every swing, and must pass the H2 rule (`offHandRefusal`). The off swing uses the off item's flat damage / reach, or its weapon block through `CombatSystem::weaponFor`. |
+| Player swings | Editor hit frame: the drawn off-hand item (`m_playerOffApplied`), its weapon block with the player's sockets. |
+| API | `attack {attackerId, hand: "off"}` strikes with the drawn off-hand item; refused with the reason when none is drawn ("the main-hand item 'X' uses both hands"); a bad `hand` is refused. |
+| Two-weapon rule | `StrikeContext.offHand`: an off-hand strike adds no positive ability modifier to damage unless the wielder has `combat.twoWeaponFighting: true` (game.json) - a negative modifier still applies. The simulate context takes `hand` and `twoWeaponFighting`. |
+| Readback | Every `performAttack` event and strike carries `hand: "main" | "off"` (`player_hit`, `player_miss`, `combat_damage`, the attack response); NPC hit logs name the hand. |
+
+Measured live (HandsLab test project, Release): an NPC duelist with `short_sword` + `offHand: "dagger"` hit a dummy
+8, 3, 8, 3, 8, 3, 8 (dummy 5000 -> 4959 = 4 x 8 + 3 x 3). The player with the same pair, re-placed beside the target
+before each click (knockback moves it out of reach): `player_hit` main 6, off 3, main 6, off 3. `attack hand:"off"`
+on an NPC whose main item is two-handed: refused, "the main-hand item 'lab_carbine' uses both hands".
+
+Not covered: queued (pause-and-queue) and turn-based attacks still use the main item only; the real-time strike has
+no ability modifier today, so the two-weapon rule only changes results where a damage bonus is supplied (the simulate
+tool); there is no dual-wield attack animation (each swing plays the item's own attack clip).

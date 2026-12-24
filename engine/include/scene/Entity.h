@@ -108,6 +108,8 @@ public:
         std::vector<std::pair<std::string, int>> abilities;   // {"STR", 14}
         // Upgrade items socketed into this character's weapon, in socket order (W5; "" = empty socket).
         std::vector<std::string> weaponUpgrades;
+        // H3: off-hand strikes keep the ability modifier (the 5e two-weapon fighting style).
+        bool twoWeaponFighting = false;
     };
     CombatTraits& combatTraits() { return combatTraits_; }
     const CombatTraits& combatTraits() const { return combatTraits_; }

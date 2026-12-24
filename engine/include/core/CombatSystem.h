@@ -32,6 +32,7 @@ struct DamageEvent {
     bool killed = false;
     std::string hitBone;  // Name of the bone AABB that was hit (empty if not bone-tested)
     nlohmann::json strike;  // the StrikeResult when a weapon profile resolved the hit (docs/WeaponProperties.md)
+    std::string hand;       // H3: "main" | "off" for a swing from performAttack ("" = not a hand strike)
 
     nlohmann::json toJson() const {
         nlohmann::json j = {
@@ -44,6 +45,7 @@ struct DamageEvent {
         };
         if (!hitBone.empty()) j["hitBone"] = hitBone;
         if (!strike.is_null()) j["strike"] = strike;
+        if (!hand.empty()) j["hand"] = hand;
         return j;
     }
 };
@@ -77,6 +79,7 @@ public:
         const WeaponProfile* weapon = nullptr;
         std::string weaponItemId;          // which item the profile came from (event / condition source)
         bool twoHanded = false;
+        std::string hand = "main";         // H3: which hand swings ("main" | "off"), reported on every event
         float damageScale = 1.0f;          // e.g. a heavy swing; applied to the resolved total
         // Every resolved strike, hits AND misses, in cone order: {"targetId", ...StrikeResult}. Optional.
         std::vector<nlohmann::json>* strikeLog = nullptr;

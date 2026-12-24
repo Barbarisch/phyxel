@@ -86,4 +86,19 @@ inline std::string offHandRefusal(const ItemDefinition* main, const std::string&
     return {};
 }
 
+/// H3: an item in the off hand strikes when it has a weapon block or flat damage.
+inline bool canStrike(const ItemDefinition& def) {
+    return def.damage > 0.0f || def.weapon.is_object();
+}
+
+/// H3: which hand the next strike uses. With a drawn striking item in the off hand, strikes
+/// alternate main, off, main, ...; without one every strike is the main hand and the cycle restarts.
+struct StrikeAlternator {
+    unsigned swings = 0;
+    const char* next(bool offArmed) {
+        if (!offArmed) { swings = 0; return "main"; }
+        return (swings++ % 2u) ? "off" : "main";
+    }
+};
+
 }  // namespace Phyxel::Core::HeldHands

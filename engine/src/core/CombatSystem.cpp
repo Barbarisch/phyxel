@@ -274,12 +274,15 @@ std::vector<DamageEvent> CombatSystem::performAttack(
         if (params.weapon) {
             DamageResistances resistances;
             StrikeContext ctx = strikeContextFor(attacker, *entity, params.twoHanded, resistances);
+            ctx.offHand = params.hand == "off";
+            ctx.twoWeaponFighting = attacker && attacker->combatTraits().twoWeaponFighting;
             decorateStrikeContext(ctx, params.attackerId, entityId);
             const auto penalty = applyRequirementPenalty(ctx, *params.weapon, attacker);
             strike = WeaponStrike::resolve(*params.weapon, ctx);
             strikeJson = strike.toJson();
             if (!penalty.empty()) strikeJson["requirementPenalty"] = penalty;
             strikeJson["targetId"] = entityId;
+            strikeJson["hand"] = params.hand;
             if (!strike.hit) {
                 if (params.strikeLog) params.strikeLog->push_back(strikeJson);
                 continue;
@@ -301,6 +304,7 @@ std::vector<DamageEvent> CombatSystem::performAttack(
             if (params.strikeLog) params.strikeLog->push_back(strikeJson);
         }
         event.strike = std::move(strikeJson);
+        event.hand = params.hand;
         events.push_back(event);
     }
 

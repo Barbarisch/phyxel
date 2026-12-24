@@ -24,6 +24,8 @@ struct StrikeContext {
     int attackerDamageBonus = 0;      // ability modifier added to the primary part
     std::string wielderAlignment;
     bool twoHanded = false;           // wielded in two hands: versatile dice replace the primary part's
+    bool offHand = false;             // H3: an off-hand strike adds no positive ability modifier to damage...
+    bool twoWeaponFighting = false;   // ...unless the wielder has two-weapon fighting (5e)
     bool advantage = false;
     bool disadvantage = false;
     int targetAC = 10;

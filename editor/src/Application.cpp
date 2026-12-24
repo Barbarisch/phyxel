@@ -7319,16 +7319,21 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
             return;
         }
         float damage = 2.0f, reach = 1.6f;  // unarmed fists
+        // H3 (docs/HandAttachments.md): a drawn off-hand item that can strike takes every other swing.
+        const auto* offDef = m_playerOffApplied.empty() ? nullptr
+                                                        : Core::ItemRegistry::instance().getItem(m_playerOffApplied);
+        const std::string hand = m_playerStrikeHands.next(offDef && Core::HeldHands::canStrike(*offDef));
+        const std::string strikeItem = hand == "off" ? m_playerOffApplied : m_heldItemId;
         // An item with a "weapon" block resolves through WeaponStrike (dice, crits, typed/conditional parts, to-hit
         // against the target's combat traits; docs/WeaponProperties.md). Without one, its flat damage as before.
         Core::WeaponProfile weapon;
         bool useWeapon = false;
-        if (!m_heldItemId.empty()) {
-            if (const auto* def = Core::ItemRegistry::instance().getItem(m_heldItemId)) {
+        if (!strikeItem.empty()) {
+            if (const auto* def = Core::ItemRegistry::instance().getItem(strikeItem)) {
                 if (def->damage > 0.0f) damage = def->damage;
                 if (def->reach > 0.0f)  reach  = def->reach;
                 if (def->weapon.is_object()) {
-                    weapon = combatSystem ? combatSystem->weaponFor(animatedCharacter, m_heldItemId)   // + sockets (W5)
+                    weapon = combatSystem ? combatSystem->weaponFor(animatedCharacter, strikeItem)   // + sockets (W5)
                                           : Core::WeaponProfile::parse(def->weapon);
                     useWeapon = weapon.isWeapon();
                 }
@@ -7348,12 +7353,13 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         // Visual front is +Z at yaw 0 (see anim conventions).
         p.attackerForward = glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
         p.damage = damage;
-        p.reach = m_heldItemId.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
+        p.reach = strikeItem.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
+        p.hand = hand;
         p.coneAngleDeg = 150.0f;  // origin is already at the hand â€” be lenient on angle
         std::vector<nlohmann::json> strikes;
         if (useWeapon) {
             p.weapon = &weapon;
-            p.weaponItemId = m_heldItemId;
+            p.weaponItemId = strikeItem;
             p.damageScale = heavy ? 1.6f : 1.0f;
             p.strikeLog = &strikes;
         }
@@ -7367,7 +7373,7 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         for (const auto& s : strikes) {   // a rolled miss is an outcome too: harnesses see it, not silence
             if (s.value("hit", true) || !gameEventLog) continue;
             nlohmann::json miss = {{"attackerId", "player"}, {"targetId", s.value("targetId", std::string())},
-                                   {"strike", s}};
+                                   {"hand", hand}, {"strike", s}};
             gameEventLog->emit("player_miss", miss);
         }
     });
@@ -20205,6 +20211,28 @@ void Application::processAPICommands() {
                         // held item is the default for the player. No block = the flat damage above.
                         std::string itemId = cmd.params.value("item", std::string());
                         if (itemId.empty() && entity == animatedCharacter) itemId = m_heldItemId;
+                        // "hand": "off" strikes with the item drawn in the off hand (H3, docs/HandAttachments.md).
+                        std::string handError;
+                        const std::string handParam = cmd.params.value("hand", std::string("main"));
+                        if (handParam != "main" && handParam != "off") {
+                            handError = "hand must be \"main\" or \"off\"";
+                        } else if (handParam == "off") {
+                            params.hand = "off";
+                            std::string offId;
+                            if (entity == animatedCharacter) offId = m_playerOffApplied;
+                            else if (npc && m_npcHeldItems) offId = m_npcHeldItems->heldOffItem(npc->getName());
+                            if (!cmd.params.contains("item")) itemId = offId;
+                            if (itemId.empty()) {
+                                handError = "no item is drawn in the off hand";
+                                if (npc && m_npcHeldItems && !m_npcHeldItems->offHandRefusal(npc->getName()).empty())
+                                    handError += ": " + m_npcHeldItems->offHandRefusal(npc->getName());
+                                else if (entity == animatedCharacter && !m_playerOffRefused.empty())
+                                    handError += ": " + m_playerOffRefused;
+                            } else if (const auto* od = Core::ItemRegistry::instance().getItem(itemId)) {
+                                if (!cmd.params.contains("damage") && od->damage > 0.0f) params.damage = od->damage;
+                                if (!cmd.params.contains("reach") && od->reach > 0.0f) params.reach = od->reach;
+                            }
+                        }
                         Core::WeaponProfile weapon;
                         std::vector<nlohmann::json> strikes;
                         std::string weaponNote;
@@ -20229,6 +20257,9 @@ void Application::processAPICommands() {
                             }
                         }
 
+                        if (!handError.empty()) {
+                            response = {{"success", false}, {"attackerId", attackerId}, {"error", handError}};
+                        } else {
                         auto events = combatSystem->performAttack(params, *entityRegistry);
                         nlohmann::json hits = nlohmann::json::array();
                         for (const auto& e : events) {
@@ -20242,6 +20273,8 @@ void Application::processAPICommands() {
                                     {"hitCount", events.size()}, {"hits", hits}};
                         if (params.weapon) { response["item"] = itemId; response["strikes"] = strikes; }
                         if (!weaponNote.empty()) response["weapon_note"] = weaponNote;
+                        response["hand"] = params.hand;
+                        }
                     }
                 }
 
