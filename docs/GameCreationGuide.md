@@ -955,6 +955,13 @@ not restarted per metre), no voxels and no collision. They are lit and shadowed 
 - Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the
   editor and standalone `--test` builds alike.
 
+## Damage types (`"damageTypes"`)
+
+A game can declare its own damage types beside the built-in tabletop list, so `"Energy"` stays Energy in strikes,
+resistances and readback: `"damageTypes": ["Energy", {"id": "Ion", "label": "Ion", "aliases": ["EMP"]}]`.
+Weapon parts and strikes report `typeSource` (`builtin` / `project` / `unregistered`); aliases resolve to their id,
+also in a target's `combat.resistances`. Details: `docs/WeaponProperties.md`.
+
 ## Items, containers and fixtures (`"items"`, `"containers"`, `"fixtures"`)
 
 All three work the same in the editor and in a packaged game, and a reload replaces them (never doubles them).

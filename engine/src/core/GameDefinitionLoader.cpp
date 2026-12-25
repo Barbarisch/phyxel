@@ -4,6 +4,7 @@
 #include "core/Decals.h"
 #include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
+#include "core/DamageTypeRegistry.h"
 #include "core/voxfound/Heightfield.h"
 #include <cctype>
 #include <set>
@@ -343,11 +344,20 @@ std::string GameDefinitionLoader::validateLights(const json& lights) {
 
 std::vector<std::string> GameDefinitionLoader::weaponWarnings(const json& definition) {
     std::vector<std::string> out;
+    const DamageTypeRegistry::Scope damageTypes(definition);   // the candidate's own damageTypes
+    for (const auto& e : damageTypes.errors) out.push_back("damageTypes: " + e);
     if (!definition.is_object() || !definition.contains("items") || !definition["items"].is_array()) return out;
+    const bool declared = !DamageTypeRegistry::instance().empty();
     for (const auto& item : definition["items"]) {
         if (!item.is_object() || !item.contains("weapon")) continue;
-        for (const auto& w : WeaponProfile::parse(item["weapon"]).warnings)
+        const WeaponProfile wp = WeaponProfile::parse(item["weapon"]);
+        for (const auto& w : wp.warnings)
             out.push_back("item '" + item.value("id", std::string("?")) + "': " + w);
+        if (declared)   // a project that declares its types: a name outside them is probably a typo
+            for (const auto& part : wp.damage)
+                if (part.typeSource == "unregistered")
+                    out.push_back("item '" + item.value("id", std::string("?")) + "': damage type '" + part.type +
+                                  "' is neither built-in nor declared in damageTypes (kept verbatim)");
     }
     for (const auto& item : definition["items"]) {   // H1: a second grip on a one-handed item is never used
         if (!item.is_object() || !item.contains("held") || !item["held"].is_object()) continue;
@@ -363,6 +373,9 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
     if (!definition.is_object()) {
         return {false, "Game definition must be a JSON object"};
     }
+    if (definition.contains("damageTypes") && !definition["damageTypes"].is_array())
+        return {false, "damageTypes must be an array of names or {\"id\", \"label\", \"aliases\"} objects"};
+    const DamageTypeRegistry::Scope damageTypes(definition);   // weapon blocks below parse against these
 
     // Item weapon blocks: a bad value of an implemented key is an error (unknown keys are warnings, see
     // weaponWarnings). docs/WeaponProperties.md.
@@ -939,6 +952,10 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     // replaces the same layer, so registering twice is harmless.
     // Only when the key is present: a multi-scene scene definition carries no "items" and must not clear them.
     if (definition.contains("items")) ItemRegistry::instance().applyProjectItems(definition["items"]);
+    // Project damage types (DamageTypeRegistry.h) before anything parses a weapon. Same presence rule as items.
+    if (definition.contains("damageTypes"))
+        for (const auto& e : DamageTypeRegistry::instance().load(definition["damageTypes"]))
+            LOG_WARN("GameDefinitionLoader", "damageTypes: {}", e);
 
     // Navigation metadata is per definition/scene; never leak it across loads.
     if (subsystems.npcManager) {

@@ -1,4 +1,5 @@
 #include "core/WeaponProfile.h"
+#include "core/DamageTypeRegistry.h"
 
 #include "core/ConditionSystem.h"
 #include "core/DamageTypes.h"
@@ -86,9 +87,12 @@ bool parsePart(Ctx& c, const std::string& path, const json& j, WeaponDamagePart&
             c.error(path + ".type", "must be a non-empty string");
             ok = false;
         } else {
-            out.type = j["type"].get<std::string>();
+            // Built-in spelling, a project damage type (game.json "damageTypes", aliases fold onto the id), or
+            // kept verbatim as unregistered (DamageTypeRegistry.h).
             std::string canonical;
-            out.knownType = knownDamageType(out.type, canonical);
+            out.typeSource = DamageTypeRegistry::instance().resolve(j["type"].get<std::string>(), canonical);
+            out.knownType = out.typeSource == "builtin";
+            out.type = out.typeSource == "builtin" ? j["type"].get<std::string>() : canonical;
         }
     }
     if (j.contains("when")) {
@@ -129,7 +133,7 @@ bool WeaponProfile::parseDice(const std::string& text, DiceExpression& out) {
 }
 
 json WeaponDamagePart::toJson() const {
-    json j = {{"dice", dice}, {"type", type}, {"knownType", knownType}};
+    json j = {{"dice", dice}, {"type", type}, {"knownType", knownType}, {"typeSource", typeSource}};
     if (!when.is_null() && !when.empty()) j["when"] = when;
     return j;
 }

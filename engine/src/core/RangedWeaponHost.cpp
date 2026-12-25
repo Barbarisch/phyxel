@@ -131,7 +131,9 @@ bool fire(RangedWeaponSystem& system, EntityRegistry& registry, VfxSystem* vfx, 
     shot.maxDistance = item->ranged.range;
     shot.impactRadius = item->ranged.impactRadius;
     shot.damage = item->damage;
-    shot.damageType = damageTypeFromString(item->ranged.damageType.c_str());
+    // A project/custom type name (DamageTypeRegistry) has no enum value; a weapon block resolves it exactly.
+    try { shot.damageType = damageTypeFromString(item->ranged.damageType.c_str()); }
+    catch (...) { shot.damageType = DamageType::Physical; }
     shot.color = item->ranged.color;
     shot.coreSize = item->ranged.coreSize;
     shot.trailRate = item->ranged.trailRate;

@@ -59,7 +59,17 @@ An **upgrade** is an item with `"upgrade": {"socket": "lens", ...}` whose body u
 
 **Damage type names are kept exactly.** The engine's `DamageType` is a fixed 5e set (no Energy, Ion, Sonic...). A part's
 `type` is stored verbatim; a 5e name also maps to the enum (resistances work today), any other name is a **custom type**:
-carried exactly in every event and readback, resisted by name once W2 extends `DamageResistances` with named types.
+carried exactly in every event and readback, and resisted by exact name (a target's `combat.resistances`).
+
+**Project damage types** (`game.json` `"damageTypes"`, built 2026-12-25, `core/DamageTypeRegistry.h`): a game declares
+its own types next to the built-ins, as names or `{"id", "label", "aliases"}`:
+`"damageTypes": ["Energy", {"id": "Ion", "label": "Ion", "aliases": ["EMP"]}]`. A weapon part naming a declared id or
+alias is stored under the id; every part and strike reports `typeSource`: `builtin`, `project` or `unregistered`
+(`knownType` keeps meaning "a built-in name"). Aliases fold onto the id for resistances too, so a target
+`resistant: ["EMP"]` resists Ion. Refused entries (a built-in name, a duplicate id or alias, no id) are named by
+`validate_game_definition` and in the load log; the rest load. Once a project declares any types, a weapon type that
+is neither built-in nor declared is a warning (probably a typo). The registry is replaced on each load that carries
+the key. `ranged.damageType` with a project name no longer throws; a `weapon` block resolves it exactly.
 
 `when` conditions (all must hold): `targetTag`, `targetFaction`, `targetSpecies`, `targetCondition`,
 `wielderAlignment`, `twoHanded`. An unknown `when` key makes that part **unsupported** (reported, never applied).

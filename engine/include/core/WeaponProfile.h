@@ -25,6 +25,7 @@ struct WeaponDamagePart {
     DiceExpression expr;
     std::string type = "Physical"; // EXACT authored name; see knownType
     bool knownType = true;         // true = a DamageType name (resistances apply); false = a custom type
+    std::string typeSource = "builtin";   // builtin | project (game.json damageTypes) | unregistered
     nlohmann::json when;           // conditions (empty object = always)
     nlohmann::json toJson() const;
 };

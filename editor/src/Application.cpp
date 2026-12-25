@@ -305,6 +305,26 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         vfw->preInit((projPath / "game.json").string());   // F7.16 / D2: the boot mode + today's-world switch
     }
 
+    // --asset-editor on a project's own template (no --project): resolve the owning project from the path, so the
+    // project's materials.json (merged over the engine's) and its textures/templates are used. Without this every
+    // project material rendered as the magenta missing-material fallback (EndarSpire2, feedback 2026-12-24). Only the
+    // asset lookup is redirected: no worlds directory, game.json or project mode.
+    if (m_assetEditorMode && projectDir_.empty() && !m_assetEditorFile.empty()) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path file = fs::weakly_canonical(fs::absolute(m_assetEditorFile, ec), ec);
+        for (fs::path dir = file.parent_path(); !dir.empty() && dir != dir.parent_path(); dir = dir.parent_path()) {
+            if (dir.filename() != "resources") continue;
+            const fs::path proj = dir.parent_path();
+            if (fs::is_regular_file(proj / "game.json", ec) || fs::is_directory(proj / ".phyxel", ec)) {
+                engineConfig.projectDir = proj.string();
+                LOG_INFO("Application", "Asset editor: template belongs to project '{}' (its resources are used)",
+                         proj.string());
+            }
+            break;
+        }
+    }
+
     // Enable editor multi-viewport (pop-out OS windows for docked panels)
     engineConfig.enableEditorViewports = true;
 
@@ -5481,6 +5501,11 @@ void Application::update(float deltaTime) {
                     // rig) and wall collision against the world -- the same two calls the standalone shell makes, so
                     // the editor's game view frames like the shipped game.
                     if (auto* rig = cameraCtl_.rig(); rig && rig != m_configuredGameRig) {
+                        // Eye height from THIS character's controller height, as the standalone does (GameShell):
+                        // the fixed 0.5 m put a first-person view at ankle height (skytest, feedback 2026-12-25).
+                        // An authored camera.eyeHeight still wins (applied just below).
+                        if (animatedCharacter)
+                            rig->eyeHeight = animatedCharacter->getControllerHalfHeight() * 1.8f;
                         const std::string authoredMode = m_gameCameraDefinition.value("mode", "");
                         if (!authoredMode.empty() && Core::GameShell::cameraRigMatchesMode(*rig, authoredMode))
                             Core::GameShell::applyCameraRigDefinition(*rig, m_gameCameraDefinition);
@@ -7354,6 +7379,12 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         p.attackerForward = glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
         p.damage = damage;
         p.reach = strikeItem.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
+        // The item's authored reach also counts from the body (chest height), so a clip whose hand stays near
+        // the chest still lands what the weapon reaches (feedback 2026-12-24).
+        if (!strikeItem.empty()) {
+            p.bodyOrigin = animatedCharacter->getPosition() + glm::vec3(0.0f, 1.0f, 0.0f);
+            p.bodyReach = reach;
+        }
         p.hand = hand;
         p.coneAngleDeg = 150.0f;  // origin is already at the hand â€” be lenient on angle
         std::vector<nlohmann::json> strikes;

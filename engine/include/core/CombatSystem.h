@@ -65,6 +65,9 @@ public:
         glm::vec3 attackerForward{0.0f, 0.0f, 1.0f};
         float damage = 1.0f;
         float reach = 1.5f;
+        // Optional second reach test from the attacker's body with the item's authored reach (0 = hand only).
+        glm::vec3 bodyOrigin{0.0f};
+        float bodyReach = 0.0f;
         float coneAngleDeg = 90.0f;    // How wide the attack cone is
         DamageType damageType = DamageType::Physical;
         float knockbackForce = 2.0f;

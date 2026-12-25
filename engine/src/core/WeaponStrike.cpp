@@ -1,4 +1,5 @@
 #include "core/WeaponStrike.h"
+#include "core/DamageTypeRegistry.h"
 
 #include "core/DiceSystem.h"
 
@@ -57,7 +58,7 @@ std::string resistanceFor(const StrikeContext& ctx, const WeaponDamagePart& part
     }
     if (ctx.customResistances.is_object()) {
         for (auto it = ctx.customResistances.begin(); it != ctx.customResistances.end(); ++it) {
-            if (lower(it.key()) == lower(part.type) && it->is_string()) {
+            if (lower(DamageTypeRegistry::instance().canonical(it.key())) == lower(part.type) && it->is_string()) {
                 const std::string r = lower(it->get<std::string>());
                 if (r == "resistant" || r == "vulnerable" || r == "immune") return r;
             }
@@ -73,6 +74,7 @@ StrikePart rollPart(const StrikeContext& ctx, const WeaponDamagePart& part, cons
     out.dice = diceText;
     out.type = part.type;
     out.knownType = part.knownType;
+    out.typeSource = part.typeSource;
     const int dice = expr.count * multiplier;
     int sum = 0;
     for (int i = 0; i < dice; ++i) {
@@ -280,7 +282,8 @@ StrikeContext WeaponStrike::contextFromJson(const json& j, DamageResistances& re
 }
 
 json StrikePart::toJson() const {
-    return {{"source", source}, {"dice", dice}, {"type", type}, {"knownType", knownType}, {"rolls", rolls},
+    return {{"source", source}, {"dice", dice}, {"type", type}, {"knownType", knownType}, {"typeSource", typeSource},
+            {"rolls", rolls},
             {"modifier", modifier}, {"rolled", rolled}, {"resistance", resistance}, {"applied", applied}};
 }
 

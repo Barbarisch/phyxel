@@ -1,4 +1,5 @@
 #include "core/CombatSystem.h"
+#include "core/DamageTypeRegistry.h"
 #include <algorithm>
 #include "core/EntityRegistry.h"
 #include "core/SoundRegistry.h"
@@ -35,7 +36,7 @@ StrikeContext CombatSystem::strikeContextFor(const Scene::Entity* attacker, cons
     auto sort = [&](const std::vector<std::string>& names, void (DamageResistances::*add)(DamageType), const char* mode) {
         for (const auto& n : names) {
             try { (resistances.*add)(damageTypeFromString(n.c_str())); }
-            catch (...) { custom[n] = mode; }
+            catch (...) { custom[DamageTypeRegistry::instance().canonical(n)] = mode; }
         }
     };
     sort(t.resistant, &DamageResistances::addResistance, "resistant");
@@ -207,45 +208,44 @@ std::vector<DamageEvent> CombatSystem::performAttack(
         if (!canDamage(entity, entityId)) continue;
 
         // Check if target is within the attack cone
-        glm::vec3 toTarget = entity->getPosition() - params.attackerPos;
-        float dist = glm::length(toTarget);
-        if (dist < 0.001f) continue; // On top of attacker — skip
-
-        glm::vec3 dirToTarget = toTarget / dist;
-        float dot = glm::dot(
-            glm::normalize(glm::vec3(params.attackerForward.x, 0.0f, params.attackerForward.z)),
-            glm::normalize(glm::vec3(dirToTarget.x, 0.0f, dirToTarget.z))
-        );
-
-        if (dot < coneThreshold) continue; // Outside cone
-
-        // Bone AABB refinement: if target is an animated character,
-        // check if the attack sphere actually overlaps any bone AABB
+        // Reach is tested from an origin with a radius: the swinging hand (attackerPos, reach) and, when given,
+        // the attacker's body with the item's authored reach (bodyOrigin, bodyReach). Either qualifies the hit. A
+        // hand-only test missed a target 1.1 m ahead when the clip's hand stayed near the chest (EndarSpire2's
+        // g2a1 sword swing, feedback 2026-12-24): the authored reach is how far the weapon reaches, whatever pose.
         std::string hitBoneName;
-        if (auto* animChar = dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity)) {
-            auto boneAABBs = animChar->getBoneAABBs();
-            bool boneHit = false;
-            for (const auto& bone : boneAABBs) {
-                // Sphere-AABB overlap: closest point on AABB to sphere center
-                glm::vec3 bmin = bone.center - bone.halfExtents;
-                glm::vec3 bmax = bone.center + bone.halfExtents;
-                glm::vec3 closest = glm::clamp(params.attackerPos, bmin, bmax);
-                float d2 = glm::dot(closest - params.attackerPos, closest - params.attackerPos);
-                if (d2 <= params.reach * params.reach) {
-                    boneHit = true;
-                    hitBoneName = bone.boneName;
-                    break;
+        glm::vec3 dirToTarget(0.0f, 0.0f, 1.0f);
+        auto reachesFrom = [&](const glm::vec3& origin, float reach) -> bool {
+            glm::vec3 toTarget = entity->getPosition() - origin;
+            float dist = glm::length(toTarget);
+            if (dist < 0.001f) return false; // On top of the origin
+            glm::vec3 dir = toTarget / dist;
+            float dot = glm::dot(
+                glm::normalize(glm::vec3(params.attackerForward.x, 0.0f, params.attackerForward.z)),
+                glm::normalize(glm::vec3(dir.x, 0.0f, dir.z)));
+            if (dot < coneThreshold) return false; // Outside cone
+            // Animated targets: the sphere must overlap a bone box. Others: a standing column from the feet up.
+            if (auto* animChar = dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity)) {
+                for (const auto& bone : animChar->getBoneAABBs()) {
+                    glm::vec3 closest = glm::clamp(origin, bone.center - bone.halfExtents, bone.center + bone.halfExtents);
+                    if (glm::dot(closest - origin, closest - origin) <= reach * reach) {
+                        hitBoneName = bone.boneName;
+                        dirToTarget = dir;
+                        return true;
+                    }
                 }
+                return false;
             }
-            if (!boneHit) continue; // Attack didn't reach any bone
-        } else {
-            // No bones: the target is a standing column from its feet up kBodyColumnHeight.
             const glm::vec3 feet = entity->getPosition();
             glm::vec3 closest = feet;
-            closest.y = std::clamp(params.attackerPos.y, feet.y, feet.y + kBodyColumnHeight);
-            const glm::vec3 d = closest - params.attackerPos;
-            if (glm::dot(d, d) > params.reach * params.reach) continue;   // out of reach
-        }
+            closest.y = std::clamp(origin.y, feet.y, feet.y + kBodyColumnHeight);
+            const glm::vec3 d = closest - origin;
+            if (glm::dot(d, d) > reach * reach) return false;   // out of reach
+            dirToTarget = dir;
+            return true;
+        };
+        const bool handHit = reachesFrom(params.attackerPos, params.reach);
+        const bool bodyHit = !handHit && params.bodyReach > 0.0f && reachesFrom(params.bodyOrigin, params.bodyReach);
+        if (!handHit && !bodyHit) continue;
 
         // Skip targets with no usable health component (the cone/bone tests
         // above already qualified the hit; applyDamage re-checks defensively).
