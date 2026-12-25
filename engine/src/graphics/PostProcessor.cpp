@@ -75,14 +75,21 @@ bool PostProcessor::initialize() {
     if (!createSSAOResources()) return false;
     if (!createReflectionResources()) return false;
     
+    if (!createTaaRenderPass()) return false;
+    if (!createTaaResources()) return false;
+    if (!createTaaPipeline()) return false;
+    if (!createTaaDescriptorSets()) return false;
+
     updateDescriptorSet();
     updateBlurDescriptorSets();
+    updateTaaDescriptorSets();
     
     return true;
 }
 
 void PostProcessor::cleanup() {
     VkDevice vkDevice = device->getDevice();
+    cleanupTaa();
 
     if (descriptorPool != VK_NULL_HANDLE) {
         vkDestroyDescriptorPool(vkDevice, descriptorPool, nullptr);
@@ -267,8 +274,11 @@ void PostProcessor::resize(uint32_t newWidth, uint32_t newHeight) {
     createWaterResources();
     cleanupReflectionResources();
     createReflectionResources();
+    destroyTaaSizedResources();
+    createTaaResources();
     updateDescriptorSet();
     updateBlurDescriptorSets();
+    updateTaaDescriptorSets();
     // Forgetting this shows up as a viewport frozen at the OLD size after a window drag.
     updateBlitDescriptor();
 }
@@ -674,13 +684,13 @@ bool PostProcessor::createPipeline() {
 bool PostProcessor::createDescriptorPool() {
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = 64;   // composite 5 + blit 1 + SSAO 3 + bloom pyramid 22, with room
+    poolSize.descriptorCount = 128;  // composite 5 + blit 1 + SSAO 3 + bloom pyramid 22 + temporal resolve 26, with room
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     poolInfo.poolSizeCount = 1;
     poolInfo.pPoolSizes = &poolSize;
-    poolInfo.maxSets = 32;
+    poolInfo.maxSets = 64;
 
     if (vkCreateDescriptorPool(device->getDevice(), &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS) {
         return false;
@@ -849,9 +859,13 @@ void PostProcessor::drawQuad(VkCommandBuffer commandBuffer) {
     scissor.extent = {width, height};
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
+    // With the temporal resolve on, the composite reads the resolved image, which already holds the
+    // transparent layer.
+    const VkDescriptorSet set = (m_resolvedTarget >= 0) ? compositeTaaSets[m_resolvedTarget] : descriptorSet;
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &set, 0, nullptr);
 
-    GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity, m_ditherAmount, m_ditherPhase};
+    GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity, m_ditherAmount, m_ditherPhase,
+                   (m_resolvedTarget >= 0) ? 1 : 0};
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
@@ -1097,6 +1111,15 @@ void PostProcessor::compositeToGrade(VkCommandBuffer commandBuffer) {
     // editor never calls -- so bloom silently composited stale blur targets and looked like a no-op
     // at ANY intensity. Exactly the trap that left the editor viewport blank earlier. Owning it here
     // means both call sites are correct by construction.
+    // The temporal resolve comes first: bloom and the composite then read its output.
+    m_resolvedTarget = -1;
+    m_taaRan = false;
+    if (m_taaEnabled && taaPipeline != VK_NULL_HANDLE) {
+        renderTaa(commandBuffer);
+    } else {
+        m_taaHistoryValid = false;   // a history that skipped frames is not a history
+        m_taaHadHistory = false;
+    }
     // Skipped entirely when bloom and metering are off, so the pyramid costs nothing at the default.
     if (m_bloomIntensity > 0.0f || m_meterLuminance) {
         renderBloom(commandBuffer);
@@ -1568,7 +1591,7 @@ void PostProcessor::renderBloom(VkCommandBuffer commandBuffer) {
 
     for (uint32_t i = 0; i < kBloomLevels; ++i) {
         bp.mode = (i == 0) ? 0 : 1;
-        pass(bloomDown[i], bloomDownSets[i], bp);
+        pass(bloomDown[i], (i == 0 && m_resolvedTarget >= 0) ? bloomTaaSets[m_resolvedTarget] : bloomDownSets[i], bp);
     }
     if (m_meterLuminance) {
         BloomLevel& last = bloomDown[kBloomLevels - 1];

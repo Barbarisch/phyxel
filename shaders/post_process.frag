@@ -26,6 +26,7 @@ layout(push_constant) uniform GradePush {
     float bloom;      // bloom intensity; 0 disables it entirely (the A/B control)
     float dither;     // tone-map dither in 8-bit output steps; 0 = off
     int   phase;      // dither pattern of this frame, 0..7; held while effect time is frozen
+    int   oitDone;    // 1 = sceneColor is the temporal resolve, which already composited transparency
 } grade;
 
 // The EXACT sRGB transfer pair, matching the hardware encode of the swapchain. A pow(2.2) stand-in is
@@ -73,7 +74,7 @@ void main()
     // OIT composite: blend transparent geometry onto opaque scene
     vec4 accum  = texture(oitAccum, inUV);
     float reveal = texture(oitReveal, inUV).r;
-    if (accum.a > 1e-5) {
+    if (grade.oitDone == 0 && accum.a > 1e-5) {
         vec3 transparentColor = accum.rgb / accum.a;
         // reveal = product of (1 - alpha) across all transparent layers
         // 0 = fully covered by transparent, 1 = nothing transparent

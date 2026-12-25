@@ -228,7 +228,7 @@
     },
     "post_process.frag": {
       "built": true,
-      "sources": "111f80d0ffcf3a44330a597ff424a2802f990133bd4becd7763ac2cc29439aa3",
+      "sources": "077d5f1b9b69775a90795525b68e31ed12ce64b6b40d080535968882fe4f16a6",
       "spv_present": true
     },
     "post_process.vert": {
@@ -344,6 +344,11 @@
     "static_voxel.vert": {
       "built": true,
       "sources": "ec9d319ba9bae9e2ab51846f5f66e41e13a2421e3903433447ae0a999935addc",
+      "spv_present": true
+    },
+    "taa.frag": {
+      "built": true,
+      "sources": "b2b661d18cb1303c84ac684099ced88453128ae36038a4b60f06f57f088d51e8",
       "spv_present": true
     },
     "transparent_voxel.frag": {

@@ -4,7 +4,7 @@
 > below. **The tier setting exists since 2026-12-22** (`core/QualitySettings.h`, `GET`/`POST /api/quality`; item 1 of §5): one
 > knob table, five columns (moonshot / 30 / 60 / 120 / above), per-knob overrides. It holds the knobs of the look-quality
 > effects only (`LookQualityPlan.md`), every one off; a knob is marked `wired: true` once code reads it (the P1 four since 2026-12-22: bloom, bloom
-> intensity, metered exposure, dither). The older systems
+> intensity, metered exposure, dither; the three `taa.*` knobs since 2026-12-25). The older systems
 > (shadows, LOD, grass, water) do not read it yet (item 2), it is not saved with the player's settings, and there is no
 > settings-UI entry.
 > Gate: [`FeatureDesignKeys.md`](FeatureDesignKeys.md) ("Where does it fit in the performance tiers?").

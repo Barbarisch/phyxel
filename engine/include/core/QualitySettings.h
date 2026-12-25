@@ -42,10 +42,12 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Metered exposure. Off = the fixed manual exposure.")                                                              \
     X(bool,  tonemapDither,       "tonemap.dither",          0, 1,   false, false, false, false, false, "",     "P1",  true,  \
       "One output step of dither after the tone map.")                                                                   \
-    X(bool,  taaEnabled,          "taa.enabled",             0, 1,   false, false, false, false, false, "",     "P2a", false, \
+    X(bool,  taaEnabled,          "taa.enabled",             0, 1,   false, false, false, false, false, "",     "P2a", true,  \
       "Temporal resolve (jitter + history). Off = no jitter, no history.")                                               \
-    X(int,   taaJitterCount,      "taa.jitter_count",        1, 64,  8,     8,     8,     8,     8,     "samples", "P2a", false, \
-      "Length of the Halton jitter sequence (start: 8).")                                                                \
+    X(int,   taaJitterCount,      "taa.jitter_count",        1, 64,  8,     8,     8,     8,     8,     "samples", "P2a", true,  \
+      "Length of the Halton jitter sequence (the reference's 8).")                                                       \
+    X(float, taaHistoryWeight,    "taa.history_weight",      0.0f, 0.95f, 0.92f, 0.92f, 0.92f, 0.92f, 0.92f, "share", "P2a", true, \
+      "Most history a still, valid pixel keeps (the reference's 0.92, limit 0.95). Lower responds faster, smooths less.") \
     X(bool,  aoEnabled,           "ao.enabled",              0, 1,   false, false, false, false, false, "",     "P3a", false, \
       "Occupancy-traced ambient occlusion inside phxAmbient.")                                                           \
     X(int,   aoRays,              "ao.rays",                 1, 16,  2,     2,     2,     2,     2,     "rays/pixel", "P3a", false, \

@@ -131,6 +131,10 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
                      params.value("bloomKnee", rc->getBloomKnee()));
     }
     if (params.contains("autoKey")) rc->setAutoExposureKey(params["autoKey"].get<float>());
+    if (params.contains("taaPointSample") && params["taaPointSample"].is_boolean())
+        rc->setTaaPointSample(params["taaPointSample"].get<bool>());
+    if (params.contains("taaReset") && params["taaReset"].is_boolean() && params["taaReset"].get<bool>())
+        rc->resetTaaHistory();
     if (params.contains("autoMin") || params.contains("autoMax"))
         rc->setAutoExposureLimits(params.value("autoMin", -1.0f), params.value("autoMax", -1.0f));
     if (params.contains("clearExposureOverride") && params["clearExposureOverride"].is_boolean() &&
@@ -155,6 +159,8 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
             {"bloomClamp", rc->getBloomClampMul()},
             {"dither", rc->getDitherOverride() >= 0.0f ? nlohmann::json(rc->getDitherOverride()) : nlohmann::json(nullptr)},
             {"applied_last_frame", {{"bloom", rc->getAppliedBloom()}, {"dither", rc->getAppliedDither()}}},
+            {"taa", {{"on", rc->isTaaOn()}, {"jitter_clip", {rc->getTaaJitter().x, rc->getTaaJitter().y}},
+                     {"ran_last_frame", rc->taaRanLastFrame()}, {"point_sample", rc->getTaaPointSample()}, {"history_valid_last_frame", rc->taaHistoryWasValid()}}},
             {"auto_exposure", {{"active", rc->getAutoExposureState().active},
                                {"metered", rc->getAutoExposureState().metered},
                                {"luminance", rc->getAutoExposureState().luminance},

@@ -1177,6 +1177,11 @@ void RenderCoordinator::updateAutoExposure() {
     else m_exposure += (m_autoExposure.target - m_exposure) * (1.0f - std::exp(-kAutoExposureSpeed * dt));
 }
 
+void RenderCoordinator::setTaaPointSample(bool on) { if (postProcessor) postProcessor->setTaaPointSample(on); }
+bool RenderCoordinator::getTaaPointSample() const { return postProcessor && postProcessor->getTaaPointSample(); }
+bool RenderCoordinator::taaRanLastFrame() const { return postProcessor && postProcessor->taaRanLastFrame(); }
+bool RenderCoordinator::taaHistoryWasValid() const { return postProcessor && postProcessor->taaHistoryWasValid(); }
+
 void RenderCoordinator::render() {
     updateAutoExposure();
     drawFrame();
@@ -4283,6 +4288,33 @@ void RenderCoordinator::drawFrame() {
         projectionMatrixNeedsUpdate = false;
     }
 
+    // Temporal resolve (LookQualityPlan P2a): offset the projection by a sub-pixel amount that cycles
+    // through a Halton sequence, as the reference engine does (uniforms.rs frame_jitter). Every pass
+    // of the frame reads cachedProjectionMatrix, so they all shift together; CPU culling shifts by
+    // the same fraction of a pixel, which changes nothing. Off (the default), or while a measuring
+    // view is up (G5), the projection is untouched and the pass is not drawn.
+    {
+        const auto& q = Core::QualitySettings::instance().knobs();
+        const bool measuring = (m_tonemapCurve == 0) || (vulkanDevice->getDebugShadowMode() != 0);
+        m_taa.on = q.taaEnabled && !measuring && camera != nullptr;
+        m_taa.jitter = glm::vec2(0.0f);
+        if (m_taa.on) {
+            auto halton = [](uint32_t index, uint32_t base) {
+                float result = 0.0f, scale = 1.0f;
+                while (index > 0) { scale /= static_cast<float>(base); result += scale * static_cast<float>(index % base); index /= base; }
+                return result;
+            };
+            const uint32_t count = static_cast<uint32_t>(std::max(1, q.taaJitterCount));
+            const uint32_t sample = (m_taa.frame++ % count) + 1;
+            m_taa.jitter = glm::vec2((halton(sample, 2) - 0.5f) * 2.0f / static_cast<float>(windowManager->getWidth()),
+                                     (halton(sample, 3) - 0.5f) * 2.0f / static_cast<float>(windowManager->getHeight()));
+            for (int c = 0; c < 4; ++c) {
+                cachedProjectionMatrix[c][0] += m_taa.jitter.x * cachedProjectionMatrix[c][3];
+                cachedProjectionMatrix[c][1] += m_taa.jitter.y * cachedProjectionMatrix[c][3];
+            }
+        }
+    }
+
     // Use cached matrices from update()
     // CAMERA-RELATIVE RENDERING (docs/CameraRelativeRendering.md): the view matrix is
     // rotation-only with the eye at the ORIGIN, and every world position handed to the GPU
@@ -4294,6 +4326,29 @@ void RenderCoordinator::drawFrame() {
     }
     glm::mat4 view = cachedViewMatrix;
     glm::mat4 proj = cachedProjectionMatrix;
+
+    // The matrix the resolve reprojects with: this frame's jittered clip space -> last frame's.
+    // Positions are camera-relative, so the camera's own movement goes in as a translation, taken in
+    // doubles. A jump of more than kTaaCutDistance in one frame is a cut: the history is dropped.
+    if (m_taa.on && camera && postProcessor) {
+        const glm::dmat4 viewProj = glm::dmat4(proj) * glm::dmat4(view);
+        const glm::dvec3 camNow(camera->getPosition());
+        static constexpr double kTaaCutDistance = 16.0;
+        const bool cut = !m_taa.havePrev || glm::length(camNow - m_taa.prevCamera) > kTaaCutDistance;
+        if (cut) postProcessor->resetTaaHistory();
+        const glm::dmat4 prevViewProj = m_taa.havePrev ? m_taa.prevViewProj : viewProj;
+        const glm::dvec3 delta = m_taa.havePrev ? (camNow - m_taa.prevCamera) : glm::dvec3(0.0);
+        const glm::dmat4 reproject = prevViewProj * glm::translate(glm::dmat4(1.0), delta) * glm::inverse(viewProj);
+        postProcessor->setTaa(true, glm::mat4(reproject), m_taa.jitter, m_taa.havePrev ? m_taa.prevJitter : m_taa.jitter,
+                              Core::QualitySettings::instance().knobs().taaHistoryWeight);
+        m_taa.prevViewProj = viewProj;
+        m_taa.prevCamera = camNow;
+        m_taa.prevJitter = m_taa.jitter;
+        m_taa.havePrev = true;
+    } else if (postProcessor) {
+        postProcessor->setTaa(false, glm::mat4(1.0f), glm::vec2(0.0f), glm::vec2(0.0f), 0.0f);
+        m_taa.havePrev = false;
+    }
 
     // True world-space camera position (doubles for all CPU-side subtraction).
     glm::vec3 cameraPos = camera->getPosition();

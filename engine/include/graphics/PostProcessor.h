@@ -82,6 +82,20 @@ public:
     bool readMeteredLuminance(float& out) const;
 
     void compositeToGrade(VkCommandBuffer commandBuffer);
+
+    /// Temporal resolve (LookQualityPlan P2a, shaders/taa.frag). While on, compositeToGrade first
+    /// resolves scene + transparency against the history, and bloom and the composite read that
+    /// instead of the raw scene image. `reproject` maps this frame's jittered clip space to last
+    /// frame's; the jitters are in clip units. Off costs nothing: the pass is not drawn and the
+    /// composite reads the scene image as before.
+    void setTaa(bool on, const glm::mat4& reproject, const glm::vec2& jitter, const glm::vec2& prevJitter,
+                float historyWeight);
+    /// Drop the history (camera cut, scene change). The next resolved frame is the current colour.
+    void resetTaaHistory() { m_taaHistoryValid = false; }
+    void setTaaPointSample(bool on) { m_taaPointSample = on; }
+    bool getTaaPointSample() const { return m_taaPointSample; }
+    bool taaRanLastFrame() const { return m_taaRan; }
+    bool taaHistoryWasValid() const { return m_taaHadHistory; }
     void drawBlit(VkCommandBuffer commandBuffer);
 
     /// Run the SSAO + blur passes. Call after the scene pass, before post-process.
@@ -205,7 +219,42 @@ private:
     VkPipeline blitPipeline = VK_NULL_HANDLE;
 
     // Must match the GradePush block in post_process.frag.
-    struct GradePush { float exposure; int curve; float bloom; float dither; int phase; };
+    struct GradePush { float exposure; int curve; float bloom; float dither; int phase; int oitDone; };
+
+    // Temporal resolve. Two colour + depth targets, written alternately: this frame writes one and
+    // reads the other as history. The composite and the first bloom downsample each have one extra
+    // descriptor set per target, because which target holds the resolved frame alternates.
+    struct TaaTarget {
+        VkImage color = VK_NULL_HANDLE; VkDeviceMemory colorMemory = VK_NULL_HANDLE; VkImageView colorView = VK_NULL_HANDLE;
+        VkImage depth = VK_NULL_HANDLE; VkDeviceMemory depthMemory = VK_NULL_HANDLE; VkImageView depthView = VK_NULL_HANDLE;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    };
+    std::array<TaaTarget, 2> taaTargets;
+    VkRenderPass taaRenderPass = VK_NULL_HANDLE;
+    VkPipeline taaPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout taaPipelineLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout taaDescriptorSetLayout = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, 2> taaSets{};            // [i]: inputs when WRITING target i
+    std::array<VkDescriptorSet, 2> compositeTaaSets{};   // [i]: the composite reading target i
+    std::array<VkDescriptorSet, 2> bloomTaaSets{};       // [i]: bloom's first downsample reading target i
+    // Must match the TaaPush block in taa.frag.
+    struct TaaPush { glm::mat4 reproject; glm::vec2 jitter; glm::vec2 prevJitter; glm::vec2 extent;
+                     float historyWeight; int flags; };
+    TaaPush m_taaPush{};
+    bool m_taaEnabled = false;
+    bool m_taaPointSample = false;   // debug: current colour without the unjitter resample
+    bool m_taaHistoryValid = false;
+    bool m_taaRan = false, m_taaHadHistory = false;
+    uint32_t m_taaWrite = 0;      // target this frame's resolve writes
+    int  m_resolvedTarget = -1;   // target holding this frame's resolved colour, or -1 = the scene image
+    bool createTaaRenderPass();
+    bool createTaaPipeline();
+    bool createTaaDescriptorSets();
+    bool createTaaResources();        // size-dependent: images, views, framebuffers
+    void destroyTaaSizedResources();
+    void updateTaaDescriptorSets();   // MUST run after every resize
+    void cleanupTaa();
+    void renderTaa(VkCommandBuffer commandBuffer);
     float m_gradeExposure = 8.0f;   // mirrors RenderCoordinator's calibrated default
     int   m_gradeCurve = 1;         // 1 = AgX
 

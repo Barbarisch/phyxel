@@ -954,6 +954,14 @@ public:
                                float brightness = 0.0f; float factor = 1.0f;
                                float target = 0.0f; float lo = 0.0f; float hi = 0.0f; };
     const AutoExposureState& getAutoExposureState() const { return m_autoExposure; }
+    /// Temporal resolve: whether it is asked for this frame, and drop its history (camera cut, scene change).
+    bool isTaaOn() const { return m_taa.on; }
+    glm::vec2 getTaaJitter() const { return m_taa.jitter; }
+    void resetTaaHistory() { m_taa.havePrev = false; }
+    bool taaRanLastFrame() const;
+    void setTaaPointSample(bool on);
+    bool getTaaPointSample() const;
+    bool taaHistoryWasValid() const;
     void  setAutoExposureKey(float k) { if (k > 0.0f) m_autoExposureKey = k; }
     float getAutoExposureKey() const { return m_autoExposureKey; }
     /// Factor limits (times the authored exposure). Test/calibration hooks; the defaults are in the .cpp.
@@ -1371,6 +1379,12 @@ private:
     float m_bloomRadiusScale = 1.0f;
     float m_bloomClampMul = 0.5f;
     float m_ditherOverride = -1.0f;    // < 0 = follow the quality setting
+    // Temporal resolve state (LookQualityPlan P2a): this frame's jitter and what the reprojection
+    // needs of the last one.
+    struct TaaState { bool on = false; bool havePrev = false; uint32_t frame = 0;
+                      glm::vec2 jitter{0.0f}; glm::vec2 prevJitter{0.0f};
+                      glm::dmat4 prevViewProj{1.0}; glm::dvec3 prevCamera{0.0}; };
+    TaaState m_taa;
     AutoExposureState m_autoExposure;
     float m_autoExposureKey = 0.0f;    // brightness the metered mean is exposed to; set in the .cpp
     float m_autoExposureMin = 0.0f;    // factor limits; 0 = take the .cpp default

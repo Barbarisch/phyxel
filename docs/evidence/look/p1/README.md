@@ -105,6 +105,12 @@ direction, effect time frozen, off-versus-off control 0 steps):
 (nothing darkens) and bloom adds a faint rim to the disc; the wide glow in all three frames is the sky's
 own. A first try from ground level had a tree in front of the sun and was discarded.
 
+**Window resize with the effects on** (`resize/resize.json`, 2026-12-25): the editor window was resized
+through 1000x640, 1900x1000, 700x500, 1280x800 and back with all three on. At every size the frame came
+back at the new size, bloom (0.08) and dither reported applied, on-versus-off still differed (1.2% to
+2.3% of pixels, an emitter in frame), a repeat of "on" matched to 0.06% or better, and the log shows no
+Vulkan validation message or error. Validation layers themselves were not enabled.
+
 **Packaged game (G7)** (`packaged/`, 2026-12-25): a standalone game built by `tools/produce_game.py` from
 a copy of the Look Lab definition and world (`LookLabGame.exe --test`, the game's own API host), 1280x720,
 22:00, effect time frozen, one view (the game's start camera, the rig and its emitters in frame):

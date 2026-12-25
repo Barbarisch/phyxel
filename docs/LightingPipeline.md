@@ -525,6 +525,34 @@ the tone map, in the display-encoded domain (the swapchain encode is in hardware
 adds, decodes). The pattern cycles over eight frames; it is held while effect time is frozen
 (`/api/debug/effect_time`), so captures taken that way are equal.
 
+### Temporal resolve (LookQualityPlan P2a, 2026-12-25) — first increment built, default OFF
+
+`shaders/taa.frag`, `PostProcessorTaa.cpp`; knobs `taa.enabled`, `taa.jitter_count` (8), `taa.history_weight`
+(0.92). The design and every constant are the reference engine's (`taa.wgsl` at `8500a96`).
+
+- **Jitter.** `RenderCoordinator` offsets `cachedProjectionMatrix` by a Halton(2,3) sub-pixel amount each frame,
+  so every pass of the frame shifts together. Not applied, and the pass not drawn, when the knob is off, with
+  `tonemap {"curve":0}`, or with a debug shadow view up.
+- **Where it runs.** First thing in `compositeToGrade`: it reads scene colour, scene depth and the OIT images,
+  composites transparency itself, and writes one of two colour + depth targets (the other is the history). Bloom's
+  first downsample and the composite then read the resolved target (`GradePush.oitDone` tells the composite
+  not to add transparency twice).
+- **Reprojection** is from depth and the camera only: `prevViewProj * translate(camera movement) * inverse(viewProj)`,
+  built in doubles because the view is camera-relative. A camera jump over 16 m in a frame, a resize, or turning
+  the knob on drops the history.
+- **What it does NOT know yet:** anything that moves by itself (characters, debris, doors, wind-blown grass,
+  water) is reprojected as if it stood still. The reference's disocclusion test and neighbourhood clamp limit the
+  trail; the surface-class attachment (rest of P2a) and per-object motion (P2b) are what remove it.
+- **Debug:** `POST /api/debug/tonemap` reports `taa{on, jitter_clip, ran_last_frame, history_valid_last_frame}`;
+  `taaReset: true` drops the history; `taaPointSample: true` takes the current colour without the reference's
+  unjitter resample (a comparison switch, not a shipped setting).
+
+Measured on the Look Lab, laptop, 14:00 (`tools/look_taa.py`, `docs/evidence/look/p2/README.md`): edge crawl
+under a slow sideways move falls at every pose (materials 0.70% -> 0.03% of pixels changing hard per step,
+overview 2.25% -> 0.19%, posts corridor 9.41% -> 6.84%), still-camera flicker falls 60-90%, and the frame costs
++0.19 to +0.24 ms (8 pairs). **Mean gradient of a still falls 15-30%** (materials 5.42 -> 4.30): part is
+removed aliasing, part is real softening of texture, and the reference has no sharpening pass.
+
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
 `PostProcessor.h ssaoEnabled = false`, and nothing consumes its output. A forward renderer has no
@@ -907,6 +935,10 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   and light pairs. A top-face no-visibility path is diagnostic mode 20 only because it changes pixels and the door-room measurement;
   a mixed-mask specialization hung the fine-voxel lab and was removed. Applying the cache to the longer probe-ray cube walk regressed
   GI 3.898 -> 4.155 ms and was also removed. WaterCore §62.14 owns the full A/B record.
+- **2026-12-25 — temporal resolve, first increment (LookQualityPlan P2a), default OFF.** New pass `taa.frag` ahead of bloom
+  and the composite; projection jitter in `RenderCoordinator`; `post_process.frag` skips its OIT composite when the resolve
+  did it (`GradePush.oitDone`). No lighting term changes; with `taa.enabled` off the frame is the frame as before (the pass
+  is not drawn, the projection is not offset). Numbers in §6 and `docs/evidence/look/p2/README.md`.
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 

@@ -65,7 +65,8 @@ TEST_F(QualitySettingsTest, EveryEffectIsOffInEveryTier) {
 // The route says which knobs some code reads. This list is the claim; adding a reader means
 // adding the knob here in the same change.
 TEST_F(QualitySettingsTest, WiredKnobsAreExactlyTheOnesWithAReader) {
-    const std::set<std::string> wired = {"bloom.enabled", "bloom.intensity", "exposure.auto", "tonemap.dither"};
+    const std::set<std::string> wired = {"bloom.enabled", "bloom.intensity", "exposure.auto", "tonemap.dither",
+                                          "taa.enabled", "taa.jitter_count", "taa.history_weight"};
     const json d = q().describe();
     size_t seen = 0;
     for (auto it = d["knobs"].begin(); it != d["knobs"].end(); ++it) {
