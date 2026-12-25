@@ -39,6 +39,8 @@ layout(push_constant) uniform TaaPush {
     vec2  extent;         // image size in pixels
     float historyWeight;  // most history a still, valid pixel keeps (reference default 0.92)
     int   flags;          // bit 0: the history is valid (else output the current colour);
+                          // bit 2: show the reactive mask;
+                          // bit 4: ignore the reactive mask
                           // bit 1: take the current colour at the pixel's own texel (no resample)
 } pc;
 
@@ -57,15 +59,21 @@ vec2 jitterPixels(vec2 jitter) { return jitter * pc.extent * 0.5; }
 
 // Scene colour with the transparent layer composited, bilinearly at `pixel` (integer = texel centre).
 // The composite is the one post_process.frag does; it moves here so glass is resolved too.
-vec3 sceneAt(vec2 pixel) {
+// rgb = scene + transparency; a = reactive share: how much of the history to give up here because the
+// current sample is the one to trust. From the scene image's alpha (1 = still surface, lower = a mover
+// with no motion data) and from transparent coverage, as the reference does for water and particles.
+vec4 sceneAndReactiveAt(vec2 pixel) {
     vec2 uv = (pixel + 0.5) / pc.extent;
-    vec3 c = textureLod(sceneColor, uv, 0.0).rgb;
+    vec4 s = textureLod(sceneColor, uv, 0.0);
+    vec3 c = s.rgb;
+    float reactive = 1.0 - clamp(s.a, 0.0, 1.0);
     vec4 accum = textureLod(oitAccum, uv, 0.0);
     float reveal = textureLod(oitReveal, uv, 0.0).r;
-    if (accum.a > 1e-5) c = mix(accum.rgb / accum.a, c, reveal);
+    if (accum.a > 1e-5) { c = mix(accum.rgb / accum.a, c, reveal); reactive = max(reactive, clamp(1.0 - reveal, 0.0, 1.0)); }
     // A non-finite or negative value would live in the history for seconds.
-    return clamp(c, vec3(0.0), vec3(65000.0));
+    return vec4(clamp(c, vec3(0.0), vec3(65000.0)), reactive);
 }
+vec3 sceneAt(vec2 pixel) { return sceneAndReactiveAt(pixel).rgb; }
 
 struct Reprojection {
     vec2  pixel;          // unjittered pixel position last frame
@@ -136,7 +144,12 @@ void main() {
     // Bit 1 takes the pixel's own texel instead: sharper, and each frame's sample then sits a
     // fraction of a pixel off centre (the comparison is in docs/evidence/look/p2).
     vec2 unjittered = vec2(px) + (((pc.flags & 2) != 0) ? vec2(0.0) : jitterPixels(pc.jitter));
-    vec3 current = sceneAt(unjittered);
+    vec4 currentAndReactive = sceneAndReactiveAt(unjittered);
+    vec3 current = currentAndReactive.rgb;
+    // Taken at the pixel's own texel too: a mover's edge must not inherit 'still' from its neighbour.
+    float reactive = max(currentAndReactive.a, sceneAndReactiveAt(vec2(px)).a);
+    if ((pc.flags & 16) != 0) reactive = 0.0;                      // debug: movers as if still (the 'before')
+    if ((pc.flags & 4) != 0) { outColor = vec4(vec3(reactive), 0.0); return; }   // debug: the reactive mask
     if ((pc.flags & 1) == 0) { outColor = vec4(current, 0.0); return; }
 
     vec3 low = current, high = current;
@@ -190,5 +203,7 @@ void main() {
         historyWeight = mix(pc.historyWeight, MOVING_HISTORY_WEIGHT, min(velocity, maxVelocity) / maxVelocity);
         if (accumulated <= 0.0) historyWeight = 1.0 - (1.0 - historyWeight) * STILL_NEW_SHARE;
     }
-    outColor = vec4(mix(current, old, historyWeight), accumulated);
+    historyWeight *= 1.0 - reactive;
+    vec3 resolved = mix(current, old, historyWeight);
+    outColor = vec4(resolved, accumulated);
 }

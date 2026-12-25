@@ -264,8 +264,8 @@ void main() {
     const float kShadowNormalOffset = 0.15;
     shadowCoord = ubo.biasedLightSpace * vec4(worldPos + outNormal * kShadowNormalOffset, 1.0);
     
-    // Dummy flags
-    flags = 0u;
+    // bit 30 = a surface that moves by itself (temporal resolve: see voxel.frag's last line)
+    flags = 1u << 30;
     vTint = vec3(1.0);
     vState = 0u;
     vChunkBaseAbs = vec3(0.0);  // varied disabled on this path (flags=0)

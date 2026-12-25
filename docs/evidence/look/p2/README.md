@@ -1,7 +1,7 @@
 # P2 evidence — temporal anti-aliasing (LookQualityPlan P2)
 
 **Status: first increment only, default OFF, NOT ready for sign-off.** 2026-12-25, laptop (RTX 1000 Ada),
-working tree on `2d94dd70`. Everything here is the Look Lab (hand-placed rig, `tools/look_lab.py`).
+first increment `15395764`, mover mask in the working tree on it. Everything here is the Look Lab (hand-placed rig, `tools/look_lab.py`).
 Images, clips and JSON in this folder are git-ignored; the numbers below are the tracked record.
 
 ## What was built
@@ -49,8 +49,16 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
    comparison switch that skips the resample (`taaPointSample`, `looklab/taa_measure_point.json`, 4 poses)
    recovers about a third of the loss (materials 4.30 -> 4.72) and gives back part of the crawl gain
    (posts_oblique 1.75% -> 2.74%). Not decided.
-2. **Movers are not handled.** Nothing measures the trail behind a character, debris, a door or blown
-   grass yet; one still of the movers pose was viewed and showed no obvious trail, which proves little.
+2. **Movers: marked, lightly tested** (`movers/`). Debris, kinematic groups (doors, furniture, item props),
+   fracture bodies and opaque characters write a "do not trust history" value into the scene image's alpha, as
+   the reference does for water. `movers/mask_door_closed.png` is the mask view: door, sword and figure white
+   (6.7% of the view), the rest black. `movers/swing_compare.png`: the door mid-swing (52-61 degrees, 60 deg/s)
+   with the resolve off, on with the mask ignored, on with the mask used. **No trail is visible in either "on"
+   crop**, so this test did not show the defect the mask is for; the mask-ignored door is slightly softer.
+   Not tested: debris, a walking character, anything faster than the door, blown grass, water. A marked mover
+   gets almost no anti-aliasing until it has motion data (P2b).
+   With the mask in and the movers spawned: materials crawl 0.84% -> 0.08%, sharpness 5.55 -> 4.45; movers
+   pose crawl 8.52% -> 5.47%, flicker 6.8% -> 3.3% / 5.9% -> 4.4% (`movers/taa_measure.json`).
 3. **Not done:** the plan's stress list (spin, strafe, door swing, blast, cut, scene change, far
    coordinates), Ravenmere, night, the packaged game, validation layers, RTX 4090, unit tests beyond
    `QualitySettings*` (9 passed).

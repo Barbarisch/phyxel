@@ -281,5 +281,7 @@ void main() {
         return;
     }
 
-    outColor = vec4(fragColor.rgb * finalLight, fragColor.a);
+    // Alpha below 1 is a translucent character (blended). An opaque one writes the mover value the
+    // temporal resolve reads from the scene image's alpha (see voxel.frag's last line).
+    outColor = vec4(fragColor.rgb * finalLight, fragColor.a < 0.999 ? fragColor.a : 0.15);
 }

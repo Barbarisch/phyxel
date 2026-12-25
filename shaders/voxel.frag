@@ -373,7 +373,7 @@ void main() {
     // bloom pass catches it, and skip the lit path entirely.
     if (vState == 1u || vState == 2u) {
         float glow = (vState == 1u) ? 1.0 : 0.45;   // flaming bright, smoldering dim
-        outColor = vec4(textureColor.rgb * ubo.emissiveMultiplier * glow, textureColor.a);
+        outColor = vec4(textureColor.rgb * ubo.emissiveMultiplier * glow, ((flags & (1u << 30)) != 0u) ? 0.15 : 1.0);
         return;
     } else if (vState == 3u) {                       // charred — dark, desaturated
         float l = dot(albedo, vec3(0.299, 0.587, 0.114));
@@ -435,7 +435,7 @@ void main() {
         vec3 tint = vTint;
         float m = max(tint.r, max(tint.g, max(tint.b, 0.001)));
         tint = (m > 0.05) ? tint / m : vec3(1.0);  // hue only; fall back to white if unknown
-        outColor = vec4(albedo * ubo.emissiveMultiplier * tint, textureColor.a);
+        outColor = vec4(albedo * ubo.emissiveMultiplier * tint, ((flags & (1u << 30)) != 0u) ? 0.15 : 1.0);
         return;
     }
 
@@ -819,5 +819,11 @@ void main() {
         return;
     }
 
-    outColor = vec4(color, textureColor.a);
+    // The scene image's alpha is how far the temporal resolve may trust its history here: 1 = a surface
+    // that only the camera moves, PHX_MOVER_STILLNESS = one that moves by itself and has no motion data
+    // yet (LookQualityPlan P2a; the reference keeps the same value in its colour alpha, WATER_REACTIVE).
+    // Opaque pipelines do not blend, so alpha is free to carry it.
+    // A still surface writes exactly 1: the texture's own alpha is a few steps under 1 after block
+    // compression, which read as a few percent of 'mover' on every wall.
+    outColor = vec4(color, ((flags & (1u << 30)) != 0u) ? 0.15 : 1.0);
 }

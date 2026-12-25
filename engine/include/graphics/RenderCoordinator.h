@@ -961,6 +961,8 @@ public:
     bool taaRanLastFrame() const;
     void setTaaPointSample(bool on);
     bool getTaaPointSample() const;
+    void setTaaDebug(int bits);
+    int  getTaaDebug() const;
     bool taaHistoryWasValid() const;
     void  setAutoExposureKey(float k) { if (k > 0.0f) m_autoExposureKey = k; }
     float getAutoExposureKey() const { return m_autoExposureKey; }

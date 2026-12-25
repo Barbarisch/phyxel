@@ -94,6 +94,8 @@ public:
     void resetTaaHistory() { m_taaHistoryValid = false; }
     void setTaaPointSample(bool on) { m_taaPointSample = on; }
     bool getTaaPointSample() const { return m_taaPointSample; }
+    void setTaaDebug(int bits) { m_taaDebug = bits & 7; }
+    int  getTaaDebug() const { return m_taaDebug; }
     bool taaRanLastFrame() const { return m_taaRan; }
     bool taaHistoryWasValid() const { return m_taaHadHistory; }
     void drawBlit(VkCommandBuffer commandBuffer);
@@ -243,6 +245,7 @@ private:
     TaaPush m_taaPush{};
     bool m_taaEnabled = false;
     bool m_taaPointSample = false;   // debug: current colour without the unjitter resample
+    int  m_taaDebug = 0;             // debug bits, shifted into TaaPush.flags: 1 show the mover mask, 4 ignore it
     bool m_taaHistoryValid = false;
     bool m_taaRan = false, m_taaHadHistory = false;
     uint32_t m_taaWrite = 0;      // target this frame's resolve writes

@@ -316,7 +316,7 @@ void PostProcessor::renderTaa(VkCommandBuffer commandBuffer) {
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, taaPipeline);
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, taaPipelineLayout, 0, 1, &taaSets[target], 0, nullptr);
     m_taaPush.extent = glm::vec2(static_cast<float>(width), static_cast<float>(height));
-    m_taaPush.flags = (m_taaHistoryValid ? 1 : 0) | (m_taaPointSample ? 2 : 0);
+    m_taaPush.flags = (m_taaHistoryValid ? 1 : 0) | (m_taaPointSample ? 2 : 0) | (m_taaDebug << 2);
     vkCmdPushConstants(commandBuffer, taaPipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(TaaPush), &m_taaPush);
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
     vkCmdEndRenderPass(commandBuffer);

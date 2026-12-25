@@ -1179,6 +1179,8 @@ void RenderCoordinator::updateAutoExposure() {
 
 void RenderCoordinator::setTaaPointSample(bool on) { if (postProcessor) postProcessor->setTaaPointSample(on); }
 bool RenderCoordinator::getTaaPointSample() const { return postProcessor && postProcessor->getTaaPointSample(); }
+void RenderCoordinator::setTaaDebug(int bits) { if (postProcessor) postProcessor->setTaaDebug(bits); }
+int  RenderCoordinator::getTaaDebug() const { return postProcessor ? postProcessor->getTaaDebug() : 0; }
 bool RenderCoordinator::taaRanLastFrame() const { return postProcessor && postProcessor->taaRanLastFrame(); }
 bool RenderCoordinator::taaHistoryWasValid() const { return postProcessor && postProcessor->taaHistoryWasValid(); }
 

@@ -540,11 +540,18 @@ adds, decodes). The pattern cycles over eight frames; it is held while effect ti
 - **Reprojection** is from depth and the camera only: `prevViewProj * translate(camera movement) * inverse(viewProj)`,
   built in doubles because the view is camera-relative. A camera jump over 16 m in a frame, a resize, or turning
   the knob on drops the history.
-- **What it does NOT know yet:** anything that moves by itself (characters, debris, doors, wind-blown grass,
-  water) is reprojected as if it stood still. The reference's disocclusion test and neighbourhood clamp limit the
-  trail; the surface-class attachment (rest of P2a) and per-object motion (P2b) are what remove it.
+- **Movers (added 2026-12-25).** The scene image's ALPHA now means "how far the resolve may trust history here":
+  a still surface writes exactly 1, a surface that moves by itself writes 0.15 (the reference's `WATER_REACTIVE`
+  0.85, kept in its colour alpha the same way). Writers: `voxel.frag` when flag bit 30 is set, which
+  `dynamic_voxel.vert` (debris), `kinematic_voxel.vert` (doors, furniture, item props) and `voxfound_body.vert`
+  (fracture bodies) set; `character.frag` for an opaque character. Transparent coverage from the OIT images
+  counts too. Opaque pipelines do not blend, so nothing else used that alpha. `voxel.frag` no longer passes the
+  texture's alpha through (block compression left it a few steps under 1, which marked every wall faintly).
+- **What it does NOT know yet:** how a mover moved, so a mover gets almost no history (no anti-aliasing on it)
+  until P2b gives it motion; wind-blown grass and leaves and the water surface are not marked (not looked at).
+  The plan's class + normal attachment is not built: nothing reads a normal before P3.
 - **Debug:** `POST /api/debug/tonemap` reports `taa{on, jitter_clip, ran_last_frame, history_valid_last_frame}`;
-  `taaReset: true` drops the history; `taaPointSample: true` takes the current colour without the reference's
+  `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 4 ignores it; `taaPointSample: true` takes the current colour without the reference's
   unjitter resample (a comparison switch, not a shipped setting).
 
 Measured on the Look Lab, laptop, 14:00 (`tools/look_taa.py`, `docs/evidence/look/p2/README.md`): edge crawl
@@ -939,6 +946,10 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   and the composite; projection jitter in `RenderCoordinator`; `post_process.frag` skips its OIT composite when the resolve
   did it (`GradePush.oitDone`). No lighting term changes; with `taa.enabled` off the frame is the frame as before (the pass
   is not drawn, the projection is not offset). Numbers in §6 and `docs/evidence/look/p2/README.md`.
+- **2026-12-25 — scene-image alpha carries the temporal resolve's mover mask.** `voxel.frag` and `character.frag` write
+  alpha 1 for a still surface and 0.15 for a mover (flag bit 30 from the debris, kinematic and body vertex shaders). No
+  colour or lighting term changes; alpha of the scene image was unread before. Look Lab mask view: door, item prop and
+  figure marked (6.7% of the view), everything else 0.
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 
