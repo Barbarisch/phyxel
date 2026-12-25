@@ -80,5 +80,20 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
      also with a 0.5 m radius, also with the resolve off, and also with the previous commit's shaders, so it is
      not from the mover mask. Not investigated; not checked on `main`.
    - Not done: scene transition, far coordinates, debris, water.
-4. **Not done:** Ravenmere, night, the packaged game, validation layers, RTX 4090, unit tests beyond
+4. **Ravenmere town, day and night** (`ravenmere/`, scene verified before and after: active scene `town`,
+   street voxel Cobblestone; resolve is the only setting changed; commit 375b730a).
+   `pair_<day|night>_<pose>.png` for three poses, `pair_day_street_turn.mp4`, `pair_night_street_turn.mp4`,
+   `pair_night_street_walk.mp4`. Two pairs looked at by eye (day street_from_west, night spawn_looking_east):
+   roof and cobble moire is gone, no artefact seen, cobbles a little softer. Clips not watched.
+   Measured at 14:00 (`ravenmere/taa_measure.json`, off -> on, repeats in brackets):
+
+   | pose | crawl | flicker | sharpness |
+   |---|---|---|---|
+   | street_from_west | 2.06% -> 0.09% (2.05 -> 0.09) | 1.47% -> 0.40% (2.02 -> 0.44) | 7.52 -> 5.49 |
+   | spawn_looking_east | 1.47% -> 0.62% (1.56 -> 1.06) | 0.68% -> 3.05% (2.93 -> 0.71) | 5.04 -> 4.20 |
+   | interior_stair | 0.91% -> 0.70% (0.93 -> 0.66) | 0.23% -> 0.35% (0.42 -> 0.42) | 3.31 -> 2.83 |
+
+   Flicker at spawn_looking_east does not repeat (townsfolk walk through that view), so it says nothing
+   there. Sharpness falls 15-27%, as on the Look Lab.
+5. **Not done:** the packaged game, validation layers, RTX 4090, Look Lab night, unit tests beyond
    `QualitySettings*` (9 passed, before the mover work).
