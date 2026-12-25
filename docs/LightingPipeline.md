@@ -516,7 +516,8 @@ What was measured, exposure held at the authored 8 (`tools/look_exposure.py mete
   how much night and interiors brighten. Judged on stills at 1.5, 2 and 3: at 3 the night town reads as
   day, at 2 the lamp pool in the alley nears white, at 1.5 night is still night and a dark interior opens
   up (8 to 12). This one is a look choice and is the owner's to confirm.
-- Not covered: a view looking at the sun, a cave or dungeon scene, and a world with a non-default
+- A view looking at the sun (12:00, 16:00) meters 0.74 to 0.81 and stays at the authored exposure.
+- Not covered: a cave or dungeon scene, and a world with a non-default
   authored exposure (the form handles it; nothing was measured).
 
 **Dither** adds one uniform value of half an 8-bit step either way, the same for the three channels, after

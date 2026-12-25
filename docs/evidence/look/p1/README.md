@@ -17,10 +17,9 @@ Images, clips and JSON beside this file are git-ignored and exist on the capturi
   with `exposure/sheet_rav_t22_street_from_west.png`, `exposure/sheet_rav_t14_interior_stair.png` and
   `exposure/sheet_lab_t22_overview.png`. The maximum (how much night and interiors brighten) is a look
   choice: 1.5 is my pick, 2 is the alternative.
-- **The `pair_*` files in `looklab/` and `ravenmere/` predate the calibration**: their "after" side has
-  metered exposure on with the reference's values, so judge bloom from the emitter poses
-  (`pair_*_glow_*`, `pair_night_firefly.png`), where exposure stays at the authored value, and from
-  `diagnosis/ref_*_ab.png`, which are bloom alone (off | on | difference). They are owed a re-take.
+- **The `pair_*` files were re-taken 2026-12-25 with the calibrated exposure** (commit `e81d2124`): 32 in
+  `looklab/`, 9 in `ravenmere/`. Left = all effects off, right = bloom + dither + metered exposure.
+  `diagnosis/ref_*_ab.png` remain the bloom-alone views (off | on | difference).
 - `first_version/` keeps three pairs from the version before the reshape (bloom about 8x stronger).
 
 Exposure each pose settles at (authored exposure 8; `exposure/stills/*_stills.json`):
@@ -58,12 +57,78 @@ Turning the knob off returned the exposure to 8.0.
 
 The last two rows are the ceiling shown failing and then passing on a one-pixel source.
 
-## Not re-measured on this version
+## Measured on this version (2026-12-25, Look Lab, laptop, commit `e81d2124`)
 
-The sections below ("What was wrong with bloom", "Metered exposure", "Dither", "Cost", the clipped-pixel
-check) were measured on the FIRST version. The old-pass diagnosis still stands. The rest does not carry
-over: this version has one level fewer and one pass more (the streak), a different meter, and a dither
-that now cycles over eight frames. Timing, band heights and clipped fractions are owed.
+**Cost** (`looklab/perf8_cal.jsonl`, 8 interleaved pairs, GPU frame):
+
+| Pose | all off | all three on | paired difference |
+|---|---|---|---|
+| overview | 27.65 ms | 27.77 ms | +0.13 ms, 95% CI [+0.07, +0.16] |
+| glow_3x3 | 27.54 ms | 27.68 ms | +0.14 ms, 95% CI [+0.13, +0.16] |
+
+The off column is 7 to 9 ms slower than on 2026-12-22 (20.4 and 18.0 ms) for a reason not found; only the
+paired difference is to be read.
+
+**Dither** (`looklab/dither_measure.json`, effect time frozen, off-versus-off control 0 steps):
+
+| | largest change | mean band height, blue | mean colour (R, G, B) |
+|---|---|---|---|
+| day sky, off -> on | 1 step | 16.5 px -> 4.4 px | 95.526, 118.498, 141.991 -> 95.525, 118.498, 141.991 |
+| dusk sky (near black), off -> on | 1 step | 19.0 px -> 11.4 px | 3.018, 2.552, 2.411 -> 3.031, 2.568, 2.431 |
+
+The reference's half-step noise breaks dusk bands less than the first version's full step did (4.7 px)
+and shifts the near-black mean less (0.02 of a step against 0.1).
+
+**Clipped pixels** (`looklab/clipped_fraction_cal.json`; share of viewport pixels at 255 in all channels,
+off versus all three on, 27 still poses): within 0.05 percentage points at 25. Two night poses rise with
+the exposure lift: `night_firefly` 0.011% -> 0.140%, `night_overview` 0.011% -> 0.111%. So "clipped
+fraction unchanged" holds by day and for bloom and dither, and not quite for metered exposure at night.
+
+**Clips.** Two "before" clips (`glow_turn`, day and night) scored 0.495 and 0.48 on the recorder's
+moving-frame check (threshold 0.5) with the engine at about 28 fps on that path; they were joined into
+their pairs anyway and have not been watched.
+
+**Unit tests** (fast tier, Release, 2026-12-25): 4,639 of 4,659 passed; 3 failed
+(`FloraForge.ParityDetectsPortingFaults`, `FloraForge.StatisticalParityWithThePythonForge`,
+`CharacterStandingTest.TheShippedBarrowFloorIsSolidThroughTheRealLoader`), 2 hung, 2 passed alone only,
+13 skipped. None is in code this branch touches; not compared against `main`.
+
+**Sun in frame** (`sun/`, 2026-12-25; camera at y 70 above the treeline, aimed along the reported sun
+direction, effect time frozen, off-versus-off control 0 steps):
+
+| Time | exposure with all three on | bloom alone vs off | sun disc (pixels at 255) |
+|---|---|---|---|
+| 12:00 | 8.0 (meter reads 0.74) | 0.10% of pixels, at most 11 steps | 0.15% |
+| 16:00 | 8.0 (meter reads 0.81) | 0.06% of pixels, at most 8 steps | 0.15% |
+
+`sun/sun_t*_off_bloom_all.png` is off | bloom only | all three. The exposure holds at the authored value
+(nothing darkens) and bloom adds a faint rim to the disc; the wide glow in all three frames is the sky's
+own. A first try from ground level had a tree in front of the sun and was discarded.
+
+**Packaged game (G7)** (`packaged/`, 2026-12-25): a standalone game built by `tools/produce_game.py` from
+a copy of the Look Lab definition and world (`LookLabGame.exe --test`, the game's own API host), 1280x720,
+22:00, effect time frozen, one view (the game's start camera, the rig and its emitters in frame):
+
+| | exposure | bloom applied | dither applied | pixels changed by > 2 steps | largest change |
+|---|---|---|---|---|---|
+| off | 8.0 | 0 | 0 | | |
+| all three on | 12.0 | 0.08 | 1 | 95.3% vs off | 82 steps |
+| off again / on again (controls) | 8.0 / 12.0 | | | 0.00% / 0.00% | |
+
+`packaged/game_overview_pair.png` is off | on. So the same switches drive the same passes in the shipped
+host. Limits of this check: one view only, because `POST /api/camera` answered ok in the packaged game
+but the view did not move (frames at three requested poses differed by at most 1 step); and no editor
+versus game pixel comparison was made. Three things found on the way, none fixed here:
+- `tools/package_game.py` copies `worlds/default.db` alone. The Look Lab's world was still in its
+  write-ahead log, so the first package held an empty database and the game regenerated a bare flat
+  world without saying so. Folding the log into the database in the project copy fixed the package.
+- `produce_game.py`'s configure step failed until `PYTHON_EXECUTABLE` was given: CMake's old Python
+  finder picked a `python3` shim on PATH.
+- Its smoke stage reports failure on this project ("injected forward input did not move the gameplay
+  camera horizontally"); not looked into.
+
+The sections further down ("Metered exposure", "Dither", "Cost", "The gate's clipped-pixel check") are
+the FIRST version's measurements, kept as a record. The old-pass bloom diagnosis still stands.
 
 ## What to look at
 
@@ -78,8 +143,8 @@ right = all three on** (`bloom.enabled`, `exposure.auto`, `tonemap.dither` throu
 Where to look first:
 - `looklab/pair_day_glow_3x3.png`, `pair_night_glow_1x1.png`: the glow around an emitter, and how far it reaches.
 - `looklab/pair_night_firefly.png`: one glowing 1/8 m voxel at 56 m. It should gain a small soft point, not a blob.
-- `looklab/pair_night_overview.png`, `ravenmere/pair_night_*.png`: metered exposure lifts a night scene by up
-  to one stop. **This is the part most worth an opinion:** it makes night brighter than it is today.
+- `looklab/pair_night_overview.png`, `ravenmere/pair_night_*.png`: metered exposure lifts a night scene by
+  half (exposure 8 to 12). **This is the part most worth an opinion**; the alternatives are in `exposure/`.
 - `looklab/pair_*_glow_turn.mp4`: turning to face a large emitter; the exposure eases down over about a second.
 - `looklab/dither_day_sky_off.png` / `_on.png`: sky banding. The difference is one output step; zoom in.
 
@@ -89,9 +154,8 @@ matches the P0 baseline stills as closely as two captures of the baseline match 
 (`looklab/off_vs_p0_baseline.json`; static interiors 0.2 mean steps, grass and movers more, from wind
 and animation).
 
-Ravenmere's day "before" stills and clip were re-taken at the end of the session: the first set was
-captured before distant trees had streamed in, so the pair differed for a reason that had nothing to
-do with this phase. In the pairs kept, both sides were taken with the world fully loaded.
+Ravenmere: the active scene (`town`) and a street voxel were checked before capture and the scene again
+after (`ravenmere/scene_check.txt`); the world was given 90 s to stream in first.
 
 ## What was wrong with bloom, measured
 
@@ -180,8 +244,6 @@ unchanged" holds for bloom and dither and does not hold for metered exposure at 
 
 ## Not done, not checked
 
-- **Packaged game (G7).** The decision code is shared by both hosts and `/api/debug/tonemap` is now one
-  handler for both, but no packaged game was built and looked at.
 - **RTX 4090.** No numbers.
 - **Window resize** with bloom on was not exercised (the pyramid is rebuilt on resize by the same path
   the old blur images used).
