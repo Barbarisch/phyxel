@@ -166,7 +166,13 @@ void main() {
     if (!r.inside) { outColor = vec4(current, 1.0); return; }
 
     float velocity = length(vec2(px) - r.pixel);
-    float accumulated = max(texelFetch(historyColor, px, 0).a - VELOCITY_DECAY, clamp(velocity, 0.0, 1.0));
+    // A marked mover carries no motion data, so its pixels count as moving at full speed. The stored
+    // value then decays over ten frames on whatever the mover uncovers, which keeps the clamp on there:
+    // without it the ground behind a running figure kept a tenth of the figure's colour and lost it at
+    // only 4% a frame (a speckled trail; docs/evidence/look/p2/stress). The reference gets the same
+    // effect from its per-object velocity.
+    float mover = ((pc.flags & 16) != 0) ? 0.0 : step(0.5, 1.0 - clamp(texelFetch(sceneColor, px, 0).a, 0.0, 1.0));
+    float accumulated = max(texelFetch(historyColor, px, 0).a - VELOCITY_DECAY, max(clamp(velocity, 0.0, 1.0), mover));
 
     vec3 kept[16];
     ivec2 base = ivec2(floor(r.pixel));

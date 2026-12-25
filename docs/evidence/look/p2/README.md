@@ -49,16 +49,36 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
    comparison switch that skips the resample (`taaPointSample`, `looklab/taa_measure_point.json`, 4 poses)
    recovers about a third of the loss (materials 4.30 -> 4.72) and gives back part of the crawl gain
    (posts_oblique 1.75% -> 2.74%). Not decided.
-2. **Movers: marked, lightly tested** (`movers/`). Debris, kinematic groups (doors, furniture, item props),
-   fracture bodies and opaque characters write a "do not trust history" value into the scene image's alpha, as
-   the reference does for water. `movers/mask_door_closed.png` is the mask view: door, sword and figure white
-   (6.7% of the view), the rest black. `movers/swing_compare.png`: the door mid-swing (52-61 degrees, 60 deg/s)
-   with the resolve off, on with the mask ignored, on with the mask used. **No trail is visible in either "on"
-   crop**, so this test did not show the defect the mask is for; the mask-ignored door is slightly softer.
-   Not tested: debris, a walking character, anything faster than the door, blown grass, water. A marked mover
-   gets almost no anti-aliasing until it has motion data (P2b).
+2. **Movers: marked, and a trail found and fixed** (`movers/`, `stress/`). Debris, kinematic groups (doors,
+   furniture, item props), fracture bodies and opaque characters write a "do not trust history" value into the
+   scene image's alpha, as the reference does for water. `movers/mask_door_closed.png` is the mask view.
+   - **Door** (`movers/swing_compare.png`, 60 deg/s): no trail with or without the mask.
+   - **Running figure** (`stress/`, a patrol NPC at 4 m/s crossing grass 17.5 m away, camera still, wind frozen
+     for the measurement). With the resolve on the figure left a speckled trail on the grass, and the mask as
+     first built did NOT remove it: the trail is on the ground the figure uncovers, not on the figure. Fixed by
+     counting a marked mover as moving (see LightingPipeline, Temporal resolve, Movers).
+     Trail pixels per still, median of 10 (`stress/fix_walker_trail.json`; raised blue against the empty scene
+     within 110 px of the figure): resolve off **11** and **12** (noise floor), on with movers not marked **73**
+     (35-125), on with movers marked **0** and **2**. `stress/walker_compare.png` shows two positions in the
+     three configurations. Clips: `stress/pair_clip_walker_marked.mp4` (not marked | marked),
+     `stress/pair_clip_walker_offon.mp4` (off | on).
+   - **Still true:** a marked mover gets almost no anti-aliasing until it has motion data (P2b).
+   - **Wind-blown grass goes soft** with the resolve on; it is visible in every `stress/` walker image. This is
+     the plan's "vegetation turns soft" risk and is not addressed.
    With the mask in and the movers spawned: materials crawl 0.84% -> 0.08%, sharpness 5.55 -> 4.45; movers
-   pose crawl 8.52% -> 5.47%, flicker 6.8% -> 3.3% / 5.9% -> 4.4% (`movers/taa_measure.json`).
-3. **Not done:** the plan's stress list (spin, strafe, door swing, blast, cut, scene change, far
-   coordinates), Ravenmere, night, the packaged game, validation layers, RTX 4090, unit tests beyond
-   `QualitySettings*` (9 passed).
+   pose crawl 8.52% -> 5.47%, flicker 6.8% -> 3.3% / 5.9% -> 4.4% (`movers/taa_measure.json`, taken before the
+   trail fix; the fix does not touch still surfaces).
+3. **Stress list, part done** (`stress/`):
+   - Fast strafe past the posts and a fast full turn, 12 m/s (`pair_clip_posts_strafe_fast.mp4`,
+     `pair_clip_posts_spin_fast.mp4`, off | on): three view-matched mid-motion frames of each looked at
+     (`motion_frames.png`), no ghosting seen; the clips were not watched in motion.
+   - Camera cuts (`cuts.json`, first still after the cut against the settled still, share of pixels over 8
+     steps apart): 33 m cut 0.80%, 40 degree turn in place 0.37%, 3 m hop 0.07%; 0.00% with the resolve off.
+     The first still may be a few frames after the cut.
+   - **Blast: blocked.** `POST /api/damage/apply` on a 1x3x1 m Bricks pillar loses the GPU device
+     (`vkQueueSubmit` -4, "bodies GPU step: BodySimGpu: fence -4") within 1-20 s, three times out of three,
+     also with a 0.5 m radius, also with the resolve off, and also with the previous commit's shaders, so it is
+     not from the mover mask. Not investigated; not checked on `main`.
+   - Not done: scene transition, far coordinates, debris, water.
+4. **Not done:** Ravenmere, night, the packaged game, validation layers, RTX 4090, unit tests beyond
+   `QualitySettings*` (9 passed, before the mover work).

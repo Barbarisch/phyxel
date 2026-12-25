@@ -547,6 +547,11 @@ adds, decodes). The pattern cycles over eight frames; it is held while effect ti
   (fracture bodies) set; `character.frag` for an opaque character. Transparent coverage from the OIT images
   counts too. Opaque pipelines do not blend, so nothing else used that alpha. `voxel.frag` no longer passes the
   texture's alpha through (block compression left it a few steps under 1, which marked every wall faintly).
+  **A marked mover also counts as moving at full speed** (it has no motion data): its accumulated-motion value
+  is 1, which decays by 0.1 a frame on the ground it uncovers and keeps the neighbourhood clamp on there. Before
+  this the ground behind a running figure kept a tenth of the figure's colour and lost it at 4% a frame: a
+  speckled trail, with or without the mask (`docs/evidence/look/p2/stress/`: 73 trail pixels unmarked, 0-2
+  marked, 11-12 with the resolve off). The reference gets the same from its per-object velocity.
 - **What it does NOT know yet:** how a mover moved, so a mover gets almost no history (no anti-aliasing on it)
   until P2b gives it motion; wind-blown grass and leaves and the water surface are not marked (not looked at).
   The plan's class + normal attachment is not built: nothing reads a normal before P3.
@@ -950,6 +955,10 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   alpha 1 for a still surface and 0.15 for a mover (flag bit 30 from the debris, kinematic and body vertex shaders). No
   colour or lighting term changes; alpha of the scene image was unread before. Look Lab mask view: door, item prop and
   figure marked (6.7% of the view), everything else 0.
+- **2026-12-25 — marked movers count as moving in the temporal resolve.** `taa.frag` only: a mover pixel's
+  accumulated-motion value is 1, so the ground it uncovers is clamped for the next ten frames. Removes the
+  trail behind a running figure (Look Lab stress rig, 10 stills a configuration: 73 -> 0-2 trail pixels; noise
+  floor with the resolve off 11-12). Still surfaces are untouched (mover = 0 there).
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 
