@@ -4512,6 +4512,9 @@ void RenderCoordinator::drawFrame() {
                 }
             }
         }
+        // Weather: cloud takes direct light from the key body (sun or moon). The sky fill is left
+        // alone, so an overcast day is flat and shadowless, not dark. (docs/Weather.md)
+        if (m_weather.frame().owned) sunColor *= 1.0f - 0.85f * m_weather.frame().overcast;
     }
 
     // Fit the shadow frustum to the camera's VIEW FRUSTUM (bounding-sphere fit), capped at a max
@@ -4635,6 +4638,12 @@ void RenderCoordinator::drawFrame() {
     // Advance the shared wind field on the same clock the shaders scroll it with, and write
     // its state into BOTH vegetation pipelines before any pass records push constants (the
     // shadow pass below reads foliage params too) — single source of truth, no divergence.
+    if (m_weather.frame().owned) {   // the world's weather drives the vegetation and water wind
+        const float ms = m_weather.frame().wind;
+        windSystem.settings().speed = glm::clamp(ms / 7.0f, 0.0f, 2.0f);
+        windSystem.settings().gustiness = glm::clamp(0.3f + ms / 25.0f, 0.0f, 1.0f);
+        setWindSpeed(ms);
+    }
     windSystem.tick(elapsedTime);
     if (grassPipeline)   grassPipeline->params().wind   = windSystem.state();
     if (foliagePipeline) foliagePipeline->params().wind = windSystem.state();

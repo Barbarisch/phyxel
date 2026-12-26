@@ -3228,6 +3228,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "dayNight: {{}}", renderCoordinator_->getDayNightCycle().toJson().dump());
                     }}
                 }}
+                // The world-level "weather" block (docs/Weather.md), top-level for the same reason.
+                {{
+                    Phyxel::Core::WeatherSettings wx;
+                    if (Phyxel::Core::GameDefinitionLoader::parseWeather(gameDef, wx) && renderCoordinator_) {{
+                        renderCoordinator_->getWeather().apply(wx);
+                        LOG_INFO("{class_name}", "weather: {{}}", renderCoordinator_->getWeather().toJson().dump());
+                    }}
+                }}
                 // G-164: the world-level "sky" block (celestial bodies: size, brightness, orbit,
                 // phase). The editor applied it at four load sites; a shipped game never did, so an
                 // authored sky was silently the default one.

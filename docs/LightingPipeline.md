@@ -628,6 +628,17 @@ effect off; a pass that is off is not drawn (G1).
 
 - **Tiled light lists (P3b, `lights.tiled`, default off).** `RenderCoordinator::updateLightTiles` bins each uploaded light's bounding sphere (radius plus emitter extent and lobes) into a fixed 64 x 36 screen grid each frame, on the CPU, after the light selection; the masks ride at the end of the screen-effects block (`fx.lightTiles`, with the view-projection they were built with). `phxLightTileMask` (screenfx.glsl) finds a fragment's tile through the MAIN camera, so mirror passes are right and off-screen fragments get every light; voxel.frag's point, area-pick and spot loops skip lights whose bit is clear. A bit is only ever a reason to skip, and the per-fragment distance test still runs, so the image cannot change. Deviations from the plan, stated: CPU-built from the sphere alone (no depth range, no compute pass), 64 x 36 tiles and not 8 x 8 pixels, the 32 + 16 upload cap stays, and only voxel.frag reads the tiles (character, foliage, grass, transparent and probe loops are unchanged). Status: `light_tiles` in the `POST /api/debug/tonemap` reply.
 
+- **Weather is world state (`Core::WeatherSystem`, [`Weather.md`](Weather.md), 2026-12-26).** Once a world's
+  `game.json` "weather" block or `POST /api/weather` sets it, the weather system is the ONLY source of the
+  fog density and of the wetness / puddles / snow cover / rain amounts; the `fog.density` and `weather.*`
+  knobs are then ignored, and `fog.enabled` / `weather.enabled` are not needed (the tier decides cost, not
+  whether the world's weather exists). With no weather set, nothing is drawn and the knobs act as before.
+  It also scales the key light (`sunColor *= 1 - 0.85 * overcast`, sun or moon; the sky fill is untouched),
+  drives `WindSystem` speed and gustiness and the water wind speed, and leans the rain. `weather_rain.frag`
+  now also draws falling snow (slow round flakes on the same shells) and fades rain streaks in steep
+  downward views. Not affected by weather: the sky dome (no clouds), the far-terrain tiers' brightness under
+  overcast beyond what the fog covers, characters, grass and foliage surfaces.
+
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
 `PostProcessor.h ssaoEnabled = false`, and nothing consumes its output. A forward renderer has no
@@ -1049,6 +1060,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - 2026-12-26 — P6 ambient far cascade + edit refresh (`ambient.far_cascade`, `ambient.edit_refresh`, default off): second probe grid in the same buffer, `phxAmbientBeyondNear`, boost dispatches. Smoke check Look Lab 14:00 from 53 u: the gaps between far posts darken (they read open sky before); near poses change ~15% of pixels slightly; log clean. The edit refresh was not exercised by an edit; `ambient_model_check.py` not run.
 - 2026-12-26 P7 weather (cover map, wet/puddle/snow surfaces, rain), default off; P5 sky reflection scaled by sky access; P2: fracture bodies asleep in the solver are no longer marked as movers, translucent characters lower history trust by their opacity.
 - 2026-12-26 P3b tiled light lists (CPU-binned 64 x 36 screen tiles, voxel.frag only), default off. P6 edit refresh exercised by an edit; `ambient_model_check` run with the far cascade off and on (A1, A2, A4 pass both ways; A3 cannot be judged, its micro-roof rig does not build on the 1/8 m world). `tools/lighting_lab.py` honours `PHYXEL_API_URL`.
+- 2026-12-26 — Weather system: fog density and the wet/snow/rain amounts come from `Core::WeatherSystem` once set (presets, transitions, ground state integrated from the sky); overcast dims the key light; wind follows the weather; `weather_rain.frag` gains falling snow, wind lean and a steep-view fade. Default: no weather, nothing drawn.
 
 <!-- lighting-model-fingerprint: 3eeb4af076af2d2c -->
 

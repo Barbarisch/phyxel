@@ -4494,6 +4494,20 @@ void EngineAPIServer::setupRoutes() {
     // DAY/NIGHT CYCLE ENDPOINTS
     // ====================================================================
 
+    // GET /api/weather — the world's weather (docs/Weather.md); POST sets it (WeatherSettings).
+    srv.Get("/api/weather", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("weather_get", json::object()).dump(), "application/json");
+    });
+    srv.Post("/api/weather", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            res.set_content(queueAndWait("weather_set", params).dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+
     // GET /api/daynight — Get current day/night cycle state
     srv.Get("/api/daynight", [this](const httplib::Request&, httplib::Response& res) {
         if (m_dayNightHandler) {

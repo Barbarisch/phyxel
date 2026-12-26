@@ -3590,6 +3590,39 @@ def _all_tools() -> list[Tool]:
                 }
             }
         ),
+        Tool(
+            name="get_weather",
+            description=(
+                "Get the world's weather: preset, sky values (fog, rain, snowfall, wind, overcast), ground "
+                "state (wetness, puddles, snowCover), any transition in progress, and the preset names."
+            ),
+            inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
+            name="set_weather",
+            description=(
+                "Set the world's weather (docs/Weather.md). 'preset' is one of clear, overcast, mist, fog, drizzle, "
+                "rain, storm, snow, blizzard; 'transitionSeconds' blends to it. Any sky value given beside a preset "
+                "overrides that value. The ground state (wetness, puddles, snowCover) normally follows the sky "
+                "over time; giving one sets it directly. 'reset': true returns to no weather."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "preset": {"type": "string"},
+                    "transitionSeconds": {"type": "number"},
+                    "fog": {"type": "number", "description": "Fog extinction per metre, 0-1 (mist is 0.03)"},
+                    "rain": {"type": "number", "description": "0-1"},
+                    "snowfall": {"type": "number", "description": "0-1"},
+                    "wind": {"type": "number", "description": "m/s, 0-40"},
+                    "overcast": {"type": "number", "description": "0-1, how much direct sun the cloud takes"},
+                    "wetness": {"type": "number"}, "puddles": {"type": "number"}, "snowCover": {"type": "number"},
+                    "accumulationScale": {"type": "number", "description": "Speeds up or slows the ground state"},
+                    "paused": {"type": "boolean"},
+                    "reset": {"type": "boolean"}
+                }
+            }
+        ),
 
         # ================================================================
         # ITEM REGISTRY
@@ -6580,6 +6613,12 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             if key in args:
                 body[key] = args[key]
         return await api_post("/api/daynight/set", body)
+
+    elif name == "get_weather":
+        return await api_get("/api/weather")
+
+    elif name == "set_weather":
+        return await api_post("/api/weather", dict(args))
 
     # --- Item Registry ---
     elif name == "list_items":

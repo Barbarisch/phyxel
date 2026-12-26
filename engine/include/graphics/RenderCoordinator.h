@@ -14,6 +14,7 @@
 #include "graphics/DayNightCycle.h"
 #include "graphics/CelestialBody.h"
 #include "graphics/WindSystem.h"
+#include "core/WeatherSystem.h"
 #include "utils/PerformanceMonitor.h"
 #include "utils/PerformanceProfiler.h"
 #include "utils/GpuProfiler.h"
@@ -586,6 +587,9 @@ public:
 
     // Day/Night Cycle
     DayNightCycle& getDayNightCycle() { return m_dayNightCycle; }
+    /// The world's weather (docs/Weather.md). Not owned by default: nothing is drawn until a world or a caller sets it.
+    Core::WeatherSystem& getWeather() { return m_weather; }
+    const Core::WeatherSystem& getWeather() const { return m_weather; }
     const DayNightCycle& getDayNightCycle() const { return m_dayNightCycle; }
 
     GpuProfiler* getGpuProfiler() { return gpuProfiler.get(); }
@@ -1454,6 +1458,7 @@ private:
     
     // Day/Night cycle
     DayNightCycle m_dayNightCycle;
+    Core::WeatherSystem m_weather;
 
     // Cached matrices
     glm::mat4 cachedViewMatrix;

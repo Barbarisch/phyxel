@@ -977,6 +977,21 @@ void GameApiService::registerCommands() {
         }
         r = {{"success", true}, {"daynight", renderCoordinator->getDayNightCycle().toJson()}, {"skyBodies", bodies}};
     });
+    // Weather (docs/Weather.md): world state, the same block a game.json "weather" carries.
+    reg.on("weather_get", [this](const APICommand&, json& r) {
+        if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
+        r = {{"success", true}, {"weather", renderCoordinator->getWeather().toJson()}};
+    });
+    reg.on("weather_set", [this](const APICommand& cmd, json& r) {
+        if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
+        auto& wx = renderCoordinator->getWeather();
+        if (cmd.params.value("reset", false)) { wx.reset(); r = {{"success", true}, {"weather", wx.toJson()}}; return; }
+        auto [ok, err] = WeatherSettings::validate(cmd.params);
+        if (!ok) { r = {{"success", false}, {"error", err}}; return; }
+        wx.apply(WeatherSettings::fromJson(cmd.params));
+        r = {{"success", true}, {"weather", wx.toJson()}};
+    });
+
     reg.on("daynight_set", [this](const APICommand& cmd, json& r) {
         if (!renderCoordinator) { r = {{"error", "RenderCoordinator not available"}}; return; }
         auto [ok, err] = DayNightSettings::validate(cmd.params);

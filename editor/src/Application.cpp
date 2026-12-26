@@ -8097,6 +8097,8 @@ void Application::autoLoadGameDefinition() {
     }
     if (result.dayNightLoaded && renderCoordinator)   // G-165: authored day/night
         renderCoordinator->getDayNightCycle().applySettings(result.dayNight);
+    if (result.weatherLoaded && renderCoordinator)    // authored weather (docs/Weather.md)
+        renderCoordinator->getWeather().apply(result.weather);
 
         if (result.success) {
             LOG_INFO("Application", "Game definition loaded: {} chunks, {} structures, {} NPCs", result.chunksGenerated, result.structuresPlaced, result.npcsSpawned);
@@ -18763,6 +18765,21 @@ void Application::registerEnvAudioCommands() {
         return deflt;
     };
 
+    // Weather (docs/Weather.md): world state, the same block a game.json "weather" carries.
+    reg.on("weather_get", [this, noRC](const Core::APICommand&, nlohmann::json& r) {
+        if (!renderCoordinator) return noRC(r);
+        r = {{"success", true}, {"weather", renderCoordinator->getWeather().toJson()}};
+    });
+    reg.on("weather_set", [this, noRC](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!renderCoordinator) return noRC(r);
+        auto& wx = renderCoordinator->getWeather();
+        if (cmd.params.value("reset", false)) { wx.reset(); r = {{"success", true}, {"weather", wx.toJson()}}; return; }
+        auto [ok, err] = Core::WeatherSettings::validate(cmd.params);
+        if (!ok) { r = {{"success", false}, {"error", err}}; return; }
+        wx.apply(Core::WeatherSettings::fromJson(cmd.params));
+        r = {{"success", true}, {"weather", wx.toJson()}};
+    });
+
     reg.on("daynight_set", [this, noRC](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!renderCoordinator) return noRC(r);
         auto& cycle = renderCoordinator->getDayNightCycle();
@@ -19561,6 +19578,8 @@ void Application::processAPICommands() {
     }
     if (loadResult.dayNightLoaded && renderCoordinator)   // G-165: authored day/night
         renderCoordinator->getDayNightCycle().applySettings(loadResult.dayNight);
+    if (loadResult.weatherLoaded && renderCoordinator)    // authored weather (docs/Weather.md)
+        renderCoordinator->getWeather().apply(loadResult.weather);
 
                             response = loadResult.toJson();
                             response["reloaded"] = true;
@@ -21154,6 +21173,8 @@ void Application::processAPICommands() {
     }
     if (loadResult.dayNightLoaded && renderCoordinator)   // G-165: authored day/night
         renderCoordinator->getDayNightCycle().applySettings(loadResult.dayNight);
+    if (loadResult.weatherLoaded && renderCoordinator)    // authored weather (docs/Weather.md)
+        renderCoordinator->getWeather().apply(loadResult.weather);
 
                 response = loadResult.toJson();
                 if (loadResult.success) debrisAfterDefinitionLoad(cmd.params, loadResult.chunksGenerated);   // 58.6 follow-up
@@ -21224,6 +21245,8 @@ void Application::processAPICommands() {
     }
     if (loadResult.dayNightLoaded && renderCoordinator)   // G-165: authored day/night
         renderCoordinator->getDayNightCycle().applySettings(loadResult.dayNight);
+    if (loadResult.weatherLoaded && renderCoordinator)    // authored weather (docs/Weather.md)
+        renderCoordinator->getWeather().apply(loadResult.weather);
 
                     response = loadResult.toJson();
                 }

@@ -64,16 +64,17 @@ TEST_F(QualitySettingsTest, EveryEffectIsOffInEveryTier) {
 
 // The route says which knobs some code reads. This list is the claim; adding a reader means
 // adding the knob here in the same change.
-TEST_F(QualitySettingsTest, WiredKnobsAreExactlyTheOnesWithAReader) {
-    const std::set<std::string> wired = {"bloom.enabled", "bloom.intensity", "exposure.auto", "tonemap.dither",
-                                          "taa.enabled", "taa.jitter_count", "taa.history_weight"};
+TEST_F(QualitySettingsTest, EveryKnobHasAReader) {
+    // Since P7 every knob in the table is read by the renderer; a new knob added as "not wired" must
+    // be listed here on purpose.
+    const std::set<std::string> unwired = {};
     const json d = q().describe();
     size_t seen = 0;
     for (auto it = d["knobs"].begin(); it != d["knobs"].end(); ++it) {
-        EXPECT_EQ(it.value()["wired"].get<bool>(), wired.count(it.key()) == 1) << it.key();
-        seen += wired.count(it.key());
+        EXPECT_EQ(it.value()["wired"].get<bool>(), unwired.count(it.key()) == 0) << it.key();
+        ++seen;
     }
-    EXPECT_EQ(seen, wired.size());   // control: every name in the list exists
+    EXPECT_GE(seen, 32u);   // control: the table was actually walked
 }
 
 TEST_F(QualitySettingsTest, TierRoundTripsThroughEveryValue) {

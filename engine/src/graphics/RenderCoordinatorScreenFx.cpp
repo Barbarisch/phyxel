@@ -40,11 +40,16 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
                            q.aoReach, 1.0f, static_cast<float>(q.aoRays));
 
     // P4 fog: the composite blends into the scene; the shaft pass feeds it. The reference's fog albedo.
-    const bool fogOn = q.fogEnabled && q.fogDensity > 0.0f && !measuring && postProcessor->fxAvailable(Fx::Fog);
+    // WHAT the fog is comes from the world's weather once anything has set it (docs/Weather.md);
+    // the fog.* knobs are then only a lab stand-in for a world with no weather. The tier decides
+    // cost (shafts), never whether the world's fog exists.
+    const Core::WeatherFrame& wx = m_weather.frame();
+    const float fogDensity = wx.owned ? wx.fog : q.fogDensity;
+    const bool fogOn = (wx.owned || q.fogEnabled) && fogDensity > 0.0f && !measuring && postProcessor->fxAvailable(Fx::Fog);
     const bool shaftsOn = fogOn && q.shaftsEnabled && postProcessor->fxAvailable(Fx::Shafts);
     postProcessor->setFxEnabled(Fx::Fog, fogOn);
     postProcessor->setFxEnabled(Fx::Shafts, shaftsOn);
-    fx.fogA = glm::vec4(q.fogDensity, q.fogHeight, q.fogFalloff, q.fogAnisotropy);
+    fx.fogA = glm::vec4(fogDensity, q.fogHeight, q.fogFalloff, q.fogAnisotropy);
     fx.fogB = glm::vec4(0.82f, 0.86f, 0.92f, q.fogDistance);
     fx.fogC = glm::vec4(q.fogAmbient, fogOn ? 1.0f : 0.0f, shaftsOn ? 1.0f : 0.0f, (shaftsOn && q.localGlow) ? 1.0f : 0.0f);
 
@@ -92,10 +97,14 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     // map is written every frame the weather is on; the scene reads LAST frame's, so the block carries
     // last frame's origin. Its extent is the reference's 96 m; the origin is snapped to a texel.
     {
-        const bool weatherOn = q.weatherEnabled && !measuring &&
-                               (q.weatherWetness > 0.0f || q.weatherPuddles > 0.0f || q.weatherSnow > 0.0f || q.weatherRain > 0.0f);
+        // The world's weather when set; else the weather.* lab knobs.
+        const float wWet = wx.owned ? wx.wetness : q.weatherWetness, wPud = wx.owned ? wx.puddles : q.weatherPuddles;
+        const float wSnow = wx.owned ? wx.snowCover : q.weatherSnow, wRain = wx.owned ? wx.rain : q.weatherRain;
+        const float wFall = wx.owned ? wx.snowfall : 0.0f;
+        const bool weatherOn = (wx.owned || q.weatherEnabled) && !measuring &&
+                               (wWet > 0.0f || wPud > 0.0f || wSnow > 0.0f || wRain > 0.0f || wFall > 0.0f);
         const bool coverOn = weatherOn && postProcessor->fxAvailable(Fx::Cover);
-        const bool rainOn = weatherOn && q.weatherRain > 0.0f && postProcessor->fxAvailable(Fx::Rain);
+        const bool rainOn = weatherOn && (wRain > 0.0f || wFall > 0.0f) && postProcessor->fxAvailable(Fx::Rain);
         postProcessor->setFxEnabled(Fx::Cover, coverOn);
         postProcessor->setFxEnabled(Fx::Rain, rainOn);
         const float extent = 96.0f, texel = extent / static_cast<float>(PostProcessor::kFxCoverTexels);
@@ -105,12 +114,18 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
         postProcessor->setFxPush(Fx::Cover, glm::vec4(minCorner, extent, camY + 40.0f), glm::vec4(camY - 40.0f, 0.0f, 0.0f, 0.0f));
         static auto s_last = std::chrono::steady_clock::now();
         const auto now = std::chrono::steady_clock::now();
-        if (!s_effectTimeFrozen) m_fxWeatherTime += std::min(std::chrono::duration<double>(now - s_last).count(), 0.1);
+        const double wdt = std::chrono::duration<double>(now - s_last).count();
+        if (!s_effectTimeFrozen) {
+            m_fxWeatherTime += std::min(wdt, 0.1);
+            m_weather.advance(static_cast<float>(wdt));   // transitions and the ground state (for next frame)
+        }
         s_last = now;
-        postProcessor->setFxPush(Fx::Rain, glm::vec4(static_cast<float>(std::fmod(m_fxWeatherTime, 600.0)), q.weatherRain, 0.0f, 0.0f), glm::vec4(0.0f));
+        const auto& wind = windSystem.state();
+        postProcessor->setFxPush(Fx::Rain, glm::vec4(static_cast<float>(std::fmod(m_fxWeatherTime, 600.0)), wRain, wFall, wx.owned ? wx.wind : 0.0f),
+                                 glm::vec4(wind.dir.x, wind.dir.y, 0.0f, 0.0f));
         if (weatherOn) {
-            fx.weatherA = glm::vec4(q.weatherWetness, q.weatherPuddles, q.weatherSnow, 0.15f);   // covered_wetness
-            fx.weatherB = glm::vec4(0.92f, 0.94f, 0.98f, q.weatherRain);                           // snow_color
+            fx.weatherA = glm::vec4(wWet, wPud, wSnow, 0.15f);                  // covered_wetness
+            fx.weatherB = glm::vec4(0.92f, 0.94f, 0.98f, wRain);                // snow_color
             const bool coverReady = coverOn && usable && m_fxCoverPrev.w > 0.5f && postProcessor->fxImageReady(Fx::Cover, currentFrame);
             fx.cover = glm::vec4(m_fxCoverPrev.x, m_fxCoverPrev.y, m_fxCoverPrev.z, coverReady ? 1.0f : 0.0f);
         }

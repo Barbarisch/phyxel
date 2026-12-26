@@ -90,6 +90,8 @@ json GameDefinitionResult::toJson() const {
     j["story_loaded"] = storyLoaded;
     j["day_night_loaded"] = dayNightLoaded;
     if (dayNightLoaded) j["day_night"] = dayNight.toJson();
+    j["weather_loaded"] = weatherLoaded;
+    if (weatherLoaded) j["weather"] = weather.toJson();
     j["play_bounds_authored"] = playBoundsAuthored;
     j["streaming"] = streaming;
     return j;
@@ -287,6 +289,15 @@ bool GameDefinitionLoader::parseDayNight(const json& definition, DayNightSetting
     return true;
 }
 
+bool GameDefinitionLoader::parseWeather(const json& definition, WeatherSettings& out) {
+    if (!definition.is_object() || !definition.contains("weather")) return false;
+    const json& block = definition["weather"];
+    if (!block.is_object()) return false;
+    if (!WeatherSettings::validate(block).first) return false;
+    out = WeatherSettings::fromJson(block);
+    return true;
+}
+
 // ============================================================================
 // Validation
 // ============================================================================
@@ -428,6 +439,10 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
     // mis-set sky.
     if (definition.contains("dayNight")) {
         auto [ok, err] = DayNightSettings::validate(definition["dayNight"]);
+        if (!ok) return {false, err};
+    }
+    if (definition.contains("weather")) {   // refused, not clamped (docs/Weather.md)
+        auto [ok, err] = WeatherSettings::validate(definition["weather"]);
         if (!ok) return {false, err};
     }
 
@@ -1022,6 +1037,13 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
         auto [ok, err] = DayNightSettings::validate(definition["dayNight"]);
         if (!ok) { result.success = false; result.error = err; return result; }
         result.dayNightLoaded = parseDayNight(definition, result.dayNight);
+    }
+    // "weather" (docs/Weather.md): typed here, applied by the caller. Absent = the caller leaves
+    // the weather as it is, which for a fresh engine is none at all.
+    if (definition.contains("weather")) {
+        auto [ok, err] = WeatherSettings::validate(definition["weather"]);
+        if (!ok) { result.success = false; result.error = err; return result; }
+        result.weatherLoaded = parseWeather(definition, result.weather);
     }
 
     // Play bounds (G-169): an authored box beats the region and the derived chunk extent. Reset

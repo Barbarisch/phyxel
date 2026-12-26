@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/DayNightSettings.h"
+#include "core/WeatherSystem.h"
 #include <string>
 #include <vector>
 #include <functional>
@@ -161,6 +162,9 @@ struct GameDefinitionResult {
     /// with Graphics::DayNightCycle::applySettings(), for the same layering reason as sky.
     DayNightSettings dayNight;
     bool dayNightLoaded = false;
+    /// The authored "weather" block (docs/Weather.md); applied by the caller with WeatherSystem::apply().
+    WeatherSettings weather;
+    bool weatherLoaded = false;
     /// True when the definition authored `playBounds` (G-169); otherwise the ChunkManager derives
     /// the play bounds from the chunk extent (static worlds) or has none (streaming).
     bool playBoundsAuthored = false;
@@ -289,6 +293,7 @@ public:
     /// game never passes its top-level document through load() - only each scene's definition
     /// - so the shell reads the world-level block with this and applies it once (G-165).
     static bool parseDayNight(const json& definition, DayNightSettings& out);
+    static bool parseWeather(const json& definition, WeatherSettings& out);
 
     /// Check if a game definition JSON uses the multi-scene format.
     static bool isMultiScene(const json& definition) {
