@@ -589,6 +589,7 @@ public:
         VkDescriptorSet getDescriptorSet(uint32_t frameIndex) const { return descriptorSets[frameIndex]; }
         /// Screen effects block, set 0 binding 14 (shaders/screenfx.glsl must match, std140). All zero =
         /// every screen effect off, which is what a frame gets until RenderCoordinator fills it.
+        static constexpr int kLightTilesX = 64, kLightTilesY = 36;
         struct ScreenFxUBO {
             glm::mat4 invViewProj{1.0f};     // this frame's clip -> camera-relative world, as rendered (jitter included)
             glm::mat4 prevViewProj{1.0f};    // last frame's camera-relative world -> clip, as rendered
@@ -606,8 +607,15 @@ public:
             glm::vec4 ambient{0.0f};         // x far ambient on, yzw spare
             glm::vec4 cameraWorld{0.0f};     // xyz: the camera, world
             glm::vec4 spare[3]{};
+            // P3b tiled light lists: the view-projection the tiles were built with (the main camera's,
+            // camera-relative) and, per tile of a fixed 64 x 36 grid over the screen, two words: bit i of
+            // the first = point light i can reach the tile, of the second = spot light i. Two tiles per uvec4.
+            glm::mat4 lightTileViewProj{1.0f};
+            glm::uvec4 lightTiles[kLightTilesX * kLightTilesY / 2]{};
         };
+        /// Everything but the light tiles (they are written after the light selection, by the call below).
         void updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx);
+        void updateScreenFxLightTiles(uint32_t frameIndex, const glm::mat4& viewProj, const glm::uvec4* tiles);
         /// The images bindings 15/16/17 sample. Pairs are ping-pong: frame f samples index 1-f. Call at
         /// init and after every resize (the device must be idle).
         void setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], const VkImageView cover[2],

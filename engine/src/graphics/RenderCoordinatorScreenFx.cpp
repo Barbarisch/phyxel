@@ -121,8 +121,9 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     // jitter; it is held while effect time is frozen so two captures of one pose match (G5).
     static uint32_t s_fxFrame = 0;
     if (!s_effectTimeFrozen) ++s_fxFrame;
+    m_lightTilesOn = q.lightsTiled;   // not gated on a measuring view: it changes cost, never a pixel
     fx.lights = glm::vec4((q.lightsSoftShadows && !measuring) ? 1.0f : 0.0f, 1.0f /* the reference's shadow_softness */,
-                          static_cast<float>(s_fxFrame & 4095u), 0.0f);
+                          static_cast<float>(s_fxFrame & 4095u), m_lightTilesOn ? 1.0f : 0.0f);
 
     vulkanDevice->updateScreenFx(currentFrame, fx);
     m_fxPrev.viewProj = viewProj;
@@ -130,5 +131,64 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     m_fxPrev.have = true;
 }
 
+
+// P3b tiled light lists. Each uploaded light's bounding sphere (its radius plus its emitter's extent,
+// the same reach the receivers test per fragment) is projected through the main camera to a screen
+// rectangle, padded by one tile, and its bit is set in every tile of a fixed 64 x 36 grid the rectangle
+// touches. A light the camera is inside, or whose sphere crosses the eye plane, reaches every tile.
+// The receivers' own distance test still runs, so a tile bit is only ever a reason to SKIP a light:
+// the image cannot change, only the cost. Deviations from the plan, stated: the tiles are built on the
+// CPU from the sphere alone (no depth range, no compute pass), the grid is 64 x 36 and not 8 x 8
+// pixels, and the 32 + 16 upload cap stays.
+void RenderCoordinator::updateLightTiles(const glm::mat4& view, const glm::mat4& proj, const LightBufferGPU& lights) {
+    using Dev = Vulkan::VulkanDevice;
+    static std::vector<glm::uvec4> tiles(Dev::kLightTilesX * Dev::kLightTilesY / 2);
+    if (!m_lightTilesOn) return;
+    const int TX = Dev::kLightTilesX, TY = Dev::kLightTilesY;
+    std::fill(tiles.begin(), tiles.end(), glm::uvec4(0u));
+    const glm::mat4 viewProj = proj * view;
+    uint64_t bitsSet = 0;
+    auto bin = [&](glm::vec3 c, float r, int word, uint32_t bit) {
+        int x0 = 0, x1 = TX - 1, y0 = 0, y1 = TY - 1;
+        bool all = glm::length(c) <= r * 1.05f + 0.5f;
+        if (!all) {
+            glm::vec2 lo(1e9f), hi(-1e9f);
+            for (int k = 0; k < 8 && !all; ++k) {
+                const glm::vec3 p = c + glm::vec3((k & 1) ? r : -r, (k & 2) ? r : -r, (k & 4) ? r : -r);
+                const glm::vec4 h = viewProj * glm::vec4(p, 1.0f);
+                if (h.w <= 1.0e-3f) { all = true; break; }
+                const glm::vec2 uv = glm::vec2(h.x, h.y) / h.w * 0.5f + 0.5f;
+                lo = glm::min(lo, uv); hi = glm::max(hi, uv);
+            }
+            if (!all) {
+                if (hi.x < 0.0f || hi.y < 0.0f || lo.x >= 1.0f || lo.y >= 1.0f) return;   // wholly off screen
+                x0 = std::clamp(static_cast<int>(std::floor(lo.x * TX)) - 1, 0, TX - 1);
+                x1 = std::clamp(static_cast<int>(std::floor(hi.x * TX)) + 1, 0, TX - 1);
+                y0 = std::clamp(static_cast<int>(std::floor(lo.y * TY)) - 1, 0, TY - 1);
+                y1 = std::clamp(static_cast<int>(std::floor(hi.y * TY)) + 1, 0, TY - 1);
+            }
+        }
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) {
+                const int idx = y * TX + x;
+                tiles[idx >> 1][((idx & 1) << 1) + word] |= bit;
+            }
+        bitsSet += static_cast<uint64_t>(x1 - x0 + 1) * static_cast<uint64_t>(y1 - y0 + 1);
+    };
+    for (uint32_t i = 0; i < lights.numPointLights && i < MAX_POINT_LIGHTS; ++i) {
+        const PointLightGPU& L = lights.pointLights[i];
+        float reach = glm::length(glm::vec3(L.extentAndPad.y, L.extentAndPad.z, L.extentAndPad.w));
+        const int lobes = std::min(static_cast<int>(L.lobeHalfExtent[0].w + 0.5f), static_cast<int>(MAX_POINT_LIGHT_LOBES));
+        for (int k = 0; k < lobes; ++k)
+            reach = std::max(reach, glm::length(glm::vec3(L.lobeCenterOffset[k])) + glm::length(glm::vec3(L.lobeHalfExtent[k])));
+        bin(glm::vec3(L.positionAndRadius), L.positionAndRadius.w + reach, 0, 1u << i);
+    }
+    for (uint32_t i = 0; i < lights.numSpotLights && i < MAX_SPOT_LIGHTS; ++i) {
+        const SpotLightGPU& L = lights.spotLights[i];
+        bin(glm::vec3(L.positionAndRadius), L.positionAndRadius.w, 1, 1u << i);
+    }
+    m_lightTilesMeanPerTile100 = static_cast<int>(bitsSet * 100 / static_cast<uint64_t>(TX * TY));
+    vulkanDevice->updateScreenFxLightTiles(currentFrame, viewProj, tiles.data());
+}
 } // namespace Graphics
 } // namespace Phyxel

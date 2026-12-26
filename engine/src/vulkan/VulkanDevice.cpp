@@ -1464,7 +1464,15 @@ bool VulkanDevice::createUniformBuffers() {
 }
 
 void VulkanDevice::updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx) {
-    if (frameIndex < MAX_FRAMES_IN_FLIGHT && screenFxMapped[frameIndex]) memcpy(screenFxMapped[frameIndex], &fx, sizeof(fx));
+    if (frameIndex < MAX_FRAMES_IN_FLIGHT && screenFxMapped[frameIndex])
+        memcpy(screenFxMapped[frameIndex], &fx, offsetof(ScreenFxUBO, lightTileViewProj));
+}
+
+void VulkanDevice::updateScreenFxLightTiles(uint32_t frameIndex, const glm::mat4& viewProj, const glm::uvec4* tiles) {
+    if (frameIndex >= MAX_FRAMES_IN_FLIGHT || !screenFxMapped[frameIndex]) return;
+    char* base = static_cast<char*>(screenFxMapped[frameIndex]);
+    memcpy(base + offsetof(ScreenFxUBO, lightTileViewProj), &viewProj, sizeof(viewProj));
+    memcpy(base + offsetof(ScreenFxUBO, lightTiles), tiles, sizeof(ScreenFxUBO::lightTiles));
 }
 
 void VulkanDevice::setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], const VkImageView cover[2],

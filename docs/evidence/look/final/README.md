@@ -68,6 +68,18 @@ Look Lab, anti-aliasing on, read through the mover-mask view (white = history no
 - The same wall rig on the GPU body solver lost the GPU device, as blasts did before; this is the known
   fault in the fracture-body step and is not from this work. The engine log was clean on the CPU-solver run.
 
+## Added after the pack was captured
+
+- **Tiled light lists (P3b, `lights.tiled`)** are built. They change cost, not the image, so there is no
+  pair to watch: at night on the Look Lab the lamp bay and emitter poses are pixel-identical off against on,
+  with 10 lights per tile on average. The cost itself was not measured. "Everything on" in this pack was
+  captured without it.
+- **Edit-driven ambient refresh (P6), exercised by an edit** (`p6_edit/`): after the roofed bay's roof was
+  removed, the bay reached 90% of its new brightness in 1.44 s with the refresh on, against 9.6-9.7 s with
+  it off (two runs each).
+- **Ambient model check** with the far cascade off and on: three of its four invariants pass both ways; the
+  fourth cannot be judged because its test rig's micro-thick roof does not build on the current world.
+
 ## Not in this pack
 
 No frame-time numbers for P3-P7, no RTX 4090 run, no packaged-game check of P3-P7, and no unit-test run on

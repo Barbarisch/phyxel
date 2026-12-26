@@ -45,11 +45,12 @@ import json
 import sys
 import time
 import urllib.error
+import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-API = "http://localhost:8090"
+API = os.environ.get("PHYXEL_API_URL", "http://localhost:8090")   # another port: set PHYXEL_API_URL
 EVIDENCE = Path("docs/evidence")
 
 GROUND_Y = 16          # Flat generation fills solid below y=16, so y=16 is the top solid layer

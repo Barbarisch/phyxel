@@ -28,7 +28,26 @@ layout(std140, set = 0, binding = 14) uniform PhxScreenFx {
     vec4 ambient;          // x far ambient on, yzw spare
     vec4 cameraWorld;      // xyz: the camera, world
     vec4 spare[3];
+    mat4 lightTileViewProj;   // P3b: the main camera's view-projection the tiles were built with
+    uvec4 lightTiles[1152];   // 64 x 36 tiles, two per element: (point mask, spot mask) each
 } fx;
+
+// P3b tiled light lists: which of the uploaded lights can reach this fragment's screen tile
+// (x: point lights, y: spot lights; bit i = light i). Built on the CPU each frame from each light's
+// bounding sphere (RenderCoordinator::updateLightTiles). The tile is found from the fragment's
+// position through the MAIN camera, so a mirror pass or any other view gets the right answer or,
+// off screen, every light. Off (fx.lights.w): every light, as before.
+uvec2 phxLightTileMask(vec3 relPos) {
+    if (fx.lights.w < 0.5) return uvec2(0xFFFFFFFFu);
+    vec4 c = fx.lightTileViewProj * vec4(relPos, 1.0);
+    if (c.w <= 1.0e-4) return uvec2(0xFFFFFFFFu);
+    vec2 uv = c.xy / c.w * 0.5 + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return uvec2(0xFFFFFFFFu);
+    ivec2 t = ivec2(uv * vec2(64.0, 36.0));
+    int idx = t.y * 64 + t.x;
+    uvec4 w = fx.lightTiles[idx >> 1];
+    return (idx & 1) == 0 ? w.xy : w.zw;
+}
 
 layout(set = 0, binding = 15) uniform sampler2D phxContactTex;     // r occlusion share, g distance from last camera
 layout(set = 0, binding = 16) uniform sampler2D phxReflectionTex;  // rgb radiance, a distance from last camera

@@ -4723,6 +4723,7 @@ void RenderCoordinator::drawFrame() {
     lightManager.setViewerWorld(camera ? camera->getPosition() : glm::vec3(0.0f));
     auto gpuLightData = lightManager.getGPUData();
     vulkanDevice->updateLightBuffer(currentFrame, gpuLightData);
+    updateLightTiles(view, proj, gpuLightData);   // P3b (lights.tiled); nothing when off
     m_cpuTiming.pop();
 
     auto uniformUploadEnd = std::chrono::high_resolution_clock::now();

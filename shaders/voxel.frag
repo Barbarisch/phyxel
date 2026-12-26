@@ -560,8 +560,10 @@ void main() {
     // march while placing it on the shadow whose transition is most visible.
     uint softAreaLight = 32u;
     float softAreaScore = 0.0;
+    const uvec2 lightTiles = phxLightTileMask(inWorldPos);   // P3b: lights that can reach this screen tile
     if (!kSkipMarch && !kCountOnly && !kContribOnly) {
         for (uint i = 0u; i < lights.numPointLights && i < 32u; ++i) {
+            if ((lightTiles.x & (1u << i)) == 0u) continue;
             vec3 halfExtent = lights.pointLights[i].extentAndPad.yzw;
             bool hasArea = max(halfExtent.x, max(halfExtent.y, halfExtent.z)) > (0.5 / 8.0) ||
                            lights.pointLights[i].lobeHalfExtent[0].w > 0.5;
@@ -582,6 +584,7 @@ void main() {
         }
     }
     for (uint i = 0u; i < lights.numPointLights && i < 32u; i++) {
+        if ((lightTiles.x & (1u << i)) == 0u) continue;
         vec3 lightCenter = lights.pointLights[i].positionAndRadius.xyz;
         // Grouped ceiling strips remain a visible extended source while using
         // one budget slot. Shade from the nearest point of their axis-aligned
@@ -653,6 +656,7 @@ void main() {
 
     // Spot lights
     for (uint i = 0u; i < lights.numSpotLights && i < 16u; i++) {
+        if ((lightTiles.y & (1u << i)) == 0u) continue;
         vec3 lightPos = lights.spotLights[i].positionAndRadius.xyz;
         float radius = lights.spotLights[i].positionAndRadius.w;
         vec3 spotDir = normalize(lights.spotLights[i].directionAndInnerCone.xyz);

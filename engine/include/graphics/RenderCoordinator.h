@@ -964,6 +964,9 @@ public:
     void setTaaPinSample(int sample) { m_taaPinSample = sample < 0 ? 0 : sample; }
     int  getTaaPinSample() const { return m_taaPinSample; }
     bool taaRanLastFrame() const;
+    /// P3b: is tiled light culling on, and the last frame's mean lights per tile.
+    bool lightTilesOn() const { return m_lightTilesOn; }
+    float lightTilesMeanPerTile() const { return m_lightTilesMeanPerTile100 / 100.0f; }
     void setTaaPointSample(bool on);
     bool getTaaPointSample() const;
     void setTaaDebug(int bits);
@@ -1400,6 +1403,10 @@ private:
     // contact / reflection images, kept every frame whether or not the temporal resolve is on.
     struct FxPrev { glm::dmat4 viewProj{1.0}; glm::dvec3 camera{0.0}; bool have = false; };
     FxPrev m_fxPrev;
+    /// P3b: bin the uploaded lights into the screen tiles the receivers read (lights.tiled).
+    void updateLightTiles(const glm::mat4& view, const glm::mat4& proj, const LightBufferGPU& lights);
+    bool m_lightTilesOn = false;
+    int m_lightTilesMeanPerTile100 = 0;   // last frame's mean lights per tile x 100 (status)
     glm::vec4 m_fxCoverPrev{0.0f};      // P7: the cover map written last frame (min x, min z, extent, 1 = written)
     double    m_fxWeatherTime = 0.0;    // seconds of rain animation; held while effect time is frozen
     // P6: the far ambient cascade and the edit boost, decided in updateScreenFx, used by the probe dispatch.
