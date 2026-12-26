@@ -612,6 +612,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-26 - **no-shadow point lights (`occupancy.glsl` `phxLightVisibility` / `phxAreaLightVisibility`).** A point light with `PointLight::castsShadows = false` uploads a NEGATIVE `extentAndPad.x`; both visibility functions return 1 for it before any march, in every receiver (one include). Only emissive-voxel lights set it, from a material's `"emissiveLight": {"castShadows": false}`; the same block adds `enabled`, `radiusScale`, `maxRadius` for the light a glow material generates (not its glow). Every existing light keeps a positive extent, so lighting is unchanged unless a project opts in. Census: `/api/debug/light_stats` `no_shadow_point[_uploaded]`.
 - 2026-12-17 - **glass: opt-in clear model (`"alphaSource": "material"`), `transparent_voxel.frag` only.** A material
   that sets it gets coverage = its own alpha (floor one alpha step, 1/255, instead of 0.01; the texture alpha adds nothing),
   shows its diffusely lit colour only in that fraction, and reflects lights with a polished highlight (exponent 512, sun +
@@ -853,7 +854,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   a mixed-mask specialization hung the fine-voxel lab and was removed. Applying the cache to the longer probe-ray cube walk regressed
   GI 3.898 -> 4.155 ms and was also removed. WaterCore §62.14 owns the full A/B record.
 
-<!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
+<!-- lighting-model-fingerprint: 4d99d429754c2d38 -->
 
 ## Related
 

@@ -343,7 +343,9 @@ const LightBufferGPU& LightManager::getGPUData() {
         auto& gpu = gpuBuffer_.pointLights[pi];
         gpu.positionAndRadius = glm::vec4(e->light.position - viewerWorld_, e->light.radius);
         gpu.colorAndIntensity = glm::vec4(e->light.color, e->light.intensity * slot.gain);
-        gpu.extentAndPad      = glm::vec4(e->light.extent, e->light.areaHalfExtent);
+        gpu.extentAndPad      = glm::vec4(e->light.castsShadows ? std::max(e->light.extent, 0.0f)
+                                                               : -std::max(e->light.extent, 1.0e-3f),
+                                          e->light.areaHalfExtent);
         for (uint32_t li = 0; li < MAX_POINT_LIGHT_LOBES; ++li) {
             gpu.lobeCenterOffset[li] = glm::vec4(e->light.lobeCenterOffset[li], 0.0f);
             gpu.lobeHalfExtent[li] = glm::vec4(e->light.lobeHalfExtent[li],
@@ -415,6 +417,7 @@ LightManager::Census LightManager::census() const {
         ++c.bySource[static_cast<size_t>(e.source)];
         if (glm::any(glm::greaterThan(e.light.areaHalfExtent, glm::vec3(0.0f)))) ++c.groupedAreaPoint;
         if (e.light.enabled) ++c.enabledPoint;
+        if (!e.light.castsShadows) ++c.noShadowPoint;
         registeredPositions[posKey(e.light.position)]++;
         size_t bin = 0;
         while (bin < Census::kRadiusBins - 1 && e.light.radius >= kRadiusBinEdges[bin]) ++bin;
@@ -430,6 +433,7 @@ LightManager::Census LightManager::census() const {
             ++c.bySourceUploaded[static_cast<size_t>(e->source)];
             if (glm::any(glm::greaterThan(e->light.areaHalfExtent, glm::vec3(0.0f))))
                 ++c.groupedAreaPointUploaded;
+            if (!e->light.castsShadows) ++c.noShadowPointUploaded;
             uploadedPositions[posKey(e->light.position)]++;
         }
     }

@@ -161,6 +161,40 @@ static bool parseMaterialDef(const json& matJson, MaterialDef& def) {
         def.resolution = matJson.value("resolution", 512);
         def.emissiveStrength = matJson.value("emissiveStrength", 0.0f);
         def.emissiveThreshold = matJson.value("emissiveThreshold", 0.55f);
+        if (matJson.contains("emissiveLight")) {
+            const auto& el = matJson["emissiveLight"];
+            if (!el.is_object()) {
+                LOG_WARN("MaterialRegistry", "Material '{}': emissiveLight must be an object; ignored", def.name);
+            } else {
+                for (auto it = el.begin(); it != el.end(); ++it)
+                    if (it.key() != "enabled" && it.key() != "radiusScale" && it.key() != "maxRadius" &&
+                        it.key() != "castShadows")
+                        LOG_WARN("MaterialRegistry", "Material '{}': emissiveLight key '{}' is not supported "
+                                 "(enabled, radiusScale, maxRadius, castShadows); ignored", def.name, it.key());
+                auto num = [&](const char* k, float dflt, float lo) {
+                    if (!el.contains(k)) return dflt;
+                    if (!el[k].is_number() || el[k].get<float>() < lo) {
+                        LOG_WARN("MaterialRegistry", "Material '{}': emissiveLight.{} must be a number >= {}; using {}",
+                                 def.name, k, lo, dflt);
+                        return dflt;
+                    }
+                    return el[k].get<float>();
+                };
+                auto flag = [&](const char* k, bool dflt) {
+                    if (!el.contains(k)) return dflt;
+                    if (!el[k].is_boolean()) {
+                        LOG_WARN("MaterialRegistry", "Material '{}': emissiveLight.{} must be true/false; using {}",
+                                 def.name, k, dflt);
+                        return dflt;
+                    }
+                    return el[k].get<bool>();
+                };
+                def.emitsLight = flag("enabled", true);
+                def.lightRadiusScale = num("radiusScale", 1.0f, 0.0f);
+                def.lightMaxRadius = num("maxRadius", 0.0f, 0.0f);
+                def.lightCastsShadows = flag("castShadows", true);
+            }
+        }
         def.flora = matJson.value("flora", std::string());
         def.textureOf = matJson.value("textureOf", std::string());
         def.floraGlow = matJson.value("floraGlow", false);
@@ -253,6 +287,14 @@ bool MaterialRegistry::saveToJson(const std::string& path) const {
         if (mat.emissiveStrength > 0.0f) {
             matJson["emissiveStrength"] = mat.emissiveStrength;
             matJson["emissiveThreshold"] = mat.emissiveThreshold;
+        }
+        if (!mat.emitsLight || mat.lightRadiusScale != 1.0f || mat.lightMaxRadius > 0.0f || !mat.lightCastsShadows) {
+            nlohmann::json el = nlohmann::json::object();
+            if (!mat.emitsLight) el["enabled"] = false;
+            if (mat.lightRadiusScale != 1.0f) el["radiusScale"] = mat.lightRadiusScale;
+            if (mat.lightMaxRadius > 0.0f) el["maxRadius"] = mat.lightMaxRadius;
+            if (!mat.lightCastsShadows) el["castShadows"] = false;
+            matJson["emissiveLight"] = el;
         }
         if (mat.resolution != 512) matJson["resolution"] = mat.resolution;
         if (!mat.flora.empty()) matJson["flora"] = mat.flora;

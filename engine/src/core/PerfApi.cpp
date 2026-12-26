@@ -243,6 +243,8 @@ nlohmann::json lightStats(Graphics::RenderCoordinator* rc) {
             {"uploaded_spot", c.uploadedSpot},
             {"grouped_area_point", c.groupedAreaPoint},
             {"grouped_area_point_uploaded", c.groupedAreaPointUploaded},
+            {"no_shadow_point", c.noShadowPoint},
+            {"no_shadow_point_uploaded", c.noShadowPointUploaded},
             {"dropped_point", c.droppedPoint},
             {"dropped_spot", c.droppedSpot},
             {"point_transitions_active", c.pointTransitionsActive},

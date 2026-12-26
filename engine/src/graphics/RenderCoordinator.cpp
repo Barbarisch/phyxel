@@ -1214,7 +1214,7 @@ void RenderCoordinator::updateVfx(float dt) {
             mix(e.color.r); mix(e.color.g); mix(e.color.b);
             mix(e.baseIntensity > 0.0f ? e.baseIntensity : e.intensity); mix(e.radius); mix(e.extent);
             mix(e.areaHalfExtent.x); mix(e.areaHalfExtent.y); mix(e.areaHalfExtent.z);
-            mix(float(e.lobeCount));
+            mix(float(e.lobeCount)); mix(e.castShadows ? 1.0f : 0.0f);
             for (uint32_t li = 0; li < e.lobeCount && li < 4; ++li) {
                 mix(e.lobeCenterOffset[li].x); mix(e.lobeCenterOffset[li].y); mix(e.lobeCenterOffset[li].z);
                 mix(e.lobeHalfExtent[li].x); mix(e.lobeHalfExtent[li].y); mix(e.lobeHalfExtent[li].z);
@@ -1243,6 +1243,7 @@ void RenderCoordinator::updateVfx(float dt) {
                 light.radius = e.radius;
                 light.extent = e.extent;
                 light.areaHalfExtent = e.areaHalfExtent;
+                light.castsShadows = e.castShadows;
                 light.lobeCount = std::min<uint32_t>(e.lobeCount, MAX_POINT_LIGHT_LOBES);
                 for (uint32_t li = 0; li < light.lobeCount; ++li) {
                     light.lobeCenterOffset[li] = e.lobeCenterOffset[li];

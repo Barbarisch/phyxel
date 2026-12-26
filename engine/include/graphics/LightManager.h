@@ -114,6 +114,7 @@ public:
         size_t enabledPoint = 0, enabledSpot = 0;
         size_t uploadedPoint = 0, uploadedSpot = 0;
         size_t groupedAreaPoint = 0, groupedAreaPointUploaded = 0;
+        size_t noShadowPoint = 0, noShadowPointUploaded = 0;   // PointLight::castsShadows == false
         size_t droppedPoint = 0, droppedSpot = 0;          // enabled but not uploaded (over budget)
         size_t uniquePositionsUploaded = 0;                // point + spot, positions equal within 1e-3 u
         size_t uniquePositionsRegistered = 0;

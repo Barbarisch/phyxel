@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 #include "core/MaterialRegistry.h"
 #include "core/voxfound/EmissiveLights.h"
@@ -155,4 +157,81 @@ TEST_F(EmissiveRig, CircuitFlickerIsSeededSmoothAndReturnsExactlyToSteady) {
     }
     f.enabled = false;
     EXPECT_FLOAT_EQ(circuitFlickerFactor(f, 123.456), 1.0f);
+}
+
+// EndarSpire2 2026-12-25: a project needs to control the light its glow materials GENERATE (not the glow): turn it
+// off, shorten its reach, or drop its per-fragment shadow trace. "emissiveLight" on the material, merged from a
+// project materials file. RED before: the keys were ignored, every glow cube was a 15 m shadow-tracing light.
+namespace {
+struct EmissiveControlRig : ::testing::Test {
+    static void SetUpTestSuite() {
+        auto& reg = MaterialRegistry::instance();
+        reg.loadFromJson("resources/materials.json");
+        const std::string path = ::testing::TempDir() + "emissive_controls_materials.json";
+        FILE* f = std::fopen(path.c_str(), "wb");
+        ASSERT_NE(f, nullptr);
+        const char* json = R"({"materials":[
+          {"name":"lab_glow_noshadow","emissive":true,"emissiveLight":{"castShadows":false}},
+          {"name":"lab_glow_short","emissive":true,"emissiveLight":{"radiusScale":0.5,"maxRadius":4.0}},
+          {"name":"lab_glow_off","emissive":true,"emissiveLight":{"enabled":false}},
+          {"name":"lab_glow_bad","emissive":true,"emissiveLight":{"radiusScale":-2,"castShadows":"no","bogus":1}}]})";
+        std::fwrite(json, 1, std::strlen(json), f);
+        std::fclose(f);
+        ASSERT_GE(reg.mergeFromJson(path), 4);
+    }
+    BlockStore store{glm::ivec3(256)};
+    std::vector<EmissiveLight> scan(const std::string& mat) {
+        store.fillBlock(glm::ivec3(2, 3, 4), 1);
+        std::vector<EmissiveLight> out;
+        emissiveLightsOfChunk(store, glm::ivec3(0), emitterMaterials({"", mat}), out);
+        return out;
+    }
+};
+}  // namespace
+
+TEST_F(EmissiveControlRig, DefaultGlowStillCastsShadowsWithItsFullReach) {
+    auto out = scan("glow");
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_TRUE(out[0].castShadows);
+    EXPECT_NEAR(out[0].radius, 15.0f, 1e-4f);
+}
+
+TEST_F(EmissiveControlRig, CastShadowsFalseReachesTheLight) {
+    auto out = scan("lab_glow_noshadow");
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_FALSE(out[0].castShadows);
+    EXPECT_NEAR(out[0].radius, 15.0f, 1e-4f) << "shadows off must not change reach";
+}
+
+TEST_F(EmissiveControlRig, RadiusScaleAndCapShortenTheReach) {
+    auto out = scan("lab_glow_short");
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_NEAR(out[0].radius, 4.0f, 1e-4f) << "15 * 0.5 = 7.5, capped at 4";
+}
+
+TEST_F(EmissiveControlRig, EnabledFalseGlowsButMakesNoLight) {
+    EXPECT_TRUE(scan("lab_glow_off").empty());
+    const auto* md = MaterialRegistry::instance().getMaterial("lab_glow_off");
+    ASSERT_NE(md, nullptr);
+    EXPECT_TRUE(md->emissive) << "the surface still glows";
+}
+
+TEST_F(EmissiveControlRig, BadValuesFallBackToTheDefaults) {
+    auto out = scan("lab_glow_bad");
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_TRUE(out[0].castShadows);
+    EXPECT_NEAR(out[0].radius, 15.0f, 1e-4f);
+}
+
+TEST_F(EmissiveControlRig, ShadowAndNoShadowStripsNeverMergeIntoOneLight) {
+    auto a = scan("glow");
+    store = BlockStore(glm::ivec3(256));
+    store.fillBlock(glm::ivec3(3, 3, 4), 1);   // face-touching neighbour
+    std::vector<EmissiveLight> b;
+    emissiveLightsOfChunk(store, glm::ivec3(0), emitterMaterials({"", "lab_glow_noshadow"}), b);
+    ASSERT_EQ(a.size(), 1u);
+    ASSERT_EQ(b.size(), 1u);
+    b[0].color = a[0].color;   // same hue so only the shadow flag differs
+    auto grouped = groupConnectedEmissiveLights({a[0], b[0]});
+    EXPECT_EQ(grouped.size(), 2u);
 }

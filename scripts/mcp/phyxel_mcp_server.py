@@ -5352,13 +5352,28 @@ async def _wait_for_project_open(timeout_s: float = 130.0) -> bool:
         return False
 
 
+def _is_no_project_error(err: str) -> bool:
+    """True only for the engine's own answer that no project is open (not timeouts/transients)."""
+    return "no project loaded" in err.lower()
+
+
 async def _check_project_loaded() -> dict | None:
     """Check if a game project is loaded. Returns None if OK, or an error dict."""
     if not await _wait_for_project_open():
         return {"error": "open_project is still running after 130 s; retry when it returns."}
     try:
         result = await api_get("/api/project/info")
-        if "error" in result:
+        err = str(result.get("error", "")) if isinstance(result, dict) else ""
+        if err and not _is_no_project_error(err):
+            # project_info runs on the game loop; a busy frame (cinematic, load, long dialogue
+            # step) times it out. That is not "no project": retry once, then let the tool run
+            # and report its own error instead of a false "No game project is loaded".
+            await asyncio.sleep(0.5)
+            result = await api_get("/api/project/info")
+            err = str(result.get("error", "")) if isinstance(result, dict) else ""
+            if err and not _is_no_project_error(err):
+                return None
+        if err:
             return {
                 "error": "No game project is loaded.",
                 "hint": (

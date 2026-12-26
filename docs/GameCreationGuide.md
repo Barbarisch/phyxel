@@ -853,6 +853,13 @@ project's textures, and refuses a project material whose texture file exists in 
   glass: only its `alpha` fraction shows the lit colour (a lamp-lit 0.02 pane is a faint 2% haze; use ~0.004 for clean
   glass, down to one alpha step), and it reflects lights as a sharp highlight whatever its alpha.
   `docs/GlassTransparency.md` section 10.
+- `"emissiveLight": {"enabled", "radiusScale", "maxRadius", "castShadows"}` controls the LIGHT a glowing material
+  (`emissive` or `emissiveStrength`) generates, never its glow. Each lit 1 m cube of it becomes one point light of
+  reach up to 15 m (face-touching cubes of the same colour merge into one area light), and every light within reach
+  of a pixel traces its own shadow. `enabled: false` = glows, no light, no light budget slot; `radiusScale` (default 1)
+  and `maxRadius` (metres, 0 = none) shorten the reach; `castShadows: false` skips that light's shadow trace (cheaper,
+  and the light passes through walls). Bad values warn and keep the default. `GET /api/debug/light_stats` reports
+  `no_shadow_point` / `no_shadow_point_uploaded`.
 
 ## Props and timed paths (`"props"`, `move_along_path`)
 

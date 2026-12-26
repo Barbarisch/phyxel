@@ -64,6 +64,9 @@ struct PointLight {
     glm::vec3 lobeCenterOffset[MAX_POINT_LIGHT_LOBES]{};
     glm::vec3 lobeHalfExtent[MAX_POINT_LIGHT_LOBES]{};
     bool enabled = true;
+    /// false = no per-fragment visibility trace for this light (it reaches through walls, costs no march).
+    /// Uploaded as a NEGATIVE extentAndPad.x; phxLightVisibility returns 1 for a negative extent.
+    bool castsShadows = true;
     std::string name;   ///< CPU-only: an authored scene light's stable id (empty for engine-made lights)
 };
 

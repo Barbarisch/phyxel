@@ -91,6 +91,16 @@ struct MaterialDef {
     /// block-light it casts uses physics.colorTint. 0 = ordinary material (no behaviour change).
     float emissiveStrength = 0.0f;
     float emissiveThreshold = 0.55f;   ///< albedo luminance above which a pixel glows
+    /// game.json/materials.json "emissiveLight": {"enabled", "radiusScale", "maxRadius", "castShadows"}.
+    /// Controls the light an emissive (or masked-emissive) material GENERATES, never how it glows:
+    ///   enabled=false  -> the surface still glows but registers no light (no proxy, no budget slot);
+    ///   radiusScale    -> multiplies the generated light's reach (default 1);
+    ///   maxRadius      -> caps it in metres (0 = no cap);
+    ///   castShadows=false -> the light skips its per-fragment visibility trace (cheaper; light passes walls).
+    bool emitsLight = true;
+    float lightRadiusScale = 1.0f;
+    float lightMaxRadius = 0.0f;
+    bool lightCastsShadows = true;
 
     /// docs/TreeSystemPlan.md §3.10: the plant category ("" = not a plant material): wood | twig | leaf | herb |
     /// fungus | aquatic | succulent. Every "is this a plant / trunk / leaf" test reads this, never the name.
