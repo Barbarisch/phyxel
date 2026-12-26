@@ -54,6 +54,20 @@ I looked at six of the pairs and one frame from four of the clips; I did not wat
 - **Snow:** covers tops and stops under roofs; grass blades stay green through it (they are not weathered).
 - **Reflections and far ambient** are subtle at these poses; the Ravenmere pairs for them may show little.
 
+## P2 leftovers, checked live (`p2_leftovers/`)
+
+Look Lab, anti-aliasing on, read through the mover-mask view (white = history not trusted there).
+
+- **Fracture bodies:** a stone wall rig broken into 28 bodies (`POST /api/debug/voxfound_bodies`, CPU body
+  solver). While all 28 were awake 4.39% of the view was marked; once all were asleep it was 0.87%, the same
+  as the empty ground before the wall existed. `colour_bodies_asleep.png`, `mask_bodies_moving.png`,
+  `mask_bodies_asleep.png`.
+- **Translucent character:** a ghost (opacity 0.4, `POST /api/encounter/spawn`) walking on open ground draws
+  translucent and its silhouette is marked in the mask (4.56% of the view), nothing else is.
+  `colour_ghost.png`, `mask_ghost.png`.
+- The same wall rig on the GPU body solver lost the GPU device, as blasts did before; this is the known
+  fault in the fracture-body step and is not from this work. The engine log was clean on the CPU-solver run.
+
 ## Not in this pack
 
 No frame-time numbers for P3-P7, no RTX 4090 run, no packaged-game check of P3-P7, and no unit-test run on
