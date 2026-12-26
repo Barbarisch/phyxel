@@ -56,6 +56,36 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
                               (traceOn && usable && postProcessor->fxImageReady(Fx::Reflection, currentFrame)) ? 1.0f : 0.0f,
                               0.0f, q.reflectRoughnessMax);
 
+    // P6 ambient. The far cascade: a second probe grid at twice the spacing; its origin rides in
+    // spare[0]. The edit boost: when the occupancy reports a LOCAL change (boxes that together span
+    // no more than 48 u - an edit, not a chunk streaming in), the probes within reach of it are
+    // re-traced every frame for 16 frames at a 0.3 blend (0.05 otherwise).
+    m_ambientFarOn = q.ambientFarCascade && m_giProbes && m_giEnabled;
+    fx.ambient = glm::vec4(m_ambientFarOn ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+    fx.spare[0] = GiProbeField::gridFor(glm::vec3(camNow), GiProbeField::kFarSpacing);
+    if (m_lightOccupancy) {
+        const uint64_t rev = m_lightOccupancy->packRevision();
+        if (rev != m_ambientOccRevision) {
+            std::vector<VoxelLightOccupancyGpu::CubeBox> boxes;
+            if (q.ambientEditRefresh && m_ambientOccRevision != 0 &&
+                m_lightOccupancy->changesSince(m_ambientOccRevision, boxes) && !boxes.empty()) {
+                glm::ivec3 lo = boxes[0].lo, hi = boxes[0].hi;
+                for (const auto& b : boxes) { lo = glm::min(lo, b.lo); hi = glm::max(hi, b.hi); }
+                const glm::vec3 size = glm::vec3(hi - lo) + 1.0f;
+                if (std::max(size.x, std::max(size.y, size.z)) <= 48.0f) {
+                    m_ambientBoostSphere = glm::vec4(glm::vec3(lo) + size * 0.5f, glm::length(size) * 0.5f + 16.0f);
+                    m_ambientBoostFrames = 16;
+                }
+            }
+            m_ambientOccRevision = rev;
+        }
+    }
+    if (m_ambientBoostFrames > 0) {
+        --m_ambientBoostFrames;
+        fx.spare[1] = m_ambientBoostSphere;
+        fx.spare[2] = glm::vec4(0.3f, 0.0f, 0.0f, 0.0f);
+    }
+
     // P3c soft local-light shadows: read by voxel.frag's light loops. The frame counter moves the
     // jitter; it is held while effect time is frozen so two captures of one pose match (G5).
     static uint32_t s_fxFrame = 0;

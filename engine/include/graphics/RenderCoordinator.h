@@ -1400,6 +1400,11 @@ private:
     // contact / reflection images, kept every frame whether or not the temporal resolve is on.
     struct FxPrev { glm::dmat4 viewProj{1.0}; glm::dvec3 camera{0.0}; bool have = false; };
     FxPrev m_fxPrev;
+    // P6: the far ambient cascade and the edit boost, decided in updateScreenFx, used by the probe dispatch.
+    bool      m_ambientFarOn = false;
+    int       m_ambientBoostFrames = 0;
+    glm::vec4 m_ambientBoostSphere{0.0f};
+    uint64_t  m_ambientOccRevision = 0;
     void updateScreenFx(const glm::mat4& view, const glm::mat4& proj);   // RenderCoordinatorScreenFx.cpp
     // Mover velocity pass (LookQualityPlan P2b, RenderCoordinatorMoverVelocity.cpp). Each character's
     // bone matrices from last frame, keyed by the character and its bone group, so this frame's

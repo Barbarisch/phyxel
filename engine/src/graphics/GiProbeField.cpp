@@ -27,12 +27,13 @@ struct GiPush {
 static_assert(sizeof(GiPush) <= 128, "GI push constants must fit the engine's portable budget");
 }  // namespace
 
-glm::vec4 GiProbeField::gridFor(const glm::vec3& viewerWorld) {
+glm::vec4 GiProbeField::gridFor(const glm::vec3& viewerWorld) { return gridFor(viewerWorld, kSpacing); }
+glm::vec4 GiProbeField::gridFor(const glm::vec3& viewerWorld, float spacing) {
     // Snap the grid origin to the probe lattice. Without this the field slides continuously under
     // the sampler as the camera moves and every probe's value changes every frame -- which reads as
     // a crawling shimmer over every surface, and is the classic way a probe field looks broken
     // while every individual probe is correct.
-    const float s = kSpacing;
+    const float s = spacing;
     const glm::vec3 half(kDimX * 0.5f * s, kDimY * 0.5f * s, kDimZ * 0.5f * s);
     glm::vec3 o = viewerWorld - half;
     o.x = std::floor(o.x / s) * s;
@@ -46,7 +47,7 @@ bool GiProbeField::initialize(Vulkan::VulkanDevice* device) {
     m_device = device;
     VkDevice dev = device->getDevice();
 
-    const VkDeviceSize bytes = static_cast<VkDeviceSize>(kProbeCount) * kLobes * sizeof(glm::vec4);
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(kProbeCount) * kCascades * kLobes * sizeof(glm::vec4);
     device->createBuffer(bytes,
                          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_buffer, m_memory);
@@ -115,19 +116,21 @@ void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
                                 const glm::vec3& gridOrigin, const glm::vec3& ambientColor,
                                 const glm::ivec4& occBox,
                                 const glm::vec3& sunDirection, const glm::vec3& sunColor,
-                                const glm::vec3& cameraWorld) {
+                                const glm::vec3& cameraWorld, int cascade, bool editBoost) {
     if (m_pipeline == VK_NULL_HANDLE || set == VK_NULL_HANDLE) return;
+    const bool far = cascade != 0;
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_layout, 0, 1, &set, 0, nullptr);
 
     GiPush push{};
-    push.originAndSpacing = glm::vec4(gridOrigin, kSpacing);
+    push.originAndSpacing = glm::vec4(gridOrigin, far ? kFarSpacing : kSpacing);
     // M5.3: w carries this frame's refresh PHASE. Each probe is updated once every `phases`
     // frames and the dispatch shrinks to match, which is what makes 18 directions affordable.
-    const uint32_t phases = std::clamp(s_phases, 1u, 32u);
-    m_phase %= phases;
-    push.dims = glm::ivec4(kDimX, kDimY, kDimZ, static_cast<int>(m_phase));
+    const uint32_t phases = far ? kFarPhases : std::clamp(s_phases, 1u, 32u);
+    uint32_t& phaseRef = far ? m_phaseFar : m_phase;
+    phaseRef %= phases;
+    push.dims = glm::ivec4(kDimX, kDimY, kDimZ, static_cast<int>(phaseRef));
     // .w = refresh counter: seeds the per-probe ray-set rotation (see gi_probe.comp).
     push.ambientColor = glm::vec4(ambientColor, static_cast<float>(m_refresh % 4096u));
     if (!s_holdRayRotation) ++m_refresh;
@@ -142,19 +145,28 @@ void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
     const uint32_t groups = dispatchGroupCount(phases);
     const uint32_t batchLimit = s_batchGroups == 0u ? groups : std::min(s_batchGroups, groups);
     uint32_t commands = 0;
-    for (uint32_t groupBase = 0; groupBase < groups; groupBase += batchLimit) {
-        const uint32_t batch = std::min(batchLimit, groups - groupBase);
-        push.dispatch = glm::ivec4(static_cast<int>(groupBase * 64u), static_cast<int>(slice), 0, 0);
-        vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-        vkCmdDispatch(cmd, batch, 1, 1);
-        ++commands;
+    // P6 edit boost (near grid only): after this frame's slice, the OTHER phases run too, flagged so
+    // that only probes inside the edit sphere (the screen-effects block carries it) do any work.
+    // Those probes are re-traced every frame while the boost lasts instead of once per `phases`.
+    const uint32_t passes = (editBoost && !far) ? phases : 1u;
+    for (uint32_t pass = 0; pass < passes; ++pass) {
+        push.dims.w = static_cast<int>((phaseRef + pass) % phases);
+        for (uint32_t groupBase = 0; groupBase < groups; groupBase += batchLimit) {
+            const uint32_t batch = std::min(batchLimit, groups - groupBase);
+            push.dispatch = glm::ivec4(static_cast<int>(groupBase * 64u), static_cast<int>(slice), far ? 1 : 0, pass == 0 ? 0 : 1);
+            vkCmdPushConstants(cmd, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+            vkCmdDispatch(cmd, batch, 1, 1);
+            ++commands;
+        }
     }
-    s_lastDispatchPhases = phases;
-    s_lastDispatchProbes = slice;
-    s_lastDispatchGroups = groups;
-    s_lastDispatchCommands = commands;
-    s_lastBatchGroups = s_batchGroups;
-    m_phase = (m_phase + 1) % phases;
+    if (!far) {
+        s_lastDispatchPhases = phases;
+        s_lastDispatchProbes = slice;
+        s_lastDispatchGroups = groups;
+        s_lastDispatchCommands = commands;
+        s_lastBatchGroups = s_batchGroups;
+    }
+    phaseRef = (phaseRef + 1) % phases;
 }
 
 void GiProbeField::recordReadBarrier(VkCommandBuffer cmd) {

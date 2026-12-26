@@ -30,7 +30,7 @@ layout(push_constant) uniform GiPush {
     ivec4 occBox;            // as everywhere else: xyz box min chunk, w = guard bitfield
     vec4  sunDirection;      // xyz: sun; w: probe refresh phase count (default 8)
     vec4  sunColor;
-    ivec4 dispatch;          // x: invocation offset for a batched dispatch; y: logical slice size
+    ivec4 dispatch;          // x: invocation offset for a batched dispatch; y: logical slice size; z: cascade (0 near, 1 far); w: 1 = an edit-boost dispatch (only probes inside the edit sphere run)
     vec4  cameraWorld;       // point-light positions in binding 3 are camera-relative
 } pc;
 
@@ -182,6 +182,15 @@ void main() {
     ivec3 sl = ivec3(px, py, pz);
     ivec3 L = o + phxWrapSlot(sl - o);   // the lattice coordinate in [o, o + dims) congruent to this slot
     vec3 world = vec3(L) * spacing;
+    // P6: which grid this dispatch writes, and the edit boost. fx.spare[1] = the sphere around the
+    // last occupancy edit (xyz centre, w radius), fx.spare[2].x = the blend share its probes take
+    // while the boost lasts (0 = no boost). A boost-only dispatch is the round-robin's other phases
+    // run early: everything outside the sphere stops here, before any ray.
+    bool farCascade = pc.dispatch.z != 0;
+    bool boosted = fx.spare[2].x > 0.0 && distance(world, fx.spare[1].xyz) <= fx.spare[1].w;
+    if (pc.dispatch.w != 0 && !boosted) return;
+    phxGiCascadeBase = farCascade ? PHX_GI_CASCADE_SLOTS : 0;
+    int cascadeBase = phxGiCascadeBase;
     int base = phxProbeSlotBase(L, o);
 
     // GI-1 (docs/PerfProgram2026-09.md §15): a BURIED probe skips its 18 traces. Every reader gates
@@ -226,7 +235,10 @@ void main() {
     // the two models cannot drift apart.
     const float kBounceAlbedo = 0.30;
 
-    const float kReach = 16.0;
+    // The far cascade keeps the same reach in PROBES (8 spacings), so its rays are longer.
+    float kReach = 16.0 * (spacing / 2.0);
+    bool nearTakesFar = !farCascade && fx.ambient.x > 0.5;
+    vec3 openFloor = pc.ambientColor.rgb * kAmbientFloorAtmos;
     int kCells = int(kReach * occDensity) * 2;
     vec3  sunL = normalize(-pc.sunDirection.xyz);
 
@@ -255,7 +267,7 @@ void main() {
     // captures minutes apart -- a 1%-of-sphere opening is hit by 0.18 of 18 rays per refresh, so a
     // short window is a coin flip (at 0.08 a doorway-lit wall still drifted +-27% over 20 s). The price
     // is a ~2.5 s fade after a world edit.
-    const float kBlend = 0.05;
+    float kBlend = boosted ? max(fx.spare[2].x, 0.05) : 0.05;
     uint hseed = idx * 747796405u + uint(pc.ambientColor.w) * 2891336453u;
     hseed ^= hseed >> 16; hseed *= 0x7feb352du; hseed ^= hseed >> 15; hseed *= 0x846ca68bu; hseed ^= hseed >> 16;
     float ha = float(hseed & 0xFFFFu) / 65535.0;
@@ -278,6 +290,12 @@ void main() {
             // Escaped: this direction sees the sky dome, which wraps to the horizon, so a
             // horizontal escape through a doorway carries light just as a vertical one does.
             radiance = pc.ambientColor.rgb;
+            // P6: a near-grid ray that leaves its reach takes the far field's light arriving along
+            // it, not open sky: a far wall or hillside the 16 u ray never reached still darkens it.
+            if (nearTakesFar) {
+                radiance = phxAmbientBeyondNear(world + dir * kReach, dir, pc.occBox, pc.ambientColor.rgb, openFloor, false);
+                phxGiCascadeBase = cascadeBase;
+            }
         } else {
             // BOUNCE off the surface we hit. Its outgoing radiance = albedo x (the indirect light
             // arriving there) + albedo/pi x (direct sun, if the sun is not blocked). The indirect

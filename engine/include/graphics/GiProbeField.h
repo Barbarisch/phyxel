@@ -44,6 +44,12 @@ public:
     /// and gi_probe.comp (PHX_GI_LOBES). G-141, 2026-09-17.
     static constexpr int kLobes = 6;
     static constexpr float kSpacing = 2.0f;
+    /// P6 far cascade: a second grid of the same dimensions in the same buffer, at twice the spacing
+    /// (192 x 96 x 192 u). Twice, not the plan's four times: the occupancy it traces through is
+    /// 128 x 64 x 128 u, so a wider grid would only hold open sky. Refreshed 1/32 per frame.
+    static constexpr int kCascades = 2;
+    static constexpr float kFarSpacing = 4.0f;
+    static constexpr uint32_t kFarPhases = 32;
     /// M5.3: probes refresh in slices, one slice per frame. The phase count is pushed to gi_probe.comp.
     /// Safe because a probe stores sky access and bounce off STATIC geometry -- quantities that
     /// change only when the world or its selected local lights do. Direct light stays per fragment;
@@ -83,7 +89,7 @@ public:
                       const glm::vec3& gridOrigin, const glm::vec3& ambientColor,
                       const glm::ivec4& occBox,
                       const glm::vec3& sunDirection, const glm::vec3& sunColor,
-                      const glm::vec3& cameraWorld);
+                      const glm::vec3& cameraWorld, int cascade = 0, bool editBoost = false);
     /// Make the compute writes visible to this frame's vertex and fragment readers. Kept separate
     /// from recordUpdate so GPU telemetry can distinguish arithmetic from synchronization.
     void recordReadBarrier(VkCommandBuffer cmd);
@@ -93,6 +99,7 @@ public:
     /// Grid origin snapped to the probe lattice, so the field does not shimmer as the viewer moves.
     /// Returned as xyz = origin, w = spacing, which is exactly what the shader push constant wants.
     static glm::vec4 gridFor(const glm::vec3& viewerWorld);
+    static glm::vec4 gridFor(const glm::vec3& viewerWorld, float spacing);
 
     /// Probe-pass options (docs/PerfProgram2026-09.md section 15), both exact, both flipped live by
     /// POST /api/debug/gi_probe for the A/B. Passed to gi_probe.comp as bits in sunColor.w.
@@ -117,6 +124,7 @@ private:
     VkPipeline       m_pipeline = VK_NULL_HANDLE;
     VkPipelineLayout m_layout   = VK_NULL_HANDLE;
     uint32_t         m_phase    = 0;   // M5.3 refresh slice
+    uint32_t         m_phaseFar = 0;   // P6: the far cascade's own slice counter
     uint32_t         m_refresh  = 0;   // counts recordUpdate calls; seeds the ray-set rotation
 };
 

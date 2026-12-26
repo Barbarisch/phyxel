@@ -70,9 +70,15 @@ ivec3 phxWrapSlot(ivec3 L) {
     ivec3 d = ivec3(PHX_GI_DIM_X, PHX_GI_DIM_Y, PHX_GI_DIM_Z);
     return L - d * ivec3(floor(vec3(L) / vec3(d)));
 }
+// THE FAR CASCADE (LookQualityPlan P6, ambient.far_cascade). The buffer holds a second grid of the
+// same dimensions straight after the first, at twice the spacing around the same viewer.
+// phxGiCascadeBase selects which grid the slot functions address: 0 = the near grid (every existing
+// reader), PHX_GI_CASCADE_SLOTS = the far one. It is set around a far lookup and put back.
+const int PHX_GI_CASCADE_SLOTS = PHX_GI_DIM_X * PHX_GI_DIM_Y * PHX_GI_DIM_Z * PHX_GI_LOBES;
+int phxGiCascadeBase = 0;
 int phxProbeSlotBase(ivec3 L, ivec3 o) {
     ivec3 sl = phxWrapSlot(L);
-    return (sl.x + sl.y * PHX_GI_DIM_X + sl.z * PHX_GI_DIM_X * PHX_GI_DIM_Y) * PHX_GI_LOBES;
+    return phxGiCascadeBase + (sl.x + sl.y * PHX_GI_DIM_X + sl.z * PHX_GI_DIM_X * PHX_GI_DIM_Y) * PHX_GI_LOBES;
 }
 /// Does the slot for lattice coordinate L currently hold THAT probe (and is it in air)?
 float phxProbeValidAt(ivec3 L, ivec3 o) {
@@ -186,24 +192,44 @@ bool phxGiIrradiance(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, bool traceV
 ///   inside the grid, no visible valid neighbour (a pocket narrower than the 2 u lattice) -> the
 ///   floor only. Inside a building that is the honest answer; outdoors it can only happen in a
 ///   slot no probe reaches, and a dark slot is the lesser error next to a bright sealed room.
+///
+/// P6: where the near grid does not reach (or only its outer band does), a receiver that has the
+/// screen-effects block (PHX_CONTACT_RECEIVER: voxel.frag, character.frag) asks the FAR cascade
+/// before it falls back to open sky. Other receivers (grass, leaf cards, water) keep the old rule.
+#if defined(PHX_CONTACT_RECEIVER) || defined(PHX_GI_WRITER)
+#include "screenfx.glsl"
+// The far cascade's answer for a point; `open` where the far grid has nothing either.
+// fx.ambient.x = on; fx.spare[0] = the far grid's origin (xyz) and spacing (w).
+vec3 phxAmbientBeyondNear(vec3 worldPos, vec3 N, ivec4 occBox, vec3 open, vec3 floorTerm, bool traceVisibility) {
+    if (fx.ambient.x < 0.5) return open;
+    vec3 irr; float edge; bool inGrid;
+    phxGiCascadeBase = PHX_GI_CASCADE_SLOTS;
+    bool ok = phxGiIrradiance(worldPos, N, occBox, fx.spare[0], traceVisibility, irr, edge, inGrid);
+    phxGiCascadeBase = 0;
+    if (ok) return mix(open, irr + floorTerm, edge);
+    return inGrid ? mix(open, floorTerm, edge) : open;
+}
+#endif
+
 vec3 phxAmbientImpl(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor,
                     bool traceVisibility) {
     vec3 open = phxAmbientAtmos(N, 1.0, skyColor);
     vec3 floorTerm = skyColor * kAmbientFloorAtmos;
     vec3 irr; float edge; bool inGrid;
-    if (phxGiIrradiance(worldPos, N, occBox, grid, traceVisibility, irr, edge, inGrid))
-        return mix(open, irr + floorTerm, edge);
-    return inGrid ? floorTerm : open;
+    bool ok = phxGiIrradiance(worldPos, N, occBox, grid, traceVisibility, irr, edge, inGrid);
+    if (ok && edge >= 1.0) return irr + floorTerm;
+    if (!ok && inGrid) return floorTerm;
+    vec3 outer = open;
+#ifdef PHX_CONTACT_RECEIVER
+    outer = phxAmbientBeyondNear(worldPos, N, occBox, open, floorTerm, traceVisibility);
+#endif
+    return ok ? mix(outer, irr + floorTerm, edge) : outer;
 }
 
 // Contact occlusion (LookQualityPlan P3a): a receiver that #defines PHX_CONTACT_RECEIVER before
 // including this file has its AMBIENT multiplied by the share last frame's contact pass found for
 // this point (screenfx.glsl). Ambient only, never direct light, as the reference applies it. Only
 // fragment shaders of opaque surfaces define it; the probe pass and vertex shaders must not.
-#ifdef PHX_CONTACT_RECEIVER
-#include "screenfx.glsl"
-#endif
-
 vec3 phxAmbient(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor) {
     vec3 a = phxAmbientImpl(worldPos, N, occBox, grid, skyColor, true);
 #ifdef PHX_CONTACT_RECEIVER

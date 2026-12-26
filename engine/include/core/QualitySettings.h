@@ -58,6 +58,10 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Per-tile light lists. Off = the nearest 32 point + 16 spot forward loop.")                                        \
     X(bool,  lightsSoftShadows,   "lights.soft_shadows",     0, 1,   false, false, false, false, false, "",     "P3c", true,  \
       "Jittered emitter-extent visibility for every light. Off = the two-endpoint filter on one light.")                 \
+    X(bool,  ambientFarCascade,   "ambient.far_cascade",     0, 1,   false, false, false, false, false, "",     "P6",  true,  \
+      "A second ambient probe grid at twice the spacing: ambient past 48 u, and near rays that leave their reach read it.") \
+    X(bool,  ambientEditRefresh,  "ambient.edit_refresh",    0, 1,   false, false, false, false, false, "",     "P6",  true,  \
+      "After a world edit, the probes around it are re-traced every frame for a short while.")                           \
     X(bool,  fogEnabled,          "fog.enabled",             0, 1,   false, false, false, false, false, "",     "P4a", true,  \
       "Height fog composited over the whole scene by one pass. Off = the pass is not drawn.")                            \
     X(float, fogDensity,          "fog.density",             0.0f, 1.0f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, "extinction per m", "P4a", true, \

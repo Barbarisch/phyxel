@@ -4864,7 +4864,16 @@ void RenderCoordinator::drawFrame() {
                                      m_lastAmbientColor,
                                      vulkanDevice->getOccupancyBox(),
                                      sunDirection, m_lastSunColor,
-                                     camera->getPosition());
+                                     camera->getPosition(), 0, m_ambientBoostFrames > 0);
+            // P6: the far cascade, its own grid in the same buffer, 1/32 of it per frame.
+            if (m_ambientFarOn)
+                m_giProbes->recordUpdate(cmd,
+                                         vulkanDevice->getDescriptorSet(currentFrame),
+                                         glm::vec3(GiProbeField::gridFor(camera->getPosition(), GiProbeField::kFarSpacing)),
+                                         m_lastAmbientColor,
+                                         vulkanDevice->getOccupancyBox(),
+                                         sunDirection, m_lastSunColor,
+                                         camera->getPosition(), 1, false);
         }
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Visibility Barrier");
