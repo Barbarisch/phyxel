@@ -91,6 +91,12 @@ struct MaterialDef {
     /// block-light it casts uses physics.colorTint. 0 = ordinary material (no behaviour change).
     float emissiveStrength = 0.0f;
     float emissiveThreshold = 0.55f;   ///< albedo luminance above which a pixel glows
+    /// "emissiveBrightness" (2026-12-26): how bright an `emissive` (whole-face self-lit) surface DRAWS, x the engine's
+    /// emissive multiplier. 1 = the default look (bright enough to clip to white after exposure); lower keeps a
+    /// glow's colour -- e.g. an energy blade's dim coloured shell around a bright white core. Clamped to
+    /// [0.01, 64]. Per TEXTURE on the GPU (AtlasUV props), so a `textureOf` material that sets a different value from
+    /// its source is warned about at atlas build: give such a material its own textures.
+    float emissiveBrightness = 1.0f;
     /// game.json/materials.json "emissiveLight": {"enabled", "radiusScale", "maxRadius", "castShadows"}.
     /// Controls the light an emissive (or masked-emissive) material GENERATES, never how it glows:
     ///   enabled=false  -> the surface still glows but registers no light (no proxy, no budget slot);

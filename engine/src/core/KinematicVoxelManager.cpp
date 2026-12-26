@@ -322,7 +322,10 @@ std::vector<KinematicFaceData> KinematicVoxelManager::buildFaces(
         return (int64_t(p.x) & 0xFFFFF) | ((int64_t(p.y) & 0xFFFFF) << 20) | ((int64_t(p.z) & 0xFFFFF) << 40);
     };
     auto cellBase = [&](const KinematicVoxel& v) -> glm::ivec3 {
-        return glm::ivec3(glm::round((v.localPos - v.scale * 0.5f) / cell));
+        // floor(x + 0.5), not round(): round() sends x.5 AWAY from zero, so cubes centred on whole numbers
+        // (min corners at -1.5, -0.5, 0.5) landed in cells -2, -1, 1 -- a gap at 0, and the faces between
+        // touching cubes were never culled (2026-12-26).
+        return glm::ivec3(glm::floor((v.localPos - v.scale * 0.5f) / cell + 0.5f));
     };
     auto cellSpan = [&](const KinematicVoxel& v) -> glm::ivec3 {
         return glm::ivec3(
@@ -330,13 +333,24 @@ std::vector<KinematicFaceData> KinematicVoxelManager::buildFaces(
             std::max(1, static_cast<int>(std::round(v.scale.y / cell))),
             std::max(1, static_cast<int>(std::round(v.scale.z / cell))));
     };
-    for (const auto& v : voxels) {
+    // See-through voxels (MaterialRegistry alpha < 0.99) stamp `occupied` only: an OPAQUE face is culled
+    // only against opaque cells, so a glowing core inside a translucent shell keeps the faces you see it
+    // through (feedback 2026-12-25). A see-through face is culled against any occupied cell (a shell's
+    // inner faces against its core and against itself).
+    std::unordered_set<int64_t> opaqueCells;
+    std::vector<uint8_t> isClear(voxels.size(), 0);
+    for (size_t i = 0; i < voxels.size(); ++i) {
+        const auto& v = voxels[i];
+        isClear[i] = isTransparentMaterial(Phyxel::Core::MaterialRegistry::instance().getMaterial(v.materialName)) ? 1 : 0;
         const glm::ivec3 base = cellBase(v);
         const glm::ivec3 n = cellSpan(v);
         for (int x = 0; x < n.x; ++x)
             for (int y = 0; y < n.y; ++y)
-                for (int z = 0; z < n.z; ++z)
-                    occupied.insert(posKey(base + glm::ivec3(x, y, z)));
+                for (int z = 0; z < n.z; ++z) {
+                    const int64_t k = posKey(base + glm::ivec3(x, y, z));
+                    occupied.insert(k);
+                    if (!isClear[i]) opaqueCells.insert(k);
+                }
     }
 
     // Face direction offsets: +Z, -Z, +X, -X, +Y, -Y
@@ -363,7 +377,8 @@ std::vector<KinematicFaceData> KinematicVoxelManager::buildFaces(
 
     // A face is covered when the full in-plane cell layer just outside it is
     // occupied (per-axis spans — merged fine boxes are non-cubic).
-    auto faceCovered = [&](const glm::ivec3& base, const glm::ivec3& n, uint32_t faceId) {
+    auto faceCovered = [&](const glm::ivec3& base, const glm::ivec3& n, uint32_t faceId,
+                           const std::unordered_set<int64_t>& cover) {
         const glm::ivec3 d = faceDir[faceId];
         glm::ivec3 start = base;
         if (d.x > 0) start.x += n.x; else if (d.x < 0) start.x -= 1;
@@ -375,17 +390,18 @@ std::vector<KinematicFaceData> KinematicVoxelManager::buildFaces(
             for (int b = 0; b < n[axisB]; ++b) {
                 glm::ivec3 p = start;
                 p[axisA] += a; p[axisB] += b;
-                if (!occupied.count(posKey(p))) return false;
+                if (!cover.count(posKey(p))) return false;
             }
         return true;
     };
 
-    for (const auto& v : voxels) {
+    for (size_t vi = 0; vi < voxels.size(); ++vi) {
+        const auto& v = voxels[vi];
         const glm::ivec3 base = cellBase(v);
         const glm::ivec3 n = cellSpan(v);
 
         for (uint32_t faceId = 0; faceId < 6; ++faceId) {
-            if (faceCovered(base, n, faceId)) continue;
+            if (faceCovered(base, n, faceId, isClear[vi] ? occupied : opaqueCells)) continue;
 
             KinematicFaceData f{};
             f.localPosition = v.localPos;
@@ -400,7 +416,8 @@ std::vector<KinematicFaceData> KinematicVoxelManager::buildFaces(
                 Phyxel::Core::MaterialRegistry::instance().getMaterial(v.materialName);
             f.faceId = (faceId & KINEMATIC_FACE_INDEX_MASK)
                      | ((v.tint & KINEMATIC_FACE_TINT_MASK) << 3)
-                     | ((material && material->emissive) ? KINEMATIC_FACE_EMISSIVE_BIT : 0u);
+                     | ((material && material->emissive) ? KINEMATIC_FACE_EMISSIVE_BIT : 0u)
+                     | (material ? (kinematicFaceAlpha4(material->alpha) << KINEMATIC_FACE_ALPHA_SHIFT) : 0u);
 
             // UV mapping. Two modes, sharing the per-face axis/flip convention
             // of static_voxel.vert so the result tiles seamlessly:

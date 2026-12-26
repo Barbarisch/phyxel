@@ -22,6 +22,7 @@ public:
     bool createDebugGraphicsPipeline(); // For debug voxel visualization
     bool createDebugLinePipeline(); // For debug line/raycast visualization
     bool createOITPipeline(VkRenderPass oitRenderPass); // Weighted Blended OIT transparent pass
+    VkRenderPass getOITRenderPass() const { return m_oitRenderPass; }
     bool createMirrorPipeline(VkRenderPass sceneRenderPass); // Reflective mirror surface pass
     bool createReflectionScenePipeline(VkRenderPass sceneRenderPass); // Scene rendered from reflected camera (BACK_BIT cull)
     /// Atmospheric sky + sun + moon (shaders/sky.{vert,frag}, model in shaders/atmosphere.glsl).

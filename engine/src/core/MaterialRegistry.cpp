@@ -160,6 +160,21 @@ static bool parseMaterialDef(const json& matJson, MaterialDef& def) {
         def.billboarded = matJson.value("billboarded", false);
         def.resolution = matJson.value("resolution", 512);
         def.emissiveStrength = matJson.value("emissiveStrength", 0.0f);
+        if (matJson.contains("emissiveBrightness")) {
+            const auto& eb = matJson["emissiveBrightness"];
+            if (!eb.is_number()) {
+                LOG_WARN("MaterialRegistry", "Material '{}': emissiveBrightness must be a number; using 1", def.name);
+            } else {
+                const float v = eb.get<float>();
+                def.emissiveBrightness = v < 0.01f ? 0.01f : (v > 64.0f ? 64.0f : v);
+                if (v != def.emissiveBrightness)
+                    LOG_WARN("MaterialRegistry", "Material '{}': emissiveBrightness {} clamped to {}", def.name, v,
+                             def.emissiveBrightness);
+                if (!def.emissive)
+                    LOG_WARN("MaterialRegistry", "Material '{}': emissiveBrightness has no effect without \"emissive\": true",
+                             def.name);
+            }
+        }
         def.emissiveThreshold = matJson.value("emissiveThreshold", 0.55f);
         if (matJson.contains("emissiveLight")) {
             const auto& el = matJson["emissiveLight"];
@@ -283,6 +298,7 @@ bool MaterialRegistry::saveToJson(const std::string& path) const {
         if (mat.billboarded) matJson["billboarded"] = true;
         if (mat.alpha < 1.0f) matJson["alpha"] = mat.alpha;   // was never written: a save turned glass opaque
         if (mat.alphaFromMaterial) matJson["alphaSource"] = "material";
+        if (mat.emissiveBrightness != 1.0f) matJson["emissiveBrightness"] = mat.emissiveBrightness;
         if (mat.isMirror) matJson["isMirror"] = true;
         if (mat.emissiveStrength > 0.0f) {
             matJson["emissiveStrength"] = mat.emissiveStrength;

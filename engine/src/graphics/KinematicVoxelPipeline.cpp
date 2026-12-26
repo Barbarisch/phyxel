@@ -42,6 +42,9 @@ void KinematicVoxelPipeline::cleanup() {
 
     if (m_pipeline       != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_pipeline, nullptr);
     if (m_reflectionPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_reflectionPipeline, nullptr);
+    if (m_oitPipeline    != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_oitPipeline, nullptr);
+    m_oitPipeline = VK_NULL_HANDLE;
+    m_oitPass     = VK_NULL_HANDLE;
     if (m_pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
     if (m_instanceBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, m_instanceBuffer, nullptr);
     if (m_instanceBufferMemory != VK_NULL_HANDLE) vkFreeMemory(m_device, m_instanceBufferMemory, nullptr);
@@ -128,6 +131,7 @@ void KinematicVoxelPipeline::rebuildBuffer(
     const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects)
 {
     m_objectRanges.clear();
+    m_transparentObjects.clear();
     m_totalFaces = 0;
 
     // Collect all face data, recording each object's range in the buffer
@@ -152,6 +156,8 @@ void KinematicVoxelPipeline::rebuildBuffer(
 
         allFaces.insert(allFaces.end(), obj.faces.begin(), obj.faces.end());
         m_objectRanges[id] = {startFace, faceCount};
+        for (const auto& f : obj.faces)
+            if ((f.faceId >> Core::KINEMATIC_FACE_ALPHA_SHIFT) != 0u) { m_transparentObjects.insert(id); break; }
     }
 
     m_totalFaces = static_cast<uint32_t>(allFaces.size());
@@ -234,6 +240,155 @@ void KinematicVoxelPipeline::recordDraws(
         // 6 vertices per face instance (procedural quad), range.faceCount instances
         vkCmdDraw(cmd, 6, range.faceCount, 0, 0);
     }
+}
+
+void KinematicVoxelPipeline::renderOit(
+    VkCommandBuffer cmd, VkRenderPass oitPass,
+    const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects, VkDescriptorSet uboSet)
+{
+    m_lastOit = 0;
+    if (m_totalFaces == 0 || m_transparentObjects.empty() || !ensureOitPipeline(oitPass)) return;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_oitPipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &uboSet, 0, nullptr);
+    for (const auto& id : m_transparentObjects) {
+        auto rit = m_objectRanges.find(id);
+        auto it = objects.find(id);
+        if (rit == m_objectRanges.end() || it == objects.end() || !it->second.visible) continue;
+        if (m_visibleSet && !m_visibleSet->count(id)) continue;
+        struct PushConsts { glm::mat4 model; glm::vec4 bakedLight; } pc;
+        pc.model = it->second.currentTransform;
+        pc.model[3] = glm::vec4(
+            glm::vec3(glm::dvec3(glm::vec3(pc.model[3])) - glm::dvec3(m_cameraWorld)), 1.0f);
+        pc.bakedLight = glm::vec4(1.0f);
+        if (m_lightSampler)
+            pc.bakedLight = m_lightSampler(glm::vec3(it->second.currentTransform[3]) + glm::vec3(0.0f, 1.0f, 0.0f));
+        vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConsts), &pc);
+        VkDeviceSize offset = rit->second.startFace * sizeof(Core::KinematicFaceData);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &m_instanceBuffer, &offset);
+        vkCmdDraw(cmd, 6, rit->second.faceCount, 0, 0);   // opaque faces are discarded by the OIT frag (flags & 2)
+        ++m_lastOit;
+    }
+}
+
+bool KinematicVoxelPipeline::ensureOitPipeline(VkRenderPass oitPass) {
+    if (oitPass == VK_NULL_HANDLE || m_pipelineLayout == VK_NULL_HANDLE) return false;
+    if (m_oitPipeline != VK_NULL_HANDLE && m_oitPass == oitPass) return true;
+    if (m_oitPipeline != VK_NULL_HANDLE) { vkDestroyPipeline(m_device, m_oitPipeline, nullptr); m_oitPipeline = VK_NULL_HANDLE; }
+    auto vertCode = readShaderFile(Core::AssetManager::instance().resolveShader("kinematic_voxel.vert.spv"));
+    auto fragCode = readShaderFile(Core::AssetManager::instance().resolveShader("transparent_voxel.frag.spv"));
+    if (vertCode.empty() || fragCode.empty()) return false;
+    VkShaderModule vertModule = VK_NULL_HANDLE, fragModule = VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo smInfo{};
+    smInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    smInfo.codeSize = vertCode.size();
+    smInfo.pCode = reinterpret_cast<const uint32_t*>(vertCode.data());
+    vkCreateShaderModule(m_device, &smInfo, nullptr, &vertModule);
+    smInfo.codeSize = fragCode.size();
+    smInfo.pCode = reinterpret_cast<const uint32_t*>(fragCode.data());
+    vkCreateShaderModule(m_device, &smInfo, nullptr, &fragModule);
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vertModule;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fragModule;
+    stages[1].pName = "main";
+
+    VkVertexInputBindingDescription binding{};   // as createPipeline
+    binding.binding = 0;
+    binding.stride = sizeof(Core::KinematicFaceData);
+    binding.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+    std::array<VkVertexInputAttributeDescription, 6> attrs{};
+    attrs[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Core::KinematicFaceData, localPosition)};
+    attrs[1] = {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Core::KinematicFaceData, scale)};
+    attrs[2] = {2, 0, VK_FORMAT_R32G32_SFLOAT,    offsetof(Core::KinematicFaceData, uvOffset)};
+    attrs[3] = {5, 0, VK_FORMAT_R32G32_SFLOAT,    offsetof(Core::KinematicFaceData, uvScale)};
+    attrs[4] = {3, 0, VK_FORMAT_R32_UINT,         offsetof(Core::KinematicFaceData, textureIndex)};
+    attrs[5] = {4, 0, VK_FORMAT_R32_UINT,         offsetof(Core::KinematicFaceData, faceId)};
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &binding;
+    vi.vertexAttributeDescriptionCount = uint32_t(attrs.size());
+    vi.pVertexAttributeDescriptions = attrs.data();
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vps{};
+    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vps.viewportCount = 1;
+    vps.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs{};   // the OIT pass's: no cull, both sides (RenderPipeline::createOITPipeline)
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.lineWidth = 1.0f;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_FALSE;
+    ds.depthCompareOp = Graphics::DepthConvention::sceneDepthCompareOpEqual();
+    VkPipelineColorBlendAttachmentState accum{};
+    accum.blendEnable = VK_TRUE;
+    accum.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.colorBlendOp = VK_BLEND_OP_ADD;
+    accum.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    accum.alphaBlendOp = VK_BLEND_OP_ADD;
+    accum.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                           VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState reveal{};
+    reveal.blendEnable = VK_TRUE;
+    reveal.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+    reveal.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
+    reveal.colorBlendOp = VK_BLEND_OP_ADD;
+    reveal.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    reveal.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    reveal.alphaBlendOp = VK_BLEND_OP_ADD;
+    reveal.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+    std::array<VkPipelineColorBlendAttachmentState, 2> atts = {accum, reveal};
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 2;
+    cb.pAttachments = atts.data();
+    VkDynamicState dynStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn{};
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dynStates;
+    VkGraphicsPipelineCreateInfo gpi{};
+    gpi.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gpi.stageCount = 2;
+    gpi.pStages = stages;
+    gpi.pVertexInputState = &vi;
+    gpi.pInputAssemblyState = &ia;
+    gpi.pViewportState = &vps;
+    gpi.pRasterizationState = &rs;
+    gpi.pMultisampleState = &ms;
+    gpi.pDepthStencilState = &ds;
+    gpi.pColorBlendState = &cb;
+    gpi.pDynamicState = &dyn;
+    gpi.layout = m_pipelineLayout;
+    gpi.renderPass = oitPass;
+    gpi.subpass = 0;
+    const bool ok = vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &gpi, nullptr, &m_oitPipeline) == VK_SUCCESS;
+    vkDestroyShaderModule(m_device, vertModule, nullptr);
+    vkDestroyShaderModule(m_device, fragModule, nullptr);
+    if (!ok) {
+        m_oitPipeline = VK_NULL_HANDLE;
+        LOG_ERROR("KinematicVoxelPipeline", "OIT (see-through faces) pipeline creation failed");
+        return false;
+    }
+    m_oitPass = oitPass;
+    return true;
 }
 
 // ============================================================================

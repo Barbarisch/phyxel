@@ -435,7 +435,7 @@ void main() {
         vec3 tint = vTint;
         float m = max(tint.r, max(tint.g, max(tint.b, 0.001)));
         tint = (m > 0.05) ? tint / m : vec3(1.0);  // hue only; fall back to white if unknown
-        outColor = vec4(albedo * ubo.emissiveMultiplier * tint, textureColor.a);
+        outColor = vec4(albedo * ubo.emissiveMultiplier * phxEmissiveBrightnessOf(textureIndex) * tint, textureColor.a);
         return;
     }
 

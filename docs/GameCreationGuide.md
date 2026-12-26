@@ -853,6 +853,13 @@ project's textures, and refuses a project material whose texture file exists in 
   glass: only its `alpha` fraction shows the lit colour (a lamp-lit 0.02 pane is a faint 2% haze; use ~0.004 for clean
   glass, down to one alpha step), and it reflects lights as a sharp highlight whatever its alpha.
   `docs/GlassTransparency.md` section 10.
+- `"emissiveBrightness"` (default 1) scales how bright an `"emissive": true` surface DRAWS. At 1 a glow clips to near
+  white after exposure whatever its colour; lower values (0.03-0.2) keep the colour. It is stored per texture, so a material
+  using `textureOf` shares its source's value (a warning names the clash): give it its own `textures` instead.
+- See-through materials (`alpha` < 0.99) work on held items, doors and other moving objects too, not just world voxels. An
+  energy blade: an opaque bright core (e.g. `glow`) wrapped in a shell of an emissive, see-through material
+  (`"emissive": true, "alpha": 0.3, "alphaSource": "material", "emissiveBrightness": 0.05`, tinted with the blade colour).
+  The core's faces are kept wherever a see-through voxel covers them, so the core shows through.
 - `"emissiveLight": {"enabled", "radiusScale", "maxRadius", "castShadows"}` controls the LIGHT a glowing material
   (`emissive` or `emissiveStrength`) generates, never its glow. Each lit 1 m cube of it becomes one point light of
   reach up to 15 m (face-touching cubes of the same colour merge into one area light), and every light within reach

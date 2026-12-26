@@ -125,6 +125,10 @@ void main() {
     shadowCoord = ubo.biasedLightSpace * vec4(worldPos + outNormal * kShadowNormalOffset, 1.0);
 
     flags        = ((inFaceId & (1u << 27)) != 0u) ? 1u : 0u;
+    // bits 28-31: see-through coverage in sixteenths (KinematicVoxelManager.h). Set = the static faces'
+    // transparent bit (1) + 8-bit alpha (bits 2-9): voxel.frag discards the face, transparent_voxel.frag draws it.
+    uint alpha4 = (inFaceId >> 28u) & 0xFu;
+    if (alpha4 != 0u) flags |= 2u | ((alpha4 * 17u) << 2u);
     vChunkBaseAbs = vec3(0.0);  // varied remains disabled on this path
     vChunkBaseRel = vec3(0.0);
     textureIndex = inTextureIndex;

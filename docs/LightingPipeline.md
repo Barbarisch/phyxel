@@ -853,6 +853,14 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   and light pairs. A top-face no-visibility path is diagnostic mode 20 only because it changes pixels and the door-room measurement;
   a mixed-mask specialization hung the fine-voxel lab and was removed. Applying the cache to the longer probe-ray cube walk regressed
   GI 3.898 -> 4.155 ms and was also removed. WaterCore §62.14 owns the full A/B record.
+- 2026-12-26 — **See-through kinematic faces + `emissiveBrightness`** (feedback EndarSpire2 2026-12-25, energy blades). No
+  change to the lighting model. Kinematic objects (held items, doors, props) now carry a material's alpha (face word bits
+  28-31, 1/16 steps): `voxel.frag` discards those faces (flags & 2, as static glass) and `transparent_voxel.frag` draws them in
+  the OIT pass through a kinematic OIT pipeline. `transparent_voxel.frag` now multiplies the per-voxel tint (`vTint`, location
+  8 -- tinted glass drew untinted) and draws an EMISSIVE see-through face self-lit (albedo x emissiveMultiplier, no sun or
+  ambient), like `voxel.frag`'s emissive path. Both emissive paths scale by the material's `emissiveBrightness` (AtlasUV
+  props[1].z, default 1 = unchanged). BladeLab: a white `glow` core in a red shell (alpha 0.32, brightness 0.05) shows the core
+  (250,249,248) inside a red rim (172,98,76); the opaque-shell control is solid red (201,93,76). Look not yet signed off.
 
 <!-- lighting-model-fingerprint: 4d99d429754c2d38 -->
 

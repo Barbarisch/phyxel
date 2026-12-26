@@ -158,7 +158,7 @@
     },
     "kinematic_voxel.vert": {
       "built": true,
-      "sources": "cfa0f5cf04cfb4b53899db6b710581d0bf22297444593230ad1b9bbc51eddafe",
+      "sources": "c5506c49a216b4a2b9de55934b3d759e47da26ed95d3f955c07b0dc9158c3002",
       "spv_present": true
     },
     "matsim_block.comp": {
@@ -348,7 +348,7 @@
     },
     "transparent_voxel.frag": {
       "built": true,
-      "sources": "c92a16fd244b3004df29b817ae5abf5d6b4f41008f0708ee5d37251dbe208c90",
+      "sources": "076147f84f2f0c7193aa62759b4097d8a60ecda0cfb837ff810f6aea2b64383a",
       "spv_present": true
     },
     "ui.frag": {
@@ -373,12 +373,12 @@
     },
     "voxel.frag": {
       "built": true,
-      "sources": "59b49e4bce1ab1703d71d1cc6f6d4af957afabf39136dbd74b5854c1b654dfa0",
+      "sources": "ecfa91d63736d94ab45040601e07806eec990427bc611c3121e0882fde161b38",
       "spv_present": true
     },
     "voxel_depth.frag": {
       "built": true,
-      "sources": "d2e39b5bf9ac5951cad0d21c16c01b74918ed5e422e39db60873aebefc988ad7",
+      "sources": "61cd888ae1a0ae2fffca7acbeca94d5c977233c0aac32752be47c223389719a2",
       "spv_present": true
     },
     "voxfound_bodies.comp": {

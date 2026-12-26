@@ -60,6 +60,13 @@ float phxCrackStyleOf(uint texIndex) {
 }
 
 // "alphaSource": "material" (props [gi*2+1].y): a transparent face's coverage is the material alpha alone.
+// "emissiveBrightness" of the material owning this texture (AtlasManager props[1].z; 0 = unwritten slot -> 1).
+float phxEmissiveBrightnessOf(uint texIndex) {
+    uint gi = phxAtlasGlobalIndex(texIndex);
+    float b = atlasUVs.textureUVs[gi * 2u + 1u].z;
+    return b > 0.0 ? b : 1.0;
+}
+
 bool phxAlphaFromMaterial(uint texIndex) {
     uint gi = phxAtlasGlobalIndex(texIndex);
     return atlasUVs.textureUVs[gi * 2u + 1u].y > 0.5;

@@ -31,13 +31,22 @@ struct KinematicFaceData {
                                 ///< image spans the object (see docs/VoxelAppearanceModel.md §3 Phase 3).
     uint32_t  textureIndex;    ///< Material/surface texture atlas index
     uint32_t  faceId;           ///< bits 0-2: face (0=+Z 1=-Z 2=+X 3=-X 4=+Y 5=-Y);
-                                ///< bits 3-26: packed 0xRRGGBB tint; bit 27: emissive material.
+                                ///< bits 3-26: packed 0xRRGGBB tint; bit 27: emissive material;
+                                ///< bits 28-31: transparent coverage n/16 (0 = opaque, drawn in the opaque
+                                ///< pass; 1..15 = see-through, drawn ONLY by the OIT pass).
 };
 static_assert(sizeof(KinematicFaceData) == 48, "KinematicFaceData must be 48 bytes");
 
 inline constexpr uint32_t KINEMATIC_FACE_INDEX_MASK = 0x7u;
 inline constexpr uint32_t KINEMATIC_FACE_TINT_MASK = 0xFFFFFFu;
 inline constexpr uint32_t KINEMATIC_FACE_EMISSIVE_BIT = 1u << 27;
+inline constexpr uint32_t KINEMATIC_FACE_ALPHA_SHIFT = 28;
+/// A transparent material's alpha as the face word's 4-bit coverage (1..15 sixteenths; 0 = opaque).
+inline uint32_t kinematicFaceAlpha4(float alpha) {
+    if (!(alpha < 0.99f)) return 0u;
+    const int q = static_cast<int>(alpha * 16.0f + 0.5f);
+    return static_cast<uint32_t>(q < 1 ? 1 : (q > 15 ? 15 : q));
+}
 
 /// Planar projected-surface descriptor for a kinematic object (Tier 2 decorated
 /// prop). When active, faces whose normal lies along `axis` are textured so a

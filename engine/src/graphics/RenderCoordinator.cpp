@@ -1881,6 +1881,13 @@ void RenderCoordinator::renderTransparentGeometryOIT(uint32_t frameIndex) {
     // pass's targets are still cleared and composited by drawFrame.
     lastFrameStats.voxFoundOitFaces = 0;
     lastFrameStats.voxFoundOitBodyFaces = 0;
+    // See-through faces of kinematic objects (held items, doors, props: an energy blade's shell, a glass pane in a
+    // door). The opaque kinematic pass discarded them (voxel.frag, flags & 2); same frustum set as that pass.
+    if (kinematicPipeline && m_kinematicObjects && kinematicPipeline->transparentObjectCount() > 0) {
+        kinematicPipeline->setVisibleSet(&m_kinVisibleMain);
+        kinematicPipeline->renderOit(vulkanDevice->getCommandBuffer(frameIndex), renderPipeline->getOITRenderPass(),
+                                     m_kinematicObjects->getObjects(), vulkanDevice->getDescriptorSet(frameIndex));
+    }
     // S9b: glass SHARDS (loose bodies) -- voxfound_body.vert keeps the transparent bit, so the opaque body pass
     // discarded their glass fragments; here the bodies draw again through the OIT frag, which keeps exactly those
     if (m_bodyFrameReady && m_voxFoundBodies && !m_voxFoundBodies->faces.empty() && m_voxFoundPreview &&
