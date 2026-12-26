@@ -57,3 +57,4 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 reflectClipPlane;   // S3: the reflection pass's mirror plane (camera-relative); (0,0,0,1) elsewhere
 } ubo;
 #endif
+#define PHX_FRAME_UBO_HAS_SKY 1

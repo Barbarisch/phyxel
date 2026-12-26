@@ -76,13 +76,13 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Sun shafts from the shadow maps.")                                                                                \
     X(bool,  localGlow,           "shafts.local_glow",       0, 1,   false, false, false, false, false, "",     "P4c", true,  \
       "In-scatter around local lights.")                                                                                 \
-    X(bool,  reflectEnvironment,  "reflect.environment",     0, 1,   false, false, false, false, false, "",     "P5a", false, \
+    X(bool,  reflectEnvironment,  "reflect.environment",     0, 1,   false, false, false, false, false, "",     "P5a", true,  \
       "Sky radiance along the reflected ray for glossy and metal surfaces.")                                             \
-    X(bool,  reflectScreen,       "reflect.screen",          0, 1,   false, false, false, false, false, "",     "P5b", false, \
+    X(bool,  reflectScreen,       "reflect.screen",          0, 1,   false, false, false, false, false, "",     "P5b", true,  \
       "Screen-space reflections.")                                                                                       \
-    X(float, reflectRoughnessMax, "reflect.roughness_max",   0.0f, 1.0f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, "roughness", "P5b", false, \
+    X(float, reflectRoughnessMax, "reflect.roughness_max",   0.0f, 1.0f, 0.4f, 0.4f, 0.4f, 0.4f, 0.4f, "roughness", "P5b", true,  \
       "Surfaces rougher than this are not traced (start: 0.4).")                                                         \
-    X(bool,  reflectFallback,     "reflect.fallback",        0, 1,   false, false, false, false, false, "",     "P5c", false, \
+    X(bool,  reflectFallback,     "reflect.fallback",        0, 1,   false, false, false, false, false, "",     "P5c", true,  \
       "Occupancy-traced reflection where the screen misses.")
 
 struct QualityKnobs {

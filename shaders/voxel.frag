@@ -77,6 +77,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 #include "crack.glsl"      // progressive fracture field for damaged voxels (P4)
 
 #define PHX_CONTACT_RECEIVER
+#define PHX_FRAME_UBO_HAS_SKY 1
 #include "gi_field.glsl"    // THE ambient term: probe field (ambient cube), fallback = open sky
                              // (G-141, 2026-09-17: the per-fragment sky trace is no longer a receiver term)
 
@@ -705,6 +706,10 @@ void main() {
         float e = smoothstep(emThreshold, 1.0, luma) * emStrength;
         color += e * albedo * ubo.emissiveMultiplier;
     }
+
+    // P5 reflections (reflect.environment / reflect.screen): glossy and metal surfaces take part of
+    // their colour from what lies along the mirror direction. Matte surfaces are untouched.
+    color = phxReflect(color, inWorldPos, N, albedo, rough, metallic);
 
     // Aerial perspective (shared curve - lighting.glsl). inWorldPos is ALREADY
     // camera-relative in this pass, so it IS the camera->fragment vector.

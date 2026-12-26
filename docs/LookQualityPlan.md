@@ -494,7 +494,7 @@ have no effect on P3a, and the Lighting Lab pins that with a wall-facing-a-wall 
 | P3b tiled lights | DEFERRED 2026-12-26 (my decision): a performance item, not one of the six look gaps; the light loops stay as they are (32 point + 16 spot, per fragment). |
 | P3c soft local shadows | BUILT 2026-12-26, default off. Reference design (jittered target inside the emitter, 2 rays + more in penumbrae; here +2, not +4). Needs the temporal resolve on to look smooth. Smoke-checked on the Look Lab at night. | `docs/LightingPipeline.md` section 6, Screen effects |
 | P4 fog, shafts, sky | BUILT 2026-12-26, default off. Height fog + sun shafts from the shadow map + probe-field glow + local-light glow. Sky model untouched (the existing sky stays). Water/glass not fogged. Smoke-checked on the Look Lab by day; the night local-glow check predates the depth-read fix. | `docs/LightingPipeline.md` section 6, Screen effects |
-| P5 reflections | not started | |
+| P5 reflections | BUILT 2026-12-26, default off. Sky reflection + half-res mirror-ray trace through the occupancy with screen colour at on-screen hits and an ambient+sun estimate elsewhere. Every pixel traces (no roughness outside the forward shader). Visible on metal, glass, ice and (P7) wet ground. Smoke-checked on the Look Lab. | `docs/LightingPipeline.md` section 6, Screen effects |
 | P6 ambient cascade, edit refresh | not started | |
 | P7 weather | not started | |
 | P8 clouds | undecided | |

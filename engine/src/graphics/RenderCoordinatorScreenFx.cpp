@@ -46,6 +46,16 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     fx.fogB = glm::vec4(0.82f, 0.86f, 0.92f, q.fogDistance);
     fx.fogC = glm::vec4(q.fogAmbient, fogOn ? 1.0f : 0.0f, shaftsOn ? 1.0f : 0.0f, (shaftsOn && q.localGlow) ? 1.0f : 0.0f);
 
+    // P5 reflections. reflect.environment is the master switch (glossy surfaces reflect the sky);
+    // reflect.screen adds the traced image; reflect.fallback shades hits that are not on screen.
+    const bool reflectOn = q.reflectEnvironment && !measuring;
+    const bool traceOn = reflectOn && q.reflectScreen && postProcessor->fxAvailable(Fx::Reflection);
+    postProcessor->setFxEnabled(Fx::Reflection, traceOn);
+    postProcessor->setFxPush(Fx::Reflection, glm::vec4(q.reflectFallback ? 1.0f : 0.0f, 1.5f / std::max(m_exposure, 0.01f), 0.0f, 0.0f), glm::vec4(0.0f));
+    fx.reflection = glm::vec4(reflectOn ? 1.0f : 0.0f,
+                              (traceOn && usable && postProcessor->fxImageReady(Fx::Reflection, currentFrame)) ? 1.0f : 0.0f,
+                              0.0f, q.reflectRoughnessMax);
+
     // P3c soft local-light shadows: read by voxel.frag's light loops. The frame counter moves the
     // jitter; it is held while effect time is frozen so two captures of one pose match (G5).
     static uint32_t s_fxFrame = 0;

@@ -17,7 +17,7 @@ layout(std140, set = 0, binding = 14) uniform PhxScreenFx {
     vec4 prevCameraDelta;  // xyz: camera now - camera last frame; w: 1 when last frame is usable
     vec4 screen;           // full-resolution w, h, 1/w, 1/h
     vec4 contact;          // x on, y reach (m), z intensity, w rays per pixel
-    vec4 reflection;       // x on, y distance (m), z ceiling, w spare
+    vec4 reflection;       // x on, y traced image usable, z spare, w roughness below which the trace is used
     vec4 weatherA;         // wetness, puddles, snow, covered wetness
     vec4 weatherB;         // snow colour rgb, rain amount
     vec4 cover;            // x, z of the cover map's min corner (world), extent (m), 1 when valid
@@ -95,6 +95,44 @@ float phxContactShare(vec3 worldPos) {
     vec4 v = phxFxTaps(phxContactTex, uv, dist, 1, weight);
     return weight > 0.05 ? v.r : 1.0;
 }
+
+// ---- Reflections (P5) --------------------------------------------------------------------------
+// How much of its colour a surface takes from its reflection: the reference's reflectivity
+// (reflection.wgsl) - metals by their gloss, everything else only at grazing angles and only if
+// glossy. cosIN = dot(view ray, normal).
+float phxReflectivity(float cosIN, float rough, float metal) {
+    float gloss = 1.0 - rough;
+    float head = metal * gloss;
+    return head + exp2(-8.65617 * abs(cosIN)) * (1.0 - head) * gloss * gloss - 0.01;
+}
+#ifdef PHX_FRAME_UBO_HAS_SKY
+// The sky a rough reflection sees: the haze gradient, bent toward half the ambient below the horizon
+// (the reference's blurred_env, on this engine's sky colours).
+vec3 phxSkyEnv(vec3 dir) {
+    float up = clamp(dir.y, 0.0, 1.0);
+    vec3 sky = mix(ubo.hazeHorizonColor, ubo.hazeZenithColor, sqrt(up));
+    return mix(ubo.ambientColor * 0.5, sky, smoothstep(-0.6, 0.6, dir.y));
+}
+// Applies the reflection to a lit forward fragment. relPos = camera-relative position, N = shading
+// normal, color = the fragment's lit colour before haze. Matte surfaces return unchanged.
+vec3 phxReflect(vec3 color, vec3 relPos, vec3 N, vec3 albedo, float rough, float metal) {
+    if (fx.reflection.x < 0.5) return color;
+    vec3 I = normalize(relPos);
+    float a = phxReflectivity(dot(I, N), rough, metal);
+    if (a <= 0.03) return color;                       // REFLECTIVITY_FLOOR
+    vec3 seen = phxSkyEnv(reflect(I, N)) * phxContactShare(relPos + fx.cameraWorld.xyz);
+    float traced = clamp((fx.reflection.w - rough) / 0.15, 0.0, 1.0);   // SHEEN_ROUGHNESS, SHEEN_FADE
+    if (traced > 0.0 && fx.reflection.y > 0.5) {
+        vec2 uv; float dist;
+        if (phxFxPrevUV(relPos, uv, dist)) {
+            float weight;
+            vec4 v = phxFxTaps(phxReflectionTex, uv, dist, 3, weight);
+            if (weight > 0.05) seen = mix(seen, v.rgb, traced);
+        }
+    }
+    return mix(color, seen * mix(vec3(1.0), albedo, metal), clamp(a, 0.0, 1.0));
+}
+#endif
 
 // ---- Fog (P4), the reference's closed form (fog.wgsl) --------------------------------------------
 // Extinction per metre at a world height: constant at or below fog height, exponential above it.
