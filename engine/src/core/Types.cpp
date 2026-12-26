@@ -117,8 +117,15 @@ VkVertexInputBindingDescription DynamicSubcubeInstanceData::getBindingDescriptio
     return desc;
 }
 
-std::array<VkVertexInputAttributeDescription, 7> DynamicSubcubeInstanceData::getAttributeDescriptions() {
-    std::array<VkVertexInputAttributeDescription, 7> desc{};
+std::array<VkVertexInputAttributeDescription, 8> DynamicSubcubeInstanceData::getAttributeDescriptions() {
+    std::array<VkVertexInputAttributeDescription, 8> desc{};
+
+    // At rest (uint16, reserved1): 1 = the piece is not moving (particle_expand.comp); read by the
+    // temporal resolve's mover mark only.
+    desc[7].binding = 1;
+    desc[7].location = 8;  // layout(location = 8) in uint inAtRest
+    desc[7].format = VK_FORMAT_R16_UINT;
+    desc[7].offset = offsetof(DynamicSubcubeInstanceData, reserved1);
     
     // World position (vec3)
     desc[0].binding = 1;

@@ -24,6 +24,7 @@ layout(location = 3) in uint inFaceID;          // per-instance: face ID (0-5)
 layout(location = 4) in vec3 inScale;           // per-instance: scale factor (vec3 for non-uniform scaling)
 layout(location = 5) in vec4 inRotation;        // per-instance: rotation quaternion (x, y, z, w)
 layout(location = 6) in ivec3 inLocalPosition;  // per-instance: original local position in 3x3x3 grid
+layout(location = 8) in uint inAtRest;          // per-instance: 1 = the piece is not moving (particle_expand.comp)
 layout(location = 7) in uint inDebrisLight;     // per-instance baked light: sky(0-3)|blockR(4-7)|blockG(8-11)|blockB(12-15)
 
 layout(set = 0, binding = 0) uniform UniformBufferObject {
@@ -264,8 +265,9 @@ void main() {
     const float kShadowNormalOffset = 0.15;
     shadowCoord = ubo.biasedLightSpace * vec4(worldPos + outNormal * kShadowNormalOffset, 1.0);
     
-    // bit 30 = a surface that moves by itself (temporal resolve: see voxel.frag's last line)
-    flags = 1u << 30;
+    // bit 30 = a surface that is moving by itself (temporal resolve: see voxel.frag's last line).
+    // A piece at rest is not marked: reprojection by the camera alone is exact for it.
+    flags = (inAtRest != 0u) ? 0u : (1u << 30);
     vTint = vec3(1.0);
     vState = 0u;
     vChunkBaseAbs = vec3(0.0);  // varied disabled on this path (flags=0)

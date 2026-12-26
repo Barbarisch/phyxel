@@ -207,7 +207,7 @@ struct CharacterInstanceData {
 struct DynamicSubcubeInstanceData {
     glm::vec3 worldPosition;  // Full precision world position for physics objects
     uint16_t textureIndex;    // Texture atlas index (0-65535)
-    uint16_t reserved1;       // Alignment padding
+    uint16_t reserved1;       // 1 = at rest (written by particle_expand.comp; temporal resolve mover mark)
     uint32_t faceID;          // Face ID (0-5)
     glm::vec3 scale;          // Scale factor (vec3 for non-uniform scaling)
     glm::vec4 rotation;       // Quaternion rotation (x, y, z, w) for tumbling effect
@@ -217,7 +217,7 @@ struct DynamicSubcubeInstanceData {
 
     // Vulkan vertex input description for dynamic subcubes
     static VkVertexInputBindingDescription getBindingDescription();
-    static std::array<VkVertexInputAttributeDescription, 7> getAttributeDescriptions();  // + reserved2/light
+    static std::array<VkVertexInputAttributeDescription, 8> getAttributeDescriptions();  // + reserved2/light, reserved1/at rest
 };
 
 // Face visibility structure

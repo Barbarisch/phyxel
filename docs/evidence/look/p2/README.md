@@ -112,6 +112,12 @@ median trail pixels): off 12 and 15; on with the mover mask ignored 138; on with
      `movers/rest_swinging.png` the door and figure are marked and the sword is not. Debris, fracture bodies
      and characters are still marked every frame. Not checked: a trail behind the door on this version (none
      was seen before, with or without the mask), furniture being pushed, a thrown item.
+   - **Same for debris** (`movers/debris_*.png`, `movers/debris_rest.json`): twelve Bricks pieces spawned with
+     `POST /api/debug/spawn_gpu_particle` (a debug route, not a break) and dropped on open ground. Mover-mask
+     share of the view: 2.38% before (the HUD overlay, which the threshold picks up), 20.9% while falling, 2.38%
+     at 3, 6, 10, 15 and 20 s after. `movers/debris_colour_settled.png` shows the settled pile still there.
+     Not measured: a trail behind falling pieces on this version, pieces from a real break (blocked by the
+     device loss below), `tools/debris_settle_bench.py` (the change is in the face expansion, not the solver).
 3. **Stress list, part done** (`stress/`):
    - Fast strafe past the posts and a fast full turn, 12 m/s (`pair_clip_posts_strafe_fast.mp4`,
      `pair_clip_posts_spin_fast.mp4`, off | on): three view-matched mid-motion frames of each looked at

@@ -61,7 +61,7 @@ layout(push_constant) uniform PC { PHX_PC_EXPAND } pc;  // shaders/solver_shared
 
 // Write one face instance at faceSlot (in face units, not uint units).
 // Each face instance = 16 uint32s = 64 bytes.
-void writeFace(uint faceSlot, vec3 worldPos, uint texIdx, uint faceID,
+void writeFace(uint faceSlot, vec3 worldPos, uint texIdx, uint atRest, uint faceID,
                vec3 scale, vec4 rot, ivec3 localPos, uint light) {
     uint base = faceSlot * 16u;
     // worldPosition (vec3, offset 0)
@@ -69,7 +69,9 @@ void writeFace(uint faceSlot, vec3 worldPos, uint texIdx, uint faceID,
     faceData[base + 1u] = floatBitsToUint(worldPos.y);
     faceData[base + 2u] = floatBitsToUint(worldPos.z);
     // textureIndex (uint16) + reserved1 (uint16), offset 12
-    faceData[base + 3u] = texIdx & 0xFFFFu;
+    // reserved1 = 1 for a piece at rest: the temporal resolve then treats it as part of the still world
+    // (dynamic_voxel.vert, location 8). Every other reader takes the low 16 bits only.
+    faceData[base + 3u] = (texIdx & 0xFFFFu) | (atRest << 16);
     // faceID (uint32), offset 16
     faceData[base + 4u] = faceID;
     // scale (vec3), offset 20
@@ -124,6 +126,10 @@ void main() {
     // Extrapolation error is bounded by alpha × correctedVelocity,
     // which is tiny after restitution/friction (~0.01 units at 120Hz).
     vec3 renderPos = p.position + (p.position - p.prevPosition) * pc.interpAlpha;
+    // At rest = asleep, or moving less than 2 mm a tick (0.12 m/s at 60 Hz: far under a pixel a frame
+    // at any distance debris is seen from). Read by the temporal resolve only.
+    vec3 tickMove = p.position - p.prevPosition;
+    uint atRest = ((p.flags & PARTICLE_SLEEPING) != 0u || dot(tickMove, tickMove) < 0.002 * 0.002) ? 1u : 0u;
 
     // localPosition selects the slice of the parent texture this piece shows (dynamic_voxel.vert):
     // a subcube reads its 0..2 grid position, a microcube a packed sub+micro position in .x.
@@ -145,6 +151,6 @@ void main() {
 
     for (uint f = 0u; f < 6u; ++f) {
         uint texIdx = matTextures[matIdx * 6u + f];
-        writeFace(baseSlot + f, renderPos, texIdx, f, p.scale, p.rotation, localPos, light);
+        writeFace(baseSlot + f, renderPos, texIdx, atRest, f, p.scale, p.rotation, localPos, light);
     }
 }

@@ -558,8 +558,10 @@ adds, decodes). The pattern cycles over eight frames; it is held while effect ti
 - **A kinematic object is marked only while it moves** (`KinematicVoxelPipeline` compares each object's transform
   with last frame's on the main pass; marked on a frame it changed and for two frames after; pushed as
   `motion.x` to `kinematic_voxel.vert`). At rest, camera-only reprojection is exact for it, so a closed door,
-  furniture and item props are anti-aliased like the world. Debris, fracture bodies and characters are still
-  marked every frame.
+  furniture and item props are anti-aliased like the world.
+- **A debris piece is marked only while it moves** (`particle_expand.comp` writes 1 into the face instance's
+  `reserved1` when the piece is asleep or moved less than 2 mm in the last tick; `dynamic_voxel.vert` reads it at
+  location 8). Fracture bodies and characters are still marked every frame.
 - **Debug:** `POST /api/debug/tonemap` reports `taa{on, jitter_clip, ran_last_frame, history_valid_last_frame}`;
   `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 2 resamples the current colour bilinearly (the reference's way), 4 ignores the mask;
   `taaPointSample: true` takes the current colour with no resample; `taaPinSample: k` holds the jitter on sample k of
@@ -980,6 +982,10 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   Look Lab `movers` pose: mask share 9.6% -> 3.3% with the door closed, 4.4% mid-swing; on the door and sword,
   two stills of the same view differed by 1.52 steps before and 0.38 after, and RMS difference from the
   supersampled image went 4.40 -> 3.61 (resolve off: 3.74).
+- **2026-12-26 — debris at rest is no longer marked as a mover.** `particle_expand.comp` (render-side face
+  expansion only; no solver shader touched) and `dynamic_voxel.vert`; `DynamicSubcubeInstanceData` gains an
+  eighth vertex attribute over the existing `reserved1` field. Twelve pieces dropped on the Look Lab: marked
+  while falling, unmarked by 3 s after landing and still unmarked at 20 s.
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 
