@@ -95,5 +95,13 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
 
    Flicker at spawn_looking_east does not repeat (townsfolk walk through that view), so it says nothing
    there. Sharpness falls 15-27%, as on the Look Lab.
-5. **Not done:** the packaged game, validation layers, RTX 4090, Look Lab night, unit tests beyond
+5. **Packaged game (G7)** (`packaged/`): `LookLabGame.exe --test 8471`, rebuilt by `tools/produce_game.py`
+   from commit fe5d3c0e (a copy of the hand-placed Look Lab world), 1280x720, 14:00, effect time frozen, the
+   game's start view. With `taa.enabled` the game's own host reports the pass running with a non-zero jitter
+   and valid history; off it reports it not running. On against off: 33.8% of pixels over 2 steps apart;
+   off against off again 0.00%; on against on again 5.05% (two different jitter phases).
+   `packaged/game_overview_pair.png` is off | on: post edges smooth, grass softer, nothing broken. The game's
+   log has no error lines. Limits: one view (the packaged camera route still does not move the view), no
+   editor-against-game pixel comparison, movers not present in the game.
+6. **Not done:** validation layers, RTX 4090, Look Lab night, unit tests beyond
    `QualitySettings*` (9 passed, before the mover work).
