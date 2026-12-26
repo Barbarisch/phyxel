@@ -389,6 +389,35 @@ def overlay_project_sounds(project_dir: Path, output_dir: Path) -> int:
     return copied
 
 
+def overlay_project_locales(project_dir: Path, output_dir: Path) -> int:
+    """Ship the locale catalogs (docs/Localization.md): the engine's resources/locale, then the project's merged
+    over them key by key (same locale id). A packaged game has no project dir at runtime, so its catalogs must
+    live in the package's own resources/locale."""
+    target = output_dir / "resources" / "locale"
+    copied = 0
+    engine_src = PHYXEL_ROOT / "resources" / "locale"
+    if engine_src.is_dir():
+        copied += copy_tree_files(engine_src, target)
+    source = project_dir / "resources" / "locale"
+    if not source.is_dir():
+        return copied
+    target.mkdir(parents=True, exist_ok=True)
+    for src in sorted(source.glob("*.json")):
+        overlay = json.loads(src.read_text(encoding="utf-8"))
+        dst = target / src.name
+        if dst.is_file():
+            base = json.loads(dst.read_text(encoding="utf-8"))
+            def strings(d):
+                return d["strings"] if isinstance(d.get("strings"), dict) else {k: v for k, v in d.items() if k not in ("name", "fallback")}
+            merged = {k: v for k, v in base.items() if k in ("name", "fallback")}
+            merged.update({k: v for k, v in overlay.items() if k in ("name", "fallback")})
+            merged["strings"] = {**strings(base), **strings(overlay)}
+            overlay = merged
+        dst.write_text(json.dumps(overlay, ensure_ascii=False, indent=1), encoding="utf-8")
+        copied += 1
+    return copied
+
+
 def overlay_project_materials(project_dir: Path, output_dir: Path) -> tuple[int, list[str], str]:
     """Ship a project's own materials the way the editor loads them.
 
@@ -945,6 +974,10 @@ def package_game(
             files_copied += overlay_project_sounds(project_dir, output_dir)
         except (OSError, UnicodeError, json.JSONDecodeError, TypeError) as exc:
             result["errors"].append(f"Invalid project sound overlay: {exc}")
+        try:
+            files_copied += overlay_project_locales(Path(project_dir), output_dir)
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, AttributeError) as exc:
+            result["errors"].append(f"Invalid project locale catalog: {exc}")
 
     # Project movies (play_video, core/VideoPlayback.h; made by tools/convert_video.py) ship as they are.
     if is_game_project and project_dir:

@@ -6,7 +6,20 @@
 
 #include "ui/UISystem.h"
 
+#include <cstdio>
+
 namespace Phyxel::UI {
+
+/// Codepoints some drawn text used that the baked font lacks (drawn as '?'): "U+XXXX" strings.
+inline nlohmann::json missingGlyphsJson(const UISystem& ui) {
+    nlohmann::json out = nlohmann::json::array();
+    for (uint32_t cp : ui.getFont()->missingCodepoints()) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "U+%04X", static_cast<unsigned>(cp));
+        out.push_back(buf);
+    }
+    return out;
+}
 
 inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
     nlohmann::json list = nlohmann::json::array();

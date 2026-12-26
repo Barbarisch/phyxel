@@ -2536,6 +2536,16 @@ def _all_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
+            name="localization",
+            description=("Project localization (docs/Localization.md). With no arguments: the current locale, default and "
+                         "fallback, every catalog (<project>/resources/locale/<id>.json) with its key count and the keys "
+                         "it lacks against the default, \"@key\" strings drawn this session that resolved nowhere, and "
+                         "codepoints the font lacks. With `locale`: switch the game's language live. \"pseudo\" pads every "
+                         "catalog string to 135% (brackets + ~) to check layouts against long translations through the real UI."),
+            inputSchema={"type": "object", "properties": {
+                "locale": {"type": "string", "description": "Locale id to switch to (a catalog file stem, or \"pseudo\")"}}}
+        ),
+        Tool(
             name="ui_widgets",
             description=("List the UISystem widgets drawn on screen right now (pause overlay, inventory/loot windows, "
                          "menus, HUD, custom screens): screen, id, type, text, enabled and the pixel rect ui_click "
@@ -6391,6 +6401,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "get_pause_state":
         return await api_get("/api/game/pause")
+
+    elif name == "localization":
+        if args.get("locale"):
+            return await api_post("/api/localization", {"locale": args["locale"]})
+        return await api_get("/api/localization")
 
     elif name == "ui_widgets":
         return await api_get("/api/ui/widgets", {"interactive_only": "1"} if args.get("interactive_only") else None)

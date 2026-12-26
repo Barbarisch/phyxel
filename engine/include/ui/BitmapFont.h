@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <set>
+#include <unordered_map>
 
 namespace Phyxel {
 namespace UI {
@@ -61,7 +63,7 @@ private:
 
     // ── TrueType path ───────────────────────────────────────────
     static constexpr int TTF_FIRST = 32;   // first printable ASCII
-    static constexpr int TTF_COUNT = 95;   // 32..126
+    static constexpr int TTF_COUNT = 95;   // 32..126 (the ASCII table; other codepoints live in ttfExtra_)
 
     struct GlyphInfo {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;  // atlas UV rect
@@ -74,6 +76,16 @@ private:
     float ttfAscentPx_ = 0.0f;      // baked px
     float ttfLineHeightPx_ = static_cast<float>(GLYPH_H);
     GlyphInfo ttfGlyphs_[TTF_COUNT];
+    std::unordered_map<uint32_t, GlyphInfo> ttfExtra_;   // Latin-1/Extended-A, Greek, Cyrillic, punctuation
+    const GlyphInfo& ttfGlyph(uint32_t cp) const;
+    mutable std::set<uint32_t> missing_;                 // codepoints drawn as '?' (localization coverage)
+
+public:
+    /// Codepoints the baked font lacks that some drawn text used (drawn as '?'). GET /api/localization.
+    const std::set<uint32_t>& missingCodepoints() const { return missing_; }
+    bool hasGlyph(uint32_t cp) const;
+    /// Decode one UTF-8 codepoint at s[i] and advance i (an invalid byte yields U+FFFD and advances by one).
+    static uint32_t nextCodepoint(const std::string& s, size_t& i);
 };
 
 } // namespace UI

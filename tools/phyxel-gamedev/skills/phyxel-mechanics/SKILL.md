@@ -59,7 +59,21 @@ text). It renders via the UISystem (no ImGui). The live MCP menu tools (`create_
 `open_menu_submenu`) build UISystem menu screens too.
 
 ## Pause
-ESC toggles pause (freezes sim + shows menu); `toggle_pause` / `get_pause_state`.
+ESC toggles pause (freezes sim + shows menu); `toggle_pause` / `get_pause_state` (its `last_escape` says
+what the last Escape did - a live dialogue is ended instead of pausing). Drive any UISystem screen with
+`ui_widgets` (what is drawn, with ids and rects) + `ui_click {id}`.
+
+## Localization (docs/Localization.md)
+Write any player-visible string as `"@key"` (names, objective titles, subtitles, dialogue lines, menu and
+HUD text, item names). Catalogs: `<project>/resources/locale/<id>.json` =
+`{"name": "Deutsch", "fallback": "en", "strings": {"menu.new": "Neues Spiel"}}`. `game.json`:
+`"localization": {"default": "en", "locale": "de"}`. Lookup order: locale -> its catalog fallback -> game
+fallback -> default; a key nowhere stays visible as `@key`. `"@@x"` is a literal `@x`; `"@a.b"` inside other
+text is replaced only when a catalog has it. Switch live with the `localization` MCP tool or the trigger
+action `{"type":"set_locale","locale":"de"}`; `localization {locale:"pseudo"}` pads every catalog string to
+135 % to test layouts. `validate_game_definition` warns about unknown keys and per-locale gaps. The font draws
+Latin (incl. accents), Greek and Cyrillic; other scripts (CJK, Arabic) show `?` and are listed as
+`missing_glyphs`. Packaging ships the catalogs.
 
 > A standalone game also has a D&D RPG layer (dice, ability scores, classes, spells,
 > conditions, currency, rest, world clock) — see the `resources/rpg/` data + the rpg MCP tools

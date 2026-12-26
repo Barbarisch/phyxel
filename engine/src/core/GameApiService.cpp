@@ -2,6 +2,7 @@
 #include "core/GameApiService.h"
 #include "core/AmbientEmitters.h"
 #include "core/AmbientVfx.h"
+#include "core/Localization.h"
 #include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
 #include "ui/DialogueSystem.h"
@@ -1618,6 +1619,11 @@ void GameApiService::registerCommands() {
              {"screen", screenStateStr(screen->getState())}};
     });
 
+    reg.on("localization", [this](const APICommand& cmd, json& r) {
+        r = Localization::instance().handleCommand(cmd.params);
+        auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+        r["missing_glyphs"] = ui ? UI::missingGlyphsJson(*ui) : json::array();
+    });
     reg.on("ui_widgets", [this](const APICommand& cmd, json& r) {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { r = {{"error", "UISystem not available"}}; return; }

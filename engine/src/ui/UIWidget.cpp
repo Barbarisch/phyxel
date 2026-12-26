@@ -1,6 +1,7 @@
 #include "ui/UIWidget.h"
 #include "ui/UIRenderer.h"
 #include "ui/BitmapFont.h"
+#include "core/Localization.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -298,8 +299,10 @@ void UIPanel::handleHover(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme
 
 // Greedy word-wrap to a max pixel width (honors existing '\n'). Long words that
 // exceed the width are left on their own line (overflow) rather than split.
-static std::string wrapText(const BitmapFont* font, const std::string& text,
+static std::string wrapText(const BitmapFont* font, const std::string& raw,
                             float scale, float maxWidth) {
+    // Resolve "@key" catalog strings BEFORE wrapping: the wrapper must break the translated words.
+    const std::string text = Core::loc(raw);
     std::string out, line, word;
     auto flushWord = [&]() {
         if (word.empty()) return;

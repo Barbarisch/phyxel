@@ -1,6 +1,7 @@
 #include "ui/BitmapFont.h"
 #include "ui/UIRenderer.h"
 #include "utils/Logger.h"
+#include "core/Localization.h"
 #include <cstring>
 #include <fstream>
 #include <algorithm>
@@ -271,17 +272,40 @@ bool BitmapFont::initializeTTF(UIRenderer* renderer, const std::string& ttfPath,
         return false;
     }
 
-    const int W = 512, H = 512;
-    std::vector<unsigned char> atlas(static_cast<size_t>(W) * H, 0);
-
-    // Bake glyphs into the top region (reserve the bottom rows for a white block).
-    stbtt_bakedchar cdata[TTF_COUNT];
-    int bakeResult = stbtt_BakeFontBitmap(data.data(), 0, pixelHeight,
-                                          atlas.data(), W, H - 4, TTF_FIRST, TTF_COUNT, cdata);
-    if (bakeResult <= 0) {
-        LOG_WARN("BitmapFont", "TTF bake didn't fit {}x{} at {}px", W, H, pixelHeight);
-        return false;
+    // Localization (docs/Localization.md): ASCII plus Latin-1 / Latin Extended-A, Greek, Cyrillic and general
+    // punctuation, so European-script translations draw real glyphs. A codepoint the font lacks is left out and
+    // drawn as '?' (and reported). CJK and right-to-left scripts need another font: not baked.
+    struct Range { int first, count; };
+    static const Range kRanges[] = {{32, 95}, {0xA0, 0x180 - 0xA0}, {0x370, 0x90}, {0x400, 0x100},
+                                    {0x2010, 0x2E}, {0x20AC, 1}, {0x2122, 1}};
+    const int W = 1024;
+    int H = 1024;
+    std::vector<unsigned char> atlas;
+    std::vector<std::vector<stbtt_packedchar>> packed;
+    bool baked = false;
+    for (int attempt = 0; attempt < 2 && !baked; ++attempt) {
+        if (attempt) H *= 2;
+        atlas.assign(static_cast<size_t>(W) * H, 0);
+        packed.clear();
+        packed.reserve(std::size(kRanges));
+        std::vector<stbtt_pack_range> ranges;
+        for (const auto& r : kRanges) {
+            packed.emplace_back(static_cast<size_t>(r.count));
+            stbtt_pack_range pr{};
+            pr.font_size = pixelHeight;
+            pr.first_unicode_char_in_range = r.first;
+            pr.num_chars_in_range = r.count;
+            pr.chardata_for_range = packed.back().data();
+            ranges.push_back(pr);
+        }
+        stbtt_pack_context pc;
+        // The bottom 4 rows stay free for the white block.
+        if (!stbtt_PackBegin(&pc, atlas.data(), W, H - 4, W, 1, nullptr)) continue;
+        baked = stbtt_PackFontRanges(&pc, data.data(), 0, ranges.data(), static_cast<int>(ranges.size())) != 0;
+        stbtt_PackEnd(&pc);
+        if (!baked) LOG_WARN("BitmapFont", "TTF pack didn't fit {}x{} at {}px", W, H, pixelHeight);
     }
+    if (!baked) return false;
 
     // Reserve a 2x2 white block in the bottom-left for UIRenderer::drawRect().
     for (int y = H - 2; y < H; ++y)
@@ -299,18 +323,31 @@ bool BitmapFont::initializeTTF(UIRenderer* renderer, const std::string& ttfPath,
     ttfAscentPx_ = ascent * sfh;
     ttfLineHeightPx_ = static_cast<float>(GLYPH_H);
 
-    for (int i = 0; i < TTF_COUNT; ++i) {
-        const stbtt_bakedchar& c = cdata[i];
-        GlyphInfo& g = ttfGlyphs_[i];
-        g.u0 = c.x0 / static_cast<float>(W);
-        g.v0 = c.y0 / static_cast<float>(H);
-        g.u1 = c.x1 / static_cast<float>(W);
-        g.v1 = c.y1 / static_cast<float>(H);
-        g.w = static_cast<float>(c.x1 - c.x0);
-        g.h = static_cast<float>(c.y1 - c.y0);
-        g.xoff = c.xoff;
-        g.yoff = c.yoff;
-        g.xadvance = c.xadvance;
+    ttfExtra_.clear();
+    missing_.clear();
+    int bakedGlyphs = 0;
+    for (size_t r = 0; r < packed.size(); ++r) {
+        for (int i = 0; i < kRanges[r].count; ++i) {
+            const stbtt_packedchar& c = packed[r][static_cast<size_t>(i)];
+            const uint32_t cp = static_cast<uint32_t>(kRanges[r].first + i);
+            // A codepoint the font does not have is left out (drawn as '?'), never drawn as the font's tofu box.
+            if (cp != 32 && stbtt_FindGlyphIndex(&info, static_cast<int>(cp)) == 0) continue;
+            GlyphInfo g;
+            g.u0 = c.x0 / static_cast<float>(W);
+            g.v0 = c.y0 / static_cast<float>(H);
+            g.u1 = c.x1 / static_cast<float>(W);
+            g.v1 = c.y1 / static_cast<float>(H);
+            g.w = static_cast<float>(c.x1 - c.x0);
+            g.h = static_cast<float>(c.y1 - c.y0);
+            g.xoff = c.xoff;
+            g.yoff = c.yoff;
+            g.xadvance = c.xadvance;
+            ++bakedGlyphs;
+            if (cp >= static_cast<uint32_t>(TTF_FIRST) && cp < static_cast<uint32_t>(TTF_FIRST + TTF_COUNT))
+                ttfGlyphs_[cp - TTF_FIRST] = g;
+            else
+                ttfExtra_[cp] = g;
+        }
     }
 
     // Metrics-only (renderer == nullptr): a headless layout test needs the real glyph widths
@@ -327,7 +364,8 @@ bool BitmapFont::initializeTTF(UIRenderer* renderer, const std::string& ttfPath,
 
     ttf_ = true;
     initialized_ = true;
-    LOG_INFO("BitmapFont", "Loaded TTF '{}' baked @ {}px (norm {:.3f})", ttfPath, pixelHeight, ttfNorm_);
+    LOG_INFO("BitmapFont", "Loaded TTF '{}' baked @ {}px (norm {}, {} glyphs, {}x{} atlas)", ttfPath,
+             pixelHeight, ttfNorm_, bakedGlyphs, W, H);
     return true;
 }
 
@@ -342,39 +380,77 @@ void BitmapFont::getGlyphUV(char c, glm::vec2& uvMin, glm::vec2& uvMax) const {
     uvMax = {(col + 1) * GLYPH_W * invW, (row + 1) * GLYPH_H * invH};
 }
 
-float BitmapFont::measureText(const std::string& text, float scale) const {
+uint32_t BitmapFont::nextCodepoint(const std::string& s, size_t& i) {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c < 0x80) { ++i; return c; }
+    int extra = 0;
+    uint32_t cp = 0;
+    if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; extra = 1; }
+    else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; extra = 2; }
+    else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; extra = 3; }
+    else { ++i; return 0xFFFD; }
+    size_t j = i + 1;
+    for (int k = 0; k < extra; ++k, ++j) {
+        if (j >= s.size() || (static_cast<unsigned char>(s[j]) & 0xC0) != 0x80) { ++i; return 0xFFFD; }
+        cp = (cp << 6) | (static_cast<unsigned char>(s[j]) & 0x3F);
+    }
+    i = j;
+    return cp;
+}
+
+bool BitmapFont::hasGlyph(uint32_t cp) const {
+    if (cp >= static_cast<uint32_t>(TTF_FIRST) && cp < static_cast<uint32_t>(TTF_FIRST + TTF_COUNT)) return true;
+    return ttf_ && ttfExtra_.count(cp) > 0;
+}
+
+const BitmapFont::GlyphInfo& BitmapFont::ttfGlyph(uint32_t cp) const {
+    if (cp >= static_cast<uint32_t>(TTF_FIRST) && cp < static_cast<uint32_t>(TTF_FIRST + TTF_COUNT))
+        return ttfGlyphs_[cp - TTF_FIRST];
+    auto it = ttfExtra_.find(cp);
+    if (it != ttfExtra_.end()) return it->second;
+    missing_.insert(cp);
+    return ttfGlyphs_['?' - TTF_FIRST];
+}
+
+float BitmapFont::measureText(const std::string& raw, float scale) const {
+    // Player-visible "@key" strings resolve through the locale catalog here, so every widget, the layout lint
+    // and the wrapper measure what is actually drawn (docs/Localization.md).
+    const bool hasRef = raw.find('@') != std::string::npos;
+    const std::string resolved = hasRef ? Core::loc(raw) : std::string();
+    const std::string& text = hasRef ? resolved : raw;
     if (ttf_) {
         float s = ttfNorm_ * scale;
         float width = 0.0f, lineMax = 0.0f;
-        for (char c : text) {
-            if (c == '\n') { lineMax = std::max(lineMax, width); width = 0.0f; continue; }
-            int idx = static_cast<unsigned char>(c);
-            if (idx < TTF_FIRST || idx >= TTF_FIRST + TTF_COUNT) idx = '?';
-            width += ttfGlyphs_[idx - TTF_FIRST].xadvance * s;
+        for (size_t i = 0; i < text.size();) {
+            const uint32_t cp = nextCodepoint(text, i);
+            if (cp == '\n') { lineMax = std::max(lineMax, width); width = 0.0f; continue; }
+            width += ttfGlyph(cp).xadvance * s;
         }
         return std::max(lineMax, width);
     }
     float width = 0.0f;
-    for (char c : text) {
-        if (c == '\n') break;
+    for (size_t i = 0; i < text.size();) {
+        if (nextCodepoint(text, i) == '\n') break;
         width += GLYPH_W * scale;
     }
     return width;
 }
 
-void BitmapFont::drawText(UIRenderer* renderer, const std::string& text,
+void BitmapFont::drawText(UIRenderer* renderer, const std::string& raw,
                           glm::vec2 pos, glm::vec4 color, float scale) const {
     if (!initialized_) return;
+    const bool hasRef = raw.find('@') != std::string::npos;
+    const std::string resolved = hasRef ? Core::loc(raw) : std::string();
+    const std::string& text = hasRef ? resolved : raw;
 
     if (ttf_) {
         float s = ttfNorm_ * scale;
         float x = pos.x;
         float baseline = pos.y + ttfAscentPx_ * s;
-        for (char c : text) {
-            if (c == '\n') { x = pos.x; baseline += GLYPH_H * scale; continue; }
-            int idx = static_cast<unsigned char>(c);
-            if (idx < TTF_FIRST || idx >= TTF_FIRST + TTF_COUNT) idx = '?';
-            const GlyphInfo& g = ttfGlyphs_[idx - TTF_FIRST];
+        for (size_t i = 0; i < text.size();) {
+            const uint32_t cp = nextCodepoint(text, i);
+            if (cp == '\n') { x = pos.x; baseline += GLYPH_H * scale; continue; }
+            const GlyphInfo& g = ttfGlyph(cp);
             if (g.w > 0 && g.h > 0) {
                 renderer->drawQuad({x + g.xoff * s, baseline + g.yoff * s},
                                    {g.w * s, g.h * s}, {g.u0, g.v0}, {g.u1, g.v1}, color);

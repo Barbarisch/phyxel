@@ -3,6 +3,8 @@
 #include "core/Inventory.h"
 #include "core/ItemRegistry.h"
 #include "ui/HudDataContext.h"
+#include "ui/BitmapFont.h"
+#include "core/Localization.h"
 
 #include <string>
 #include <vector>
@@ -23,8 +25,18 @@ std::string inventorySlotCaption(const std::string& name, int count, bool select
     const std::size_t frame = selected ? 2 : 0;
     const std::size_t used = suffix.size() + frame;
     const std::size_t room = kCaptionChars > used ? kCaptionChars - used : 0;
-    std::string n = name;
-    if (n.size() > room) n = room >= 2 ? name.substr(0, room - 1) + "." : name.substr(0, room);
+    // Abbreviate the TRANSLATED name ("@item.x" resolves first), counting codepoints, so a cut never splits a
+    // UTF-8 character (docs/Localization.md).
+    const std::string full = Core::loc(name);
+    auto prefix = [&full](std::size_t cps) {
+        std::size_t i = 0, k = 0;
+        while (i < full.size() && k < cps) { BitmapFont::nextCodepoint(full, i); ++k; }
+        return full.substr(0, i);
+    };
+    std::size_t cpCount = 0;
+    for (std::size_t i = 0; i < full.size(); ++cpCount) BitmapFont::nextCodepoint(full, i);
+    std::string n = full;
+    if (cpCount > room) n = room >= 2 ? prefix(room - 1) + "." : prefix(room);
     const std::string c = n + suffix;
     return selected ? "[" + c + "]" : c;
 }

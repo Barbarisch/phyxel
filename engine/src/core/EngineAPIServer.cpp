@@ -1383,6 +1383,19 @@ void EngineAPIServer::setupRoutes() {
     // Body: { "x": float, "y": float }  (UI/offscreen space = window resolution)
     // Returns: { "success": true, "consumed": bool }. Test hook for HUD/menu buttons.
     // ====================================================================
+    // GET /api/localization -- locale, catalogs, missing keys/glyphs; POST {"locale": id} switches (docs/Localization.md).
+    srv.Get("/api/localization", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("localization", json::object()).dump(), "application/json");
+    });
+    srv.Post("/api/localization", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            res.set_content(queueAndWait("localization", json::parse(req.body)).dump(), "application/json");
+        } catch (const std::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", std::string("invalid JSON: ") + e.what()}}.dump(), "application/json");
+        }
+    });
+
     // GET /api/ui/widgets[?interactive_only=1] -- every widget drawn last UI frame on a visible screen, with its rect.
     srv.Get("/api/ui/widgets", [this](const httplib::Request& req, httplib::Response& res) {
         json params = {{"interactive_only", req.has_param("interactive_only") &&

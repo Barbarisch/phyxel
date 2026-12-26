@@ -148,6 +148,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "core/LauncherState.h"
 #include "core/ItemRegistry.h"
 #include "core/AmbientVfx.h"
+#include "core/Localization.h"
 #include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
 #include "core/SpawnGrounding.h"
@@ -877,6 +878,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
             return;
         }
+        if (type == "set_locale") {
+            // {"type":"set_locale","locale":"de"} - switch the game's language (docs/Localization.md)
+            std::string err;
+            if (!Core::Localization::instance().setLocale(a.value("locale", std::string()), &err))
+                triggerSystem->reportActionFailure(type, tid, err);
+            return;
+        }
         if (type == "set_ambient_vfx" || type == "set_ambient_vfx_active") {
             // {"type":"set_ambient_vfx","id":"campfire","active":false} (standalone parity; docs/AmbientVfx.md)
             const std::string vid = a.value("id", std::string());
@@ -1096,7 +1104,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active"};
+            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active"};
             const std::string err = Core::HostActions::unknownActionError(type, kKnown);
             LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
             triggerSystem->reportActionFailure(type, tid, err);
@@ -11181,6 +11189,12 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
     // UI/HUD test hook: inject a synthetic left-click into the UISystem at a screen
     // coordinate (UI space = window resolution). Lets agents exercise interactive
     // HUD/menu widgets (e.g. the combat End Turn button) without a real mouse.
+    if (cmd.action == "localization") {
+        response = Core::Localization::instance().handleCommand(cmd.params);
+        response["missing_glyphs"] = renderCoordinator && renderCoordinator->getUISystem()
+            ? UI::missingGlyphsJson(*renderCoordinator->getUISystem()) : nlohmann::json::array();
+        return true;
+    }
     if (cmd.action == "ui_widgets") {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
@@ -21541,7 +21555,10 @@ void Application::processAPICommands() {
                 auto [valid, err] = Core::GameDefinitionLoader::validate(cmd.params);
                 response = {{"valid", valid}};
                 if (!err.empty()) response["error"] = err;
-                const auto weaponWarnings = Core::GameDefinitionLoader::weaponWarnings(cmd.params);
+                auto weaponWarnings = Core::GameDefinitionLoader::weaponWarnings(cmd.params);
+                for (auto& w : Core::Localization::auditDefinition(
+                         cmd.params, "resources", Core::AssetManager::instance().projectResourcesDir()))
+                    weaponWarnings.push_back(std::move(w));
                 if (!weaponWarnings.empty()) response["warnings"] = weaponWarnings;
 
             } else if (cmd.action == "create_game_npc") {

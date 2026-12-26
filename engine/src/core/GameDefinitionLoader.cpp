@@ -32,6 +32,8 @@
 #include "core/LocationRegistry.h"
 #include "core/MaterialRegistry.h"
 #include "core/ItemRegistry.h"
+#include "core/Localization.h"
+#include "core/AssetManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/DoorManager.h"
 #include "scene/NPCEntity.h"
@@ -980,6 +982,16 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     if (definition.contains("damageTypes"))
         for (const auto& e : DamageTypeRegistry::instance().load(definition["damageTypes"]))
             LOG_WARN("GameDefinitionLoader", "damageTypes: {}", e);
+
+    // Localization catalogs (docs/Localization.md): <engine>/resources/locale + <project>/resources/locale and the
+    // definition's "localization" block. A scene definition carries no block and keeps the game's configuration.
+    {
+        auto& L = Localization::instance();
+        const std::string projRes = AssetManager::instance().projectResourcesDir();
+        if (definition.contains("localization") || !L.configured() || L.projectResourcesDir() != projRes)
+            for (const auto& w : L.configure(definition.value("localization", json::object()), "resources", projRes))
+                result.warnings.push_back("localization: " + w);
+    }
 
     // Navigation metadata is per definition/scene; never leak it across loads.
     if (subsystems.npcManager) {
