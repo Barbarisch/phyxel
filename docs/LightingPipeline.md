@@ -556,8 +556,16 @@ adds, decodes). The pattern cycles over eight frames; it is held while effect ti
   until P2b gives it motion; wind-blown grass and leaves and the water surface are not marked (not looked at).
   The plan's class + normal attachment is not built: nothing reads a normal before P3.
 - **Debug:** `POST /api/debug/tonemap` reports `taa{on, jitter_clip, ran_last_frame, history_valid_last_frame}`;
-  `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 4 ignores it; `taaPointSample: true` takes the current colour without the reference's
-  unjitter resample (a comparison switch, not a shipped setting).
+  `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 2 resamples the current colour bilinearly (the reference's way), 4 ignores the mask;
+  `taaPointSample: true` takes the current colour with no resample; `taaPinSample: k` holds the jitter on sample k of
+  the cycle (0 = cycle). All comparison switches, not shipped settings.
+- **Current-colour resample (differs from the reference):** the current frame is fetched at the unjittered position
+  with the same range-limited Catmull-Rom filter as the history, not bilinearly. Measured against the supersampled
+  image (`tools/look_taa_truth.py`: mean of the eight raw jitter frames, Look Lab, five poses with clean controls):
+  mean gradient of a still is 9-11% below that image with the bilinear fetch and 0-3% below with this one; RMS
+  difference from it 1.6-3.4 steps against 1.3-3.2. Costs +0.19 to +0.22 ms a frame over the bilinear fetch
+  (laptop, 8 pairs, three poses). Slow-move edge change is a little higher than with the softer image
+  (posts_oblique 2.55% against 1.75-1.97%; off 5.7%).
 
 Measured on the Look Lab, laptop, 14:00 (`tools/look_taa.py`, `docs/evidence/look/p2/README.md`): edge crawl
 under a slow sideways move falls at every pose (materials 0.70% -> 0.03% of pixels changing hard per step,
@@ -959,6 +967,9 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   accumulated-motion value is 1, so the ground it uncovers is clamped for the next ten frames. Removes the
   trail behind a running figure (Look Lab stress rig, 10 stills a configuration: 73 -> 0-2 trail pixels; noise
   floor with the resolve off 11-12). Still surfaces are untouched (mover = 0 there).
+- **2026-12-25 — temporal resolve resamples the current colour with Catmull-Rom.** `taa.frag` only. The reference's
+  bilinear fetch left stills 9-11% softer than the supersampled image; this leaves them 0-3% softer, for about
+  0.2 ms. `taaDebug` 2 restores the bilinear fetch for comparison; new debug switch `taaPinSample`.
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 

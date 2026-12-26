@@ -958,6 +958,11 @@ public:
     bool isTaaOn() const { return m_taa.on; }
     glm::vec2 getTaaJitter() const { return m_taa.jitter; }
     void resetTaaHistory() { m_taa.havePrev = false; }
+    /// Debug: hold the jitter on one sample of the cycle (1..count); 0 = cycle as normal. With the
+    /// point-sample switch this shows one raw sub-pixel frame, so a script can average the cycle into
+    /// a supersampled ground truth (tools/look_taa.py --truth).
+    void setTaaPinSample(int sample) { m_taaPinSample = sample < 0 ? 0 : sample; }
+    int  getTaaPinSample() const { return m_taaPinSample; }
     bool taaRanLastFrame() const;
     void setTaaPointSample(bool on);
     bool getTaaPointSample() const;
@@ -1387,6 +1392,7 @@ private:
                       glm::vec2 jitter{0.0f}; glm::vec2 prevJitter{0.0f};
                       glm::dmat4 prevViewProj{1.0}; glm::dvec3 prevCamera{0.0}; };
     TaaState m_taa;
+    int m_taaPinSample = 0;
     AutoExposureState m_autoExposure;
     float m_autoExposureKey = 0.0f;    // brightness the metered mean is exposed to; set in the .cpp
     float m_autoExposureMin = 0.0f;    // factor limits; 0 = take the .cpp default

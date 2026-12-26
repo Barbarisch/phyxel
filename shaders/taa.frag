@@ -18,6 +18,7 @@
 //     grid's previous pose; ours arrives with the surface prepass (P2a, next) and true motion (P2b).
 //   * The disocclusion tolerance widens with the depth slope across the pixel instead of with the
 //     surface normal (5% to 10%, the reference's range): there is no normal attachment yet.
+//   * The current colour is resampled with the Catmull-Rom filter, not bilinearly (see main()).
 //   * It is one fragment pass writing two attachments (colour, depth kept for next frame's test),
 //     not three compute passes.
 
@@ -42,6 +43,7 @@ layout(push_constant) uniform TaaPush {
                           // bit 2: show the reactive mask;
                           // bit 4: ignore the reactive mask
                           // bit 1: take the current colour at the pixel's own texel (no resample)
+                          // bit 3: resample the current colour bilinearly, as the reference does
 } pc;
 
 // The reference's constants (taa.wgsl).
@@ -146,6 +148,18 @@ void main() {
     vec2 unjittered = vec2(px) + (((pc.flags & 2) != 0) ? vec2(0.0) : jitterPixels(pc.jitter));
     vec4 currentAndReactive = sceneAndReactiveAt(unjittered);
     vec3 current = currentAndReactive.rgb;
+    if ((pc.flags & 8) == 0 && (pc.flags & 2) == 0) {
+        // The same unjittered position, fetched with the filter the history uses. The reference's
+        // bilinear fetch, up to half a pixel off centre, averages four texels every frame: measured
+        // against the supersampled image (tools/look_taa_truth.py) it left stills 9-11% softer than
+        // that image; this leaves them 0-3% softer, for about 0.2 ms. Bit 3 restores the bilinear fetch.
+        vec3 seen[16];
+        ivec2 first = ivec2(floor(unjittered));
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 4; ++x)
+                seen[y * 4 + x] = sceneAt(vec2(clamped(first + ivec2(x - 1, y - 1))));
+        current = sharpIn(seen, fract(unjittered));
+    }
     // Taken at the pixel's own texel too: a mover's edge must not inherit 'still' from its neighbour.
     float reactive = max(currentAndReactive.a, sceneAndReactiveAt(vec2(px)).a);
     if ((pc.flags & 16) != 0) reactive = 0.0;                      // debug: movers as if still (the 'before')

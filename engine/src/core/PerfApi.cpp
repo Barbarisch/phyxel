@@ -133,6 +133,8 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
     if (params.contains("autoKey")) rc->setAutoExposureKey(params["autoKey"].get<float>());
     if (params.contains("taaPointSample") && params["taaPointSample"].is_boolean())
         rc->setTaaPointSample(params["taaPointSample"].get<bool>());
+    if (params.contains("taaPinSample") && params["taaPinSample"].is_number_integer())
+        rc->setTaaPinSample(params["taaPinSample"].get<int>());
     if (params.contains("taaDebug") && params["taaDebug"].is_number_integer())
         rc->setTaaDebug(params["taaDebug"].get<int>());
     if (params.contains("taaReset") && params["taaReset"].is_boolean() && params["taaReset"].get<bool>())
@@ -162,7 +164,7 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
             {"dither", rc->getDitherOverride() >= 0.0f ? nlohmann::json(rc->getDitherOverride()) : nlohmann::json(nullptr)},
             {"applied_last_frame", {{"bloom", rc->getAppliedBloom()}, {"dither", rc->getAppliedDither()}}},
             {"taa", {{"on", rc->isTaaOn()}, {"jitter_clip", {rc->getTaaJitter().x, rc->getTaaJitter().y}},
-                     {"ran_last_frame", rc->taaRanLastFrame()}, {"point_sample", rc->getTaaPointSample()}, {"debug", rc->getTaaDebug()}, {"history_valid_last_frame", rc->taaHistoryWasValid()}}},
+                     {"ran_last_frame", rc->taaRanLastFrame()}, {"point_sample", rc->getTaaPointSample()}, {"debug", rc->getTaaDebug()}, {"pin_sample", rc->getTaaPinSample()}, {"history_valid_last_frame", rc->taaHistoryWasValid()}}},
             {"auto_exposure", {{"active", rc->getAutoExposureState().active},
                                {"metered", rc->getAutoExposureState().metered},
                                {"luminance", rc->getAutoExposureState().luminance},

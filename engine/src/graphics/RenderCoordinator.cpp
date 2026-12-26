@@ -4307,7 +4307,8 @@ void RenderCoordinator::drawFrame() {
                 return result;
             };
             const uint32_t count = static_cast<uint32_t>(std::max(1, q.taaJitterCount));
-            const uint32_t sample = (m_taa.frame++ % count) + 1;
+            const uint32_t cycled = (m_taa.frame++ % count) + 1;
+            const uint32_t sample = m_taaPinSample > 0 ? (static_cast<uint32_t>(m_taaPinSample - 1) % count) + 1 : cycled;
             m_taa.jitter = glm::vec2((halton(sample, 2) - 0.5f) * 2.0f / static_cast<float>(windowManager->getWidth()),
                                      (halton(sample, 3) - 0.5f) * 2.0f / static_cast<float>(windowManager->getHeight()));
             for (int c = 0; c < 4; ++c) {

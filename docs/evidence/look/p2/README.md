@@ -43,12 +43,32 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
 
 ## Open problems
 
-1. **Still frames soften.** The plan's gate is "still-frame sharpness not below baseline"; mean gradient
-   falls 15-30%. Part of that is aliasing removed, but `materials` is mostly texture and falls 21%. The
-   reference resamples the current frame at the unjittered position and has no sharpening pass. A
-   comparison switch that skips the resample (`taaPointSample`, `looklab/taa_measure_point.json`, 4 poses)
-   recovers about a third of the loss (materials 4.30 -> 4.72) and gives back part of the crawl gain
-   (posts_oblique 1.75% -> 2.74%). Not decided.
+1. **Still-frame softening: measured against a ground truth, and mostly closed** (`truth/`,
+   `tools/look_taa_truth.py`). The engine is held on each of the eight jitter samples in turn
+   (`taaPinSample`, no resample) and the eight raw stills are averaged: that is the supersampled image an
+   ideal resolve converges to. Mean gradient, Look Lab 14:00, effect time frozen:
+
+   | Pose | Off | Truth | Reference (bilinear current) | Shipped (Catmull-Rom current) |
+   |---|---|---|---|---|
+   | posts_corridor | 8.93 | 8.12 | 7.39 | 8.01 |
+   | posts_oblique | 9.84 | 8.69 | 7.99 | 8.56 |
+   | materials | 5.42 | 4.85 | 4.33 | 4.70 |
+   | materials_low | 8.24 | 7.56 | 6.83 | 7.43 |
+   | bays | 6.34 | 5.56 | 5.06 | 5.43 |
+
+   So 8-12% of the drop is aliasing leaving (truth against off); the reference's bilinear resample of the
+   current frame cost a further 9-11%; the Catmull-Rom resample, now the default, is 1-3% below truth.
+   RMS difference from truth (8-bit steps): off 3.0-5.4, reference 1.6-3.4, shipped 1.3-3.2. Controls: off
+   against off 0.2-0.8, a pinned sample against itself 0.06-0.19, pinned sample 1 against 2 5.2-8.6.
+   `overview` and `grass_low` were also run but their controls are noisy (3.0-10 steps between repeats;
+   something in view moves with effect time frozen), so they are not in the table.
+   - Slow-move edge change with the shipped resample (`truth/taa_measure_sharp.json`): posts_oblique 5.7% ->
+     2.55%, posts_corridor 9.4% -> 8.0%, materials 0.70% -> 0.05%, materials_low 7.6% -> 6.9%, overview
+     2.3% -> 0.20%. A little higher than with the softer reference image (posts_oblique 1.75-1.97%).
+   - Cost over the bilinear fetch: +0.19 to +0.22 ms (`truth/cost_sharp.jsonl`, 8 pairs, three poses).
+   - The plan's gate is restated against the truth image (within 3%). Limits: stills are 8-bit and
+     tone-mapped, so truth is a mean of tone-mapped frames; no pose is measured in continuous motion;
+     the tables under "Measured" above and the Ravenmere and packaged numbers predate this change.
 2. **Movers: marked, and a trail found and fixed** (`movers/`, `stress/`). Debris, kinematic groups (doors,
    furniture, item props), fracture bodies and opaque characters write a "do not trust history" value into the
    scene image's alpha, as the reference does for water. `movers/mask_door_closed.png` is the mask view.

@@ -292,7 +292,8 @@ fraction on a still frame of grass and of a character (the speckle measure alrea
 **Stress:** a 360 degree spin, a fast strafe past the posts, a door swinging, a blast with bodies in
 flight, a camera cut and a scene transition (history must reset), far coordinates.
 **Gate:** no visible trail on any mover class in the stress clips; still-frame sharpness not below the
-baseline; cost stated whole-frame on both machines.
+supersampled image of the same view (`tools/look_taa_truth.py`; restated 2026-12-25: the aliased baseline
+is sharper than a correct image by 8-18% on the Look Lab, so it cannot be the bar) by more than 3%; cost stated whole-frame on both machines.
 
 ### P3 — Contact shading and local lights
 

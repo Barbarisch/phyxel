@@ -104,6 +104,9 @@ def main():
     ap.add_argument('--only')
     ap.add_argument('--point-sample', dest='point', action='store_true',
                     help='debug variant: current colour taken at the pixel texel, no unjitter resample')
+    ap.add_argument('--taa-debug', dest='taa_debug', type=int, default=0,
+                    help='resolve debug bits for the whole run (2 = bilinear current, the reference; see taa.frag)')
+    ap.add_argument('--tag', default='', help='suffix for the output file names')
     ap.add_argument('--steps', type=int, default=12)
     ap.add_argument('--step-m', dest='step_m', type=float, default=0.004)
     ap.add_argument('--settle-s', dest='settle_s', type=float, default=1.2)
@@ -117,7 +120,7 @@ def main():
     if a.tod is not None:
         ph.call('POST', '/api/daynight/set', {'enabled': True, 'paused': True, 'timeOfDay': a.tod})
         time.sleep(12.0)
-    ph.call('POST', '/api/debug/tonemap', {'taaPointSample': bool(a.point)})
+    ph.call('POST', '/api/debug/tonemap', {'taaPointSample': bool(a.point), 'taaDebug': a.taa_debug})
     rows = {'meta': ph.meta(a.provenance), 'point_sample': bool(a.point), 'params': {'steps': a.steps, 'step_m': a.step_m, 'settle_s': a.settle_s,
                                                        'hard': HARD, 'soft': SOFT, 'crop': CROP}, 'poses': {}}
     try:
@@ -131,7 +134,7 @@ def main():
                 ph.call('POST', '/api/debug/effect_time', {'frozen': True})
                 time.sleep(1.0)
                 r = {'taa_state': state}
-                r.update(sharp(pose, a.settle_s, save=str(out / f"taa{'_point' if a.point else ''}_{name}_{tag}.png")))
+                r.update(sharp(pose, a.settle_s, save=str(out / f"taa{'_point' if a.point else ''}{a.tag}_{name}_{tag}.png")))
                 r['taa_state_after'] = ph.call('POST', '/api/debug/tonemap', {}).get('taa')
                 r.update(crawl(pose, a.steps, a.step_m, a.settle_s))
                 ph.call('POST', '/api/debug/effect_time', {'frozen': False})
@@ -144,7 +147,7 @@ def main():
         ph.call('POST', '/api/quality', OFF)
         ph.call('POST', '/api/debug/effect_time', {'frozen': False})
     ph.call('POST', '/api/debug/tonemap', {'taaPointSample': False})
-    json.dump(rows, open(out / ('taa_measure_point.json' if a.point else 'taa_measure.json'), 'w'), indent=1)
+    json.dump(rows, open(out / (('taa_measure_point' if a.point else 'taa_measure') + a.tag + '.json'), 'w'), indent=1)
     return 0
 
 

@@ -245,7 +245,7 @@ private:
     TaaPush m_taaPush{};
     bool m_taaEnabled = false;
     bool m_taaPointSample = false;   // debug: current colour without the unjitter resample
-    int  m_taaDebug = 0;             // debug bits, shifted into TaaPush.flags: 1 show the mover mask, 4 ignore it
+    int  m_taaDebug = 0;             // debug bits, shifted into TaaPush.flags: 1 show the mover mask, 2 bilinear current (the reference), 4 ignore the mask
     bool m_taaHistoryValid = false;
     bool m_taaRan = false, m_taaHadHistory = false;
     uint32_t m_taaWrite = 0;      // target this frame's resolve writes
