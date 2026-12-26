@@ -70,6 +70,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 } ubo;
 
 #include "occupancy.glsl"   // U2 / D14: the same visibility term voxel.frag uses
+#define PHX_CONTACT_RECEIVER
 #include "gi_field.glsl"    // THE ambient term (probe field); G-141: no receiver traces its own sky
 
 // Point light (32 bytes, std430)

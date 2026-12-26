@@ -100,6 +100,24 @@ public:
     /// the image is cleared, then `draw` records the tracked movers into it (mover_velocity.vert).
     /// The render pass has the velocity image as colour and the scene depth as a read-only depth test.
     VkRenderPass getMoverVelocityRenderPass() const { return taaVelocityPass; }
+
+    /// Screen effect passes (LookQualityPlan P3-P7, PostProcessorScreenFx.cpp). Each is a fullscreen
+    /// fragment pass whose set 0 is the SCENE's shared set (frame UBO, shadow maps, occupancy, probes,
+    /// lights, the ScreenFx block) and whose set 1 holds four samplers: scene depth, the pass's own
+    /// history (or the image it composites), scene colour, and this frame's contact image.
+    /// Contact / Reflection / Shafts write a half-resolution ping-pong pair (frame f writes index f and
+    /// reads 1-f); Fog blends into the scene colour. A pass that is off is not drawn and costs nothing.
+    enum class FxId { Contact = 0, Reflection = 1, Shafts = 2, Fog = 3, Count = 4 };
+    void setFxEnabled(FxId id, bool on) { m_fx[static_cast<size_t>(id)].enabled = on; }
+    void setFxPush(FxId id, const glm::vec4& a, const glm::vec4& b) { auto& f = m_fx[static_cast<size_t>(id)]; f.push[0] = a; f.push[1] = b; }
+    /// True when the pass drew on the previous frame with index `1 - frameIndex`, i.e. the image the
+    /// scene of frame `frameIndex` samples holds real data.
+    bool fxImageReady(FxId id, uint32_t frameIndex) const { return m_fx[static_cast<size_t>(id)].written[1 - (frameIndex & 1)]; }
+    bool fxAvailable(FxId id) const { return m_fx[static_cast<size_t>(id)].pipeline != VK_NULL_HANDLE; }
+    void resetFxHistory() { for (auto& f : m_fx) { f.written[0] = f.written[1] = false; } }
+    /// early = right after the scene pass (Contact, Reflection, Shafts); late = just before the
+    /// composite (Fog).
+    void renderScreenFx(VkCommandBuffer commandBuffer, uint32_t frameIndex, bool late);
     void setMoverVelocityDraw(std::function<void(VkCommandBuffer)> draw) { m_moverVelocityDraw = std::move(draw); }
     int  getTaaDebug() const { return m_taaDebug; }
     bool taaRanLastFrame() const { return m_taaRan; }
@@ -262,6 +280,32 @@ private:
     bool m_taaRan = false, m_taaHadHistory = false;
     uint32_t m_taaWrite = 0;      // target this frame's resolve writes
     int  m_resolvedTarget = -1;   // target holding this frame's resolved colour, or -1 = the scene image
+    struct FxPass {
+        const char* frag = nullptr; bool blendsIntoScene = false;
+        bool enabled = false; bool written[2] = {false, false};
+        VkImage image[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE}; VkDeviceMemory memory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkImageView view[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE}; VkFramebuffer framebuffer[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        VkPipeline pipeline = VK_NULL_HANDLE; VkDescriptorSet sets[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+        glm::vec4 push[2] = {glm::vec4(0.0f), glm::vec4(0.0f)};
+    };
+    std::array<FxPass, 4> m_fx;
+    uint32_t fxWidth = 0, fxHeight = 0;   // half resolution, rounded up
+    uint32_t m_fxFrameCounter = 0;
+    VkRenderPass fxTargetPass = VK_NULL_HANDLE, fxBlendPass = VK_NULL_HANDLE;
+    VkFramebuffer fxBlendFramebuffer = VK_NULL_HANDLE;
+    VkPipelineLayout fxPipelineLayout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout fxSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool fxPool = VK_NULL_HANDLE;
+    VkSampler fxLinearSampler = VK_NULL_HANDLE, fxNearestSampler = VK_NULL_HANDLE;
+    // Weather cover map (P7): the highest solid height per column around the viewer.
+    VkImage fxCoverImage = VK_NULL_HANDLE; VkDeviceMemory fxCoverMemory = VK_NULL_HANDLE; VkImageView fxCoverView = VK_NULL_HANDLE;
+    struct FxPush { glm::vec4 a; glm::vec4 b; glm::ivec4 c; };   // c: x history valid, y frame index, z frame counter, w spare
+    bool createFxStatic();            // render passes, layouts, pipelines, samplers, pool, sets
+    bool createFxSized();             // images, views, framebuffers
+    void destroyFxSized();
+    void updateFxDescriptorSets();    // MUST run after every resize; also re-points the scene's bindings 15-17
+    void cleanupFx();
+
     bool createTaaRenderPass();
     bool createTaaPipeline();
     bool createTaaDescriptorSets();

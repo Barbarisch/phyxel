@@ -4617,6 +4617,7 @@ void RenderCoordinator::drawFrame() {
     else s_effectTimeLast = elapsedTime;
     m_lastSunColor = sunColor;   // U1: same value the shaders get, for CPU-side consumers
     vulkanDevice->updateUniformBuffer(currentFrame, view, proj, lightSpaceMatrix, sunDirection, sunColor, static_cast<uint32_t>(chunkStats.totalCubes), ambientLightStrength, emissiveMultiplier, cameraPos, elapsedTime);
+    updateScreenFx(view, proj);
 
     // Camera-relative rendering: hand the true camera position to pipelines that push their
     // own world transforms, BEFORE any pass records draws this frame.
@@ -5101,6 +5102,8 @@ void RenderCoordinator::drawFrame() {
     // End Scene Render Pass
     } // End Scene Pass Scope
     postProcessor->endSceneRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
+    // Screen effects that only need the opaque scene: contact occlusion, reflections, fog shafts.
+    postProcessor->renderScreenFx(vulkanDevice->getCommandBuffer(currentFrame), currentFrame, false);
 
     // SSAO pass (samples the depth buffer written by scene pass)
     {
@@ -5275,6 +5278,7 @@ void RenderCoordinator::drawFrame() {
         }
         postProcessor->setBloomRadiusScale(m_bloomRadiusScale);
         postProcessor->setBloomClampMul(m_bloomClampMul);
+        postProcessor->renderScreenFx(vulkanDevice->getCommandBuffer(currentFrame), currentFrame, true);   // fog composite
         postProcessor->compositeToGrade(vulkanDevice->getCommandBuffer(currentFrame));
     }
 

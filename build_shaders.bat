@@ -105,6 +105,7 @@ echo Compiling temporal resolve fragment shader...
 %GLSLANG% -V -I. shaders\taa.frag -o shaders\taa.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\mover_velocity.vert -o shaders\mover_velocity.vert.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\mover_velocity.frag -o shaders\mover_velocity.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\contact_ao.frag -o shaders\contact_ao.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\blit.frag -o shaders\blit.frag.spv || goto :shader_error
 
 echo Compiling bloom fragment shader...

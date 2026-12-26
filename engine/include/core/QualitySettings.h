@@ -48,11 +48,11 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Length of the Halton jitter sequence (the reference's 8).")                                                       \
     X(float, taaHistoryWeight,    "taa.history_weight",      0.0f, 0.95f, 0.92f, 0.92f, 0.92f, 0.92f, 0.92f, "share", "P2a", true, \
       "Most history a still, valid pixel keeps (the reference's 0.92, limit 0.95). Lower responds faster, smooths less.") \
-    X(bool,  aoEnabled,           "ao.enabled",              0, 1,   false, false, false, false, false, "",     "P3a", false, \
+    X(bool,  aoEnabled,           "ao.enabled",              0, 1,   false, false, false, false, false, "",     "P3a", true,  \
       "Occupancy-traced ambient occlusion inside phxAmbient.")                                                           \
-    X(int,   aoRays,              "ao.rays",                 1, 16,  2,     2,     2,     2,     2,     "rays/pixel", "P3a", false, \
+    X(int,   aoRays,              "ao.rays",                 1, 16,  2,     2,     2,     2,     2,     "rays/pixel", "P3a", true,  \
       "Cosine-weighted rays per half-resolution pixel (start: 2).")                                                      \
-    X(float, aoReach,             "ao.reach",                0.25f, 8.0f, 2.4f, 2.4f, 2.4f, 2.4f, 2.4f, "world units (m)", "P3a", false, \
+    X(float, aoReach,             "ao.reach",                0.25f, 8.0f, 2.4f, 2.4f, 2.4f, 2.4f, 2.4f, "world units (m)", "P3a", true,  \
       "Occlusion ray reach (start: 2.4).")                                                                               \
     X(bool,  lightsTiled,         "lights.tiled",            0, 1,   false, false, false, false, false, "",     "P3b", false, \
       "Per-tile light lists. Off = the nearest 32 point + 16 spot forward loop.")                                        \

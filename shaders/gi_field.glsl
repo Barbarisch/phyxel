@@ -196,15 +196,31 @@ vec3 phxAmbientImpl(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColo
     return inGrid ? floorTerm : open;
 }
 
+// Contact occlusion (LookQualityPlan P3a): a receiver that #defines PHX_CONTACT_RECEIVER before
+// including this file has its AMBIENT multiplied by the share last frame's contact pass found for
+// this point (screenfx.glsl). Ambient only, never direct light, as the reference applies it. Only
+// fragment shaders of opaque surfaces define it; the probe pass and vertex shaders must not.
+#ifdef PHX_CONTACT_RECEIVER
+#include "screenfx.glsl"
+#endif
+
 vec3 phxAmbient(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor) {
-    return phxAmbientImpl(worldPos, N, occBox, grid, skyColor, true);
+    vec3 a = phxAmbientImpl(worldPos, N, occBox, grid, skyColor, true);
+#ifdef PHX_CONTACT_RECEIVER
+    a *= phxContactShare(worldPos);
+#endif
+    return a;
 }
 
 /// Measurement-only counterpart used by voxel.frag mode 16. It retains the same probes,
 /// validity, hemisphere weighting and interpolation, removing only the receiver-to-probe
 /// occupancy marches so their isolated GPU cost and image contribution can be measured.
 vec3 phxAmbientNoVisibility(vec3 worldPos, vec3 N, ivec4 occBox, vec4 grid, vec3 skyColor) {
-    return phxAmbientImpl(worldPos, N, occBox, grid, skyColor, false);
+    vec3 a = phxAmbientImpl(worldPos, N, occBox, grid, skyColor, false);
+#ifdef PHX_CONTACT_RECEIVER
+    a *= phxContactShare(worldPos);
+#endif
+    return a;
 }
 
 /// UP-FACING FAST PATH, for grass. Same field, same lattice, same fallbacks as phxAmbient, but

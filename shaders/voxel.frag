@@ -76,6 +76,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 #include "occupancy.glsl"
 #include "crack.glsl"      // progressive fracture field for damaged voxels (P4)
 
+#define PHX_CONTACT_RECEIVER
 #include "gi_field.glsl"    // THE ambient term: probe field (ambient cube), fallback = open sky
                              // (G-141, 2026-09-17: the per-fragment sky trace is no longer a receiver term)
 

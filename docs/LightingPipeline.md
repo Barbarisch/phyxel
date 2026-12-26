@@ -591,6 +591,31 @@ overview 2.25% -> 0.19%, posts corridor 9.41% -> 6.84%), still-camera flicker fa
 +0.19 to +0.24 ms (8 pairs). **Mean gradient of a still falls 15-30%** (materials 5.42 -> 4.30): part is
 removed aliasing, part is real softening of texture, and the reference has no sharpening pass.
 
+### Screen effects (LookQualityPlan P3-P7, 2026-12-26) — built, default OFF
+
+Passes that run on the finished opaque scene and feed NEXT frame's forward shaders, or blend into this
+frame's scene colour. Host: `PostProcessorScreenFx.cpp` (one fullscreen pipeline per effect; set 0 = the
+scene's shared set, set 1 = scene depth, own history, scene colour, this frame's contact image). Knobs and
+last frame's matrices travel in the **ScreenFx block, set 0 binding 14** (`VulkanDevice::ScreenFxUBO`,
+`shaders/screenfx.glsl`); bindings 15 / 16 / 17 are the contact image, the reflection image and the weather
+cover map. Contact / reflection / shafts write half-resolution ping-pong pairs (frame f writes index f, the
+scene of frame f samples 1-f, so the binding is static). A forward shader reads last frame's image at the
+fragment's position in last frame's clip space and keeps a tap only if its stored distance matches (2% +
+half a voxel): for the static world that is exact, for a new or moving surface it is "no data" and the
+effect is left out. All knobs are off at every tier; a measuring view (curve 0, shadow debug) turns every
+effect off; a pass that is off is not drawn (G1).
+
+- **Contact occlusion (P3a, `ao.enabled`, `ao.rays`, `ao.reach`).** `contact_ao.frag`, after the reference's
+  ambient-occlusion rays (`diffuse_light.wgsl`): per half-resolution pixel, 2 cosine-weighted rays through the
+  occupancy pool to 2.4 m; a hit contributes hit distance / reach, a miss 1; linear, no floor; the reference's
+  per-frame R2 noise; history share 0.94; 8 rays where a pixel has no history. The normal comes from depth.
+  Consumed in `phxAmbient` (`gi_field.glsl`) as a multiplier on AMBIENT only, by shaders that define
+  `PHX_CONTACT_RECEIVER` (`voxel.frag`, `character.frag`); grass, foliage, water, far terrain and the probe pass
+  do not. Deviations from the reference: no "from below is dimmer" ray weight (the probe field already carries
+  direction) and no 16-tap spatial filter (the reader's distance-matched bilinear taps and the temporal resolve
+  stand in). Smoke check, Look Lab roofed bay 14:00, laptop: corners and block bases darken, the sunlit floor
+  does not move, engine log clean. Not measured: cost, Lighting Lab numbers, Ravenmere.
+
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
 `PostProcessor.h ssaoEnabled = false`, and nothing consumes its output. A forward renderer has no
@@ -1002,8 +1027,12 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   Look Lab: the idle figure's mask goes from the whole silhouette to a one-pixel outline; a figure running at
   4 m/s leaves 1-3 trail pixels (resolve off: 10-13) and loses the speckle it had on the mover mark. The whole
   resolve, this pass included, costs +0.49 to +0.53 ms a frame on the laptop (8 pairs, two poses).
+- **2026-12-26 — screen-effects host + contact occlusion (LookQualityPlan P3a).** Set 0 gains bindings 14-17
+  (ScreenFx block, contact image, reflection image, cover map); `PostProcessorScreenFx.cpp` hosts the passes;
+  `contact_ao.frag` + `screenfx.glsl` + `frame_ubo.glsl`; `phxAmbient` multiplies ambient by the contact share
+  in `voxel.frag` and `character.frag`. Default off. Smoke-checked on the Look Lab only.
 
-<!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
+<!-- lighting-model-fingerprint: f1c10bb943ae3c20 -->
 
 ## Related
 

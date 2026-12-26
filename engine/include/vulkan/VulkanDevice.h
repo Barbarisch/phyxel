@@ -587,6 +587,31 @@ public:
         VkFormat getSwapChainImageFormat() const { return swapChainImageFormat; }
         VkDescriptorSetLayout getDescriptorSetLayout() const { return descriptorSetLayout; }
         VkDescriptorSet getDescriptorSet(uint32_t frameIndex) const { return descriptorSets[frameIndex]; }
+        /// Screen effects block, set 0 binding 14 (shaders/screenfx.glsl must match, std140). All zero =
+        /// every screen effect off, which is what a frame gets until RenderCoordinator fills it.
+        struct ScreenFxUBO {
+            glm::mat4 invViewProj{1.0f};     // this frame's clip -> camera-relative world, as rendered (jitter included)
+            glm::mat4 prevViewProj{1.0f};    // last frame's camera-relative world -> clip, as rendered
+            glm::vec4 prevCameraDelta{0.0f}; // xyz: camera now - camera last frame; w: 1 when last frame is usable
+            glm::vec4 screen{0.0f};          // full-resolution w, h, 1/w, 1/h
+            glm::vec4 contact{0.0f};         // x on, y reach (m), z intensity, w rays per pixel
+            glm::vec4 reflection{0.0f};      // x on, y distance (m), z ceiling, w spare
+            glm::vec4 weatherA{0.0f};        // wetness, puddles, snow, covered wetness
+            glm::vec4 weatherB{0.0f};        // snow colour rgb, rain amount
+            glm::vec4 cover{0.0f};           // x, z of the cover map's min corner (world), extent (m), 1 when valid
+            glm::vec4 fogA{0.0f};            // density, height, falloff, anisotropy
+            glm::vec4 fogB{0.0f};            // colour rgb, distance
+            glm::vec4 fogC{0.0f};            // ambient share, on, shafts on, spare
+            glm::vec4 lights{0.0f};          // x soft local shadows on, y softness, z frame counter, w spare
+            glm::vec4 ambient{0.0f};         // x far ambient on, yzw spare
+            glm::vec4 cameraWorld{0.0f};     // xyz: the camera, world
+            glm::vec4 spare[3]{};
+        };
+        void updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx);
+        /// The images bindings 15/16/17 sample. Pairs are ping-pong: frame f samples index 1-f. Call at
+        /// init and after every resize (the device must be idle).
+        void setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], VkImageView cover,
+                                 VkSampler linearSampler, VkSampler nearestSampler);
         // Set-0 descriptor whose UBO holds the reflected camera (used by the mirror reflection pass).
         VkDescriptorSet getReflectionDescriptorSet(uint32_t frameIndex) const { return reflectionDescriptorSets[frameIndex]; }
         uint32_t getSwapChainImageCount() const { return static_cast<uint32_t>(swapChainImages.size()); }
@@ -688,6 +713,14 @@ private:
     
     std::vector<VkBuffer> uniformBuffers;
     std::vector<VkDeviceMemory> uniformBuffersMemory;
+    VkBuffer screenFxBuffers[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkDeviceMemory screenFxMemory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    void* screenFxMapped[2] = {nullptr, nullptr};
+    VkImageView m_fxContactViews[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkImageView m_fxReflectionViews[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkImageView m_fxCoverView = VK_NULL_HANDLE;
+    VkSampler m_fxLinearSampler = VK_NULL_HANDLE, m_fxNearestSampler = VK_NULL_HANDLE;
+    void writeScreenFxDescriptors();
     VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> descriptorSets;

@@ -1396,6 +1396,11 @@ private:
                       glm::mat4 velPrevViewProj{1.0f}; glm::vec3 velCameraDelta{0.0f};
                       glm::vec2 velPrevJitter{0.0f}; bool velValid = false; };
     TaaState m_taa;
+    // Screen effects (LookQualityPlan P3-P7): last frame's matrices for the readers of last frame's
+    // contact / reflection images, kept every frame whether or not the temporal resolve is on.
+    struct FxPrev { glm::dmat4 viewProj{1.0}; glm::dvec3 camera{0.0}; bool have = false; };
+    FxPrev m_fxPrev;
+    void updateScreenFx(const glm::mat4& view, const glm::mat4& proj);   // RenderCoordinatorScreenFx.cpp
     // Mover velocity pass (LookQualityPlan P2b, RenderCoordinatorMoverVelocity.cpp). Each character's
     // bone matrices from last frame, keyed by the character and its bone group, so this frame's
     // bone buffer can carry them beside the current ones.

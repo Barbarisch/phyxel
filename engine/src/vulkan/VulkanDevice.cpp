@@ -84,6 +84,11 @@ void VulkanDevice::cleanup() {
         descriptorSetLayout = VK_NULL_HANDLE;
     }
     
+    for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        if (screenFxBuffers[i] != VK_NULL_HANDLE) { vkDestroyBuffer(device, screenFxBuffers[i], nullptr); screenFxBuffers[i] = VK_NULL_HANDLE; }
+        if (screenFxMemory[i] != VK_NULL_HANDLE) { vkFreeMemory(device, screenFxMemory[i], nullptr); screenFxMemory[i] = VK_NULL_HANDLE; }
+        screenFxMapped[i] = nullptr;
+    }
     for (size_t i = 0; i < uniformBuffers.size(); i++) {
         if (uniformBuffers[i] != VK_NULL_HANDLE) {
             vkDestroyBuffer(device, uniformBuffers[i], nullptr);
@@ -1445,8 +1450,60 @@ bool VulkanDevice::createUniformBuffers() {
                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 
                      uniformBuffers[i], uniformBuffersMemory[i]);
     }
+    // ScreenFx block (binding 14): persistently mapped, zero = every screen effect off.
+    for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        createBuffer(sizeof(ScreenFxUBO), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                     screenFxBuffers[i], screenFxMemory[i]);
+        vkMapMemory(device, screenFxMemory[i], 0, sizeof(ScreenFxUBO), 0, &screenFxMapped[i]);
+        ScreenFxUBO zero{};
+        memcpy(screenFxMapped[i], &zero, sizeof(zero));
+    }
 
     return true;
+}
+
+void VulkanDevice::updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx) {
+    if (frameIndex < MAX_FRAMES_IN_FLIGHT && screenFxMapped[frameIndex]) memcpy(screenFxMapped[frameIndex], &fx, sizeof(fx));
+}
+
+void VulkanDevice::setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], VkImageView cover,
+                                       VkSampler linearSampler, VkSampler nearestSampler) {
+    for (int i = 0; i < 2; ++i) { m_fxContactViews[i] = contact ? contact[i] : VK_NULL_HANDLE;
+                                  m_fxReflectionViews[i] = reflection ? reflection[i] : VK_NULL_HANDLE; }
+    m_fxCoverView = cover; m_fxLinearSampler = linearSampler; m_fxNearestSampler = nearestSampler;
+    writeScreenFxDescriptors();
+}
+
+// Bindings 14..17 of every frame's set. Frame f SAMPLES the images the previous frame wrote, which are
+// index 1-f of each ping-pong pair (the passes of frame f write index f), so the binding is static.
+void VulkanDevice::writeScreenFxDescriptors() {
+    if (descriptorSets.size() < MAX_FRAMES_IN_FLIGHT) return;
+    VkImageView fallbackView = shadowMapImageView ? shadowMapImageView : textureAtlasImageView;
+    VkSampler fallbackSampler = shadowMapSampler ? shadowMapSampler : textureAtlasSampler;
+    if (fallbackView == VK_NULL_HANDLE || fallbackSampler == VK_NULL_HANDLE) return;
+    for (uint32_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+        if (descriptorSets[i] == VK_NULL_HANDLE || screenFxBuffers[i] == VK_NULL_HANDLE) continue;
+        VkDescriptorBufferInfo fxInfo{screenFxBuffers[i], 0, sizeof(ScreenFxUBO)};
+        VkDescriptorImageInfo img[3]{};
+        const VkImageView views[3] = {m_fxContactViews[1 - i], m_fxReflectionViews[1 - i], m_fxCoverView};
+        for (int k = 0; k < 3; ++k) {
+            img[k].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            img[k].imageView = views[k] ? views[k] : fallbackView;
+            img[k].sampler = views[k] ? (k == 2 ? m_fxNearestSampler : m_fxLinearSampler) : fallbackSampler;
+            if (img[k].sampler == VK_NULL_HANDLE) img[k].sampler = fallbackSampler;
+        }
+        VkWriteDescriptorSet w[4]{};
+        for (uint32_t k = 0; k < 4; ++k) {
+            w[k].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[k].dstSet = descriptorSets[i];
+            w[k].dstBinding = 14 + k;
+            w[k].descriptorCount = 1;
+            w[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            if (k == 0) w[k].pBufferInfo = &fxInfo; else w[k].pImageInfo = &img[k - 1];
+        }
+        vkUpdateDescriptorSets(device, 4, w, 0, nullptr);
+    }
 }
 
 bool VulkanDevice::createLightBuffers() {
@@ -1759,7 +1816,18 @@ bool VulkanDevice::createDescriptorSetLayout() {
     giProbeBinding.pImmutableSamplers = nullptr;
     giProbeBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;   // grass.vert reads it per blade vertex
 
-    std::array<VkDescriptorSetLayoutBinding, 14> bindings = {uboLayoutBinding, samplerLayoutBinding, shadowMapLayoutBinding, lightBufferBinding, atlasUVBinding, samplerHiLayoutBinding, normal512Binding, normal1024Binding, charBoneBinding, shadowNearBinding, shadowFarBinding, occDirBinding, occPoolBinding, giProbeBinding};
+    // Screen effects (LookQualityPlan P3-P7, shaders/screenfx.glsl): binding 14 = the ScreenFx uniform
+    // block (last frame's matrices and the effect knobs), 15 = contact occlusion written at the end of
+    // the previous frame, 16 = traced reflections of the previous frame, 17 = the weather cover map.
+    // Appended at the end, as 9..13 were. Each is inert until its enable word in the block is set.
+    VkDescriptorSetLayoutBinding fxBindings[4]{};
+    for (uint32_t k = 0; k < 4; ++k) {
+        fxBindings[k].binding = 14 + k;
+        fxBindings[k].descriptorCount = 1;
+        fxBindings[k].descriptorType = k == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        fxBindings[k].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    std::array<VkDescriptorSetLayoutBinding, 18> bindings = {uboLayoutBinding, samplerLayoutBinding, shadowMapLayoutBinding, lightBufferBinding, atlasUVBinding, samplerHiLayoutBinding, normal512Binding, normal1024Binding, charBoneBinding, shadowNearBinding, shadowFarBinding, occDirBinding, occPoolBinding, giProbeBinding, fxBindings[0], fxBindings[1], fxBindings[2], fxBindings[3]};
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     layoutInfo.bindingCount = static_cast<uint32_t>(bindings.size());
@@ -1776,9 +1844,9 @@ bool VulkanDevice::createDescriptorSetLayout() {
 bool VulkanDevice::createDescriptorPool() {
     std::array<VkDescriptorPoolSize, 3> poolSizes{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSizes[0].descriptorCount = MAX_FRAMES_IN_FLIGHT;
+    poolSizes[0].descriptorCount = MAX_FRAMES_IN_FLIGHT * 2;   // frame UBO + ScreenFx (binding 14)
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[1].descriptorCount = MAX_FRAMES_IN_FLIGHT * 7; // albedo 512/1024 + normal 512/1024 + shadow mid/near/far
+    poolSizes[1].descriptorCount = MAX_FRAMES_IN_FLIGHT * 10; // albedo 512/1024 + normal 512/1024 + shadow mid/near/far + screen fx 15/16/17
     poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     // bindings 3,4,8 + light-occupancy directory/pool (11,12)
     // M5.1: +1 for the GI probe buffer (binding 13).
@@ -2042,14 +2110,14 @@ bool VulkanDevice::createReflectionBuffers() {
     // the log. Fixed 2026-08-05 while appending binding 9 (near shadow cascade).
     std::array<VkDescriptorPoolSize, 3> poolSizes{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSizes[0].descriptorCount = MAX_FRAMES_IN_FLIGHT;
+    poolSizes[0].descriptorCount = MAX_FRAMES_IN_FLIGHT * 2;   // frame UBO + ScreenFx (binding 14)
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     // NOTE 2026-08-29: this was 6 and the layout already declared binding 10 (far cascade) — the
     // same one-short mistake as before, re-introduced when binding 10 was appended without
     // updating this count. Samplers in the layout are 1,2,5,6,7,9,10 = 7.
-    poolSizes[1].descriptorCount = MAX_FRAMES_IN_FLIGHT * 7; // bindings 1,2,5,6,7,9,10
+    poolSizes[1].descriptorCount = MAX_FRAMES_IN_FLIGHT * 10; // bindings 1,2,5,6,7,9,10,15,16,17
     poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    poolSizes[2].descriptorCount = MAX_FRAMES_IN_FLIGHT * 5; // bindings 3,4,8,11,12
+    poolSizes[2].descriptorCount = MAX_FRAMES_IN_FLIGHT * 6; // bindings 3,4,8,11,12,13
 
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -2204,8 +2272,8 @@ void VulkanDevice::bindReflectionDescriptorSets(uint32_t frameIndex, VkPipelineL
     // this frame's sets are not in flight while it records.
     if (frameIndex < descriptorSets.size() && frameIndex < reflectionDescriptorSets.size() &&
         descriptorSets[frameIndex] != VK_NULL_HANDLE && reflectionDescriptorSets[frameIndex] != VK_NULL_HANDLE) {
-        std::array<VkCopyDescriptorSet, 13> copies{};
-        for (uint32_t b = 1; b <= 13; ++b) {
+        std::array<VkCopyDescriptorSet, 17> copies{};
+        for (uint32_t b = 1; b <= 17; ++b) {
             VkCopyDescriptorSet& c = copies[b - 1];
             c.sType = VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET;
             c.srcSet = descriptorSets[frameIndex];
@@ -3300,6 +3368,7 @@ void VulkanDevice::updateDescriptorSetsWithTexture() {
         vkUpdateDescriptorSets(device, static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
     }
     
+    writeScreenFxDescriptors();
     LOG_DEBUG("Vulkan", "Descriptor sets updated with texture atlas and light SSBO");
 }
 

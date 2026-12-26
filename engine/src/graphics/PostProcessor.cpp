@@ -79,16 +79,20 @@ bool PostProcessor::initialize() {
     if (!createTaaResources()) return false;
     if (!createTaaPipeline()) return false;
     if (!createTaaDescriptorSets()) return false;
+    if (!createFxStatic()) return false;
+    if (!createFxSized()) return false;
 
     updateDescriptorSet();
     updateBlurDescriptorSets();
     updateTaaDescriptorSets();
+    updateFxDescriptorSets();
     
     return true;
 }
 
 void PostProcessor::cleanup() {
     VkDevice vkDevice = device->getDevice();
+    cleanupFx();
     cleanupTaa();
 
     if (descriptorPool != VK_NULL_HANDLE) {
@@ -276,9 +280,12 @@ void PostProcessor::resize(uint32_t newWidth, uint32_t newHeight) {
     createReflectionResources();
     destroyTaaSizedResources();
     createTaaResources();
+    destroyFxSized();
+    createFxSized();
     updateDescriptorSet();
     updateBlurDescriptorSets();
     updateTaaDescriptorSets();
+    updateFxDescriptorSets();
     // Forgetting this shows up as a viewport frozen at the OLD size after a window drag.
     updateBlitDescriptor();
 }
