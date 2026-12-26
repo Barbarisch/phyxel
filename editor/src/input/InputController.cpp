@@ -97,13 +97,15 @@ void InputController::initializeBindings() {
 void InputController::setupKeyboardBindings() {
     // ESC - Toggle pause (or end dialogue if active)
     m_inputManager->registerAction(GLFW_KEY_ESCAPE, "Pause", [this]() {
-        if (m_app->videoTakesKey()) return;   // ESC skips a playing video (never pauses over it)
+        if (m_app->videoTakesKey()) { m_app->noteEscape("skipped_video"); return; }   // ESC skips a playing video
         auto* ds = m_app->getDialogueSystem();
         if (ds && ds->isActive()) {
             ds->endConversation();
+            m_app->noteEscape("ended_dialogue");   // ESC ends a live dialogue INSTEAD of pausing
             return;
         }
         m_app->togglePause();
+        m_app->noteEscape(m_app->isPaused() ? "paused" : "resumed");
     });
     
     // F1 - Toggle performance overlay

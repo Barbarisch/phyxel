@@ -66,6 +66,7 @@
 #include "input/InputManager.h"
 #include "ui/GameScreen.h"
 #include "ui/UISystem.h"
+#include "ui/UiWidgetsApi.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/NPCEntity.h"
 #include "scene/behaviors/CombatBehavior.h"
@@ -1617,9 +1618,15 @@ void GameApiService::registerCommands() {
              {"screen", screenStateStr(screen->getState())}};
     });
 
+    reg.on("ui_widgets", [this](const APICommand& cmd, json& r) {
+        auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+        if (!ui) { r = {{"error", "UISystem not available"}}; return; }
+        r = UI::uiWidgetsJson(*ui, cmd.params.value("interactive_only", false));
+    });
     reg.on("ui_click", [this](const APICommand& cmd, json& r) {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { r = {{"error", "UISystem not available"}}; return; }
+        if (auto byId = UI::uiClickByIdJson(*ui, cmd.params); !byId.is_null()) { r = byId; return; }
         float x = cmd.params.value("x", 0.0f), y = cmd.params.value("y", 0.0f);
         bool consumed = ui->injectClick(glm::vec2(x, y));  // click a menu/HUD button
         r = {{"success", true}, {"consumed", consumed}, {"x", x}, {"y", y}};

@@ -71,8 +71,14 @@ TEST(InventoryHudTest, ClickingAHotbarSlotSelectsItAndCloseCallsBack) {
 
 TEST(InventoryHudTest, CaptionsFitASlot) {
     EXPECT_EQ(UI::inventorySlotCaption("Stone", 1), "Stone");
-    EXPECT_EQ(UI::inventorySlotCaption("Stone", 32), "Stone x32");
-    EXPECT_EQ(UI::inventorySlotCaption("Cobblestone", 1), "Cobblest.");
+    EXPECT_EQ(UI::inventorySlotCaption("Stone", 32), "St. x32");
+    EXPECT_EQ(UI::inventorySlotCaption("Cobblestone", 1), "Cobble.");
+    EXPECT_EQ(UI::inventorySlotCaption("Cobblestone", 1, true), "[Cobb.]");
+    EXPECT_EQ(UI::inventorySlotCaption("Longsword", 99, true), "[L x99]");
+    for (const char* n : {"A", "Longsword of the Barrow", "Hollow Relic"})
+        for (int c : {1, 9, 99, 999})
+            for (bool s : {false, true})
+                EXPECT_LE(UI::inventorySlotCaption(n, c, s).size(), 7u) << n << " x" << c << (s ? " selected" : "");
 }
 
 TEST(InventoryHudTest, TheDefaultHudHasTheInventoryPanelBoundToTheseProviders) {
@@ -82,7 +88,8 @@ TEST(InventoryHudTest, TheDefaultHudHasTheInventoryPanelBoundToTheseProviders) {
     const nlohmann::json* panel = nullptr;
     for (const auto& p : hud) if (p.value("id", "") == "hud_inventory") panel = &p;
     ASSERT_NE(panel, nullptr);
-    EXPECT_EQ(panel->value("visibleWhen", ""), "inventory.open");
+    EXPECT_EQ(panel->value("visibleWhen", "").rfind("inventory.open", 0), 0u)
+        << "gated on inventory.open (plus the window-priority terms)";
     EXPECT_TRUE(panel->value("modal", false));
     const std::string dump = panel->dump();
     for (const char* key : {"inventory.row0", "inventory.row3", "inventory.select", "inventory.close",

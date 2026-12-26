@@ -184,6 +184,10 @@ public:
     
     // Pause control
     void togglePause();
+    /// What the last Escape (Pause action) did: "paused", "resumed", "ended_dialogue", "skipped_video".
+    void noteEscape(const char* outcome) { m_lastEscapeOutcome = outcome; m_lastEscapeTime = std::chrono::steady_clock::now(); }
+    std::string m_lastEscapeOutcome;
+    std::chrono::steady_clock::time_point m_lastEscapeTime{};
     /// A video holds the keyboard: true when one plays (the key is consumed); skips it when it is skippable.
     bool videoTakesKey();
     bool isPaused() const { return gamePaused; }

@@ -13,12 +13,20 @@ namespace UI {
 namespace {
 constexpr int kCols = 9;
 constexpr int kRows = 4;
-constexpr std::size_t kMaxCaptionName = 9;
+// A slot button is 77 px wide with 8 px padding and draws its caption at scale 1.2 (default_hud.json "scale"): about
+// 8.7 px a character, so 7 characters fit. The HudLayoutMatrix gate measures the longest caption this can produce.
+constexpr std::size_t kCaptionChars = 7;
 }  // namespace
 
-std::string inventorySlotCaption(const std::string& name, int count) {
-    std::string n = name.size() > kMaxCaptionName ? name.substr(0, kMaxCaptionName - 1) + "." : name;
-    return count > 1 ? n + " x" + std::to_string(count) : n;
+std::string inventorySlotCaption(const std::string& name, int count, bool selected) {
+    const std::string suffix = count > 1 ? " x" + std::to_string(count) : "";
+    const std::size_t frame = selected ? 2 : 0;
+    const std::size_t used = suffix.size() + frame;
+    const std::size_t room = kCaptionChars > used ? kCaptionChars - used : 0;
+    std::string n = name;
+    if (n.size() > room) n = room >= 2 ? name.substr(0, room - 1) + "." : name.substr(0, room);
+    const std::string c = n + suffix;
+    return selected ? "[" + c + "]" : c;
 }
 
 void registerInventoryHud(HudDataContext& hud, Core::Inventory* inventory,
@@ -47,16 +55,15 @@ void registerInventoryHud(HudDataContext& hud, Core::Inventory* inventory,
                 if (s && !s->itemId.empty() && s->count > 0) {
                     const auto* def = Core::ItemRegistry::instance().getItem(s->itemId);
                     const std::string name = (def && !def->name.empty()) ? def->name : s->itemId;
-                    r.texts["label"] = inventorySlotCaption(name, s->count);
+                    r.texts["label"] = inventorySlotCaption(name, s->count, selected);
                     std::string tip = s->count > 1 ? name + "  x" + std::to_string(s->count) : name;
                     if (def && !def->description.empty()) tip += "\n" + def->description;
                     if (hotbar) tip += "\nHotbar slot " + std::to_string(idx + 1);
                     r.texts["tooltip"] = tip;
                 } else {
-                    r.texts["label"] = hotbar ? std::to_string(idx + 1) : "";
+                    r.texts["label"] = hotbar ? (selected ? "[" + std::to_string(idx + 1) + "]" : std::to_string(idx + 1)) : "";
                     r.texts["tooltip"] = hotbar ? "Empty hotbar slot " + std::to_string(idx + 1) : "Empty";
                 }
-                if (selected) r.texts["label"] = "[" + r.texts["label"] + "]";
                 r.floats["enabled"] = hotbar ? 1.0f : 0.0f;  // only hotbar slots do anything on click
                 rows.push_back(std::move(r));
             }

@@ -185,6 +185,24 @@ std::vector<HudRecord> rows(const std::string& key, int n) {
             out.push_back(r);
             continue;
         }
+        // Inventory slots: inventorySlotCaption (InventoryHud.cpp) never exceeds 7 characters, brackets and
+        // " x<count>" included - this is one of its longest.
+        if (key.rfind("inventory.row", 0) == 0) {
+            r.texts["label"]   = "[L x99]";
+            r.texts["tooltip"] = "Longsword of the Barrow  x99\nHotbar slot 1";
+            out.push_back(r);
+            continue;
+        }
+        if (key == "inventory.buttons") {   // InventoryHud.cpp: one fixed button
+            r.texts["label"] = "Close [Tab]";
+            out.push_back(r);
+            continue;
+        }
+        if (key == "loot.buttons") {        // LootContainerHud.cpp: "Take all" and "Close"
+            r.texts["label"] = (i % 2) ? "Close" : "Take all";
+            out.push_back(r);
+            continue;
+        }
         if (key == "compass.poi") {
             r.texts["label"] = "Town of Ravenmere";
             r.floats["bearing"] = 30.0f * i;
@@ -230,7 +248,10 @@ struct Matrix : ::testing::Test {
         for (const auto& k : shipped.childKeys)
             ctx.setFloat(k, [childrenOn]() { return childrenOn ? 1.0f : 0.0f; });
         for (const auto& k : shipped.listKeys) {
-            const int n = (k.find("actionbar") != std::string::npos) ? 12
+            const int n = (k == "loot.buttons") ? 2              // LootContainerHud.cpp: Take all + Close
+                        : (k == "inventory.buttons") ? 1         // InventoryHud.cpp: Close
+                        : (k.rfind("inventory.row", 0) == 0) ? 9 // InventoryHud.cpp kCols
+                        : (k.find("actionbar") != std::string::npos) ? 12
                         : (k.find("hotbar") != std::string::npos) ? 9
                         : (k.find("spellbook") != std::string::npos) ? 8
                         : (k.find("turn_order") != std::string::npos) ? 6

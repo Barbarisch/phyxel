@@ -73,6 +73,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->text = j.value("text", "");
         w->bind = j.value("bind", "");
         w->actionBind = j.value("actionBind", "");
+        w->customScale = j.value("scale", 0.0f);   // caption scale, as a label's "scale"
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
         if (j.contains("size") && j["size"].is_array() && j["size"].size() >= 2) {
@@ -1113,7 +1114,11 @@ static MenuActions& lastMenuActions() {   // what loadMenuInto was given: addMen
 void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions& actions) {
     unloadMenuFrom(ui);
     lastMenuActions() = actions;
-    if (!layout.is_object() || !layout.contains("panels") || !layout["panels"].is_object()) return;
+    if (!layout.is_object() || !layout.contains("panels") || !layout["panels"].is_object()) {
+        LOG_ERROR("Menu", "menu layout has no \"panels\" object: nothing to show (see samples/game_definitions/"
+                  "menu_demo.json)");
+        return;
+    }
 
     if (layout.contains("theme")) applyTheme(ui, layout["theme"]);
 

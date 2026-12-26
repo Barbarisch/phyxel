@@ -1383,6 +1383,13 @@ void EngineAPIServer::setupRoutes() {
     // Body: { "x": float, "y": float }  (UI/offscreen space = window resolution)
     // Returns: { "success": true, "consumed": bool }. Test hook for HUD/menu buttons.
     // ====================================================================
+    // GET /api/ui/widgets[?interactive_only=1] -- every widget drawn last UI frame on a visible screen, with its rect.
+    srv.Get("/api/ui/widgets", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = {{"interactive_only", req.has_param("interactive_only") &&
+                                            req.get_param_value("interactive_only") != "0"}};
+        res.set_content(queueAndWait("ui_widgets", params).dump(), "application/json");
+    });
+
     srv.Post("/api/ui/click", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = json::parse(req.body);

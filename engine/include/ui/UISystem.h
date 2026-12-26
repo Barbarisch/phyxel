@@ -82,6 +82,28 @@ public:
     glm::vec2 toLogical(glm::vec2 windowPx) const {
         return (windowPx - glm::vec2(placement_.x, placement_.y)) / std::max(1e-6f, placement_.scale);
     }
+    glm::vec2 toWindow(glm::vec2 logical) const {
+        return logical * placement_.scale + glm::vec2(placement_.x, placement_.y);
+    }
+
+    /// Every widget drawn in the most recent UI frame on a visible screen (GET /api/ui/widgets). Rect in the same
+    /// pixel space POST /api/ui/click {x, y} takes.
+    struct DrawnWidget {
+        std::string screen, id, type, text;
+        int index = 0;   ///< nth drawn widget with this id on this screen (repeater rows share one id)
+        bool interactive = false, enabled = true;
+        float x = 0, y = 0, w = 0, h = 0;
+    };
+    std::vector<DrawnWidget> drawnWidgets();
+    /// Click the centre of the drawn widget with this id: the `index`-th drawn one (repeater rows share an id;
+    /// `screen` narrows it).
+    struct WidgetClick {
+        bool found = false, enabled = true, consumed = false;
+        std::string screen;
+        float x = 0, y = 0;
+    };
+    WidgetClick clickWidget(const std::string& id, const std::string& screen = "", int index = 0);
+    void forEachDrawnWidget(const std::function<void(const std::string&, UIWidget&)>& fn);
 
     // ── Screen management ───────────────────────────────────────
 

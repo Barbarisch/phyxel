@@ -677,9 +677,37 @@ TEST(UILayoutTest, VisibleWhenAcceptsANegatedKey) {
     active = 1.0f;
     Phyxel::UI::applyHudBindings(panel.get(), ctx);
     EXPECT_FALSE(panel->visible) << "dialogue up -> hidden";
+    // The evaluator stays fail-closed on a key nobody provides, negated or not. (dialogue.active itself is now one
+    // of HudDataContext::windowStateKeys(), which every context starts with as "off" - checked below.)
+    auto combatGated = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"panel","id":"cmp","size":[100,40],"visibleWhen":"!combat.inCombat","children":[]})"));
     Phyxel::UI::HudDataContext none;
-    Phyxel::UI::applyHudBindings(panel.get(), none);
-    EXPECT_FALSE(panel->visible) << "no provider stays fail-closed even when negated";
+    Phyxel::UI::applyHudBindings(combatGated.get(), none);
+    EXPECT_FALSE(combatGated->visible) << "no provider stays fail-closed even when negated";
+}
+
+// 2026-12-26: the shipped HUD's window-priority gates name windows a host may not have ("inventory.open &&
+// !journal.visible" in a game with no journal). Those window/overlay keys start "off" in every context, so a
+// missing window reads "not open"; a host's provider replaces the default; a positive gate on one stays hidden.
+TEST(UILayoutTest, WindowStateKeysDefaultToOffAndAHostProviderWins) {
+    Phyxel::UI::HudDataContext ctx;
+    for (const auto& k : Phyxel::UI::HudDataContext::windowStateKeys()) {
+        ASSERT_TRUE(ctx.resolveFloat(k).has_value()) << k;
+        EXPECT_EQ(*ctx.resolveFloat(k), 0.0f) << k;
+    }
+    auto inv = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"panel","id":"inv","size":[100,40],
+        "visibleWhen":"inventory.open && !journal.visible && !player.dead","children":[]})"));
+    Phyxel::UI::applyHudBindings(inv.get(), ctx);
+    EXPECT_FALSE(inv->visible) << "inventory.open defaults off: hidden, as with no provider";
+    ctx.setFloat("inventory.open", [] { return 1.0f; });   // a host with an inventory but no journal/death screen
+    Phyxel::UI::applyHudBindings(inv.get(), ctx);
+    EXPECT_TRUE(inv->visible) << "no journal and no death screen in this game: the inventory still opens";
+    ctx.setFloat("journal.visible", [] { return 1.0f; });
+    Phyxel::UI::applyHudBindings(inv.get(), ctx);
+    EXPECT_FALSE(inv->visible) << "a real journal provider wins over the default";
+    ctx.clear();
+    EXPECT_TRUE(ctx.resolveFloat("journal.visible").has_value()) << "clear() keeps the defaults";
 }
 
 // G-117 (manual review 2026-09-16: "compass or mini map - directions to go east mean

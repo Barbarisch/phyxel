@@ -122,6 +122,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
             float animAlpha; glm::vec2 animOff;
             const bool animating = child->computeAppear(theme.screenElapsed, animAlpha, animOff);
             if (animating) renderer->pushAnim(animAlpha, animOff);
+            child->noteDrawn(pos + child->position - scrollVec);
             child->render(renderer, font, theme, pos + child->position - scrollVec);
             if (animating) renderer->popAnim();
             maxExtent = std::max(maxExtent, child->position.y + child->size.y);
@@ -149,6 +150,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
         float animAlpha; glm::vec2 animOff;
         const bool animating = child->computeAppear(theme.screenElapsed, animAlpha, animOff);
         if (animating) renderer->pushAnim(animAlpha, animOff);
+        child->noteDrawn({cx, cy});
         child->render(renderer, font, theme, {cx, cy});
         if (animating) renderer->popAnim();
         yOffset += child->size.y + theme.itemSpacing;
@@ -499,7 +501,7 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
     }
     if (!enabled) bg = theme.panelBg;
 
-    float textW = font->measureText(text, theme.textScale);
+    float textW = font->measureText(text, textScaleFor(theme));
     if (fitText) size.x = std::max(size.x, textW + 2.0f * theme.padding);
     if (drawFrame) {
         // Border then inset fill, matching UIPanel's showBackground so a framed button
@@ -531,14 +533,14 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
         // word rather than an empty square you cannot identify.
     }
 
-    float textH = font->lineHeight(theme.textScale);
+    float textH = font->lineHeight(textScaleFor(theme));
     glm::vec2 textPos = {
         pos.x + (size.x - textW) * 0.5f,
         pos.y + (size.y - textH) * 0.5f
     };
     glm::vec4 textColor = enabled ? theme.buttonText : theme.disabledColor;
     if (enabled && customColor.a > 0.0f) textColor = customColor;
-    font->drawText(renderer, text, textPos, textColor, theme.textScale);
+    font->drawText(renderer, text, textPos, textColor, textScaleFor(theme));
 }
 
 bool UIButton::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme& /*theme*/) {
@@ -912,6 +914,7 @@ void UIRepeater::render(UIRenderer* renderer, const BitmapFont* font,
         if (!child || !child->visible) continue;
         glm::vec2 cp = horizontal ? glm::vec2{pos.x + adv, pos.y}
                                   : glm::vec2{pos.x, pos.y + adv};
+        child->noteDrawn(cp);
         child->render(renderer, font, theme, cp);
         adv += (horizontal ? child->size.x : child->size.y) + itemSpacing;
     }

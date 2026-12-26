@@ -42,6 +42,23 @@ public:
     /// texts["action"] = "attack" | "spell:<id>" | "end_turn" | "use:<item>").
     using ActionHandler = std::function<void(const HudRecord&)>;
 
+    /// Window / overlay state keys the shipped HUD's window-priority gates read ("inventory.open && !journal.visible
+    /// && !player.dead"). A host that has no journal (or no death screen, no loot...) never registers the key, and
+    /// visibleWhen fails closed on a missing provider - so every gate naming it would hide. These start as "off";
+    /// a host's setFloat replaces the default whatever the order. Positive gates on them stay hidden, exactly as a
+    /// missing provider would. (2026-12-26.)
+    static const std::vector<std::string>& windowStateKeys() {
+        static const std::vector<std::string> k = {"player.dead", "journal.visible", "dialogue.active",
+                                                   "dialogue.aiActive", "inventory.open", "loot.open",
+                                                   "actionbar.visible", "combat.turnOrderActive", "subtitle.active"};
+        return k;
+    }
+    HudDataContext() { registerWindowStateDefaults(); }
+    void registerWindowStateDefaults() {
+        for (const auto& k : windowStateKeys())
+            if (!floatProviders_.count(k)) floatProviders_[k] = [] { return 0.0f; };
+    }
+
     void setFloat(const std::string& key, FloatProvider p) { floatProviders_[key] = std::move(p); }
     void setText (const std::string& key, TextProvider  p) { textProviders_[key]  = std::move(p); }
     void setList (const std::string& key, ListProvider  p) { listProviders_[key]  = std::move(p); }
@@ -52,7 +69,7 @@ public:
         return it->second;
     }
 
-    void clear() { floatProviders_.clear(); textProviders_.clear(); listProviders_.clear(); }
+    void clear() { floatProviders_.clear(); textProviders_.clear(); listProviders_.clear(); registerWindowStateDefaults(); }
 
     std::optional<float> resolveFloat(const std::string& key) const {
         auto it = floatProviders_.find(key);

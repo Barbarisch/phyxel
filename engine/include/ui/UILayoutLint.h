@@ -79,6 +79,7 @@ inline void lintPanelChildren(const UIPanel& panel, const BitmapFont* font, cons
 /// Pairwise overlap of placed panels (only panels that are visible at the same time
 /// should be passed in - the caller knows the visibility state).
 inline bool isFullscreenOverlay(const UIPanel& p, glm::vec2 screenSize) {
+    if (p.fillScreen) return true;   // sized to the screen at draw time (a death scrim): covers everything by design
     return screenSize.x > 0.0f && screenSize.y > 0.0f &&
            p.size.x >= screenSize.x * 0.9f && p.size.y >= screenSize.y * 0.9f;
 }
@@ -157,8 +158,8 @@ inline bool textRectOf(const UIWidget& w, const BitmapFont* font, const UITheme&
     }
     if (const auto* btn = dynamic_cast<const UIButton*>(&w)) {
         if (btn->text.empty() || buttonDrawsIcon(*btn)) return false;
-        const float tw = font->measureText(btn->text, theme.textScale);
-        const float th = font->lineHeight(theme.textScale);
+        const float tw = font->measureText(btn->text, btn->textScaleFor(theme));
+        const float th = font->lineHeight(btn->textScaleFor(theme));
         const float cx = w.position.x + w.size.x * 0.5f, cy = w.position.y + w.size.y * 0.5f;
         out = {&w, btn->text, cx - tw * 0.5f, cx + tw * 0.5f, cy - th * 0.5f, cy + th * 0.5f};
         return true;
@@ -183,7 +184,7 @@ inline void lintTextFit(const UIWidget& w, const BitmapFont* font, const UITheme
     } else if (const auto* btn = dynamic_cast<const UIButton*>(&w)) {
         const float inner = w.size.x - theme.padding * 2.0f;
         if (!btn->text.empty() && inner > 0.0f && !buttonDrawsIcon(*btn)) {
-            const float tw = font->measureText(btn->text, theme.textScale);
+            const float tw = font->measureText(btn->text, btn->textScaleFor(theme));
             if (tw > inner + 0.5f) {
                 const std::string id = textName(w, btn->text);
                 out.push_back({"text_overflow", id, "", tw - inner,

@@ -154,6 +154,13 @@ public:
     bool enabled = true;
     bool hovered = false;
     bool focused = false;
+    /// Where this widget was last DRAWN (logical canvas px) and in which UI frame. Recorded by its parent just before
+    /// it renders, so a test harness can list what is on screen and click a widget by id (GET /api/ui/widgets,
+    /// POST /api/ui/click {"id"}) without re-deriving auto-layout.
+    glm::vec2 lastDrawPos{0.0f};
+    uint64_t lastDrawFrame = 0;
+    static inline uint64_t s_drawFrame = 0;   ///< bumped once per UISystem::render
+    void noteDrawn(glm::vec2 p) { lastDrawPos = p; lastDrawFrame = s_drawFrame; }
 
     /// Optional data-binding key. When set, a HudDataContext pulls the live value
     /// for this key into the widget each frame before render (see HudDataContext).
@@ -355,6 +362,10 @@ public:
     glm::vec4 customColor   = {0, 0, 0, 0};
     glm::vec4 customBg      = {0, 0, 0, 0};
     glm::vec4 customBgHover = {0, 0, 0, 0};
+    /// JSON "scale": the label's text scale (as a label's "scale"); 0 = the theme's body scale. For dense grids (the
+    /// inventory's 77 px slots) whose captions cannot fit at body size.
+    float customScale = 0.0f;
+    float textScaleFor(const UITheme& theme) const { return customScale > 0.0f ? customScale : theme.textScale; }
     /// Grow the width so the label fits (text + 2*padding); `size.x` is the minimum.
     /// For data-driven labels (action bar rows) whose length isn't known when authored.
     bool fitText = false;

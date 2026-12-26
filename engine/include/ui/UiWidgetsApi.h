@@ -1,0 +1,47 @@
+#pragma once
+// GET /api/ui/widgets and POST /api/ui/click {"id"} for both hosts (editor game view and the packaged game's --test
+// API), so a harness drives pause overlays, loot windows and custom UISystem screens by widget id instead of
+// guessing pixels (EndarSpire2 2026-12-26).
+#include <nlohmann/json.hpp>
+
+#include "ui/UISystem.h"
+
+namespace Phyxel::UI {
+
+inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
+    nlohmann::json list = nlohmann::json::array();
+    for (const auto& w : ui.drawnWidgets()) {
+        if (interactiveOnly && !w.interactive) continue;
+        nlohmann::json e = {{"screen", w.screen}, {"id", w.id}, {"index", w.index}, {"type", w.type}, {"interactive", w.interactive},
+                            {"enabled", w.enabled}, {"x", w.x}, {"y", w.y}, {"w", w.w}, {"h", w.h},
+                            {"center", {{"x", w.x + w.w * 0.5f}, {"y", w.y + w.h * 0.5f}}}};
+        if (!w.text.empty()) e["text"] = w.text;
+        list.push_back(std::move(e));
+    }
+    return {{"success", true}, {"widgets", list}, {"count", list.size()}, {"screens", ui.visibleScreenNames()},
+            {"note", "widgets drawn in the last UI frame on visible screens; x/y/w/h are the pixels POST /api/ui/click "
+                     "{x, y} takes. Click by id with POST /api/ui/click {\"id\": ...}."}};
+}
+
+/// {"id", "screen"?} clicks that widget's centre; else {"x", "y"} as before. Returns null json when neither was given.
+inline nlohmann::json uiClickByIdJson(UISystem& ui, const nlohmann::json& params) {
+    if (!params.contains("id")) return nullptr;
+    const std::string id = params.value("id", std::string());
+    const int index = params.value("index", 0);
+    const auto r = ui.clickWidget(id, params.value("screen", std::string()), index);
+    if (!r.found) {
+        nlohmann::json ids = nlohmann::json::array();
+        for (const auto& w : ui.drawnWidgets())
+            if (w.interactive && !w.id.empty()) ids.push_back(w.id);
+        return {{"success", false}, {"error", "no drawn widget with id '" + id + "'" +
+                                              (index ? " at index " + std::to_string(index) : std::string()) +
+                                              " on a visible screen"},
+                {"visible_interactive_ids", ids}, {"screens", ui.visibleScreenNames()}};
+    }
+    nlohmann::json out = {{"success", r.consumed}, {"consumed", r.consumed}, {"id", id}, {"index", index}, {"screen", r.screen},
+                          {"x", r.x}, {"y", r.y}, {"enabled", r.enabled}};
+    if (!r.consumed) out["error"] = r.enabled ? "the click reached no handler" : "the widget is disabled";
+    return out;
+}
+
+}  // namespace Phyxel::UI

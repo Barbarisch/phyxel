@@ -2530,8 +2530,28 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="get_pause_state",
-            description="Get the current pause state of the game.",
+            description=("Get the current pause state of the game. `last_escape` says what the last Escape press "
+                         "did: paused / resumed / ended_dialogue (Escape ends a live dialogue INSTEAD of pausing) / "
+                         "skipped_video."),
             inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
+            name="ui_widgets",
+            description=("List the UISystem widgets drawn on screen right now (pause overlay, inventory/loot windows, "
+                         "menus, HUD, custom screens): screen, id, type, text, enabled and the pixel rect ui_click "
+                         "takes. Use it to find what can be clicked, then ui_click by id."),
+            inputSchema={"type": "object", "properties": {
+                "interactive_only": {"type": "boolean", "description": "Only buttons/sliders/checkboxes/dropdowns/text inputs (default false)"}}}
+        ),
+        Tool(
+            name="ui_click",
+            description=("Click a UISystem widget the way a player's mouse would: by `id` (its centre, from "
+                         "ui_widgets; optional `screen` narrows it) or at pixel `x`,`y`. Returns consumed:true when a "
+                         "handler ran; an unknown id lists the visible interactive ids."),
+            inputSchema={"type": "object", "properties": {
+                "id": {"type": "string"}, "screen": {"type": "string"},
+                "index": {"type": "integer", "description": "Nth drawn widget with this id (repeater rows such as inventory slots share one id; ui_widgets gives each its index). Default 0"},
+                "x": {"type": "number"}, "y": {"type": "number"}}}
         ),
         Tool(
             name="get_player_health",
@@ -6371,6 +6391,15 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "get_pause_state":
         return await api_get("/api/game/pause")
+
+    elif name == "ui_widgets":
+        return await api_get("/api/ui/widgets", {"interactive_only": "1"} if args.get("interactive_only") else None)
+
+    elif name == "ui_click":
+        body = {k: args[k] for k in ("id", "screen", "index", "x", "y") if k in args}
+        if "id" not in body and not ("x" in body and "y" in body):
+            return {"error": "ui_click needs 'id' (see ui_widgets) or both 'x' and 'y'"}
+        return await api_post("/api/ui/click", body)
 
     elif name == "get_player_health":
         return await api_get("/api/game/health")

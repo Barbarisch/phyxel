@@ -396,6 +396,20 @@ width; the turn-label panel overlaps the (enlarged) action panel — both layout
 > suppresses world-space labels/nameplates for that frame; the panels' own `visibleWhen` brings
 > them back when the overlay closes. The journal is modal. Rule of thumb: anything a player
 > opens to READ (journal, a sheet) is modal; anything they act THROUGH (action bar, spellbook) is not.
+>
+> **Window priority (2026-12-26, HudLayoutMatrix gate).** Two modal windows never draw together; the
+> shipped `default_hud.json` gates them in one order: death screen > dialogue / AI dialogue > journal >
+> inventory > loot (each lower window's `visibleWhen` carries `!<higher>`). The death scrim and text are
+> modal, so being dead hides the gameplay HUD. Captions (`hud_subtitle`) hide while any window or the
+> turn-based action panel is up, and sit above the health/XP bars. The compass makes way for the
+> turn-based banners. A `fillScreen` panel counts as a full-screen overlay for the layout lint.
+> `visibleWhen` still fails closed on a key nobody provides, so the window/overlay keys those gates
+> read (`HudDataContext::windowStateKeys()`: player.dead, journal.visible, dialogue.active,
+> dialogue.aiActive, inventory.open, loot.open, actionbar.visible, combat.turnOrderActive,
+> subtitle.active) start "off" in every context - a game with no journal still opens its inventory;
+> a host's provider replaces the default.
+> Buttons take a `"scale"` (as labels do) for dense grids: inventory slots draw captions at 1.2, and
+> `inventorySlotCaption` never exceeds 7 characters.
 
 ## 11a. Migration roadmap — get ImGui out of shipped games (§2a)
 
@@ -566,4 +580,7 @@ button actions, and submenu panels. Not ported from `GameMenuRenderer`:
 - Launch directly (NOT MCP `launch_engine` — it deadlocks): `phyxel.exe --project <CharacterTestbed|DebrisPushTest full path>`, drive via HTTP `localhost:8090`.
 - HUD/combat: `DebrisPushTest` (flat world). Dialogue: `start_dialogue`. Menus: `POST
   /api/ui/load_menu {layout}` (direct, avoids the scene-transition crash). Buttons:
-  `POST /api/ui/click {x,y}` (UI-space = window resolution).
+  `POST /api/ui/click {x,y}` (UI-space = window resolution), or by widget id:
+  `GET /api/ui/widgets[?interactive_only=1]` lists every widget drawn last UI frame on a visible
+  screen (screen, id, type, text, rect) and `POST /api/ui/click {"id", "screen"?}` clicks its centre
+  (MCP `ui_widgets` / `ui_click`; both hosts). Works for the pause overlay, menus, HUD windows.

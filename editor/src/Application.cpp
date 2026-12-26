@@ -158,6 +158,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "physics/VoxelRigidBody.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
+#include "ui/UiWidgetsApi.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <imgui_impl_vulkan.h>
@@ -2989,7 +2990,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 if (!scene.menuLayout.is_null()) {
                     m_menuEditorPanel->loadFromJson(scene.menuLayout);
                 }
-                m_showMenuEditor = true;
+                // The Menu Editor is an editor TOOL panel: it no longer pops open over the game view on every menu
+                // scene (EndarSpire2 2026-12-26: it covered the player-view menu in every capture). View > Menu
+                // Editor opens it, already loaded with this scene's layout.
 
                 // Live preview via the UISystem (custom-Vulkan, no ImGui). Menu
                 // button actions drive scene transitions / quit.
@@ -8700,6 +8703,18 @@ static nlohmann::json handleSceneCommand(
         def.sceneType     = parseSceneType(params.value("sceneType", "world"));
         def.transitionStyle = SC::transitionStyleFromString(params.value("transitionStyle", "loading_screen"));
         if (params.contains("menuLayout")) def.menuLayout = params["menuLayout"];
+        // EndarSpire2 2026-12-26: a menu scene whose layout the UISystem cannot build was accepted, then showed NOTHING.
+        if (def.sceneType == SC::SceneType::Menu) {
+            const auto& ml = def.menuLayout;
+            if (!ml.is_object() || !ml.contains("panels") || !ml["panels"].is_object() || ml["panels"].empty())
+                return {{"error", "menu scene '" + id + "': menuLayout needs a \"panels\" object of named panels "
+                                  "(each with \"children\": [{\"type\": \"button\"|\"label\"|..., \"id\", \"text\", "
+                                  "\"position\": [x, y], \"size\": [w, h]}] on a 1280x720 canvas) and optionally "
+                                  "\"start_panel\"; see samples/game_definitions/menu_demo.json"},
+                        {"got_keys", ml.is_object() ? [&] { json k = json::array();
+                                                            for (auto it = ml.begin(); it != ml.end(); ++it) k.push_back(it.key());
+                                                            return k; }() : json::array()}};
+        }
 
         // Remaining keys go into definition payload (world gen, structures, NPCs, etc.)
         def.definition = params;
@@ -11166,9 +11181,16 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
     // UI/HUD test hook: inject a synthetic left-click into the UISystem at a screen
     // coordinate (UI space = window resolution). Lets agents exercise interactive
     // HUD/menu widgets (e.g. the combat End Turn button) without a real mouse.
+    if (cmd.action == "ui_widgets") {
+        auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+        if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
+        response = UI::uiWidgetsJson(*ui, cmd.params.value("interactive_only", false));
+        return true;
+    }
     if (cmd.action == "ui_click") {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
+        if (auto byId = UI::uiClickByIdJson(*ui, cmd.params); !byId.is_null()) { response = byId; return true; }
         float x = cmd.params.value("x", 0.0f);
         float y = cmd.params.value("y", 0.0f);
         bool consumed = ui->injectClick(glm::vec2(x, y));
@@ -19439,6 +19461,12 @@ void Application::processAPICommands() {
                     };
                     response = handleGameStateCommand(cmd.action, cmd.params, gsCtx);
                 }
+                // EndarSpire2 2026-12-26: an injected Escape "did nothing" because it ended a live dialogue (the
+                // documented ESC rule). Say what the last Escape press actually did.
+                if (cmd.action == "get_pause_state" && !m_lastEscapeOutcome.empty())
+                    response["last_escape"] = {{"did", m_lastEscapeOutcome},
+                                               {"seconds_ago", std::chrono::duration<double>(
+                                                   std::chrono::steady_clock::now() - m_lastEscapeTime).count()}};
 
             // Handle NavGrid/movement state queries (avoids nesting depth limit)
             } else if (handleNavGridQueryCommand(cmd, response, npcManager.get(), entityRegistry.get(), chunkManager)) {
