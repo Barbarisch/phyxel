@@ -13,33 +13,40 @@ at 5-10%. Reprojection is from depth and the camera only. Switch: `POST /api/qua
 
 ## What to look at
 
-- `looklab/pair_<pose>.png` — full frame, off left, on right (7 poses, 14:00).
-- `looklab/zoom_<pose>.png` — the same pair, a 240x160 px area at 4x.
+- `looklab/pair_<pose>.png` — full frame, off left, on right (7 poses, 14:00; re-taken at 95e800af).
+- `looklab/zoom_<pose>.png` — a 240x160 px area at 4x, **from the first increment (softer bilinear resample), not re-taken.**
 - `looklab/pair_clip_posts_walk.mp4`, `pair_clip_materials_dolly.mp4`, `pair_clip_movers_hold.mp4` —
   side-by-side clips. Recorded and joined; **not watched by the author.**
 
-## Measured (`tools/look_taa.py`, `looklab/taa_measure.json`)
+## Measured (`tools/look_taa.py`, `looklab/taa_measure_v2.json`, commit 95e800af)
 
-Off -> on. Crawl = share of viewport pixels changing by more than 24/255 per 4 mm sideways camera step
-(12 steps, effect time frozen). Flicker = share changing by more than 8/255 between stills 0.25 s apart,
-camera still, effect time running. Sharpness = mean luma gradient of a still.
+Off -> on, with the Catmull-Rom resample of the current frame (the shipped pass; the first increment's
+numbers, with the reference's bilinear resample, are in `looklab/taa_measure.json`). Crawl = share of
+viewport pixels changing by more than 24/255 per 4 mm sideways camera step (12 steps, effect time frozen).
+Flicker = share changing by more than 8/255 between stills 0.25 s apart, camera still, effect time running.
+Sharpness = mean luma gradient of a still; see Open problems 1 for what it should be compared with.
 
 | Pose | Crawl | Flicker | Sharpness |
 |---|---|---|---|
-| posts_oblique | 5.98% -> 1.75% | 0.94% -> 0.15% | 9.86 -> 7.98 |
-| posts_corridor | 9.41% -> 6.84% | 0.31% -> 0.12% | 8.96 -> 7.51 |
-| grass_low | 7.26% -> 3.81% | 3.67% -> 1.14% | 5.49 -> 4.36 |
-| materials | 0.70% -> 0.03% | 0.74% -> 0.05% | 5.42 -> 4.30 |
-| materials_low | 7.72% -> 5.62% | 1.67% -> 0.38% | 8.26 -> 6.94 |
-| overview | 2.25% -> 0.19% | 1.38% -> 0.09% | 6.55 -> 4.62 |
-| movers | 7.32% -> 4.18% | 6.53% -> 1.80% | 9.38 -> 7.46 |
+| posts_oblique | 5.83% -> 2.57% | 0.71% -> 0.23% | 9.82 -> 8.62 |
+| posts_corridor | 9.35% -> 7.95% | 0.26% -> 0.22% | 8.95 -> 8.15 |
+| grass_low | 6.47% -> 4.03% | 2.29% -> 0.53% | 5.50 -> 4.62 |
+| materials | 0.83% -> 0.09% | 0.63% -> 0.23% | 5.51 -> 4.79 |
+| materials_low | 7.92% -> 6.46% | 0.30% -> 0.87% | 8.33 -> 7.47 |
+| overview | 2.18% -> 0.06% | 1.42% -> 0.18% | 6.57 -> 5.02 |
+| movers | 8.43% -> 6.08% | 3.42% -> 4.98% | 9.28 -> 7.92 |
 
-Controls (each config measured twice): crawl and sharpness repeat within 0.4 points and 0.2; flicker does
-not repeat well on grass_low (off 3.67 / 2.35, on 1.14 / 0.48) or movers (on 1.80 / 4.10) — read flicker
-there as a direction, not a number.
+Controls (each config measured twice): crawl and sharpness repeat within 0.4 points and 0.1. Flicker does
+not repeat on posts_oblique off (0.71 / 1.45), materials_low (off 0.30 / 0.89, on 0.87 / 0.51), overview off
+(1.42 / 0.70) or movers (off 3.42 / 6.52, on 4.98 / 3.09) - read flicker as a direction at best; at
+materials_low and movers it shows no difference.
 
-**Cost** (`looklab/perf8_taa.jsonl`, 8 interleaved pairs): overview +0.243 ms (95% CI +0.194..+0.293),
-glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
+**Running-figure trail re-checked on this version** (`stress/v2_walker_trail.json`, 10 stills a config,
+median trail pixels): off 12 and 15; on with the mover mask ignored 138; on with it used 1 and 2.
+
+**Cost** of the first increment (`looklab/perf8_taa.jsonl`, 8 interleaved pairs): overview +0.243 ms (95% CI
++0.194..+0.293), glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame. The Catmull-Rom resample adds
++0.19 to +0.22 ms to that (`truth/cost_sharp.jsonl`).
 
 ## Open problems
 
@@ -68,7 +75,7 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
    - Cost over the bilinear fetch: +0.19 to +0.22 ms (`truth/cost_sharp.jsonl`, 8 pairs, three poses).
    - The plan's gate is restated against the truth image (within 3%). Limits: stills are 8-bit and
      tone-mapped, so truth is a mean of tone-mapped frames; no pose is measured in continuous motion;
-     the tables under "Measured" above and the Ravenmere and packaged numbers predate this change.
+     the Ravenmere and packaged numbers predate this change.
 2. **Movers: marked, and a trail found and fixed** (`movers/`, `stress/`). Debris, kinematic groups (doors,
    furniture, item props), fracture bodies and opaque characters write a "do not trust history" value into the
    scene image's alpha, as the reference does for water. `movers/mask_door_closed.png` is the mask view.
@@ -88,6 +95,15 @@ glow_3x3 +0.193 ms (+0.184..+0.229), on a 28 ms frame.
    With the mask in and the movers spawned: materials crawl 0.84% -> 0.08%, sharpness 5.55 -> 4.45; movers
    pose crawl 8.52% -> 5.47%, flicker 6.8% -> 3.3% / 5.9% -> 4.4% (`movers/taa_measure.json`, taken before the
    trail fix; the fix does not touch still surfaces).
+   - **What marking costs a mover that is standing still** (`truth/movers_aa.json`, `truth/movers_*.png`; Look Lab
+     `movers` pose: closed door, sword, idle figure; effect time frozen; RMS difference from the supersampled
+     truth in 8-bit steps, over mover-mask pixels that hold still between repeats, 8.6% of the view): resolve off
+     3.77, on with the mask used (shipped) 4.40, on with the mask ignored 3.75. Two stills of the same
+     configuration differ by 0.13 with the resolve off and by 1.52 with the mask used: a marked mover shows the
+     sub-pixel jitter from frame to frame, so with the pass on it is slightly worse than with it off. Ignoring
+     the mask removes that but brings a still mover no closer to truth than off at this close-up pose (not
+     understood; the rest of the view goes 6.25 -> 5.1-5.3). One pose, one run of each; an earlier run that
+     filtered pixels on the shipped configuration's own repeatability was biased and is discarded.
 3. **Stress list, part done** (`stress/`):
    - Fast strafe past the posts and a fast full turn, 12 m/s (`pair_clip_posts_strafe_fast.mp4`,
      `pair_clip_posts_spin_fast.mp4`, off | on): three view-matched mid-motion frames of each looked at
