@@ -1089,6 +1089,29 @@ static constexpr float kControllerHeadClearance = 0.05f;
             for (int bid : m_trunkBones)
                 if (bid != m_skeletonRoot) m_spineChain.push_back(bid);
         m_headBoneId = m_bodyPlan.headBone.empty() ? -1 : resolveBoneId(m_bodyPlan.headBone);   // A4
+        if (m_headBoneId < 0 && !m_bodyPlan.headBone.empty()) {   // the plan wants a head; the rig names it differently
+            // EndarSpire2 2026-12-26: an imported humanoid whose head is "head_g" (or any non-Mixamo name) had no
+            // head, so look_npc failed at runtime. Fallback: the DEEPEST bone whose name starts with "head",
+            // skipping helpers parented straight to the skeleton root (headconjure, head_mesh) -- on a real rig the
+            // head hangs off the neck, below every hook/marker on the torso (headhook).
+            int best = -1, bestDepth = -1;
+            for (size_t i = 0; i < skeleton.bones.size(); ++i) {
+                std::string n;
+                for (char c : skeleton.bones[i].name)
+                    if (c != '_' && c != ' ') n += (char)std::tolower((unsigned char)c);
+                const auto colon = n.rfind(':');
+                if (colon != std::string::npos) n = n.substr(colon + 1);
+                if (n.rfind("head", 0) != 0) continue;
+                int depth = 0;
+                for (int p = skeleton.bones[i].parentId; p >= 0 && depth < 256; p = skeleton.bones[p].parentId) ++depth;
+                if (depth < 3) continue;   // root-parented helper / marker, not a head
+                if (depth > bestDepth) { bestDepth = depth; best = static_cast<int>(i); }
+            }
+            m_headBoneId = best;
+            if (best >= 0)
+                LOG_INFO("AnimatedVoxelCharacter", "head bone: plan's '{}' not in this rig; using '{}' (deepest 'head*' "
+                         "bone)", m_bodyPlan.headBone, skeleton.bones[best].name);
+        }
         // The skeleton ROOT (parentId == -1) owns root motion / warp / anchored playback; the
         // plan ROOT is the hip/pelvis that owns sitting. They coincide on Mixamo rigs (bone 0)
         // and used to be the same hardcoded index everywhere (A2: two roots, named).
