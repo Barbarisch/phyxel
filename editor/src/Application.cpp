@@ -19473,7 +19473,64 @@ void Application::processAPICommands() {
                         playerProfile, objectiveTracker,
                         audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get()
                     };
+                    // save_player / load_player round-trip the player's transform and the camera mode too
+                    // (EndarSpire2 2026-12-26: only camera pose/health/inventory were saved, and the camera pose was
+                    // written to the Camera directly -- InputManager owns the free-cam pose and put it back).
+                    if (cmd.action == "save_player_state") {
+                        playerProfile.hasPlayerTransform = animatedCharacter != nullptr;
+                        if (animatedCharacter) {
+                            playerProfile.playerPosition = animatedCharacter->getPosition();
+                            playerProfile.playerYaw = animatedCharacter->getYaw();
+                        }
+                        playerProfile.cameraMode.clear();
+                        if (camera) {
+                            if (!gameplayRigOverride_.empty()) playerProfile.cameraMode = gameplayRigOverride_;
+                            else switch (camera->getMode()) {
+                                case Graphics::CameraMode::FirstPerson: playerProfile.cameraMode = "first_person"; break;
+                                case Graphics::CameraMode::ThirdPerson: playerProfile.cameraMode = "third_person"; break;
+                                case Graphics::CameraMode::Free:        playerProfile.cameraMode = "free"; break;
+                            }
+                        }
+                    }
                     response = handleGameStateCommand(cmd.action, cmd.params, gsCtx);
+                    if (cmd.action == "load_player_state" && response.value("loaded", false)) {
+                        nlohmann::json restored = nlohmann::json::array({"health", "spawn_point", "inventory",
+                                                                          "containers", "fixtures"});
+                        nlohmann::json notRestored = nlohmann::json::array();
+                        if (playerProfile.hasPlayerTransform && animatedCharacter) {
+                            animatedCharacter->setPosition(playerProfile.playerPosition);
+                            animatedCharacter->setFacingYaw(playerProfile.playerYaw);
+                            restored.push_back("player_transform");
+                        } else {
+                            notRestored.push_back({{"field", "player_transform"},
+                                                   {"reason", animatedCharacter ? "the save predates player transforms"
+                                                                                : "no player character"}});
+                        }
+                        if (!playerProfile.cameraMode.empty() && camera) {
+                            const std::string& m = playerProfile.cameraMode;
+                            gameplayRigOverride_.clear();
+                            if (m == "first_person") camera->setMode(Graphics::CameraMode::FirstPerson);
+                            else if (m == "third_person") camera->setMode(Graphics::CameraMode::ThirdPerson);
+                            else if (m == "free") camera->setMode(Graphics::CameraMode::Free);
+                            else if (Graphics::makeCameraRig(m)) {
+                                gameplayRigOverride_ = m;
+                                if (camera->getMode() == Graphics::CameraMode::Free)
+                                    camera->setMode(Graphics::CameraMode::ThirdPerson);
+                            }
+                            restored.push_back("camera_mode");
+                        } else {
+                            notRestored.push_back({{"field", "camera_mode"}, {"reason", "the save predates camera modes"}});
+                        }
+                        if (inputManager) {   // the owner of the free-cam pose (as set_camera)
+                            inputManager->setCameraPosition(playerProfile.cameraPosition);
+                            inputManager->setYawPitch(playerProfile.cameraYaw, playerProfile.cameraPitch);
+                        }
+                        restored.push_back("camera_pose");
+                        for (const char* f : {"xp", "level", "currency", "action_bar", "equipped_main_hand"})
+                            notRestored.push_back({{"field", f}, {"reason", "not captured by save_player nor applied by load_player"}});
+                        response["restored"] = restored;
+                        response["not_restored"] = notRestored;
+                    }
                 }
                 // EndarSpire2 2026-12-26: an injected Escape "did nothing" because it ended a live dialogue (the
                 // documented ESC rule). Say what the last Escape press actually did.

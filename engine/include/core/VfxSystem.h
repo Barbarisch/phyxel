@@ -52,6 +52,14 @@ struct VfxParticle {
     float gravity = 0.0f;    // m/s^2 applied to velocity.y
     float drag = 0.0f;       // velocity damping per second
     bool active = false;
+    // VEIL particles (smoke, mist, steam, dust -- docs/AmbientVfx.md M2): rgb is an ALBEDO, lit at draw time by the
+    // sun + sky ambient and alpha-blended over the scene (sorted far to near), so they can darken what is behind them.
+    // a = opacity: rises from 0 and falls back to 0 over the life (peakAlpha at mid-life). The cube grows from
+    // baseScale to baseScale * growth. Glow particles (veil = false) keep the additive emissive pass.
+    bool veil = false;
+    float peakAlpha = 0.5f;
+    float growth = 1.0f;
+    glm::vec3 baseScale{0.1f};
 };
 
 // Parameters for a radial burst emitter (Phase 1's only emitter type).
@@ -80,6 +88,10 @@ struct VfxBurstParams {
     // light per frame; the named explosion presets in spawnEffect enable it.
     // Needs light callbacks set. The flash fades to 0 over lightDuration, then
     // removes itself.
+    // VEIL particles (see VfxParticle::veil): color is the albedo (intensity ignored), lit and alpha-blended.
+    bool  veil = false;
+    float peakAlpha = 0.5f;   // opacity at mid-life
+    float growth = 1.0f;      // size at end of life / size at birth
     bool  light = false;
     float lightRadius = 7.0f;
     float lightIntensity = 3.0f;

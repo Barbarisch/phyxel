@@ -72,6 +72,8 @@ public:
 
     /// Presets drawn by the current particle pass (additive, emissive). The others load and report drawn:false.
     static bool presetDrawn(const std::string& preset);
+    /// true for the VEIL presets (smoke, mist, steam, dust): lit + alpha-blended, not additive glow (M2).
+    static bool presetVeil(const std::string& preset);
     static const std::vector<std::string>& presetNames();
 
     /// Replace every emitter (absent / empty = none). Returns "" or the first error ("ambient_vfx[2]: ...");

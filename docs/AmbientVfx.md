@@ -17,7 +17,8 @@ switchable at runtime, the way `ambient_emitters` places sounds. `spawn_vfx` / `
 - Runtime: trigger action `set_ambient_vfx {id, active}`; API `ambient_vfx` (list), `ambient_vfx/set_active`,
   `ambient_vfx/reset`; MCP `list_ambient_vfx`, `set_ambient_vfx_active`. Same in the editor and packaged games.
 - Readback per emitter: definition, `emitted` (particles so far), `culled` (inside cull distance or not), `light_id`,
-  `budget_skipped`, and for presets not drawn yet, `drawn: false` with the reason.
+  `budget_skipped`, `drawn` (true for every preset since M2) and `blend` (`glow` for flame/embers, `veil` for
+  smoke/mist/steam/dust).
 
 ## 2. How it runs
 
@@ -38,8 +39,17 @@ The particle pass is **additive and emissive** (glowing voxels). That is right f
 see the water/look rules).
 - **M1 (built):** the emitter system, all six presets defined, validated, listed and switchable; `flame` and
   `embers` drawn, with lights.
-- **M2:** a second particle pass, alpha-blended and lit (sun + ambient at the particle), for `smoke`, `mist`, `steam`,
-  `dust`. Until then those load and report `drawn: false` with the reason, never a glowing stand-in.
+- **M2 (built 2026-12-26, look not yet signed off):** a second pipeline in `VfxRenderPipeline` with premultiplied
+  alpha-over blending (`ONE, ONE_MINUS_SRC_ALPHA`, no depth write), same shaders. Veil particles (`VfxParticle::veil`)
+  carry their ALBEDO, fade in and out over life (`alpha = peak * 4 * age * (1 - age)`) and grow (`growth` = size at
+  death / size at birth); they are drawn after the glow particles, sorted far to near, lit on the CPU with this frame's
+  `ambientColor + sunColor * 0.5/pi` (voxel.frag's Lambert with n.l = 0.5). Per preset (peak alpha / growth): smoke
+  0.55 / 3.0, steam 0.40 / 3.5, mist 0.18 / 1.8, dust 0.85 / 1.0.
+  - Measured in a one-chunk test world against a brick wall, control = all emitters inactive: by day the smoke core
+    reads (170,169,170) where the wall reads (149,124,105) (the brick hue is replaced, not added to); at night the
+    same smoke reads (60,63,63) over a (68,52,41) wall -- it dims with the scene and darkens the wall.
+  - Not done: veils are not shadowed (a plume in shade is lit as in sun), point lights do not light them, they are
+    cubes (no soft sprite), and the sort is per particle, not per pixel (crossing plumes can pop).
 
 ## 4. Feature design keys
 

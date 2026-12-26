@@ -12,11 +12,12 @@ namespace {
 struct Rig {
     AmbientVfx av;
     std::vector<glm::vec3> spawned;
+    std::vector<VfxBurstParams> params;
     std::vector<float> sizes;
     int nextLight = 1, liveLights = 0;
     std::vector<float> intensities;
     Rig() {
-        av.setSink([this](const glm::vec3& p, const VfxBurstParams& b) { spawned.push_back(p); sizes.push_back(b.size); });
+        av.setSink([this](const glm::vec3& p, const VfxBurstParams& b) { spawned.push_back(p); sizes.push_back(b.size); params.push_back(b); });
         av.setLights([this](const glm::vec3&, const glm::vec3&, float i, float) { ++liveLights; intensities.push_back(i); return nextLight++; },
                      [this](int, const glm::vec3&, const glm::vec3&, float i, float) { intensities.push_back(i); },
                      [this](int) { --liveLights; });
@@ -102,16 +103,47 @@ TEST(AmbientVfx, ScaleGrowsTheParticles) {
     EXPECT_EQ(r.liveLights, 0) << "light:false";
 }
 
-TEST(AmbientVfx, VeilingPresetsLoadButAreNotDrawnAsGlow) {
+TEST(AmbientVfx, VeilingPresetsEmitVeilParticlesNotGlow) {
+    // M2: smoke/mist/steam/dust are drawn by the lit, alpha-blended pass -- every particle they emit is a veil
+    // (albedo colour, mid-life peak opacity, growth); flame/embers stay additive glow.
     Rig r;
-    ASSERT_EQ(r.av.load(json::parse(R"([{"id":"chimney","preset":"smoke","position":[0,0,0]}])")), "");
+    ASSERT_EQ(r.av.load(json::parse(R"([{"id":"chimney","preset":"smoke","position":[0,0,0]},
+                                        {"id":"fire","preset":"flame","position":[5,0,0],"light":false}])")), "");
     r.run(1.0f);
-    EXPECT_TRUE(r.spawned.empty()) << "smoke must not be drawn by the additive glow pass";
+    int veil = 0, glow = 0;
+    for (const auto& b : r.params) (b.veil ? veil : glow)++;
+    EXPECT_NEAR(double(veil), 14.0, 1.0) << "smoke rate 14/s";
+    EXPECT_NEAR(double(glow), 60.0, 1.0) << "flame rate 60/s";
+    for (const auto& b : r.params)
+        if (b.veil) { EXPECT_GT(b.peakAlpha, 0.0f); EXPECT_LE(b.peakAlpha, 1.0f); EXPECT_GE(b.growth, 1.0f); }
     const json l = r.av.list();
-    EXPECT_FALSE(l[0]["drawn"].get<bool>());
-    EXPECT_TRUE(l[0].contains("not_drawn_reason"));
-    for (const char* p : {"smoke", "mist", "steam", "dust"}) EXPECT_FALSE(AmbientVfx::presetDrawn(p));
-    for (const char* p : {"flame", "embers"}) EXPECT_TRUE(AmbientVfx::presetDrawn(p));
+    EXPECT_TRUE(l[0]["drawn"].get<bool>());
+    EXPECT_EQ(l[0]["blend"], "veil");
+    EXPECT_EQ(l[1]["blend"], "glow");
+    for (const char* p : {"smoke", "mist", "steam", "dust"}) { EXPECT_TRUE(AmbientVfx::presetDrawn(p)); EXPECT_TRUE(AmbientVfx::presetVeil(p)); }
+    for (const char* p : {"flame", "embers"}) { EXPECT_TRUE(AmbientVfx::presetDrawn(p)); EXPECT_FALSE(AmbientVfx::presetVeil(p)); }
+}
+
+TEST(AmbientVfx, VeilParticlesFadeInAndOutAndGrow) {
+    VfxSystem v;
+    VfxBurstParams b;
+    b.count = 1; b.speed = 0; b.speedVar = 0; b.gravity = 0; b.drag = 0;
+    b.lifetime = 2.0f; b.lifetimeVar = 0; b.size = 0.2f; b.sizeVar = 0;
+    b.veil = true; b.peakAlpha = 0.6f; b.growth = 3.0f; b.color = {0.4f, 0.4f, 0.4f};
+    v.spawnBurst({0, 0, 0}, b);
+    const VfxParticle* p = nullptr;
+    for (const auto& q : v.getParticles()) if (q.active) p = &q;
+    ASSERT_NE(p, nullptr);
+    EXPECT_TRUE(p->veil);
+    EXPECT_NEAR(p->color.r, 0.4f, 0.04f) << "albedo, not emissive*intensity";
+    v.update(0.05f);
+    EXPECT_LT(p->color.a, 0.15f) << "a puff starts nearly clear (no pop-in)";
+    v.update(0.95f);   // mid-life
+    EXPECT_NEAR(p->color.a, 0.6f, 0.02f);
+    EXPECT_NEAR(p->scale.x, 0.4f, 0.02f) << "half-way from 0.2 to 0.6";
+    v.update(0.95f);   // near the end
+    EXPECT_LT(p->color.a, 0.15f) << "and fades out (no pop-out)";
+    EXPECT_GT(p->scale.x, 0.55f);
 }
 
 TEST(AmbientVfx, BadDefinitionsAreRefusedWholeWithTheReason) {

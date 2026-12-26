@@ -99,7 +99,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
     if (showBackground) {
         renderer->drawRect(pos, size, theme.panelBorder);
         float bw = theme.borderWidth;
-        renderer->drawRect(pos + glm::vec2(bw), size - glm::vec2(bw * 2), theme.panelBg);
+        renderer->drawRect(pos + glm::vec2(bw), size - glm::vec2(bw * 2), customBg.a > 0.0f ? customBg : theme.panelBg);
     }
 
     // Contain the children: content can never draw outside the panel's box

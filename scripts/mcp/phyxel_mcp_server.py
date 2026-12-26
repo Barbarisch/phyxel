@@ -794,7 +794,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="ambient_vfx",
-            description="Authored persistent environmental effects from game.json \"ambient_vfx\" (docs/AmbientVfx.md): presets flame, embers, smoke, mist, steam, dust; each {id, preset, position [x,y,z], direction, scale, rate, lifetime, color, intensity, area (spawn half-extent m), seed, active, cull_distance (m, default 40), light (true | false | {color, intensity, radius, flicker})}. action=list (default) reports each emitter's definition and live state: in_range, emitted, budget_skipped, light_id, drawn (smoke/mist/steam/dust load and validate but are NOT drawn yet - they need the lit particle pass; the reason is in not_drawn_reason). set_active {id, active} switches one (trigger action set_ambient_vfx does the same). reset restarts every emitter's sequence from its seed. All ambient emitters together keep <= 3000 live particles.",
+            description="Authored persistent environmental effects from game.json \"ambient_vfx\" (docs/AmbientVfx.md): presets flame, embers, smoke, mist, steam, dust; each {id, preset, position [x,y,z], direction, scale, rate, lifetime, color, intensity, area (spawn half-extent m), seed, active, cull_distance (m, default 40), light (true | false | {color, intensity, radius, flicker})}. action=list (default) reports each emitter's definition and live state: in_range, emitted, budget_skipped, light_id, drawn, and blend: "glow" (flame, embers: additive, emissive) or "veil" (smoke, mist, steam, dust: lit by sun + sky and alpha-blended, so they darken what is behind them; their color is an albedo and intensity is unused). set_active {id, active} switches one (trigger action set_ambient_vfx does the same). reset restarts every emitter's sequence from its seed. All ambient emitters together keep <= 3000 live particles.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1401,7 +1401,17 @@ def _all_tools() -> list[Tool]:
                     "text": {"type": "string", "description": "New text for labels or buttons"},
                     "color": {
                         "type": "array", "items": {"type": "number"},
-                        "description": "RGBA background color [r, g, b, a] in 0..1 range",
+                        "description": "RGBA [r, g, b, a] in 0..1: the BACKGROUND of a button or panel; the text of a label; the tint of an image",
+                        "minItems": 4, "maxItems": 4
+                    },
+                    "color_hover": {
+                        "type": "array", "items": {"type": "number"},
+                        "description": "RGBA hover background of a button",
+                        "minItems": 4, "maxItems": 4
+                    },
+                    "text_color": {
+                        "type": "array", "items": {"type": "number"},
+                        "description": "RGBA caption/text colour of a button or label",
                         "minItems": 4, "maxItems": 4
                     }
                 },

@@ -4945,7 +4945,11 @@ void RenderCoordinator::drawFrame() {
             *camera,
             cachedProjectionMatrix,
             vfxSystem->getParticles(),
-            vfxSystem->getActiveCount()
+            vfxSystem->getActiveCount(),
+            // veils (smoke/mist/steam/dust) are lit like a voxel: sky ambient x albedo + sun x albedo/pi x n.l
+            // (voxel.frag's Lambert, 1/pi restored 2026-08-10), with n.l = 0.5 -- a cube seen from anywhere is half
+            // sun-facing. Same ambientColor / sunColor the voxel shaders got this frame. No shadowing of veils.
+            m_lastAmbientColor + (0.5f / 3.14159265f) * m_lastSunColor
         );
     }
     

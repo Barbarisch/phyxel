@@ -241,6 +241,9 @@ public:
     bool handleDrag(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme& theme) override;
     void handleHover(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme& theme) override;
 
+    /// Authored background fill (menu-scene "color"); alpha 0 = the theme's panelBg. Drawn only with showBackground.
+    glm::vec4 customBg = {0, 0, 0, 0};
+
     /// Contain children to the panel's box (default). JSON "clip": false opts
     /// out for intentional overhang. Panels with zero size never clip.
     bool clipChildren = true;

@@ -27,12 +27,11 @@ struct Preset {
     glm::vec3 color, area;
     bool light;
     AmbientVfx::LightDef lightDef;
-    const char* notDrawn;   // null = drawn by the current (additive, emissive) particle pass
+    // VEIL presets (M2): the colour is an albedo, lit by sun + sky and alpha-blended (they darken what is behind them);
+    // the others glow (additive, emissive). peakAlpha = mid-life opacity, growth = end size / birth size.
+    bool veil;
+    float peakAlpha, growth;
 };
-
-const char* kLitPassPending =
-    "needs the lit, alpha-blended particle pass (docs/AmbientVfx.md M2): the current pass is additive and emissive, "
-    "so this would glow instead of veiling - not drawn rather than shown wrong";
 
 const Preset* preset(const std::string& name) {
     static const std::vector<std::pair<std::string, Preset>> table = {
@@ -40,17 +39,18 @@ const Preset* preset(const std::string& name) {
         // which turns a warm colour above ~0.4 into cream-white (measured in VfxLab 2026-12-22). Look not signed off.
         // rate  life  size   speed cone  grav  drag  inten  color                 area                 light
         {"flame",  {60.f, 0.45f, 0.06f, 0.9f, 18.f, 2.5f, 1.5f, 0.25f, {1.0f, 0.32f, 0.05f}, {0.12f, 0.02f, 0.12f},
-                    true, {true, {1.0f, 0.55f, 0.2f}, 2.2f, 6.0f, 0.3f}, nullptr}},
+                    true, {true, {1.0f, 0.55f, 0.2f}, 2.2f, 6.0f, 0.3f}, false, 0.f, 1.f}},
         {"embers", {8.f, 2.6f, 0.025f, 0.7f, 35.f, 0.6f, 0.5f, 0.6f, {1.0f, 0.30f, 0.05f}, {0.25f, 0.05f, 0.25f},
-                    false, {}, nullptr}},
+                    false, {}, false, 0.f, 1.f}},
+        // veils: color = albedo; `intensity` is unused (they are lit, not emissive)
         {"smoke",  {14.f, 4.0f, 0.18f, 0.6f, 12.f, 0.25f, 0.3f, 1.0f, {0.35f, 0.34f, 0.33f}, {0.15f, 0.05f, 0.15f},
-                    false, {}, kLitPassPending}},
+                    false, {}, true, 0.55f, 3.0f}},
         {"mist",   {10.f, 6.0f, 0.35f, 0.05f, 80.f, 0.0f, 0.8f, 1.0f, {0.85f, 0.88f, 0.92f}, {3.0f, 0.15f, 3.0f},
-                    false, {}, kLitPassPending}},
+                    false, {}, true, 0.18f, 1.8f}},
         {"steam",  {24.f, 1.6f, 0.12f, 1.4f, 10.f, 0.6f, 0.6f, 1.0f, {0.95f, 0.95f, 0.97f}, {0.05f, 0.02f, 0.05f},
-                    false, {}, kLitPassPending}},
+                    false, {}, true, 0.40f, 3.5f}},
         {"dust",   {6.f, 5.0f, 0.02f, 0.08f, 90.f, -0.02f, 0.2f, 1.0f, {0.75f, 0.68f, 0.55f}, {2.0f, 1.0f, 2.0f},
-                    false, {}, kLitPassPending}},
+                    false, {}, true, 0.85f, 1.0f}},
     };
     for (const auto& [n, p] : table) if (n == name) return &p;
     return nullptr;
@@ -147,9 +147,14 @@ float sym(std::mt19937_64& r) { return std::uniform_real_distribution<float>(-1.
 
 } // namespace
 
+bool AmbientVfx::presetVeil(const std::string& name) {
+    const Preset* p = preset(name);
+    return p && p->veil;
+}
+
 bool AmbientVfx::presetDrawn(const std::string& name) {
     const Preset* p = preset(name);
-    return p && !p->notDrawn;
+    return p != nullptr;   // M2: every preset is drawn (glows additively, veils lit + alpha-blended)
 }
 
 const std::vector<std::string>& AmbientVfx::presetNames() {
@@ -205,9 +210,6 @@ std::string AmbientVfx::load(const json& emitters) {
     clear();
     states_ = std::move(next);
     reset();
-    for (const auto& s : states_)
-        if (!presetDrawn(s.def.preset))
-            LOG_WARN("AmbientVfx", "'{}' ({}) loaded but not drawn yet: {}", s.def.id, s.def.preset, kLitPassPending);
     return {};
 }
 
@@ -283,6 +285,9 @@ void AmbientVfx::update(float dt, const glm::vec3& camera) {
         b.direction = d.direction;
         b.coneAngleDeg = p->coneDeg;
         b.posJitter = glm::vec3(0.0f);
+        b.veil = p->veil;
+        b.peakAlpha = p->peakAlpha;
+        b.growth = p->growth;
         const glm::vec3 a = d.area * d.scale;
         for (int i = 0; i < n; ++i) {
             const glm::vec3 pos = d.position + glm::vec3(sym(s.rng) * a.x, sym(s.rng) * a.y, sym(s.rng) * a.z);
@@ -324,7 +329,7 @@ json AmbientVfx::list() const {
                           {"intensity", d.light.intensity}, {"radius", d.light.radius}, {"flicker", d.light.flicker}};
         else
             e["light"] = false;
-        if (!presetDrawn(d.preset)) e["not_drawn_reason"] = kLitPassPending;
+        e["blend"] = presetVeil(d.preset) ? "veil" : "glow";   // veil = lit + alpha-blended; glow = additive emissive
         out.push_back(std::move(e));
     }
     return out;

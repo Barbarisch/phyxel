@@ -32,7 +32,14 @@ public:
     void initialize(VkDevice device, VkPhysicalDevice physicalDevice, VkRenderPass renderPass, VkExtent2D swapChainExtent);
     void cleanup();
 
-    void render(VkCommandBuffer commandBuffer, const Camera& camera, const glm::mat4& projectionMatrix, const std::vector<VfxParticle>& particles, size_t activeCount);
+    /// Glow particles draw ADDITIVE; VEIL particles (VfxParticle::veil: smoke, mist, steam, dust) draw second,
+    /// sorted far to near and alpha-blended over the scene (premultiplied), their albedo x `veilLight` -- the frame's
+    /// sun + sky radiance at a particle (RenderCoordinator passes ambientColor + 0.5 sunColor).
+    void render(VkCommandBuffer commandBuffer, const Camera& camera, const glm::mat4& projectionMatrix,
+                const std::vector<VfxParticle>& particles, size_t activeCount,
+                const glm::vec3& veilLight = glm::vec3(1.0f));
+    uint32_t lastGlowCount() const { return m_lastGlow; }
+    uint32_t lastVeilCount() const { return m_lastVeil; }
 
     void recreatePipeline(VkRenderPass renderPass, VkExtent2D swapChainExtent);
 
@@ -40,13 +47,16 @@ private:
     void createDescriptorSetLayout();
     void createPipeline(VkRenderPass renderPass, VkExtent2D swapChainExtent);
     void createBuffers();
-    void updateInstanceBuffer(const std::vector<VfxParticle>& particles, size_t activeCount);
+    void updateInstanceBuffer(const std::vector<VfxParticle>& particles, size_t activeCount,
+                              const glm::vec3& cameraPos, const glm::vec3& veilLight);
 
     VkDevice m_device = VK_NULL_HANDLE;
     VkPhysicalDevice m_physicalDevice = VK_NULL_HANDLE;
 
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline m_pipeline = VK_NULL_HANDLE;
+    VkPipeline m_veilPipeline = VK_NULL_HANDLE;   // premultiplied alpha-over (ONE, ONE_MINUS_SRC_ALPHA)
+    uint32_t m_lastGlow = 0, m_lastVeil = 0;
     VkDescriptorSetLayout m_descriptorSetLayout = VK_NULL_HANDLE;
 
     VkBuffer m_instanceBuffer = VK_NULL_HANDLE;
