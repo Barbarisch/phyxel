@@ -698,6 +698,9 @@ private:
     void releaseAuthoredCamera();
     // game.json "camera" (mode + rig knobs) and the rig it was last applied to (see the Camera Sync block).
     nlohmann::json m_gameCameraDefinition = nlohmann::json::object();
+    /// set_camera control_scheme: wins over game.json camera.controlScheme until the next definition load
+    /// (EndarSpire2 2026-12-26: the per-frame game.json re-apply undid the API's scheme one frame later).
+    std::string m_controlSchemeOverride;
     const Graphics::CameraRig* m_configuredGameRig = nullptr;
     bool m_pendingResume = false;        // pause overlay Resume, applied after the UI input pass
     void queueWorldOverlayLabels();      // bubbles + interact prompt as UISystem world labels

@@ -81,3 +81,27 @@ TEST(DamageTypeRegistry, ValidatingADefinitionUsesItsTypesWithoutReplacingTheLiv
     EXPECT_EQ(DamageTypeRegistry::instance().entries()[0].id, "Live");
     EXPECT_FALSE(GameDefinitionLoader::validate(json::parse(R"({"damageTypes":"Energy"})")).first);
 }
+
+// skytest 2026-12-26: a world.from/to bigger than the boot limit loaded as an empty void with nothing said.
+TEST(WorldRegionWarning, AGeneratedRegionOverTheBootLimitIsNamedAndEmptyIsAllowedMore) {
+    using Phyxel::Core::GameDefinitionLoader;
+    auto warns = [](const nlohmann::json& d) {
+        int n = 0;
+        for (const auto& w : GameDefinitionLoader::weaponWarnings(d)) n += w.rfind("world:", 0) == 0;
+        return n;
+    };
+    const nlohmann::json big = {{"from", {-2, -1, -2}}, {"to", {7, 4, 10}}};   // 780 chunks
+    nlohmann::json perlin = {{"world", big}};
+    perlin["world"]["type"] = "Perlin";
+    nlohmann::json empty = {{"world", big}};
+    empty["world"]["type"] = "Empty";
+    nlohmann::json small = {{"world", {{"type", "Perlin"}, {"from", {0, 0, 0}}, {"to", {7, 3, 7}}}}};   // 256
+    nlohmann::json streaming = perlin;
+    streaming["world"]["streaming"] = true;
+    EXPECT_EQ(warns(perlin), 1);
+    EXPECT_EQ(warns(empty), 0) << "an Empty world boots up to 4096 chunks";
+    EXPECT_EQ(warns(small), 0) << "exactly 256 is allowed";
+    EXPECT_EQ(warns(streaming), 0);
+    nlohmann::json hugeEmpty = {{"world", {{"type", "Empty"}, {"from", {0, 0, 0}}, {"to", {20, 9, 20}}}}};   // 4410
+    EXPECT_EQ(warns(hugeEmpty), 1);
+}

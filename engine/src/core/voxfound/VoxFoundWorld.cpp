@@ -2755,6 +2755,10 @@ void VoxFoundWorld::voxFoundBoot() {
     if (fromToday || fromDb) {
         req["source"] = fromDb ? "world_db" : "today";
         req["max_chunks"] = v.value("max_chunks", 4096);   // F7.28: a fixed world is converted whole
+    } else if (w.value("type", std::string()) == "Empty") {
+        // skytest 2026-12-26: the 256 cap bounds TERRAIN generation; an Empty world generates nothing (its chunks are
+        // air until authored content lands), so a large authored interior region is not refused for it.
+        req["max_chunks"] = v.value("max_chunks", 4096);
     }
     Core::APICommand c;
     nlohmann::json r = nlohmann::json::object(), on = nlohmann::json::object(), st = nlohmann::json::object();   // F7.27: never null

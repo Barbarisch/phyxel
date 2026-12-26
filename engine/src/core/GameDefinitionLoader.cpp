@@ -57,6 +57,7 @@
 
 #include <unordered_set>
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <filesystem>
 
@@ -344,6 +345,29 @@ std::string GameDefinitionLoader::validateLights(const json& lights) {
 
 std::vector<std::string> GameDefinitionLoader::weaponWarnings(const json& definition) {
     std::vector<std::string> out;
+    // skytest 2026-12-26: a world.from/to bigger than the boot limit loaded as an empty void.
+    if (definition.is_object() && definition.contains("world") && definition["world"].is_object()) {
+        const auto& w = definition["world"];
+        auto c3 = [](const json& a, int out3[3]) {
+            if (!a.is_array() || a.size() != 3) return false;
+            for (int i = 0; i < 3; ++i) { if (!a[i].is_number()) return false; out3[i] = a[i].get<int>(); }
+            return true;
+        };
+        int f[3], t[3];
+        if (!w.value("streaming", false) && w.contains("from") && w.contains("to") && c3(w["from"], f) &&
+            c3(w["to"], t)) {
+            long long n = 1;
+            for (int i = 0; i < 3; ++i) n *= std::llabs(static_cast<long long>(t[i]) - f[i]) + 1;
+            const std::string type = normalizeWorldType(w.value("type", std::string("Perlin")));
+            const long long limit = type == "Empty" ? 4096 : 256;
+            if (n > limit)
+                out.push_back("world: from/to spans " + std::to_string(n) + " chunks; a generated '" + type +
+                              "' world boots at most " + std::to_string(limit) +
+                              " chunks (Empty worlds and worlds loaded from a saved world.db: 4096). Beyond that the "
+                              "world does not load (project_info world_booted:false). Shrink the region or use "
+                              "world.streaming.");
+        }
+    }
     const DamageTypeRegistry::Scope damageTypes(definition);   // the candidate's own damageTypes
     for (const auto& e : damageTypes.errors) out.push_back("damageTypes: " + e);
     if (!definition.is_object() || !definition.contains("items") || !definition["items"].is_array()) return out;
@@ -1581,8 +1605,9 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
 
             int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
             if (volume > (fillVoxels ? 100000 * 512 : 100000)) {
-                LOG_WARN("GameDefinitionLoader", "Skipping fill structure: volume " +
-                         std::to_string(volume) + " exceeds 100k limit");
+                result.structuresFailed++;   // a refused fill is a failure, never a silent skip
+                LOG_ERROR("GameDefinitionLoader", "Skipping fill #{}: volume {} cubes exceeds the 100,000-cube limit "
+                          "per fill; split it into several fills", structureIndex, volume);
                 continue;
             }
 

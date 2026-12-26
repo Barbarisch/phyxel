@@ -4524,6 +4524,10 @@ void Application::update(float deltaTime) {
         const bool booted = vfw->voxFoundBootReport.value("booted", false);
         setBootPhase(booted ? BootPhase::Ready : BootPhase::Failed,
                      booted ? 1.0f : m_bootProgress.load(std::memory_order_acquire));
+        if (!booted)
+            LOG_ERROR("Application", "WORLD DID NOT LOAD: {} -- the project is open but its world is empty. "
+                      "project_info / engine_running report world_booted:false.",
+                      vfw->voxFoundBootReport.value("build_error", std::string("boot failed")));
     }
 
     // Skip simulation when paused (API commands and jobs still process)
@@ -5482,7 +5486,9 @@ void Application::update(float deltaTime) {
                     }
                     // game.json camera.controlScheme (fps / tank / ...) as the standalone uses it; "tank" when unset.
                     {
-                        const std::string wantScheme = m_gameCameraDefinition.value("controlScheme", std::string("tank"));
+                        const std::string wantScheme = !m_controlSchemeOverride.empty()
+                            ? m_controlSchemeOverride
+                            : m_gameCameraDefinition.value("controlScheme", std::string("tank"));
                         if (!cameraCtl_.scheme() || cameraCtl_.schemeName() != wantScheme)
                             if (!cameraCtl_.setSchemeByName(wantScheme) && !cameraCtl_.scheme())
                                 cameraCtl_.setSchemeByName("tank");
@@ -17401,6 +17407,7 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     m_video.reset();
     m_worldOverlaysVisible = true;
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
+    m_controlSchemeOverride.clear();
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
                                                                                           : nlohmann::json::object();
     m_configuredGameRig = nullptr;
@@ -18910,6 +18917,8 @@ void Application::registerCameraCommands() {
             if (!cameraCtl_.setSchemeByName(scheme)) {
                 r = {{"error", "Unknown control scheme '" + scheme + "' (expected fps/tank)"}};
                 modeError = true;
+            } else {
+                m_controlSchemeOverride = cameraCtl_.schemeName();
             }
         }
         if (!modeError) r = {{"success", true}, {"rig", gameplayRigOverride_}, {"control_scheme", cameraCtl_.schemeName()}};
@@ -21575,6 +21584,16 @@ void Application::processAPICommands() {
                         response["exe_path"] = buildExe.string();
                     else if (fs::exists(rootExe))
                         response["exe_path"] = rootExe.string();
+                    // skytest 2026-12-26: a world that failed to boot (e.g. "region over 256 chunks") left a
+                    // project "loaded" over an empty void with nothing saying so. Report the world's own state.
+                    const BootPhase boot = m_bootPhase.load(std::memory_order_acquire);
+                    response["world_booted"] = boot == BootPhase::Ready;
+                    response["boot_phase"] = boot == BootPhase::Ready ? "ready"
+                                           : boot == BootPhase::Failed ? "failed" : "loading";
+                    if (boot == BootPhase::Failed && vfw) {
+                        const std::string e = vfw->voxFoundBootReport.value("build_error", std::string());
+                        response["world_error"] = e.empty() ? std::string("world boot failed (see phyxel.log)") : e;
+                    }
                 }
 
             } else if (cmd.action == "project_build") {

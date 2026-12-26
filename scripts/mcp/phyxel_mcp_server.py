@@ -9045,6 +9045,15 @@ async def _check_engine_running() -> dict:
         if not err:
             info["project_loaded"] = True
             info["project_dir"] = project.get("project_dir", "")
+            if "world_booted" in project:
+                info["world_booted"] = bool(project.get("world_booted"))
+                info["boot_phase"] = project.get("boot_phase")
+                if project.get("boot_phase") == "failed":
+                    info["world_error"] = project.get("world_error", "world boot failed")
+                    info["project_warning"] = (
+                        "The project is open but its WORLD DID NOT LOAD: "
+                        f"{info['world_error']}. Nothing authored is placed; fix game.json "
+                        "(validate_game_definition names the cause) and restart the engine.")
         elif _looks_like_busy(err):
             # Engine alive, game loop not answering -> state genuinely unknown.
             info["project_loaded"] = None
