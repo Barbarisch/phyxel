@@ -107,7 +107,8 @@ public:
     /// history (or the image it composites), scene colour, and this frame's contact image.
     /// Contact / Reflection / Shafts write a half-resolution ping-pong pair (frame f writes index f and
     /// reads 1-f); Fog blends into the scene colour. A pass that is off is not drawn and costs nothing.
-    enum class FxId { Contact = 0, Reflection = 1, Shafts = 2, Fog = 3, Count = 4 };
+    enum class FxId { Contact = 0, Reflection = 1, Shafts = 2, Fog = 3, Cover = 4, Rain = 5, Count = 6 };
+    static constexpr uint32_t kFxCoverTexels = 256;   // P7: the weather cover map is this many texels square, in the corner of a half-resolution target
     void setFxEnabled(FxId id, bool on) { m_fx[static_cast<size_t>(id)].enabled = on; }
     void setFxPush(FxId id, const glm::vec4& a, const glm::vec4& b) { auto& f = m_fx[static_cast<size_t>(id)]; f.push[0] = a; f.push[1] = b; }
     /// True when the pass drew on the previous frame with index `1 - frameIndex`, i.e. the image the
@@ -281,14 +282,14 @@ private:
     uint32_t m_taaWrite = 0;      // target this frame's resolve writes
     int  m_resolvedTarget = -1;   // target holding this frame's resolved colour, or -1 = the scene image
     struct FxPass {
-        const char* frag = nullptr; bool blendsIntoScene = false;
+        const char* frag = nullptr; bool blendsIntoScene = false; uint32_t fixedSize = 0;   // fixedSize: draw only this square (0 = the whole target)
         bool enabled = false; bool written[2] = {false, false};
         VkImage image[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE}; VkDeviceMemory memory[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
         VkImageView view[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE}; VkFramebuffer framebuffer[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
         VkPipeline pipeline = VK_NULL_HANDLE; VkDescriptorSet sets[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
         glm::vec4 push[2] = {glm::vec4(0.0f), glm::vec4(0.0f)};
     };
-    std::array<FxPass, 4> m_fx;
+    std::array<FxPass, 6> m_fx;
     uint32_t fxWidth = 0, fxHeight = 0;   // half resolution, rounded up
     uint32_t m_fxFrameCounter = 0;
     VkRenderPass fxTargetPass = VK_NULL_HANDLE, fxBlendPass = VK_NULL_HANDLE;

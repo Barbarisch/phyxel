@@ -8,6 +8,8 @@
 #include "vulkan/VulkanDevice.h"
 #include "core/QualitySettings.h"
 #include "ui/WindowManager.h"
+#include <chrono>
+#include <cmath>
 
 namespace Phyxel {
 namespace Graphics {
@@ -84,6 +86,35 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
         --m_ambientBoostFrames;
         fx.spare[1] = m_ambientBoostSphere;
         fx.spare[2] = glm::vec4(0.3f, 0.0f, 0.0f, 0.0f);
+    }
+
+    // P7 weather. The state is the weather.* knobs (the engine does not decide the weather). The cover
+    // map is written every frame the weather is on; the scene reads LAST frame's, so the block carries
+    // last frame's origin. Its extent is the reference's 96 m; the origin is snapped to a texel.
+    {
+        const bool weatherOn = q.weatherEnabled && !measuring &&
+                               (q.weatherWetness > 0.0f || q.weatherPuddles > 0.0f || q.weatherSnow > 0.0f || q.weatherRain > 0.0f);
+        const bool coverOn = weatherOn && postProcessor->fxAvailable(Fx::Cover);
+        const bool rainOn = weatherOn && q.weatherRain > 0.0f && postProcessor->fxAvailable(Fx::Rain);
+        postProcessor->setFxEnabled(Fx::Cover, coverOn);
+        postProcessor->setFxEnabled(Fx::Rain, rainOn);
+        const float extent = 96.0f, texel = extent / static_cast<float>(PostProcessor::kFxCoverTexels);
+        const glm::vec2 minCorner(std::floor((static_cast<float>(camNow.x) - extent * 0.5f) / texel) * texel,
+                                  std::floor((static_cast<float>(camNow.z) - extent * 0.5f) / texel) * texel);
+        const float camY = static_cast<float>(camNow.y);
+        postProcessor->setFxPush(Fx::Cover, glm::vec4(minCorner, extent, camY + 40.0f), glm::vec4(camY - 40.0f, 0.0f, 0.0f, 0.0f));
+        static auto s_last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (!s_effectTimeFrozen) m_fxWeatherTime += std::min(std::chrono::duration<double>(now - s_last).count(), 0.1);
+        s_last = now;
+        postProcessor->setFxPush(Fx::Rain, glm::vec4(static_cast<float>(std::fmod(m_fxWeatherTime, 600.0)), q.weatherRain, 0.0f, 0.0f), glm::vec4(0.0f));
+        if (weatherOn) {
+            fx.weatherA = glm::vec4(q.weatherWetness, q.weatherPuddles, q.weatherSnow, 0.15f);   // covered_wetness
+            fx.weatherB = glm::vec4(0.92f, 0.94f, 0.98f, q.weatherRain);                           // snow_color
+            const bool coverReady = coverOn && usable && m_fxCoverPrev.w > 0.5f && postProcessor->fxImageReady(Fx::Cover, currentFrame);
+            fx.cover = glm::vec4(m_fxCoverPrev.x, m_fxCoverPrev.y, m_fxCoverPrev.z, coverReady ? 1.0f : 0.0f);
+        }
+        m_fxCoverPrev = coverOn ? glm::vec4(minCorner, extent, 1.0f) : glm::vec4(0.0f);
     }
 
     // P3c soft local-light shadows: read by voxel.frag's light loops. The frame counter moves the

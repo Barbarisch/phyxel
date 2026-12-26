@@ -68,6 +68,7 @@ BodyWorldPose worldPoseOf(const SimBody& b, glm::dvec3 areaOriginM) {
     w.voxelM = vm;
     w.uvOrigin = b.src.origin;
     w.areaAbs = areaOriginM;
+    w.atRest = b.asleep;
     return w;
 }
 
@@ -75,7 +76,7 @@ BodyPose relativePose(const BodyWorldPose& w, glm::dvec3 camera) {
     BodyPose p;
     p.q = glm::vec4(float(w.q.x), float(w.q.y), float(w.q.z), float(w.q.w));
     p.t = glm::vec4(glm::vec3(w.t - camera), float(w.voxelM));   // relative in double, then float
-    p.uvOrigin = glm::ivec4(w.uvOrigin, 0);
+    p.uvOrigin = glm::ivec4(w.uvOrigin, w.atRest ? 1 : 0);
     p.areaAbs = glm::vec4(glm::vec3(w.areaAbs), 0.0f);
     return p;
 }

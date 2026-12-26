@@ -1467,11 +1467,12 @@ void VulkanDevice::updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx) {
     if (frameIndex < MAX_FRAMES_IN_FLIGHT && screenFxMapped[frameIndex]) memcpy(screenFxMapped[frameIndex], &fx, sizeof(fx));
 }
 
-void VulkanDevice::setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], VkImageView cover,
+void VulkanDevice::setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], const VkImageView cover[2],
                                        VkSampler linearSampler, VkSampler nearestSampler) {
     for (int i = 0; i < 2; ++i) { m_fxContactViews[i] = contact ? contact[i] : VK_NULL_HANDLE;
-                                  m_fxReflectionViews[i] = reflection ? reflection[i] : VK_NULL_HANDLE; }
-    m_fxCoverView = cover; m_fxLinearSampler = linearSampler; m_fxNearestSampler = nearestSampler;
+                                  m_fxReflectionViews[i] = reflection ? reflection[i] : VK_NULL_HANDLE;
+                                  m_fxCoverViews[i] = cover ? cover[i] : VK_NULL_HANDLE; }
+    m_fxLinearSampler = linearSampler; m_fxNearestSampler = nearestSampler;
     writeScreenFxDescriptors();
 }
 
@@ -1486,7 +1487,7 @@ void VulkanDevice::writeScreenFxDescriptors() {
         if (descriptorSets[i] == VK_NULL_HANDLE || screenFxBuffers[i] == VK_NULL_HANDLE) continue;
         VkDescriptorBufferInfo fxInfo{screenFxBuffers[i], 0, sizeof(ScreenFxUBO)};
         VkDescriptorImageInfo img[3]{};
-        const VkImageView views[3] = {m_fxContactViews[1 - i], m_fxReflectionViews[1 - i], m_fxCoverView};
+        const VkImageView views[3] = {m_fxContactViews[1 - i], m_fxReflectionViews[1 - i], m_fxCoverViews[1 - i]};
         for (int k = 0; k < 3; ++k) {
             img[k].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             img[k].imageView = views[k] ? views[k] : fallbackView;

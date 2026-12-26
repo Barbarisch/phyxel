@@ -2158,8 +2158,12 @@ bool RenderPipeline::createInstancedCharacterPipeline() {
     colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
     colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     colorBlendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
-    colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    // The scene image's alpha is the temporal resolve's trust in its history (voxel.frag's last
+    // line). A translucent character moves over a background whose history knows nothing of it, so
+    // it lowers that trust by its own opacity: alpha = background trust * (1 - character alpha).
+    // (Was: alpha = character alpha, which made a faint ghost the MOST distrusted pixel.)
+    colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     colorBlendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
     depthStencil.depthWriteEnable = VK_FALSE;
     if (translucentInstancedCharacterPipeline != VK_NULL_HANDLE) {

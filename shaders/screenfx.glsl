@@ -96,6 +96,64 @@ float phxContactShare(vec3 worldPos) {
     return weight > 0.05 ? v.r : 1.0;
 }
 
+// ---- Weather (P7), the reference's surface treatment (weather.wgsl) -------------------------------
+float phxWxHash(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+float phxWxNoise(vec2 p) {     // value noise, smooth
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = phxWxHash(vec3(i, 1.7)), b = phxWxHash(vec3(i + vec2(1.0, 0.0), 1.7));
+    float c = phxWxHash(vec3(i + vec2(0.0, 1.0), 1.7)), d = phxWxHash(vec3(i + vec2(1.0, 1.0), 1.7));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+// 1 = the point is in the weather, 0 = something solid is above it (the cover map, weather_cover.frag).
+// No map, or outside it: in the weather.
+float phxWeatherExposed(vec3 worldPos, vec3 n) {
+    if (fx.cover.w < 0.5) return 1.0;
+    vec3 p = worldPos + n * 0.12;
+    vec2 uv = (p.xz - fx.cover.xy) / fx.cover.z;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return 1.0;
+    float cover = texelFetch(phxCoverTex, ivec2(uv * 256.0), 0).r;
+    return p.y >= cover - 0.06 ? 1.0 : 0.0;
+}
+// Wetness, puddles and snow on a surface, before it is lit. Returns the puddle share (the caller
+// flattens its normal by it). The reference's constants throughout.
+float phxWeatherSurface(vec3 worldPos, vec3 n, inout vec3 albedo, inout float rough, inout float metal) {
+    float wetness = fx.weatherA.x, puddles = fx.weatherA.y, snow = fx.weatherA.z;
+    if (wetness <= 0.0 && puddles <= 0.0 && snow <= 0.0) return 0.0;
+    float exposed = phxWeatherExposed(worldPos, n);
+    float porosity = (1.0 - metal) * clamp(rough * 1.25, 0.0, 1.0);
+    bool top = n.y > 0.7;
+    float wet = wetness * mix(fx.weatherA.w, 1.0, exposed);
+    float puddle = 0.0;
+    if (top && exposed > 0.5 && puddles > 0.0) {
+        float noise = 0.65 * phxWxNoise(worldPos.xz * 0.5) + 0.35 * phxWxNoise(worldPos.xz * 1.7);
+        float t = 1.0 - puddles * 0.75;
+        puddle = smoothstep(t, t + 0.06, noise);
+        wet = max(wet, puddle);
+        albedo *= mix(1.0, 0.55, puddle);          // PUDDLE_DARKENING
+        rough = mix(rough, 0.06, puddle);          // PUDDLE_ROUGHNESS
+    }
+    albedo *= mix(1.0, 0.5, wet * porosity);       // WET_DARKENING
+    rough = mix(rough, min(rough, 0.2), wet * 0.85);   // WET_GLOSS
+    if (snow > 0.0 && exposed > 0.5 && n.y > -0.3) {
+        vec3 voxel = floor(worldPos * 8.0 - n * 0.5);
+        float h = phxWxHash(voxel);
+        float chance = 0.65 * phxWxNoise(worldPos.xz * 0.35 + worldPos.y * 0.7) + 0.35 * h;
+        bool lies = top ? chance <= snow * 1.25 : chance <= (snow - 0.55) * 1.6;   // SNOW_SIDE_THRESHOLD
+        if (lies) {
+            albedo = fx.weatherB.rgb * (0.94 + 0.06 * h);
+            rough = 0.85;
+            metal = 0.0;
+            puddle = 0.0;
+        }
+    }
+    return puddle;
+}
+
 // ---- Reflections (P5) --------------------------------------------------------------------------
 // How much of its colour a surface takes from its reflection: the reference's reflectivity
 // (reflection.wgsl) - metals by their gloss, everything else only at grazing angles and only if
@@ -114,13 +172,16 @@ vec3 phxSkyEnv(vec3 dir) {
     return mix(ubo.ambientColor * 0.5, sky, smoothstep(-0.6, 0.6, dir.y));
 }
 // Applies the reflection to a lit forward fragment. relPos = camera-relative position, N = shading
-// normal, color = the fragment's lit colour before haze. Matte surfaces return unchanged.
-vec3 phxReflect(vec3 color, vec3 relPos, vec3 N, vec3 albedo, float rough, float metal) {
+// normal, color = the fragment's lit colour before haze, skyAccess = 0..1 share of open sky the
+// fragment's ambient holds. Matte surfaces return unchanged.
+vec3 phxReflect(vec3 color, vec3 relPos, vec3 N, vec3 albedo, float rough, float metal, float skyAccess) {
     if (fx.reflection.x < 0.5) return color;
     vec3 I = normalize(relPos);
     float a = phxReflectivity(dot(I, N), rough, metal);
     if (a <= 0.03) return color;                       // REFLECTIVITY_FLOOR
-    vec3 seen = phxSkyEnv(reflect(I, N)) * phxContactShare(relPos + fx.cameraWorld.xyz);
+    // The sky a surface can mirror is the sky it can see: the probe field's sky access (so metal in
+    // a sealed room does not turn sky-blue), times the contact share, as the reference scales its sheen.
+    vec3 seen = phxSkyEnv(reflect(I, N)) * skyAccess * phxContactShare(relPos + fx.cameraWorld.xyz);
     float traced = clamp((fx.reflection.w - rough) / 0.15, 0.0, 1.0);   // SHEEN_ROUGHNESS, SHEEN_FADE
     if (traced > 0.0 && fx.reflection.y > 0.5) {
         vec2 uv; float dist;

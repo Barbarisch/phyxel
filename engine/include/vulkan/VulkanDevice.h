@@ -610,7 +610,7 @@ public:
         void updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx);
         /// The images bindings 15/16/17 sample. Pairs are ping-pong: frame f samples index 1-f. Call at
         /// init and after every resize (the device must be idle).
-        void setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], VkImageView cover,
+        void setScreenFxTextures(const VkImageView contact[2], const VkImageView reflection[2], const VkImageView cover[2],
                                  VkSampler linearSampler, VkSampler nearestSampler);
         // Set-0 descriptor whose UBO holds the reflected camera (used by the mirror reflection pass).
         VkDescriptorSet getReflectionDescriptorSet(uint32_t frameIndex) const { return reflectionDescriptorSets[frameIndex]; }
@@ -718,7 +718,7 @@ private:
     void* screenFxMapped[2] = {nullptr, nullptr};
     VkImageView m_fxContactViews[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkImageView m_fxReflectionViews[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
-    VkImageView m_fxCoverView = VK_NULL_HANDLE;
+    VkImageView m_fxCoverViews[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     VkSampler m_fxLinearSampler = VK_NULL_HANDLE, m_fxNearestSampler = VK_NULL_HANDLE;
     void writeScreenFxDescriptors();
     VkDescriptorSetLayout descriptorSetLayout = VK_NULL_HANDLE;

@@ -49,7 +49,7 @@ size_t bodyFaceBuildCount();
 struct BodyPose {
     glm::vec4 q{0.0f, 0.0f, 0.0f, 1.0f};     // rotation (x, y, z, w)
     glm::vec4 t{0.0f};                       // xyz: body grid corner (0,0,0), camera-relative metres; w: voxel size m
-    glm::ivec4 uvOrigin{0};                  // xyz: the body's grid origin in its source area (voxels)
+    glm::ivec4 uvOrigin{0};                  // xyz: the body's grid origin in its source area (voxels); w: 1 = at rest
     glm::vec4 areaAbs{0.0f};                 // xyz: the source area's origin, absolute metres (varied-hash seed)
 };
 static_assert(sizeof(BodyPose) == 64, "std430 pose stride");
@@ -61,6 +61,7 @@ struct BodyWorldPose {
     double voxelM = 0.125;
     glm::ivec3 uvOrigin{0};                  // the body's grid origin in its source area (voxels)
     glm::dvec3 areaAbs{0.0};                 // the source area's origin, world metres
+    bool atRest = false;                     // asleep in the solver: the temporal resolve may trust its history
 };
 /// The pose of a simulated body: its sim positions are metres from the area origin (`areaOriginM`, world metres).
 BodyWorldPose worldPoseOf(const SimBody& b, glm::dvec3 areaOriginM);

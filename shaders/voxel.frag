@@ -393,6 +393,13 @@ void main() {
 
     vec3 V = normalize(ubo.cameraPosition - inWorldPos);
     vec3 albedo = textureColor.rgb * vTint;   // per-voxel tint (material texture × tint color)
+    // P7 weather: wet, puddled or snowed-on surfaces change their albedo, roughness and metalness
+    // BEFORE lighting, so every light and the P5 reflection see the weathered surface. A puddle is
+    // flat water: it takes the face normal.
+    {
+        float puddle = phxWeatherSurface(inWorldPos + ubo.cameraWorld, Ng, albedo, rough, metallic);
+        if (puddle > 0.0) N = normalize(mix(N, Ng, puddle));
+    }
 
     // Per-voxel STATE visual modifiers (docs/VoxelAppearanceModel.md, Phase 2).
     // Flaming/smoldering: the mesher swapped the surface to the emissive burning_wood
@@ -709,7 +716,7 @@ void main() {
 
     // P5 reflections (reflect.environment / reflect.screen): glossy and metal surfaces take part of
     // their colour from what lies along the mirror direction. Matte surfaces are untouched.
-    color = phxReflect(color, inWorldPos, N, albedo, rough, metallic);
+    color = phxReflect(color, inWorldPos, N, albedo, rough, metallic, skyAcc);
 
     // Aerial perspective (shared curve - lighting.glsl). inWorldPos is ALREADY
     // camera-relative in this pass, so it IS the camera->fragment vector.

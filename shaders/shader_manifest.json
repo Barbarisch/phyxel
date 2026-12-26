@@ -13,7 +13,7 @@
     },
     "character.frag": {
       "built": true,
-      "sources": "d807c662ce5e8ed823fed2e10fd415528376621363825dfc1896c384fb30f782",
+      "sources": "51e30e3fe1280eabf728952c3d6cddf1392424fe7a94bc185833dd3fa1a6f293",
       "spv_present": true
     },
     "character.vert": {
@@ -33,7 +33,7 @@
     },
     "contact_ao.frag": {
       "built": true,
-      "sources": "680390ae59fffb35424b73681fc810aafe972907ec1b11ffb0da4621b498f90b",
+      "sources": "e6574632d00eedebb274b8f35dd3441d640dd35710e6fd11c35dac91a5c2e8d5",
       "spv_present": true
     },
     "debug_line.frag": {
@@ -108,17 +108,17 @@
     },
     "fog_composite.frag": {
       "built": true,
-      "sources": "1975adf060928e2fe50ffe609660efe32fc24dcead7321abce374896136a1005",
+      "sources": "a3243f9be650010b918618b5fdb363176b1bd9ee2f83598f0c2ebfc77ee28e66",
       "spv_present": true
     },
     "fog_shafts.frag": {
       "built": true,
-      "sources": "7e572a2c5ba5518c7d6feac7d3c2f9ba74a738b38b20e3bc7d4798d1bf6dfe74",
+      "sources": "74ee62ea0929f53aafa6eb9a32974db626d39545e91dffbe516ba54c7e1ac85a",
       "spv_present": true
     },
     "foliage.frag": {
       "built": true,
-      "sources": "792bdeee9af1c4d5392e1d7505454880e496cae78bef8c70cf0fe477d789235a",
+      "sources": "cbdfc2310014548da2d7e362d2df0d3049358e6af3860aa5269b937a38500ee9",
       "spv_present": true
     },
     "foliage.vert": {
@@ -143,17 +143,17 @@
     },
     "gi_probe.comp": {
       "built": true,
-      "sources": "d76135aa407ea119f21a45cbbaf3261eef09de6672cef259d616772ea610d12f",
+      "sources": "bad5c15b36148dc8d03e7b9f82343bc701af22bd720f1c4ca0cfd36cb9494eee",
       "spv_present": true
     },
     "grass.frag": {
       "built": true,
-      "sources": "8ff6f173c5d0905a87c6b84cee975e29ed3151eda3d51cf0a2a74012d8c92992",
+      "sources": "e1d831e3bc38b76dcb482cbe530c4701c15bedc4a9ecef82232fe9c3c81f8cd3",
       "spv_present": true
     },
     "grass.vert": {
       "built": true,
-      "sources": "19688b9f739e49423b8f5d06318645f0c2153f998cbe9f314f7b47814b88604f",
+      "sources": "7e2975ee087b1f63d8cfbfc8bab95319d9f1c69e18ff9f6e1001f94fdeddbc44",
       "spv_present": true
     },
     "grass_shadow.frag": {
@@ -263,7 +263,7 @@
     },
     "reflection_trace.frag": {
       "built": true,
-      "sources": "2e737e40f66789f5b352964fa784fa2ffa2f3394f9a931eb457bfdf98ea48ffd",
+      "sources": "7d5dc1927214effff804eb25a2a553df638c8c7d2e69ec11a9adeea0ec13e804",
       "spv_present": true
     },
     "shadow.frag": {
@@ -383,7 +383,7 @@
     },
     "transparent_voxel.frag": {
       "built": true,
-      "sources": "3a83c9a89098c2cc15e7e399b997d00e8eac27a5a031320cd7fe886bc9c8d738",
+      "sources": "4be82664515875aaac9ff26e4836aef6390efb27d763dce0bcfce74ca2dfefdc",
       "spv_present": true
     },
     "ui.frag": {
@@ -408,7 +408,7 @@
     },
     "voxel.frag": {
       "built": true,
-      "sources": "ef44d8e1e36538bf6a75c973a59d2e29d44ca8f979037259a2f5f8e3748fcda6",
+      "sources": "8c5c9e9677007f29920a3c8d10f843e315dab2f4cdad62eee3bb701f3c3710bf",
       "spv_present": true
     },
     "voxel_depth.frag": {
@@ -433,7 +433,7 @@
     },
     "voxfound_body.vert": {
       "built": true,
-      "sources": "eca1c9ceaefb5b7851a9d273c3981b245f3315ce9c33f502ba955ea330a7ee6b",
+      "sources": "f7561e8a7145a072d5d19ca60ffdf9625873a5a39006457c193bf0f4bdcc7677",
       "spv_present": true
     },
     "voxfound_body_shadow.vert": {
@@ -493,7 +493,7 @@
     },
     "voxfound_leafmass.frag": {
       "built": true,
-      "sources": "2454457c198e2bb4b981e691565a279f2e7c6598fbd721d503303377822558d0",
+      "sources": "336e548b15036c5b6bb217c9128a03e4a8fc4b1c002258bffd1fc42bc7f2e268",
       "spv_present": true
     },
     "voxfound_lod.comp": {
@@ -503,7 +503,7 @@
     },
     "water_surface.frag": {
       "built": true,
-      "sources": "227a7672abf379f6d484cdc43c1afaca69aaf13a16de9471bf6f845ff26fb480",
+      "sources": "e9d2ea4285fb15345a4473a4515fac0ddcbba0b2666c126645e319e662d33536",
       "spv_present": true
     },
     "water_surface.vert": {
@@ -624,6 +624,16 @@
     "wc_vel_advect.comp": {
       "built": true,
       "sources": "bb959555f35be6fb3255d46772bbafdb7e87cc6d18c17b19457adb72eb5034b3",
+      "spv_present": true
+    },
+    "weather_cover.frag": {
+      "built": true,
+      "sources": "b3d1f28b62bcb7240132c26ad149c47a798b9d7d45bc948e830df3a4a6e75152",
+      "spv_present": true
+    },
+    "weather_rain.frag": {
+      "built": true,
+      "sources": "46ab8bfa31c75dbc0234c2c9e0e3ed75d51cb72d0ac9b1286986c4f473c10c0f",
       "spv_present": true
     }
   }

@@ -1400,6 +1400,8 @@ private:
     // contact / reflection images, kept every frame whether or not the temporal resolve is on.
     struct FxPrev { glm::dmat4 viewProj{1.0}; glm::dvec3 camera{0.0}; bool have = false; };
     FxPrev m_fxPrev;
+    glm::vec4 m_fxCoverPrev{0.0f};      // P7: the cover map written last frame (min x, min z, extent, 1 = written)
+    double    m_fxWeatherTime = 0.0;    // seconds of rain animation; held while effect time is frozen
     // P6: the far ambient cascade and the edit boost, decided in updateScreenFx, used by the probe dispatch.
     bool      m_ambientFarOn = false;
     int       m_ambientBoostFrames = 0;

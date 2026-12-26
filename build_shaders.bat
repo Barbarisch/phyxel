@@ -107,6 +107,8 @@ echo Compiling temporal resolve fragment shader...
 %GLSLANG% -V -I. shaders\mover_velocity.frag -o shaders\mover_velocity.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\contact_ao.frag -o shaders\contact_ao.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\reflection_trace.frag -o shaders\reflection_trace.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\weather_cover.frag -o shaders\weather_cover.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\weather_rain.frag -o shaders\weather_rain.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\fog_shafts.frag -o shaders\fog_shafts.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\fog_composite.frag -o shaders\fog_composite.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\blit.frag -o shaders\blit.frag.spv || goto :shader_error

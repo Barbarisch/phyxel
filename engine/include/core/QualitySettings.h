@@ -62,6 +62,16 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "A second ambient probe grid at twice the spacing: ambient past 48 u, and near rays that leave their reach read it.") \
     X(bool,  ambientEditRefresh,  "ambient.edit_refresh",    0, 1,   false, false, false, false, false, "",     "P6",  true,  \
       "After a world edit, the probes around it are re-traced every frame for a short while.")                           \
+    X(bool,  weatherEnabled,      "weather.enabled",         0, 1,   false, false, false, false, false, "",     "P7",  true,  \
+      "Weather on surfaces and in the air. Off = no cover map, no rain pass, surfaces untouched.")                        \
+    X(float, weatherWetness,      "weather.wetness",         0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, "0..1", "P7", true, \
+      "How wet exposed surfaces are (darker, glossier). Under cover they take 15% of it.")                               \
+    X(float, weatherPuddles,      "weather.puddles",         0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, "0..1", "P7", true, \
+      "How much of exposed flat ground is standing water.")                                                              \
+    X(float, weatherSnow,         "weather.snow",            0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, "0..1", "P7", true, \
+      "Snow cover on exposed tops (and on sides above 0.55).")                                                           \
+    X(float, weatherRain,         "weather.rain",            0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, "0..1", "P7", true, \
+      "Falling rain, light to heavy.")                                                                                   \
     X(bool,  fogEnabled,          "fog.enabled",             0, 1,   false, false, false, false, false, "",     "P4a", true,  \
       "Height fog composited over the whole scene by one pass. Off = the pass is not drawn.")                            \
     X(float, fogDensity,          "fog.density",             0.0f, 1.0f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, "extinction per m", "P4a", true, \
