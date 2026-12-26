@@ -555,6 +555,11 @@ adds, decodes). The pattern cycles over eight frames; it is held while effect ti
 - **What it does NOT know yet:** how a mover moved, so a mover gets almost no history (no anti-aliasing on it)
   until P2b gives it motion; wind-blown grass and leaves and the water surface are not marked (not looked at).
   The plan's class + normal attachment is not built: nothing reads a normal before P3.
+- **A kinematic object is marked only while it moves** (`KinematicVoxelPipeline` compares each object's transform
+  with last frame's on the main pass; marked on a frame it changed and for two frames after; pushed as
+  `motion.x` to `kinematic_voxel.vert`). At rest, camera-only reprojection is exact for it, so a closed door,
+  furniture and item props are anti-aliased like the world. Debris, fracture bodies and characters are still
+  marked every frame.
 - **Debug:** `POST /api/debug/tonemap` reports `taa{on, jitter_clip, ran_last_frame, history_valid_last_frame}`;
   `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 2 resamples the current colour bilinearly (the reference's way), 4 ignores the mask;
   `taaPointSample: true` takes the current colour with no resample; `taaPinSample: k` holds the jitter on sample k of
@@ -970,6 +975,11 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - **2026-12-25 — temporal resolve resamples the current colour with Catmull-Rom.** `taa.frag` only. The reference's
   bilinear fetch left stills 9-11% softer than the supersampled image; this leaves them 0-3% softer, for about
   0.2 ms. `taaDebug` 2 restores the bilinear fetch for comparison; new debug switch `taaPinSample`.
+- **2026-12-26 — kinematic objects at rest are no longer marked as movers.** `kinematic_voxel.vert` gets a third
+  push-constant vector (`motion`, 96 bytes in all); bit 30 is set only while the object's transform is changing.
+  Look Lab `movers` pose: mask share 9.6% -> 3.3% with the door closed, 4.4% mid-swing; on the door and sword,
+  two stills of the same view differed by 1.52 steps before and 0.38 after, and RMS difference from the
+  supersampled image went 4.40 -> 3.61 (resolve off: 3.74).
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 

@@ -119,6 +119,13 @@ private:
     uint32_t m_totalFaces = 0;
 
     LightSampler m_lightSampler; // Phase 4 baked-light sampler (null = full bright)
+
+    // Per-object motion for the temporal resolve's mover mark (LookQualityPlan P2): frames since the
+    // transform last changed. Marked while <= kMoverHoldFrames. Entries of removed objects are dropped
+    // in rebuildBuffer.
+    struct MotionState { glm::mat4 last{1.0f}; uint8_t framesSinceMove = 0; bool seen = false; };
+    static constexpr uint8_t kMoverHoldFrames = 2;
+    std::unordered_map<std::string, MotionState> m_motion;
     glm::vec3 m_cameraWorld{0.0f}; // per-frame camera position (camera-relative rendering)
 };
 

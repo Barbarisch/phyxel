@@ -129,6 +129,8 @@ void KinematicVoxelPipeline::rebuildBuffer(
 {
     m_objectRanges.clear();
     m_totalFaces = 0;
+    for (auto it = m_motion.begin(); it != m_motion.end();)
+        it = objects.count(it->first) ? std::next(it) : m_motion.erase(it);
 
     // Collect all face data, recording each object's range in the buffer
     std::vector<Core::KinematicFaceData> allFaces;
@@ -212,8 +214,21 @@ void KinematicVoxelPipeline::recordDraws(
 
         // Push the object's current world transform (pivot rotation baked in) plus the
         // baked light sampled at the object's position (Phase 4: furniture reacts to lighting).
-        struct PushConsts { glm::mat4 model; glm::vec4 bakedLight; } pc;
+        struct PushConsts { glm::mat4 model; glm::vec4 bakedLight; glm::vec4 motion; } pc;
         pc.model = it->second.currentTransform;
+        // Temporal resolve: an object is a 'mover' (history not trusted on it) only while it moves.
+        // At rest the camera-only reprojection is exact for it, so it is anti-aliased like the world.
+        // Tracked on the main pass only (the reflection pass repeats the draw in the same frame).
+        {
+            MotionState& ms = m_motion[id];
+            if (pipeline == m_pipeline) {
+                if (!ms.seen || ms.last != it->second.currentTransform) ms.framesSinceMove = 0;
+                else if (ms.framesSinceMove < 255) ++ms.framesSinceMove;
+                ms.last = it->second.currentTransform;
+                ms.seen = true;
+            }
+            pc.motion = glm::vec4(ms.framesSinceMove <= kMoverHoldFrames ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+        }
         // Camera-relative rendering (docs/CameraRelativeRendering.md): the GPU sees
         // (world - camera); baked-light sampling below stays ABSOLUTE world.
         pc.model[3] = glm::vec4(
@@ -363,11 +378,11 @@ void KinematicVoxelPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D 
     colorBlend.attachmentCount = 1;
     colorBlend.pAttachments    = &blendAttach;
 
-    // Push constant: mat4 model matrix + vec4 baked light (80 bytes)
+    // Push constant: mat4 model matrix + vec4 baked light + vec4 motion (96 bytes)
     VkPushConstantRange pushRange{};
     pushRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pushRange.offset     = 0;
-    pushRange.size       = sizeof(glm::mat4) + sizeof(glm::vec4);
+    pushRange.size       = sizeof(glm::mat4) + 2 * sizeof(glm::vec4);
 
     VkPipelineLayoutCreateInfo layoutInfo{};
     layoutInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;

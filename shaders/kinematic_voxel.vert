@@ -26,6 +26,7 @@ layout(location = 4) in uint  inFaceId;          // 0=+Z  1=-Z  2=+X  3=-X  4=+Y
 layout(push_constant) uniform PushConstants {
     mat4 modelMatrix;
     vec4 bakedLight; // x = skylight (0..1), yzw = block light RGB (0..1) — sampled per object
+    vec4 motion;     // x = 1 while the object is moving (or stopped within the last two frames), else 0
 } pc;
 
 layout(set = 0, binding = 0) uniform UniformBufferObject {
@@ -124,8 +125,9 @@ void main() {
     const float kShadowNormalOffset = 0.15;
     shadowCoord = ubo.biasedLightSpace * vec4(worldPos + outNormal * kShadowNormalOffset, 1.0);
 
-    // bit 30 = a surface that moves by itself (temporal resolve: see voxel.frag's last line)
-    flags        = (((inFaceId & (1u << 27)) != 0u) ? 1u : 0u) | (1u << 30);
+    // bit 30 = a surface that is moving by itself this frame (temporal resolve: see voxel.frag's last
+    // line). An object at rest is not marked: reprojection by the camera alone is exact for it.
+    flags        = (((inFaceId & (1u << 27)) != 0u) ? 1u : 0u) | ((pc.motion.x > 0.5) ? (1u << 30) : 0u);
     vChunkBaseAbs = vec3(0.0);  // varied remains disabled on this path
     vChunkBaseRel = vec3(0.0);
     textureIndex = inTextureIndex;

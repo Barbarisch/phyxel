@@ -104,6 +104,14 @@ median trail pixels): off 12 and 15; on with the mover mask ignored 138; on with
      the mask removes that but brings a still mover no closer to truth than off at this close-up pose (not
      understood; the rest of the view goes 6.25 -> 5.1-5.3). One pose, one run of each; an earlier run that
      filtered pixels on the shipped configuration's own repeatability was biased and is discarded.
+   - **Fixed for kinematic objects (doors, furniture, item props): marked only while moving**
+     (`truth/movers_aa_after.json`, `movers/rest_*.png`, `movers/rest_mask.json`). Same pose, same pixels (the
+     pre-change mask): two stills of the same configuration now differ by 0.38 (was 1.52); RMS difference from
+     truth 3.61 (was 4.40; resolve off 3.74). Mover-mask share of the view: door closed 3.34%, mid-swing 4.36%,
+     open at rest 3.30%, closed again 3.30% (before the change 9.6% with the door closed); in
+     `movers/rest_swinging.png` the door and figure are marked and the sword is not. Debris, fracture bodies
+     and characters are still marked every frame. Not checked: a trail behind the door on this version (none
+     was seen before, with or without the mask), furniture being pushed, a thrown item.
 3. **Stress list, part done** (`stress/`):
    - Fast strafe past the posts and a fast full turn, 12 m/s (`pair_clip_posts_strafe_fast.mp4`,
      `pair_clip_posts_spin_fast.mp4`, off | on): three view-matched mid-motion frames of each looked at
