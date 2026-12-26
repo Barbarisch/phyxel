@@ -164,7 +164,7 @@ nlohmann::json setTonemap(Graphics::RenderCoordinator* rc, const nlohmann::json&
             {"dither", rc->getDitherOverride() >= 0.0f ? nlohmann::json(rc->getDitherOverride()) : nlohmann::json(nullptr)},
             {"applied_last_frame", {{"bloom", rc->getAppliedBloom()}, {"dither", rc->getAppliedDither()}}},
             {"taa", {{"on", rc->isTaaOn()}, {"jitter_clip", {rc->getTaaJitter().x, rc->getTaaJitter().y}},
-                     {"ran_last_frame", rc->taaRanLastFrame()}, {"point_sample", rc->getTaaPointSample()}, {"debug", rc->getTaaDebug()}, {"pin_sample", rc->getTaaPinSample()}, {"history_valid_last_frame", rc->taaHistoryWasValid()}}},
+                     {"ran_last_frame", rc->taaRanLastFrame()}, {"point_sample", rc->getTaaPointSample()}, {"debug", rc->getTaaDebug()}, {"pin_sample", rc->getTaaPinSample()}, {"tracked_characters_last_frame", rc->getMoverVelocityDrawn()}, {"history_valid_last_frame", rc->taaHistoryWasValid()}}},
             {"auto_exposure", {{"active", rc->getAutoExposureState().active},
                                {"metered", rc->getAutoExposureState().metered},
                                {"luminance", rc->getAutoExposureState().luminance},

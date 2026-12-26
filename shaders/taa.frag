@@ -32,6 +32,7 @@ layout (set = 0, binding = 2) uniform sampler2D oitAccum;
 layout (set = 0, binding = 3) uniform sampler2D oitReveal;
 layout (set = 0, binding = 4) uniform sampler2D historyColor;
 layout (set = 0, binding = 5) uniform sampler2D historyDepth;
+layout (set = 0, binding = 6) uniform sampler2D moverVelocity;  // mover_velocity.frag; a = 0 where no tracked mover
 
 layout(push_constant) uniform TaaPush {
     mat4  reproject;      // this frame's jittered clip space -> last frame's jittered clip space
@@ -42,6 +43,7 @@ layout(push_constant) uniform TaaPush {
     int   flags;          // bit 0: the history is valid (else output the current colour);
                           // bit 2: show the reactive mask;
                           // bit 4: ignore the reactive mask
+                          // bit 5: ignore the mover velocity image (tracked movers fall back to the mask)
                           // bit 1: take the current colour at the pixel's own texel (no resample)
                           // bit 3: resample the current colour bilinearly, as the reference does
 } pc;
@@ -87,8 +89,24 @@ struct Reprojection {
 // Where pixel `p`'s surface was last frame, with both frames' jitter taken out so a still pixel maps
 // onto itself. The projection is infinite reverse-Z: depth 0 is the sky, which lands on w = 0 in
 // world space and so reprojects by rotation alone, as it should.
+// A pixel a tracked mover covers (mover_velocity pass): rg = its screen motion in pixels, b = its depth
+// last frame. Zero alpha everywhere else.
+vec4 trackedAt(ivec2 p) {
+    if ((pc.flags & 32) != 0) return vec4(0.0);
+    return texelFetch(moverVelocity, clamped(p), 0);
+}
+
 Reprojection reprojectPixel(ivec2 p, float depth) {
     Reprojection r;
+    vec4 tracked = trackedAt(p);
+    if (tracked.a > 0.5) {
+        // The surface carries its own motion: follow it, not the camera alone.
+        r.sky = false;
+        r.pixel = vec2(p) - tracked.xy;
+        r.expectedDepth = tracked.b;
+        r.inside = all(greaterThanEqual(r.pixel, vec2(-0.5))) && all(lessThanEqual(r.pixel, pc.extent - 0.5));
+        return r;
+    }
     r.sky = depth <= 0.0;
     vec2 ndc = (vec2(p) + 0.5) / pc.extent * 2.0 - 1.0;
     vec4 prev = pc.reproject * vec4(ndc, depth, 1.0);
@@ -162,6 +180,9 @@ void main() {
     }
     // Taken at the pixel's own texel too: a mover's edge must not inherit 'still' from its neighbour.
     float reactive = max(currentAndReactive.a, sceneAndReactiveAt(vec2(px)).a);
+    // A tracked mover is reprojected exactly, so its history is as good as the still world's.
+    bool tracked = trackedAt(px).a > 0.5;
+    if (tracked) reactive = 0.0;
     if ((pc.flags & 16) != 0) reactive = 0.0;                      // debug: movers as if still (the 'before')
     if ((pc.flags & 4) != 0) { outColor = vec4(vec3(reactive), 0.0); return; }   // debug: the reactive mask
     if ((pc.flags & 1) == 0) { outColor = vec4(current, 0.0); return; }
@@ -185,7 +206,7 @@ void main() {
     // without it the ground behind a running figure kept a tenth of the figure's colour and lost it at
     // only 4% a frame (a speckled trail; docs/evidence/look/p2/stress). The reference gets the same
     // effect from its per-object velocity.
-    float mover = ((pc.flags & 16) != 0) ? 0.0 : step(0.5, 1.0 - clamp(texelFetch(sceneColor, px, 0).a, 0.0, 1.0));
+    float mover = ((pc.flags & 16) != 0 || tracked) ? 0.0 : step(0.5, 1.0 - clamp(texelFetch(sceneColor, px, 0).a, 0.0, 1.0));
     float accumulated = max(texelFetch(historyColor, px, 0).a - VELOCITY_DECAY, max(clamp(velocity, 0.0, 1.0), mover));
 
     vec3 kept[16];

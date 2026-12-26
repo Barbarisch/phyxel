@@ -191,6 +191,16 @@
       "sources": "9e9626a769824e24e61a4cbd1133498458d533c4d20f145e4df2e9d929892cde",
       "spv_present": true
     },
+    "mover_velocity.frag": {
+      "built": true,
+      "sources": "9eb7cffe08f0426172a1c48470407829abbe04086abfd25f88c9d3a6a4947fda",
+      "spv_present": true
+    },
+    "mover_velocity.vert": {
+      "built": true,
+      "sources": "bb76c2df179ffdb7605e53245f7f2ab3d2d0b761415f7da4eff4b74f8012429a",
+      "spv_present": true
+    },
     "particle_expand.comp": {
       "built": true,
       "sources": "9a007a58380e0ad2e612817a4f77946daea3f5cc203f29ca06a811056ff6a888",
@@ -348,7 +358,7 @@
     },
     "taa.frag": {
       "built": true,
-      "sources": "092ff8e86644cd03dbdc7dacdd448019f98748af6f5bf24beee01399be10bffa",
+      "sources": "9147d92306c294ba8030b946de0ccb621f14ed129412f7f008fd33d8360c2619",
       "spv_present": true
     },
     "transparent_voxel.frag": {

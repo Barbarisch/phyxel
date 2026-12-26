@@ -15,6 +15,7 @@ namespace Graphics {
 namespace {
 constexpr VkFormat kTaaColorFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat kTaaDepthFormat = VK_FORMAT_R32_SFLOAT;
+constexpr VkFormat kTaaVelocityFormat = VK_FORMAT_R16G16B16A16_SFLOAT;   // rg motion px, b last depth, a tracked
 }
 
 void PostProcessor::setTaa(bool on, const glm::mat4& reproject, const glm::vec2& jitter,
@@ -71,7 +72,45 @@ bool PostProcessor::createTaaRenderPass() {
     info.pSubpasses = &subpass;
     info.dependencyCount = 2;
     info.pDependencies = deps.data();
-    return vkCreateRenderPass(device->getDevice(), &info, nullptr, &taaRenderPass) == VK_SUCCESS;
+    if (vkCreateRenderPass(device->getDevice(), &info, nullptr, &taaRenderPass) != VK_SUCCESS) return false;
+
+    // Mover velocity pass: colour = the velocity image (cleared), depth = the scene depth, tested and
+    // not written. The scene depth is in its read-only layout by the time the resolve runs.
+    std::array<VkAttachmentDescription, 2> va{};
+    va[0].format = kTaaVelocityFormat;
+    va[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    va[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    va[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    va[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    va[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    va[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    va[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    va[1].format = device->findDepthFormat();
+    va[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    va[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    va[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    va[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    va[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    va[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    va[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    VkAttachmentReference vColor{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference vDepth{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+    VkSubpassDescription vSub{};
+    vSub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    vSub.colorAttachmentCount = 1;
+    vSub.pColorAttachments = &vColor;
+    vSub.pDepthStencilAttachment = &vDepth;
+    std::array<VkSubpassDependency, 2> vDeps = deps;
+    vDeps[0].dstStageMask |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    vDeps[0].dstAccessMask |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+    VkRenderPassCreateInfo vInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    vInfo.attachmentCount = 2;
+    vInfo.pAttachments = va.data();
+    vInfo.subpassCount = 1;
+    vInfo.pSubpasses = &vSub;
+    vInfo.dependencyCount = 2;
+    vInfo.pDependencies = vDeps.data();
+    return vkCreateRenderPass(device->getDevice(), &vInfo, nullptr, &taaVelocityPass) == VK_SUCCESS;
 }
 
 bool PostProcessor::createTaaResources() {
@@ -95,6 +134,22 @@ bool PostProcessor::createTaaResources() {
         fb.height = height;
         fb.layers = 1;
         if (vkCreateFramebuffer(vk, &fb, nullptr, &t.framebuffer) != VK_SUCCESS) return false;
+    }
+
+    device->createImage(width, height, kTaaVelocityFormat, VK_IMAGE_TILING_OPTIMAL,
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, taaVelocityImage, taaVelocityMemory);
+    taaVelocityView = device->createImageView(taaVelocityImage, kTaaVelocityFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+    {
+        std::array<VkImageView, 2> views = {taaVelocityView, depthImageView};
+        VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+        fb.renderPass = taaVelocityPass;
+        fb.attachmentCount = 2;
+        fb.pAttachments = views.data();
+        fb.width = width;
+        fb.height = height;
+        fb.layers = 1;
+        if (vkCreateFramebuffer(vk, &fb, nullptr, &taaVelocityFramebuffer) != VK_SUCCESS) return false;
     }
 
     // Both targets are SAMPLED as history before they are first written (the shader ignores what it
@@ -138,6 +193,10 @@ void PostProcessor::destroyTaaSizedResources() {
         if (t.depthMemory) vkFreeMemory(vk, t.depthMemory, nullptr);
         t = TaaTarget{};
     }
+    if (taaVelocityFramebuffer) { vkDestroyFramebuffer(vk, taaVelocityFramebuffer, nullptr); taaVelocityFramebuffer = VK_NULL_HANDLE; }
+    if (taaVelocityView) { vkDestroyImageView(vk, taaVelocityView, nullptr); taaVelocityView = VK_NULL_HANDLE; }
+    if (taaVelocityImage) { vkDestroyImage(vk, taaVelocityImage, nullptr); taaVelocityImage = VK_NULL_HANDLE; }
+    if (taaVelocityMemory) { vkFreeMemory(vk, taaVelocityMemory, nullptr); taaVelocityMemory = VK_NULL_HANDLE; }
     m_taaHistoryValid = false;
     m_resolvedTarget = -1;
 }
@@ -149,12 +208,13 @@ void PostProcessor::cleanupTaa() {
     if (taaPipelineLayout) { vkDestroyPipelineLayout(vk, taaPipelineLayout, nullptr); taaPipelineLayout = VK_NULL_HANDLE; }
     if (taaDescriptorSetLayout) { vkDestroyDescriptorSetLayout(vk, taaDescriptorSetLayout, nullptr); taaDescriptorSetLayout = VK_NULL_HANDLE; }
     if (taaRenderPass) { vkDestroyRenderPass(vk, taaRenderPass, nullptr); taaRenderPass = VK_NULL_HANDLE; }
+    if (taaVelocityPass) { vkDestroyRenderPass(vk, taaVelocityPass, nullptr); taaVelocityPass = VK_NULL_HANDLE; }
 }
 
 bool PostProcessor::createTaaPipeline() {
     VkDevice vk = device->getDevice();
 
-    std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 7> bindings{};
     for (uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -283,7 +343,8 @@ void PostProcessor::updateTaaDescriptorSets() {
         // its layout is DEPTH_STENCIL_READ_ONLY, so it gets its own write below.
         write(taaSets[i], {{offscreenImageView, offscreenSampler}, {offscreenImageView, offscreenSampler},
                            {accum, offscreenSampler}, {reveal, offscreenSampler},
-                           {history.colorView, offscreenSampler}, {history.depthView, depthSampler}});
+                           {history.colorView, offscreenSampler}, {history.depthView, depthSampler},
+                           {taaVelocityView, depthSampler}});
         VkDescriptorImageInfo depthInfo{depthSampler, depthImageView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet dw{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         dw.dstSet = taaSets[i];
@@ -302,6 +363,23 @@ void PostProcessor::updateTaaDescriptorSets() {
 
 void PostProcessor::renderTaa(VkCommandBuffer commandBuffer) {
     const uint32_t target = m_taaWrite;
+    // Mover velocity first: cleared every frame the resolve runs, then whatever the owner draws.
+    {
+        std::array<VkClearValue, 2> clears{};
+        VkRenderPassBeginInfo vi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        vi.renderPass = taaVelocityPass;
+        vi.framebuffer = taaVelocityFramebuffer;
+        vi.renderArea.extent = {width, height};
+        vi.clearValueCount = static_cast<uint32_t>(clears.size());
+        vi.pClearValues = clears.data();
+        vkCmdBeginRenderPass(commandBuffer, &vi, VK_SUBPASS_CONTENTS_INLINE);
+        VkViewport vp{0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f};
+        vkCmdSetViewport(commandBuffer, 0, 1, &vp);
+        VkRect2D sc{{0, 0}, {width, height}};
+        vkCmdSetScissor(commandBuffer, 0, 1, &sc);
+        if (m_moverVelocityDraw) m_moverVelocityDraw(commandBuffer);
+        vkCmdEndRenderPass(commandBuffer);
+    }
     VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     info.renderPass = taaRenderPass;
     info.framebuffer = taaTargets[target].framebuffer;

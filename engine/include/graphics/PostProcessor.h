@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <vulkan/vulkan.h>
 #include <glm/glm.hpp>
 #include <vector>
@@ -94,7 +95,12 @@ public:
     void resetTaaHistory() { m_taaHistoryValid = false; }
     void setTaaPointSample(bool on) { m_taaPointSample = on; }
     bool getTaaPointSample() const { return m_taaPointSample; }
-    void setTaaDebug(int bits) { m_taaDebug = bits & 7; }
+    void setTaaDebug(int bits) { m_taaDebug = bits & 15; }
+    /// Mover velocity pass (LookQualityPlan P2b). Runs just before the resolve, only while it is on:
+    /// the image is cleared, then `draw` records the tracked movers into it (mover_velocity.vert).
+    /// The render pass has the velocity image as colour and the scene depth as a read-only depth test.
+    VkRenderPass getMoverVelocityRenderPass() const { return taaVelocityPass; }
+    void setMoverVelocityDraw(std::function<void(VkCommandBuffer)> draw) { m_moverVelocityDraw = std::move(draw); }
     int  getTaaDebug() const { return m_taaDebug; }
     bool taaRanLastFrame() const { return m_taaRan; }
     bool taaHistoryWasValid() const { return m_taaHadHistory; }
@@ -245,7 +251,13 @@ private:
     TaaPush m_taaPush{};
     bool m_taaEnabled = false;
     bool m_taaPointSample = false;   // debug: current colour without the unjitter resample
-    int  m_taaDebug = 0;             // debug bits, shifted into TaaPush.flags: 1 show the mover mask, 2 bilinear current (the reference), 4 ignore the mask
+    int  m_taaDebug = 0;             // debug bits, shifted into TaaPush.flags: 1 show the mover mask, 2 bilinear current (the reference), 4 ignore the mask, 8 ignore the mover velocity image
+    VkRenderPass taaVelocityPass = VK_NULL_HANDLE;
+    VkImage taaVelocityImage = VK_NULL_HANDLE;
+    VkDeviceMemory taaVelocityMemory = VK_NULL_HANDLE;
+    VkImageView taaVelocityView = VK_NULL_HANDLE;
+    VkFramebuffer taaVelocityFramebuffer = VK_NULL_HANDLE;
+    std::function<void(VkCommandBuffer)> m_moverVelocityDraw;
     bool m_taaHistoryValid = false;
     bool m_taaRan = false, m_taaHadHistory = false;
     uint32_t m_taaWrite = 0;      // target this frame's resolve writes

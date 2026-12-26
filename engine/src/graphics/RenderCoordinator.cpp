@@ -196,6 +196,7 @@ RenderCoordinator::RenderCoordinator(
     if (!postProcessor->initialize()) {
         LOG_ERROR("RenderCoordinator", "Failed to initialize PostProcessor!");
     }
+    postProcessor->setMoverVelocityDraw([this](VkCommandBuffer cmd) { drawMoverVelocity(cmd); });
 
     // Update Render Pipelines to use Offscreen Render Pass
     // This switches rendering from directly to swapchain to the offscreen buffer
@@ -830,6 +831,7 @@ RenderCoordinator::~RenderCoordinator() {
     // Explicit, not `= default`: the light-occupancy buffers must be released while the Vulkan
     // device is still alive.
     destroyScreenshotReadbackResources(true);
+    destroyMoverVelocityPipeline();
     if (m_lightOccupancy) m_lightOccupancy->cleanup();
     if (vulkanDevice && !m_retiredBuffers.empty()) {   // phase 4 budget: the retired buffers too
         vkDeviceWaitIdle(vulkanDevice->getDevice());
@@ -4342,6 +4344,10 @@ void RenderCoordinator::drawFrame() {
         const glm::dmat4 prevViewProj = m_taa.havePrev ? m_taa.prevViewProj : viewProj;
         const glm::dvec3 delta = m_taa.havePrev ? (camNow - m_taa.prevCamera) : glm::dvec3(0.0);
         const glm::dmat4 reproject = prevViewProj * glm::translate(glm::dmat4(1.0), delta) * glm::inverse(viewProj);
+        m_taa.velValid = m_taa.havePrev && !cut;
+        m_taa.velPrevViewProj = glm::mat4(prevViewProj);
+        m_taa.velCameraDelta = glm::vec3(delta);
+        m_taa.velPrevJitter = m_taa.havePrev ? m_taa.prevJitter : m_taa.jitter;
         postProcessor->setTaa(true, glm::mat4(reproject), m_taa.jitter, m_taa.havePrev ? m_taa.prevJitter : m_taa.jitter,
                               Core::QualitySettings::instance().knobs().taaHistoryWeight);
         m_taa.prevViewProj = viewProj;
@@ -4350,6 +4356,7 @@ void RenderCoordinator::drawFrame() {
         m_taa.havePrev = true;
     } else if (postProcessor) {
         postProcessor->setTaa(false, glm::mat4(1.0f), glm::vec2(0.0f), glm::vec2(0.0f), 0.0f);
+        m_taa.velValid = false;
         m_taa.havePrev = false;
     }
 
@@ -5534,6 +5541,10 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
     m_charBatches.clear();
     m_charDrawsMain.clear();
     m_charBoneTransforms.clear();
+    m_charBonePrev.clear();
+    m_charBonesNow.clear();
+    m_charVelocityReady = false;
+    const bool trackBones = m_taa.on;   // off costs nothing (G1)
     m_charVisibleMain.clear();
     m_charVisibleShadow.clear();
     m_charStats = CharacterRenderStats{};
@@ -5716,6 +5727,19 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
                 m_charBoneTransforms.push_back(
                     glm::translate(glm::mat4(1.0f), camera->relativeTo(glm::dvec3(first.worldPos)))
                     * glm::mat4_cast(first.worldRot));
+                if (trackBones) {
+                    // Last frame's matrix for this bone (relative to last frame's camera). A bone
+                    // with no record (new character, new LOD group) counts as still in the world.
+                    const glm::mat4& now = m_charBoneTransforms.back();
+                    glm::mat4 before = now;
+                    before[3] += glm::vec4(m_taa.velCameraDelta, 0.0f);
+                    auto last = m_charBonesLast.find(ch);
+                    if (last != m_charBonesLast.end())
+                        for (const auto& rec : last->second)
+                            if (rec.first == gid) { before = rec.second; break; }
+                    m_charBonePrev.push_back(before);
+                    m_charBonesNow[ch].emplace_back(gid, now);
+                }
                 ++gi;
             }
         }
@@ -5761,6 +5785,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
             instanceData.resize(instanceMark);
             m_charBatches.resize(batchMark);
             m_charBoneTransforms.resize(boneMark);
+            if (trackBones) { m_charBonePrev.resize(boneMark); m_charBonesNow.erase(ch); }
             continue;
         }
 
@@ -5769,6 +5794,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
             instanceData.resize(instanceMark);      // capacity retained, no realloc
             m_charBatches.resize(batchMark);
             m_charBoneTransforms.resize(boneMark);
+            if (trackBones) { m_charBonePrev.resize(boneMark); m_charBonesNow.erase(ch); }
             ++m_charStats.dropped;
             ++consecutiveDrops;
             continue;
@@ -5808,7 +5834,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
                 << instanceCapacity << " parts). Raise the character instance budget.");
         }
     }
-    if (instanceData.empty()) return;
+    if (instanceData.empty()) { m_charBonesLast.clear(); return; }
 
     m_charStats.partsBatched = static_cast<uint32_t>(instanceData.size());
     m_charInstanceHighWater  = std::max(m_charInstanceHighWater, instanceData.size());
@@ -5816,7 +5842,29 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
     // ONE upload per frame, shared by the shadow pass, the main pass and the mirror
     // pass. Each pass previously rebuilt and re-uploaded byte-identical data.
     vulkanDevice->updateCharacterInstanceBuffer(instanceData);
-    vulkanDevice->updateCharacterBoneBuffer(currentFrame, m_charBoneTransforms);
+    // Mover velocity pass: the same buffer also carries last frame's matrices and two rows of frame
+    // data, when the resolve is on, last frame is usable and it all fits.
+    const size_t boneCount = m_charBoneTransforms.size();
+    if (trackBones && m_taa.velValid && m_charBonePrev.size() == boneCount &&
+        boneCount * 2 + 2 <= vulkanDevice->getMaxCharacterBones()) {
+        m_charBoneUpload.clear();
+        m_charBoneUpload.reserve(boneCount * 2 + 2);
+        m_charBoneUpload.insert(m_charBoneUpload.end(), m_charBoneTransforms.begin(), m_charBoneTransforms.end());
+        m_charBoneUpload.insert(m_charBoneUpload.end(), m_charBonePrev.begin(), m_charBonePrev.end());
+        m_charBoneUpload.push_back(m_taa.velPrevViewProj);
+        glm::mat4 meta(0.0f);
+        meta[0] = glm::vec4(m_taa.jitter, m_taa.velPrevJitter);
+        meta[1] = glm::vec4(static_cast<float>(windowManager->getWidth()), static_cast<float>(windowManager->getHeight()), 0.0f, 0.0f);
+        m_charBoneUpload.push_back(meta);
+        m_charPrevOffset = static_cast<uint32_t>(boneCount);
+        m_charMetaIndex = static_cast<uint32_t>(boneCount * 2);
+        m_charVelocityReady = true;
+        vulkanDevice->updateCharacterBoneBuffer(currentFrame, m_charBoneUpload);
+    } else {
+        vulkanDevice->updateCharacterBoneBuffer(currentFrame, m_charBoneTransforms);
+    }
+    if (trackBones) std::swap(m_charBonesLast, m_charBonesNow);
+    else m_charBonesLast.clear();
 }
 
 void RenderCoordinator::renderInstancedCharacters(VkCommandBuffer commandBuffer,

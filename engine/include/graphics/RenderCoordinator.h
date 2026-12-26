@@ -1390,8 +1390,31 @@ private:
     // needs of the last one.
     struct TaaState { bool on = false; bool havePrev = false; uint32_t frame = 0;
                       glm::vec2 jitter{0.0f}; glm::vec2 prevJitter{0.0f};
-                      glm::dmat4 prevViewProj{1.0}; glm::dvec3 prevCamera{0.0}; };
+                      glm::dmat4 prevViewProj{1.0}; glm::dvec3 prevCamera{0.0};
+                      // For the mover velocity pass, valid for this frame only: last frame's jittered
+                      // viewProj, how far the camera moved since, and last frame's jitter.
+                      glm::mat4 velPrevViewProj{1.0f}; glm::vec3 velCameraDelta{0.0f};
+                      glm::vec2 velPrevJitter{0.0f}; bool velValid = false; };
     TaaState m_taa;
+    // Mover velocity pass (LookQualityPlan P2b, RenderCoordinatorMoverVelocity.cpp). Each character's
+    // bone matrices from last frame, keyed by the character and its bone group, so this frame's
+    // bone buffer can carry them beside the current ones.
+    using CharBoneHistory = std::unordered_map<const void*, std::vector<std::pair<int, glm::mat4>>>;
+    CharBoneHistory m_charBonesLast, m_charBonesNow;
+    std::vector<glm::mat4> m_charBonePrev;      // parallel to m_charBoneTransforms
+    std::vector<glm::mat4> m_charBoneUpload;    // current ++ previous ++ two rows of frame data
+    uint32_t m_charPrevOffset = 0, m_charMetaIndex = 0;
+    bool m_charVelocityReady = false;           // this frame's bone buffer carries the previous matrices
+    VkPipeline m_moverVelPipeline = VK_NULL_HANDLE;
+    VkPipelineLayout m_moverVelLayout = VK_NULL_HANDLE;
+    bool m_moverVelTried = false;
+    uint32_t m_moverVelDrawn = 0;               // characters drawn into the velocity image last frame
+    bool createMoverVelocityPipeline();
+    void drawMoverVelocity(VkCommandBuffer commandBuffer);
+    void destroyMoverVelocityPipeline();
+public:
+    uint32_t getMoverVelocityDrawn() const { return m_moverVelDrawn; }
+private:
     int m_taaPinSample = 0;
     AutoExposureState m_autoExposure;
     float m_autoExposureKey = 0.0f;    // brightness the metered mean is exposed to; set in the .cpp

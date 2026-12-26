@@ -118,6 +118,18 @@ median trail pixels): off 12 and 15; on with the mover mask ignored 138; on with
      at 3, 6, 10, 15 and 20 s after. `movers/debris_colour_settled.png` shows the settled pile still there.
      Not measured: a trail behind falling pieces on this version, pieces from a real break (blocked by the
      device loss below), `tools/debris_settle_bench.py` (the change is in the face expansion, not the solver).
+   - **Characters carry real motion (P2b)** (`tracked/`). A pass before the resolve draws each opaque character
+     with this frame's and last frame's bone matrices; the resolve follows those pixels by their own motion.
+     `tracked/figure_sheet.png` (3x zoom; mask without / with tracking, colour without / with): the idle
+     figure's mask shrinks from the whole silhouette to a one-pixel outline on background pixels beside it
+     (mask share of the view 3.33% -> 2.55%, most of the rest being the HUD), and the figure is smoother.
+     Running figure, same rig and metric as above (`stress/v3_walker_trail.json`, median trail pixels, two
+     runs each): resolve off 10 and 13; on, untracked (`taaDebug` 8) 1 and 1; on, tracked 3 and 1.
+     `tracked/walker_sheet.png` (off / untracked / tracked, two positions): the untracked figure is speckled,
+     the tracked one is not; it is a little softer than with the resolve off. Cost of the whole resolve with
+     this pass (`tracked/cost_onoff.jsonl`, 8 pairs): movers +0.525 ms (95% CI +0.470..+0.572), overview +0.489
+     ms (+0.477..+0.556). Not checked: many characters, a character at LOD change, translucent characters, the
+     player character in third person, clips in motion, Ravenmere townsfolk, the packaged game.
 3. **Stress list, part done** (`stress/`):
    - Fast strafe past the posts and a fast full turn, 12 m/s (`pair_clip_posts_strafe_fast.mp4`,
      `pair_clip_posts_spin_fast.mp4`, off | on): three view-matched mid-motion frames of each looked at
@@ -145,6 +157,13 @@ median trail pixels): off 12 and 15; on with the mover mask ignored 138; on with
 
    Flicker at spawn_looking_east does not repeat (townsfolk walk through that view), so it says nothing
    there. Sharpness falls 15-27%, as on the Look Lab.
+   - **Re-taken at 84d75cb1** (Catmull-Rom current, at-rest movers unmarked; scene verified `town` before and
+     after; `ravenmere/taa_measure.json`, the earlier file is in `ravenmere_v1/`). Off -> on at 14:00:
+     street_from_west crawl 2.09% -> 0.13%, sharpness 7.54 -> 5.95; spawn_looking_east crawl 2.64% -> 2.22%,
+     sharpness 5.17 -> 4.54; interior_stair crawl 0.99% -> 0.88%, sharpness 3.42 -> 3.17. Flicker does not
+     repeat at the spawn pose (townsfolk in view). Pairs and clips re-recorded; not viewed by the author.
+     This run predates the mover velocity pass.
+
 5. **Packaged game (G7)** (`packaged/`): `LookLabGame.exe --test 8471`, rebuilt by `tools/produce_game.py`
    from commit fe5d3c0e (a copy of the hand-placed Look Lab world), 1280x720, 14:00, effect time frozen, the
    game's start view. With `taa.enabled` the game's own host reports the pass running with a non-zero jitter

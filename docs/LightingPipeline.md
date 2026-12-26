@@ -561,9 +561,20 @@ adds, decodes). The pattern cycles over eight frames; it is held while effect ti
   furniture and item props are anti-aliased like the world.
 - **A debris piece is marked only while it moves** (`particle_expand.comp` writes 1 into the face instance's
   `reserved1` when the piece is asleep or moved less than 2 mm in the last tick; `dynamic_voxel.vert` reads it at
-  location 8). Fracture bodies and characters are still marked every frame.
+  location 8). Fracture bodies are still marked every frame.
+- **Opaque characters carry real motion (P2b).** Just before the resolve, and only while it is on, a pass clears
+  an RGBA16F image and draws each visible opaque character again (`mover_velocity.vert/.frag`,
+  `RenderCoordinatorMoverVelocity.cpp`) against the scene depth (read-only, GREATER_OR_EQUAL, nudged 0.05% toward
+  the camera). It writes rg = screen motion in pixels with both jitters removed, b = the surface's depth last
+  frame, a = 1. Last frame's bone matrices are kept per character and bone group (`buildCharacterFrameData`) and
+  ride in the same bone buffer: `[0,n)` current, `[n,2n)` previous, then last frame's viewProj and a row of jitter
+  and extent. `taa.frag` (binding 6) follows a tracked pixel by that motion instead of by the camera, tests
+  disocclusion against b, and gives it no reactive share and no mover mark. A bone with no record (new character
+  or LOD group) counts as still in the world. Translucent characters are not tracked. If the doubled bone set
+  does not fit the buffer, or after a camera cut, the pass draws nothing and characters fall back to the mark.
 - **Debug:** `POST /api/debug/tonemap` reports `taa{on, jitter_clip, ran_last_frame, history_valid_last_frame}`;
-  `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 2 resamples the current colour bilinearly (the reference's way), 4 ignores the mask;
+  `taaReset: true` drops the history; `taaDebug` 1 shows the mover mask, 2 resamples the current colour bilinearly (the reference's way), 4 ignores the mask,
+  8 ignores the mover velocity image; the route reports `tracked_characters_last_frame`;
   `taaPointSample: true` takes the current colour with no resample; `taaPinSample: k` holds the jitter on sample k of
   the cycle (0 = cycle). All comparison switches, not shipped settings.
 - **Current-colour resample (differs from the reference):** the current frame is fetched at the unjittered position
@@ -986,6 +997,11 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   expansion only; no solver shader touched) and `dynamic_voxel.vert`; `DynamicSubcubeInstanceData` gains an
   eighth vertex attribute over the existing `reserved1` field. Twelve pieces dropped on the Look Lab: marked
   while falling, unmarked by 3 s after landing and still unmarked at 20 s.
+- **2026-12-26 — mover velocity pass: opaque characters are reprojected by their own motion (LookQualityPlan P2b).**
+  New shaders `mover_velocity.vert/.frag`, new pass and image in `PostProcessorTaa.cpp`, `taa.frag` binding 6.
+  Look Lab: the idle figure's mask goes from the whole silhouette to a one-pixel outline; a figure running at
+  4 m/s leaves 1-3 trail pixels (resolve off: 10-13) and loses the speckle it had on the mover mark. The whole
+  resolve, this pass included, costs +0.49 to +0.53 ms a frame on the laptop (8 pairs, two poses).
 
 <!-- lighting-model-fingerprint: 63eeba2b2421cb7b -->
 
