@@ -37,6 +37,22 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     fx.contact = glm::vec4((contactOn && usable && postProcessor->fxImageReady(Fx::Contact, currentFrame)) ? 1.0f : 0.0f,
                            q.aoReach, 1.0f, static_cast<float>(q.aoRays));
 
+    // P4 fog: the composite blends into the scene; the shaft pass feeds it. The reference's fog albedo.
+    const bool fogOn = q.fogEnabled && q.fogDensity > 0.0f && !measuring && postProcessor->fxAvailable(Fx::Fog);
+    const bool shaftsOn = fogOn && q.shaftsEnabled && postProcessor->fxAvailable(Fx::Shafts);
+    postProcessor->setFxEnabled(Fx::Fog, fogOn);
+    postProcessor->setFxEnabled(Fx::Shafts, shaftsOn);
+    fx.fogA = glm::vec4(q.fogDensity, q.fogHeight, q.fogFalloff, q.fogAnisotropy);
+    fx.fogB = glm::vec4(0.82f, 0.86f, 0.92f, q.fogDistance);
+    fx.fogC = glm::vec4(q.fogAmbient, fogOn ? 1.0f : 0.0f, shaftsOn ? 1.0f : 0.0f, (shaftsOn && q.localGlow) ? 1.0f : 0.0f);
+
+    // P3c soft local-light shadows: read by voxel.frag's light loops. The frame counter moves the
+    // jitter; it is held while effect time is frozen so two captures of one pose match (G5).
+    static uint32_t s_fxFrame = 0;
+    if (!s_effectTimeFrozen) ++s_fxFrame;
+    fx.lights = glm::vec4((q.lightsSoftShadows && !measuring) ? 1.0f : 0.0f, 1.0f /* the reference's shadow_softness */,
+                          static_cast<float>(s_fxFrame & 4095u), 0.0f);
+
     vulkanDevice->updateScreenFx(currentFrame, fx);
     m_fxPrev.viewProj = viewProj;
     m_fxPrev.camera = camNow;

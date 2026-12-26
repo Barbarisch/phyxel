@@ -36,8 +36,15 @@ layout(set = 0, binding = 17) uniform sampler2D phxCoverTex;       // r world he
 
 // The reference's per-frame noise (noise.wgsl): an R2 lattice over pixels, advanced each frame.
 vec2 phxFxRand2(ivec2 pixel, uint salt, uint frame) {
+    // A scrambling hash, not a linear one: p.x*A + p.y*B is a lattice, and a lattice of sample
+    // positions shows through as a regular dot pattern in whatever it drives.
     uvec2 p = uvec2(pixel) + salt * uvec2(107u, 239u);
-    uvec2 l = uvec2(p.x * 3518319155u + p.y * 2882110345u, p.x * 2882110345u + p.y * 2360945575u) >> 8;
+    uint h = p.x * 1664525u + 1013904223u;
+    h = (h ^ (h >> 16)) * 2246822519u + p.y * 3266489917u;
+    h = (h ^ (h >> 13)) * 668265263u;
+    h ^= h >> 16;
+    uint h2 = (h ^ 0x9E3779B9u) * 2654435761u; h2 ^= h2 >> 15;
+    uvec2 l = uvec2(h, h2) >> 8;
     uint stepIndex = (frame + salt * 1237u) & 4095u;
     return fract(vec2(l) / 16777216.0 + float(stepIndex) * vec2(0.7548776662, 0.5698402910));
 }
@@ -87,6 +94,35 @@ float phxContactShare(vec3 worldPos) {
     float weight;
     vec4 v = phxFxTaps(phxContactTex, uv, dist, 1, weight);
     return weight > 0.05 ? v.r : 1.0;
+}
+
+// ---- Fog (P4), the reference's closed form (fog.wgsl) --------------------------------------------
+// Extinction per metre at a world height: constant at or below fog height, exponential above it.
+float phxFogSigma(float worldY) {
+    return fx.fogA.x * exp(-max(worldY - fx.fogA.y, 0.0) * fx.fogA.z);
+}
+// Optical depth of a straight segment of length `dist` between world heights y0 and y1. Paths that
+// cross the fog height are split there, as the reference does.
+float phxFogDepth(float y0, float y1, float dist) {
+    float density = fx.fogA.x, height = fx.fogA.y, falloff = fx.fogA.z;
+    float lo = min(y0, y1), hi = max(y0, y1);
+    if (hi <= height) return density * dist;
+    float below = 0.0, aboveDist = dist;
+    if (lo < height) {
+        float frac = (height - lo) / max(hi - lo, 1e-5);
+        below = density * dist * frac;
+        aboveDist = dist * (1.0 - frac);
+        lo = height;
+    }
+    float lower = density * exp(-(lo - height) * falloff);
+    float span = falloff * (hi - lo);
+    float above = span > 0.01 ? aboveDist * lower * (1.0 - exp(-span)) / span : aboveDist * lower * (1.0 - span * 0.5);
+    return below + above;
+}
+// Henyey-Greenstein, the reference's form.
+float phxFogPhase(float cosTheta, float g) {
+    float d = max(1.0 + g * g - 2.0 * g * cosTheta, 1e-4);
+    return (1.0 - g * g) / (12.566370614 * d * sqrt(d));
 }
 
 #endif

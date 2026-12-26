@@ -133,6 +133,31 @@ layout(location = 0) out vec4 outColor;   // output color
 // what this pass discards (docs/PerfProgram2026-09.md P-DP). hash21 lives there too.
 #include "voxel_surface.glsl"
 
+// Soft shadows from local lights (LookQualityPlan P3c, lights.soft_shadows), after the reference
+// (diffuse_light.wgsl): the visibility ray ends at a point jittered inside the emitter's body, a
+// different point each frame (its "cube" jitter, scaled by the softness knob). Ray 1 at the jittered
+// point, ray 2 at the mirrored point; only where they disagree (a penumbra) two more are traced.
+// A point emitter has no body, so its half extent is zero and its shadow stays hard: 2 identical
+// rays would be waste, so it takes one. The temporal resolve averages the per-frame points.
+float phxSoftLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 centerWorld, vec3 halfExtent,
+                             float emitterExtent, ivec4 occBox, uint lightSalt) {
+    if (max(halfExtent.x, max(halfExtent.y, halfExtent.z)) <= 1.0e-4)
+        return phxLightVisibility(surfaceWorld, geomNormal, centerWorld, emitterExtent, occBox);
+    ivec2 px = ivec2(gl_FragCoord.xy);
+    uint frame = uint(fx.lights.z);
+    vec3 base = vec3(phxFxRand2(px, 31u + lightSalt * 5u, frame), phxFxRand2(px, 57u + lightSalt * 3u, frame).x);
+    float a = phxLightVisibility(surfaceWorld, geomNormal, centerWorld + (base * 2.0 - 1.0) * halfExtent, emitterExtent, occBox);
+    float b = phxLightVisibility(surfaceWorld, geomNormal, centerWorld - (base * 2.0 - 1.0) * halfExtent, emitterExtent, occBox);
+    if (a == b) return a;
+    const vec3 PENUMBRA_STEP = vec3(0.8191725134, 0.6710436067, 0.5497004779);   // the reference's
+    float seen = a + b;
+    for (int k = 1; k <= 2; ++k) {
+        vec3 u = fract(base + float(k) * PENUMBRA_STEP);
+        seen += phxLightVisibility(surfaceWorld, geomNormal, centerWorld + (u * 2.0 - 1.0) * halfExtent, emitterExtent, occBox);
+    }
+    return seen * 0.25;
+}
+
 // Sample albedo + normal/roughness for a per-face index. The index encodes the resolution
 // class in bit 15 (0 = 512px, 1 = 1024px) and the within-class layer in bits 0..14. Out of
 // range / sentinel (0xFFFF) indices fall back to the placeholder layer in the 512 class.
@@ -592,8 +617,14 @@ void main() {
                     1.0 / (255.0 * lightCount)) continue;
                 dbgMarchCount += 1.0;
                 float vis = 1.0;
+                bool softLocal = fx.lights.x > 0.5;
                 if (!kSkipMarch && !kCountOnly && !kContribOnly) {
-                    if (i == softAreaLight) {
+                    if (softLocal) {
+                        float body = lights.pointLights[i].extentAndPad.x;
+                        vec3 halfExtent = max(max(visibilityHalfExtent - vec3(0.5 / 8.0), vec3(0.0)), vec3(body * 0.5)) * fx.lights.y;
+                        vis = phxSoftLightVisibility(inWorldPos + ubo.cameraWorld, Ng, visibilityCenter + ubo.cameraWorld,
+                                                     halfExtent, body, ubo.occupancyBox, i);
+                    } else if (i == softAreaLight) {
                         vis = phxAreaLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
                                                      lightPos + ubo.cameraWorld,
                                                      visibilityCenter + ubo.cameraWorld,
@@ -607,7 +638,7 @@ void main() {
                                                  ubo.occupancyBox);
                     }
                 }
-                if (vis > 0.0) dbgForward += unoccluded;
+                if (vis > 0.0) dbgForward += softLocal ? unoccluded * vis : unoccluded;
             }
         }
     }
@@ -639,11 +670,15 @@ void main() {
                 if (max(unoccluded.r, max(unoccluded.g, unoccluded.b)) <=
                     1.0 / (255.0 * lightCount)) continue;
                 dbgMarchCount += 1.0;
+                bool softLocal = fx.lights.x > 0.5;
+                float body = lights.spotLights[i].outerConeAndPadding.y;
                 float vis = (kSkipMarch || kCountOnly) ? 1.0
+                          : softLocal ? phxSoftLightVisibility(inWorldPos + ubo.cameraWorld, Ng, lightPos + ubo.cameraWorld,
+                                                               vec3(body * 0.5) * fx.lights.y, body, ubo.occupancyBox, 64u + i)
                           : phxLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
                                                lightPos + ubo.cameraWorld,
                                                lights.spotLights[i].outerConeAndPadding.y, ubo.occupancyBox);
-                if (vis > 0.0) dbgForward += unoccluded;
+                if (vis > 0.0) dbgForward += softLocal ? unoccluded * vis : unoccluded;
             }
         }
     }

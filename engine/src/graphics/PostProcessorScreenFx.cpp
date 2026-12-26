@@ -274,9 +274,14 @@ void PostProcessor::cleanupFx() {
 
 void PostProcessor::renderScreenFx(VkCommandBuffer commandBuffer, uint32_t frameIndex, bool late) {
     const uint32_t fi = frameIndex & 1;
-    if (!late) ++m_fxFrameCounter;
+    // Every pass runs in the EARLY stage, straight after the scene pass, while the scene depth is
+    // still in the read-only layout that pass leaves it in. The water and transparency passes that
+    // follow attach the depth again; sampling it after them (the fog composite used to run "late")
+    // read garbage on an 8-pixel lattice whenever another pass had sampled it earlier in the frame.
+    // So the fog composite fogs the opaque scene; water and glass are drawn over it unfogged (owed).
+    if (late) return;
+    ++m_fxFrameCounter;
     for (auto& f : m_fx) {
-        if (f.blendsIntoScene != late) continue;
         if (!f.enabled || f.pipeline == VK_NULL_HANDLE) { if (!f.blendsIntoScene) f.written[fi] = false; continue; }
         const uint32_t w = f.blendsIntoScene ? width : fxWidth, h = f.blendsIntoScene ? height : fxHeight;
         VkRenderPassBeginInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};

@@ -56,11 +56,25 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Occlusion ray reach (start: 2.4).")                                                                               \
     X(bool,  lightsTiled,         "lights.tiled",            0, 1,   false, false, false, false, false, "",     "P3b", false, \
       "Per-tile light lists. Off = the nearest 32 point + 16 spot forward loop.")                                        \
-    X(bool,  lightsSoftShadows,   "lights.soft_shadows",     0, 1,   false, false, false, false, false, "",     "P3c", false, \
+    X(bool,  lightsSoftShadows,   "lights.soft_shadows",     0, 1,   false, false, false, false, false, "",     "P3c", true,  \
       "Jittered emitter-extent visibility for every light. Off = the two-endpoint filter on one light.")                 \
-    X(bool,  shaftsEnabled,       "shafts.enabled",          0, 1,   false, false, false, false, false, "",     "P4b", false, \
+    X(bool,  fogEnabled,          "fog.enabled",             0, 1,   false, false, false, false, false, "",     "P4a", true,  \
+      "Height fog composited over the whole scene by one pass. Off = the pass is not drawn.")                            \
+    X(float, fogDensity,          "fog.density",             0.0f, 1.0f, 0.03f, 0.03f, 0.03f, 0.03f, 0.03f, "extinction per m", "P4a", true, \
+      "Fog extinction at or below fog.height (the reference's 0.03, a misty scene).")                                    \
+    X(float, fogHeight,           "fog.height",              -1000.0f, 4000.0f, 16.0f, 16.0f, 16.0f, 16.0f, 16.0f, "world y", "P4a", true, \
+      "World height below which the fog is uniform (the reference's 0; here sea level, y 16).")                          \
+    X(float, fogFalloff,          "fog.falloff",             0.0f, 4.0f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, "per m", "P4a", true, \
+      "How fast the fog thins above fog.height (the reference's 0.2).")                                                  \
+    X(float, fogAnisotropy,       "fog.anisotropy",          -0.95f, 0.95f, 0.6f, 0.6f, 0.6f, 0.6f, 0.6f, "g", "P4a", true, \
+      "Forward scattering of sunlight in the fog (the reference's 0.6).")                                                \
+    X(float, fogDistance,         "fog.distance",            1.0f, 5000.0f, 60.0f, 60.0f, 60.0f, 60.0f, 60.0f, "m", "P4a", true, \
+      "Fog stops thickening past this distance (the reference's 60).")                                                   \
+    X(float, fogAmbient,          "fog.ambient",             0.0f, 8.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, "x", "P4a", true, \
+      "How much of the sky ambient the fog itself glows with (the reference's 1).")                                      \
+    X(bool,  shaftsEnabled,       "shafts.enabled",          0, 1,   false, false, false, false, false, "",     "P4b", true,  \
       "Sun shafts from the shadow maps.")                                                                                \
-    X(bool,  localGlow,           "shafts.local_glow",       0, 1,   false, false, false, false, false, "",     "P4c", false, \
+    X(bool,  localGlow,           "shafts.local_glow",       0, 1,   false, false, false, false, false, "",     "P4c", true,  \
       "In-scatter around local lights.")                                                                                 \
     X(bool,  reflectEnvironment,  "reflect.environment",     0, 1,   false, false, false, false, false, "",     "P5a", false, \
       "Sky radiance along the reflected ray for glossy and metal surfaces.")                                             \

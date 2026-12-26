@@ -616,6 +616,10 @@ effect off; a pass that is off is not drawn (G1).
   stand in). Smoke check, Look Lab roofed bay 14:00, laptop: corners and block bases darken, the sunlit floor
   does not move, engine log clean. Not measured: cost, Lighting Lab numbers, Ravenmere.
 
+- **Soft shadows from local lights (P3c, `lights.soft_shadows`, default OFF).** After the reference (`diffuse_light.wgsl`): the visibility ray of a point or spot light ends at a point jittered inside the emitter's body (its grouped half extent, or half its own extent), a different point each frame; ray 2 goes to the mirrored point and two more are traced only where the first two disagree (a penumbra). `phxSoftLightVisibility` in `voxel.frag`; `vis` becomes a fraction. An emitter with no body keeps a hard shadow. The result is noisy per frame and relies on the temporal resolve (`taa.enabled`) to average; with the resolve off it shows as stipple. Off = the old binary paths, untouched.
+
+- **Fog that carries light (P4, `fog.enabled`, `shafts.enabled`, `shafts.local_glow`; default OFF).** After the reference (`fog.wgsl`, `fog_light.wgsl`, `composite.wgsl`) with its constants as the knob defaults (density 0.03, falloff 0.2, anisotropy 0.6, distance 60 m, ambient 1, colour (0.82, 0.86, 0.92)); `fog.height` defaults to sea level (y 16). `fog_composite.frag` is ONE full-resolution blend into the scene colour straight after the scene pass: `colour * T + light`, T = the closed-form transmittance of the height fog (`phxFogDepth` in `screenfx.glsl`). It replaces nothing: `phxAerialPerspective` still runs in the surface shaders. With `shafts.enabled`, `fog_shafts.frag` (half resolution, history share 0.88 with a 5-tap reach-matched read) supplies the light: 8 samples along the ray in proportion to transmittance, each asking the MID SHADOW CASCADE whether the sun reaches it (the reference traces a voxel ray; the map is this engine's one answer for the sun), plus the fog's own glow from the PROBE FIELD (`phxAmbientUp`) at two of them, so fog in a sealed room is as dark as the room (the reference uses one ambient for the frame). `shafts.local_glow` adds point lights by equiangular sampling with one occupancy segment each. With shafts off the composite uses the reference's constant glow. Limits: water and glass are drawn after it and are not fogged; beyond the mid cascade a sample counts as lit; spot lights do not glow. **Trap:** an fx pass must sample the scene depth in the early stage only - after the water/transparency passes re-attach it, reads return garbage on an 8-pixel lattice.
+
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
 `PostProcessor.h ssaoEnabled = false`, and nothing consumes its output. A forward renderer has no
@@ -1031,6 +1035,8 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
   (ScreenFx block, contact image, reflection image, cover map); `PostProcessorScreenFx.cpp` hosts the passes;
   `contact_ao.frag` + `screenfx.glsl` + `frame_ubo.glsl`; `phxAmbient` multiplies ambient by the contact share
   in `voxel.frag` and `character.frag`. Default off. Smoke-checked on the Look Lab only.
+- 2026-12-26 — P3c soft local-light shadows (`lights.soft_shadows`, default off): jittered emitter target in `voxel.frag`'s point and spot loops, 2 rays + 2 in penumbrae. Smoke check Look Lab night `lamp_bay2`: 89% of pixels change, log clean.
+- 2026-12-26 — P4 fog (`fog.*`, `shafts.enabled`, `shafts.local_glow`, default off): `fog_composite.frag` + `fog_shafts.frag`; all screen-effect passes now run in the early stage (a late depth read was garbage). `phxFxRand2` is now a scrambling hash. Smoke check Look Lab 14:00 `bay_holed`, `posts_oblique`, `overview`: shaft through the roof hole visible, distant trees hazed, log clean.
 
 <!-- lighting-model-fingerprint: f1c10bb943ae3c20 -->
 

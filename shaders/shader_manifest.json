@@ -13,7 +13,7 @@
     },
     "character.frag": {
       "built": true,
-      "sources": "200072394541b31cc9d7ae312cf06980532464fbf15f23d52690cc73e4730c8a",
+      "sources": "87fbeb5545fc3c1912dca8c895efe8a3bf0365a7f3542696b9af0bdf19996e98",
       "spv_present": true
     },
     "character.vert": {
@@ -33,7 +33,7 @@
     },
     "contact_ao.frag": {
       "built": true,
-      "sources": "2c07a7136ee24d4302f0503ff863ae81bc0cd76c06766a0e6f3cdca4ce1da640",
+      "sources": "5fcfc511e80b42beee4a750e5959712b148e84fb66692ff7fdaaf180e9c21051",
       "spv_present": true
     },
     "debug_line.frag": {
@@ -106,9 +106,19 @@
       "sources": "346ad55f1bb8b4d117d0e3802823f109168e512445672f2ca6518a19f43e2fa5",
       "spv_present": true
     },
+    "fog_composite.frag": {
+      "built": true,
+      "sources": "83d38309652e713f2b456115433d218f738ed9c8dc1169e6b75962d57a3530ba",
+      "spv_present": true
+    },
+    "fog_shafts.frag": {
+      "built": true,
+      "sources": "797b9ffc6604511988e3a8afc47050547603e948a3652f735630d11a31cebd24",
+      "spv_present": true
+    },
     "foliage.frag": {
       "built": true,
-      "sources": "44a9173adac5362dc69efbd8280c8d97d55f2ef649b698dc043ee567d257e3ea",
+      "sources": "ebd2bd523e3a623e5a526fcfdd7d5ff38f8cfba2e166b25271502f52595a3f12",
       "spv_present": true
     },
     "foliage.vert": {
@@ -133,17 +143,17 @@
     },
     "gi_probe.comp": {
       "built": true,
-      "sources": "59b97acb6ec2aa8a3ab71742242010c6451ffd518c76e34ac614f01ae4d0666e",
+      "sources": "d195a9b5a38ad98e2817379a1ce673dde0a7bbe4ea14ecfa0afd0a3693a39fce",
       "spv_present": true
     },
     "grass.frag": {
       "built": true,
-      "sources": "3acadc87bd9795e1d65cd7ab2bad5e1471716159a1f16d417e61abca7d5acf4e",
+      "sources": "66bcd492a2b07ef38b28a116e187ba72bd4ae0942b9f1a88f6693d7efe2e2578",
       "spv_present": true
     },
     "grass.vert": {
       "built": true,
-      "sources": "9bc7ba1476df23039e485b5e5e4c3a6ffd71330de0a79c12aa00b86a71113167",
+      "sources": "e4da8b6fad8d33eb10d220abe69a451a764d539173f299e472558e271a061fc2",
       "spv_present": true
     },
     "grass_shadow.frag": {
@@ -368,7 +378,7 @@
     },
     "transparent_voxel.frag": {
       "built": true,
-      "sources": "64b89c7a3e85d477fde61e0af8150e469b988a8a0d7a17605f749da1fd3d3400",
+      "sources": "c49f9a21e3a184aa76540c92b7bb9f83ac5db6bec0988fdc8ad8e1d758f0b1ec",
       "spv_present": true
     },
     "ui.frag": {
@@ -393,7 +403,7 @@
     },
     "voxel.frag": {
       "built": true,
-      "sources": "9ab4a79f37b32b0c595445ba6a31f8a141c8d2b1c5b147a3979cf50156896ec6",
+      "sources": "8ff51c8384c8245fab9f8b47b893b0e54937c0ba15d55da4c1bd0bb6d6e02878",
       "spv_present": true
     },
     "voxel_depth.frag": {
@@ -478,7 +488,7 @@
     },
     "voxfound_leafmass.frag": {
       "built": true,
-      "sources": "fd9f4360045d72ad12b726662afed4fb0c84dc5c96ee9398163e5a123641d9d7",
+      "sources": "e3861635d122cd916c262759860cfc3055069bbe021c1453fd88300e2a4cd6b8",
       "spv_present": true
     },
     "voxfound_lod.comp": {
@@ -488,7 +498,7 @@
     },
     "water_surface.frag": {
       "built": true,
-      "sources": "0925fb20c379ca86e9e7cdba1daac1f2df536e7ba0a4523f58ad9bc99d4b36fa",
+      "sources": "4b0c5924685e624706d78c879680108ba3073ab0a267eca5cba0640c5e427ab6",
       "spv_present": true
     },
     "water_surface.vert": {
