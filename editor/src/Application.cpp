@@ -19612,6 +19612,13 @@ void Application::processAPICommands() {
                     // (EndarSpire2 2026-12-26: only camera pose/health/inventory were saved, and the camera pose was
                     // written to the Camera directly -- InputManager owns the free-cam pose and put it back).
                     if (cmd.action == "save_player_state") {
+                        // Checkpoint: story state, objectives and the scene go in the same profile row.
+                        playerProfile.storyData = storyEngine ? storyEngine->saveState() : nlohmann::json();
+                        playerProfile.objectiveData = objectiveTracker.toJson();
+                        {
+                            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+                            playerProfile.sceneId = sm ? sm->getActiveSceneId() : std::string();
+                        }
                         playerProfile.hasPlayerTransform = animatedCharacter != nullptr;
                         if (animatedCharacter) {
                             playerProfile.playerPosition = animatedCharacter->getPosition();
@@ -19661,6 +19668,31 @@ void Application::processAPICommands() {
                             inputManager->setYawPitch(playerProfile.cameraYaw, playerProfile.cameraPitch);
                         }
                         restored.push_back("camera_pose");
+                        if (playerProfile.storyData.is_object() && storyEngine) {
+                            storyEngine->loadState(playerProfile.storyData);
+                            restored.push_back("story");
+                        } else {
+                            notRestored.push_back({{"field", "story"}, {"reason", storyEngine ? "the save predates story state"
+                                                                                              : "no story engine"}});
+                        }
+                        if (playerProfile.objectiveData.is_object()) {
+                            objectiveTracker.fromJson(playerProfile.objectiveData);
+                            restored.push_back("objectives");
+                        } else {
+                            notRestored.push_back({{"field", "objectives"}, {"reason", "the save predates objectives"}});
+                        }
+                        {
+                            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+                            const std::string active = sm ? sm->getActiveSceneId() : std::string();
+                            if (playerProfile.sceneId.empty())
+                                notRestored.push_back({{"field", "scene"}, {"reason", "the save predates scene identity"}});
+                            else if (playerProfile.sceneId == active)
+                                restored.push_back("scene");
+                            else
+                                notRestored.push_back({{"field", "scene"}, {"reason", "saved in scene '" + playerProfile.sceneId +
+                                    "' but the active scene is '" + active + "'; the rest was applied to the active scene"}});
+                            response["scene"] = playerProfile.sceneId;
+                        }
                         for (const char* f : {"xp", "level", "currency", "action_bar", "equipped_main_hand"})
                             notRestored.push_back({{"field", f}, {"reason", "not captured by save_player nor applied by load_player"}});
                         response["restored"] = restored;

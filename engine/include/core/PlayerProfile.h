@@ -57,6 +57,12 @@ public:
     /// G-171: authored NPCs the player has killed, per scene, so a re-entered scene does not
     /// re-spawn them. Consulted by GameDefinitionLoader::loadNPCs through GameSubsystems.
     SlainLedger slain;
+    /// Checkpoint (EndarSpire2 2026-12-27): story state (StoryEngine::saveState: typed variables, factions,
+    /// characters, director), objectives (ObjectiveTracker::toJson) and the scene the save was made in.
+    /// Null / empty in saves written before them -- load reports them as not restored.
+    nlohmann::json storyData;
+    nlohmann::json objectiveData;
+    std::string sceneId;
 
     nlohmann::json toJson() const {
         return {
@@ -80,7 +86,10 @@ public:
             {"xp", xp},
             {"level", level},
             {"actionBar", actionBar.toJson()},
-            {"slainNpcs", slain.toJson()}
+            {"slainNpcs", slain.toJson()},
+            {"story", storyData},
+            {"objectives", objectiveData},
+            {"scene", sceneId}
         };
     }
 
@@ -126,6 +135,9 @@ public:
         // Absent in every save written before G-171: nothing recorded, everyone spawns.
         if (j.contains("slainNpcs")) slain.fromJson(j["slainNpcs"]);
         else                         slain.clear();
+        storyData     = j.contains("story") ? j["story"] : nlohmann::json();
+        objectiveData = j.contains("objectives") ? j["objectives"] : nlohmann::json();
+        sceneId       = j.value("scene", std::string());
     }
 
     bool saveToDb(sqlite3* db, const std::string& playerId = "default") const {

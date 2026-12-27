@@ -2762,12 +2762,12 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="save_player",
-            description="Save the player's state (camera, health, spawn point, inventory) to the world database.",
+            description="Checkpoint save to the world database: player transform, camera, health, spawn point, inventory, containers, fixtures, story state (typed variables), objectives and the active scene id.",
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
             name="load_player",
-            description="Load the player's saved state from the world database.",
+            description="Load the checkpoint saved by save_player (same fields). The reply lists restored and not_restored fields with reasons; a save made in another scene than the active one is applied to the active scene and reported under not_restored.scene.",
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(

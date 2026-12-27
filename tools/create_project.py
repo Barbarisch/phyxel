@@ -6228,6 +6228,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 playerProfile_.level = playerSheet_.totalLevel();
             }}
             playerProfile_.inventoryData = inventory_.toJson();
+            playerProfile_.storyData = storyEngine_ ? storyEngine_->saveState() : nlohmann::json();
+            playerProfile_.objectiveData = objectiveTracker_.toJson();
+            {{
+                auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
+                playerProfile_.sceneId = sm ? sm->getActiveSceneId() : std::string();
+            }}
             playerProfile_.containerData = lootContainers_.toJson();
             playerProfile_.fixtureData = worldFixtures_.stateJson();
             playerProfile_.equippedMainHand = playerWeaponId_;
@@ -6258,6 +6264,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (!playerProfile_.containerData.is_null() && !playerProfile_.containerData.empty())
                 lootContainers_.fromJson(playerProfile_.containerData);
             worldFixtures_.applyState(playerProfile_.fixtureData);
+            if (storyEngine_ && playerProfile_.storyData.is_object()) storyEngine_->loadState(playerProfile_.storyData);
+            if (playerProfile_.objectiveData.is_object()) objectiveTracker_.fromJson(playerProfile_.objectiveData);
             if (!playerProfile_.equippedMainHand.empty() &&
                 inventory_.hasItem(playerProfile_.equippedMainHand))
                 playerWeaponId_ = playerProfile_.equippedMainHand;
