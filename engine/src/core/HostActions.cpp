@@ -15,6 +15,7 @@
 #include "scene/CharacterAppearance.h"
 #include "scene/NPCEntity.h"
 #include "ui/DialogueSystem.h"
+#include "ui/UISystem.h"
 
 #include <algorithm>
 #include <cctype>
@@ -778,6 +779,54 @@ std::string unknownActionError(const std::string& type, const std::vector<std::s
     }
     if (!best.empty() && bestScore <= std::max<size_t>(2, type.size() / 4)) msg += " - did you mean '" + best + "'?";
     return msg;
+}
+
+bool menuAction(const nlohmann::json& a, UI::UISystem* ui, std::string* event, nlohmann::json* data,
+                std::string* error) {
+    const std::string type = a.value("type", std::string());
+    const std::string name = a.value("name", a.value("menu", std::string()));
+    if (type != "show_menu" && type != "hide_menu") return fail(error, type + ": not a menu action");
+    if (name.empty()) return fail(error, type + ": needs \"name\" (the menu to " + (type == "show_menu" ? "show" : "hide") + ")");
+    if (!ui) return fail(error, type + ": this host has no UISystem");
+    if (!ui->getScreen(name)) return fail(error, type + ": no menu '" + name + "' is registered (create it with create_menu or a project menu file)");
+    if (type == "show_menu") ui->showScreen(name); else ui->hideScreen(name);
+    if (event) *event = type == "show_menu" ? "menu_shown" : "menu_hidden";
+    if (data) *data = {{"name", name}};
+    return true;
+}
+
+bool narrativeCard(const nlohmann::json& a, nlohmann::json* card, std::string* error) {
+    const std::string type = a.value("type", std::string());
+    const bool tutorial = type == "show_tutorial";
+    if (!tutorial && type != "show_narrative") return fail(error, type + ": not a card action");
+    nlohmann::json text = nlohmann::json::array();
+    if (a.contains("text")) {
+        const auto& t = a["text"];
+        if (t.is_string()) text.push_back(t);
+        else if (t.is_array()) {
+            for (const auto& p : t) {
+                if (!p.is_string()) return fail(error, type + ": \"text\" must be a string or an array of strings");
+                text.push_back(p);
+            }
+        } else return fail(error, type + ": \"text\" must be a string or an array of strings");
+    }
+    if (text.empty() && a.value("title", std::string()).empty())
+        return fail(error, type + ": needs \"title\" or \"text\"");
+    const std::string after = tutorial ? std::string("resume") : a.value("after", std::string("resume"));
+    if (after != "resume" && after != "victory" && after != "credits" && after != "main_menu")
+        return fail(error, type + ": \"after\" must be resume, victory, credits or main_menu (got '" + after + "')");
+    std::string id;
+    if (a.contains("id")) id = a["id"].is_string() ? a["id"].get<std::string>() : a["id"].dump();
+    if (tutorial && id.empty()) return fail(error, "show_tutorial: needs an \"id\" (reported in tutorial_closed)");
+    if (card) {
+        *card = a;
+        (*card)["text"] = text;
+        (*card)["after"] = after;
+        (*card)["button"] = a.value("button", std::string(tutorial ? "Got it" : "Continue"));
+        (*card)["kind"] = tutorial ? "tutorial" : "narrative";
+        (*card)["id"] = id;
+    }
+    return true;
 }
 
 }  // namespace HostActions

@@ -769,6 +769,12 @@ private:
     struct PendingGameScreen { std::string name, title, trigger; };
     std::optional<PendingGameScreen> m_pendingGameScreen;   // a button's swap, applied at the start of the next frame
     bool m_pendingGameScreenClose = false;
+    // The blocking story / tutorial card a show_narrative / show_tutorial action put up (HostActions::narrativeCard):
+    // drawn by the standalone's own "narrative" screen; Enter / Space / its button acknowledge it.
+    nlohmann::json m_narrativeCard;
+    bool m_pendingNarrativeClose = false;
+    bool m_narrativeKeyHeld = false;
+    void closeNarrativeCard();
     float m_playtimeSeconds = 0.0f;  // unpaused gameplay time ({{playtime}} in menus)
 
     // Performance overlay

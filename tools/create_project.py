@@ -2257,19 +2257,26 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (combatDirector_.inCombat()) combatDirector_.endEncounter();
                     screen_.showGameOver();
                     if (engine_) updateCursorMode(*engine_);
-                }} else if (type == "show_narrative") {{
+                }} else if (type == "show_narrative" || type == "show_tutorial") {{
                     // Blocking story beat from a trigger/dialogue action:
                     // {{"type":"show_narrative","title":"...","text":["..."],
                     //  "button":"Continue","after":"victory"}}.
                     // `after` is resume|victory|credits|main_menu. The card owns
                     // input until its button, Enter, or Space acknowledges it.
-                    const std::string after = a.value("after", "resume");
-                    const bool validAfter = after == "resume" || after == "victory" ||
-                                            after == "credits" || after == "main_menu";
-                    if (!validAfter || !a.contains("text")) {{
-                        LOG_WARN("{class_name}", "show_narrative: invalid card/outcome (trigger '{{}}')", tid);
+                    // show_tutorial = the same card with an id and after "resume"; both validated by the code the
+                    // editor uses (core/HostActions.h narrativeCard). Acknowledging emits narrative_closed
+                    // (+ tutorial_closed for a tutorial).
+                    std::string err;
+                    nlohmann::json card;
+                    if (!Phyxel::Core::HostActions::narrativeCard(a, &card, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
                     }} else {{
-                        narrative_ = a;
+                        const std::string after = card.value("after", std::string("resume"));
+                        narrative_ = card;
+                        narrative_["trigger"] = tid;
+                        triggers_.onEvent(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown",
+                                          {{{{"id", card["id"]}}, {{"title", card.value("title", std::string())}}, {{"kind", card["kind"]}}}});
                         pendingRunScene_.clear();
                         pendingNarrativeOutcome_ = after;
                         narrativeKeyHeld_ = true;
@@ -2574,6 +2581,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                                         : Phyxel::Core::HostActions::removeNpc(a, npcs, &err);
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                     else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
+                }} else if (type == "show_menu" || type == "hide_menu") {{
+                    // A project menu opened / closed by a story beat, shared with the editor (HostActions::menuAction).
+                    std::string err, evt;
+                    nlohmann::json data;
+                    if (!Phyxel::Core::HostActions::menuAction(a, renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr,
+                                                               &evt, &data, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }} else {{
+                        triggers_.onEvent(evt, data);
+                    }}
                 }} else if (Phyxel::Core::HostActions::isPartyAction(type)) {{
                     // Party membership, shared with the editor (core/HostActions.h partyAction):
                     // add_party_member (alias join_party) / remove_party_member (leave_party) / set_party_leader.
@@ -2665,7 +2683,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);
@@ -6335,6 +6353,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (screen_.getState() != Phyxel::UI::ScreenState::Narrative) return;
             const std::string next = pendingRunScene_;
             const std::string outcome = pendingNarrativeOutcome_;
+            {{
+                const std::string kind = narrative_.value("kind", std::string("narrative"));
+                const nlohmann::json data = {{{{"id", narrative_.value("id", std::string())}},
+                                             {{"title", narrative_.value("title", std::string())}},
+                                             {{"kind", kind}}, {{"trigger", narrative_.value("trigger", std::string())}}}};
+                triggers_.onEvent("narrative_closed", data);
+                if (kind == "tutorial") triggers_.onEvent("tutorial_closed", data);
+            }}
             pendingRunScene_.clear();
             pendingNarrativeOutcome_.clear();
             if (!outcome.empty()) {{

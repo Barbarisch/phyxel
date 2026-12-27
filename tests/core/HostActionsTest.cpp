@@ -6,6 +6,8 @@
 #include "core/NPCManager.h"
 #include "core/SoundRegistry.h"
 #include "ui/DialogueSystem.h"
+#include "ui/UISystem.h"
+#include "ui/UIWidget.h"
 
 using namespace Phyxel;
 using namespace Phyxel::Core;
@@ -405,4 +407,49 @@ TEST(HostActionsTest, PartyActionsAddRemoveAndHandOverTheLead) {
     EXPECT_NE(err.find("not in the party"), std::string::npos) << err;
     EXPECT_FALSE(HostActions::partyAction({{"type", "add_party_member"}}, &party, 1, &evt, &data, &err));
     EXPECT_EQ(party.size(), 1);
+}
+
+// EndarSpire2 2026-12-27: a story sequence opens a tutorial card or a project menu declaratively, in both hosts.
+TEST(HostActionsTest, TutorialCardIsANormalizedNarrativeCard) {
+    using Phyxel::Core::HostActions::narrativeCard;
+    nlohmann::json card; std::string err;
+    ASSERT_TRUE(narrativeCard({{"type", "show_tutorial"}, {"id", 2}, {"text", "Press Space to jump."}}, &card, &err)) << err;
+    EXPECT_EQ(card["kind"], "tutorial");
+    EXPECT_EQ(card["id"], "2");
+    EXPECT_EQ(card["after"], "resume");
+    EXPECT_EQ(card["button"], "Got it");
+    ASSERT_TRUE(card["text"].is_array());
+    EXPECT_EQ(card["text"][0], "Press Space to jump.");
+
+    ASSERT_TRUE(narrativeCard({{"type", "show_narrative"}, {"title", "Act II"}, {"text", {"a", "b"}}, {"after", "credits"}}, &card, &err));
+    EXPECT_EQ(card["kind"], "narrative");
+    EXPECT_EQ(card["after"], "credits");
+    EXPECT_EQ(card["text"].size(), 2u);
+
+    EXPECT_FALSE(narrativeCard({{"type", "show_tutorial"}, {"text", "no id"}}, &card, &err));
+    EXPECT_NE(err.find("id"), std::string::npos) << err;
+    EXPECT_FALSE(narrativeCard({{"type", "show_narrative"}, {"text", "x"}, {"after", "nowhere"}}, &card, &err));
+    EXPECT_NE(err.find("nowhere"), std::string::npos) << err;
+    EXPECT_FALSE(narrativeCard({{"type", "show_narrative"}}, &card, &err));
+    EXPECT_FALSE(narrativeCard({{"type", "show_narrative"}, {"text", {1, 2}}}, &card, &err));
+}
+
+TEST(HostActionsTest, MenuActionsShowAndHideARegisteredMenuAndRefuseAnUnknownOne) {
+    using Phyxel::Core::HostActions::menuAction;
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    ui.addScreen("tutorial_jump", std::make_unique<Phyxel::UI::UIPanel>());
+    ui.hideScreen("tutorial_jump");
+    std::string err, evt; nlohmann::json data;
+    ASSERT_TRUE(menuAction({{"type", "show_menu"}, {"name", "tutorial_jump"}}, &ui, &evt, &data, &err)) << err;
+    EXPECT_TRUE(ui.isScreenVisible("tutorial_jump"));
+    EXPECT_EQ(evt, "menu_shown");
+    EXPECT_EQ(data["name"], "tutorial_jump");
+    ASSERT_TRUE(menuAction({{"type", "hide_menu"}, {"name", "tutorial_jump"}}, &ui, &evt, &data, &err)) << err;
+    EXPECT_FALSE(ui.isScreenVisible("tutorial_jump"));
+    EXPECT_EQ(evt, "menu_hidden");
+
+    EXPECT_FALSE(menuAction({{"type", "show_menu"}, {"name", "__probe_tutorial_menu"}}, &ui, &evt, &data, &err));
+    EXPECT_NE(err.find("__probe_tutorial_menu"), std::string::npos) << err;
+    EXPECT_FALSE(menuAction({{"type", "show_menu"}}, &ui, &evt, &data, &err));
+    EXPECT_FALSE(menuAction({{"type", "show_menu"}, {"name", "x"}}, nullptr, &evt, &data, &err));
 }

@@ -1015,6 +1015,37 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "show_narrative" || type == "show_tutorial") {
+            // A blocking story / tutorial card (EndarSpire2 2026-12-27), validated by the code the standalone uses and
+            // drawn by the same data-driven "narrative" screen. Enter / Space / its button close it.
+            std::string err;
+            nlohmann::json card;
+            if (!Core::HostActions::narrativeCard(a, &card, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                m_narrativeCard = card;
+                m_narrativeCard["trigger"] = tid;
+                m_narrativeKeyHeld = true;   // the key that started this frame must be released first
+                showEditorGameScreen("narrative", card.value("title", std::string()), tid);
+                setGameLookEngaged(false);   // the pointer must be free to press the button
+                const nlohmann::json shown = {{"id", card["id"]}, {"title", card.value("title", std::string())},
+                                              {"kind", card["kind"]}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
+                triggerSystem->onEvent(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
+            }
+        } else if (type == "show_menu" || type == "hide_menu") {
+            // A project menu opened / closed by a story beat (EndarSpire2 2026-12-27), shared with the standalone.
+            std::string err, evt;
+            nlohmann::json data;
+            if (!Core::HostActions::menuAction(a, renderCoordinator ? renderCoordinator->getUISystem() : nullptr,
+                                               &evt, &data, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                if (gameEventLog) gameEventLog->emit(evt, data);
+                triggerSystem->onEvent(evt, data);
+            }
         } else if (Core::HostActions::isPartyAction(type)) {
             // Party membership (EndarSpire2 2026-12-27), shared with the standalone shell.
             std::string err, evt;
@@ -1119,7 +1150,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track"};
+            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_narrative", "show_tutorial", "show_menu", "hide_menu"};
             const std::string err = Core::HostActions::unknownActionError(type, kKnown);
             LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
             triggerSystem->reportActionFailure(type, tid, err);
@@ -3612,6 +3643,13 @@ void Application::run() {
 
         // Process deferred project open (set by File > Open Project menu)
         // An end screen's button (the swap cannot run inside the widget callback that pressed it).
+        if (m_editorGameScreen == "narrative" && inputManager) {
+            const bool down = inputManager->isKeyPressed(GLFW_KEY_ENTER) || inputManager->isKeyPressed(GLFW_KEY_KP_ENTER) ||
+                              inputManager->isKeyPressed(GLFW_KEY_SPACE);
+            if (down && !m_narrativeKeyHeld) m_pendingNarrativeClose = true;
+            m_narrativeKeyHeld = down;
+        }
+        if (m_pendingNarrativeClose) { m_pendingNarrativeClose = false; closeNarrativeCard(); }
         if (m_pendingGameScreenClose) { m_pendingGameScreenClose = false; m_pendingGameScreen.reset(); closeEditorGameScreen(); }
         if (m_pendingGameScreen) {
             const PendingGameScreen p = *m_pendingGameScreen;
@@ -5599,7 +5637,7 @@ void Application::update(float deltaTime) {
                         m_gameLookButtonsDown = down;
                         cameraCtl_.setLookEngaged(m_gameLookEngaged);
                     }
-                    if (!m_video.active())   // a full-screen video holds the controls
+                    if (!m_video.active() && m_editorGameScreen != "narrative")   // a video or a story card holds the controls
                         cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
                                           *camera, /*advanceCharacter=*/false);
                 }
@@ -25989,6 +26027,27 @@ void Application::closeEditorGameScreen() {
     m_editorGameScreen.clear();
 }
 
+void Application::closeNarrativeCard() {
+    if (m_editorGameScreen != "narrative") return;
+    const nlohmann::json card = m_narrativeCard;
+    closeEditorGameScreen();
+    m_narrativeCard = nlohmann::json();
+    const std::string kind = card.value("kind", std::string("narrative"));
+    const nlohmann::json data = {{"id", card.value("id", std::string())}, {"title", card.value("title", std::string())},
+                                 {"kind", kind}, {"trigger", card.value("trigger", std::string())}};
+    LOG_INFO("TriggerSystem", "{} card '{}' acknowledged", kind, data["id"].get<std::string>());
+    if (gameEventLog) gameEventLog->emit("narrative_closed", data);
+    if (triggerSystem) triggerSystem->onEvent("narrative_closed", data);
+    if (kind == "tutorial") {
+        if (gameEventLog) gameEventLog->emit("tutorial_closed", data);
+        if (triggerSystem) triggerSystem->onEvent("tutorial_closed", data);
+    }
+    // The card's outcome: the editor has no main menu, so main_menu resumes play like resume.
+    const std::string after = card.value("after", std::string("resume"));
+    if (after == "victory" || after == "credits")
+        showEditorGameScreen(after, std::string(), card.value("trigger", std::string()));
+}
+
 void Application::showEditorGameScreen(const std::string& name, const std::string& title, const std::string& trigger) {
     auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
     if (!ui) {
@@ -26000,11 +26059,24 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
     const std::string shown = !title.empty() ? title
                             : !projectDir_.empty() ? std::filesystem::path(projectDir_).filename().string()
                             : std::string("the game");
-    a.onResolveVariable = [shown](const std::string& t) -> std::optional<std::string> {
+    const nlohmann::json card = name == "narrative" ? m_narrativeCard : nlohmann::json::object();
+    a.onResolveVariable = [shown, card](const std::string& t) -> std::optional<std::string> {
         if (t == "title") return shown;
         if (t == "tagline") return std::string();
+        if (t.rfind("narrative.", 0) == 0) {   // the card being shown (same tokens as the standalone)
+            const std::string k = t.substr(10);
+            if (k == "title")  return card.value("title", shown);
+            if (k == "button") return card.value("button", std::string("Continue"));
+            if (k == "text") {
+                std::string body;
+                if (card.contains("text") && card["text"].is_array())
+                    for (const auto& p : card["text"]) if (p.is_string()) body += (body.empty() ? "" : "\n\n") + p.get<std::string>();
+                return body;
+            }
+        }
         return std::nullopt;
     };
+    a.onContinue = [this]() { m_pendingNarrativeClose = true; };
     // Buttons run on the next frame's UI input; defer the screen swap out of the widget callback.
     a.onShowCredits = [this, title, trigger]() {
         m_pendingGameScreen = {"credits", title, trigger};

@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace Phyxel {
-namespace UI { class DialogueSystem; }
+namespace UI { class DialogueSystem; class UISystem; }
 namespace Scene { class AnimatedVoxelCharacter; }
 class VfxSystem;   // Phyxel::VfxSystem (not Core)
 namespace Core {
@@ -95,6 +95,19 @@ bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* err
 bool partyAction(const nlohmann::json& action, Party* party, int defaultLevel, std::string* event,
                  nlohmann::json* eventData, std::string* error);
 bool isPartyAction(const std::string& type);
+/// Project menus from a trigger / dialogue action (EndarSpire2 2026-12-27):
+///   {"type":"show_menu","name":"tutorial_jump"}  /  {"type":"hide_menu","name":"tutorial_jump"}
+/// The menu must already be registered on the UISystem (project menus, create_menu). On success *event / *eventData
+/// name menu_shown / menu_hidden {name}. An unknown name fails with the reason and the registered names.
+bool menuAction(const nlohmann::json& action, UI::UISystem* ui, std::string* event, nlohmann::json* eventData,
+                std::string* error);
+/// A blocking story / tutorial card, shared by both hosts:
+///   {"type":"show_narrative","title":"...","text":["..."],"button":"Continue","after":"resume"}
+///   {"type":"show_tutorial","id":"jump","title":"Jumping","text":"Press Space to jump.","button":"Got it"}
+/// (show_tutorial = show_narrative with after "resume" and an id). Validates and fills *card with the normalized card
+/// (text always an array of strings, button defaulted, "kind" narrative|tutorial, "id"). When the card is acknowledged
+/// the host emits narrative_closed {id, title, kind}, plus tutorial_closed {id, title} for a tutorial.
+bool narrativeCard(const nlohmann::json& action, nlohmann::json* card, std::string* error);
 /// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}
 bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"remove_npc","name":"Guard"}
