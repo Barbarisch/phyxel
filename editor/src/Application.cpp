@@ -3644,6 +3644,11 @@ void Application::run() {
                                                                static_cast<float>(vp.y));
             uiConsumedInput = renderCoordinator->getUISystem()->handleInput(inputManager);
             if (m_pendingResume) { m_pendingResume = false; setPaused(false); }
+            if (!m_pendingMainMenuScene.empty()) {   // pause menu "Main Menu": out of the widget callback
+                const std::string id = std::move(m_pendingMainMenuScene);
+                m_pendingMainMenuScene.clear();
+                if (auto* sm = runtime ? runtime->getSceneManager() : nullptr) sm->transitionTo(id);
+            }
             queueWorldOverlayLabels();
         }
 
@@ -6100,8 +6105,19 @@ void Application::setPaused(bool paused) {
             UI::MenuActions a;
             // Resume runs from inside the UISystem's input pass: defer the unload to the next frame.
             a.onResume   = [this]() { m_pendingResume = true; };
-            a.onSettings = [this]() { toggleGameMenu("settings"); };
+            // Settings: the editor has no settings screen wired (its controls live in the packaged game, which
+            // shows settings_screen.json): the button is disabled instead of doing nothing (EndarSpire2 2026-12-27).
             a.onQuit     = [this]() { quit(); };
+            // Main Menu: the manifest's start scene when it is a menu scene (a multi-scene game); else disabled.
+            {
+                auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+                const Core::SceneDefinition* start =
+                    sm && sm->hasManifest() ? sm->findScene(sm->getManifest().startScene) : nullptr;
+                if (start && start->sceneType == Core::SceneType::Menu) {
+                    const std::string id = start->id;
+                    a.onMainMenu = [this, id]() { m_pendingResume = true; m_pendingMainMenuScene = id; };
+                }
+            }
             UI::loadPauseMenuInto(*ui, a);
         } else {
             UI::unloadPauseMenuFrom(*ui);
