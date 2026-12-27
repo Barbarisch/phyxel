@@ -2569,11 +2569,14 @@ def _all_tools() -> list[Tool]:
             name="ui_click",
             description=("Click a UISystem widget the way a player's mouse would: by `id` (its centre, from "
                          "ui_widgets; optional `screen` narrows it) or at pixel `x`,`y`. Returns consumed:true when a "
-                         "handler ran; an unknown id lists the visible interactive ids."),
+                         "handler ran; an unknown id lists the visible interactive ids. With `value` (and an id): set a "
+                         "slider (its value), checkbox (0/1) or dropdown (option index) as a player would - its setting "
+                         "applies and saves; ui_widgets reads each one's value back."),
             inputSchema={"type": "object", "properties": {
                 "id": {"type": "string"}, "screen": {"type": "string"},
                 "index": {"type": "integer", "description": "Nth drawn widget with this id (repeater rows such as inventory slots share one id; ui_widgets gives each its index). Default 0"},
-                "x": {"type": "number"}, "y": {"type": "number"}}}
+                "x": {"type": "number"}, "y": {"type": "number"},
+                "value": {"type": "number", "description": "Set a slider / checkbox (0|1) / dropdown (index) instead of clicking"}}}
         ),
         Tool(
             name="get_player_health",
@@ -3506,6 +3509,16 @@ def _all_tools() -> list[Tool]:
                 },
                 "required": ["material"]
             }
+        ),
+        Tool(
+            name="use_item",
+            description=("Use an item from the player's inventory exactly as the UseItem key (default U) does: drink a "
+                         "potion etc. The item's items.json \"use\" block says what it does: {\"heal\": 20, "
+                         "\"consume\": 1, \"cooldown\": 1.0, \"event\": \"...\"}. Omit item to use the selected "
+                         "slot. Returns healed/consumed/remaining/health, or the refusal reason (no use block, full "
+                         "health, cooldown, none left, dead). Fires item_used / item_use_refused events."),
+            inputSchema={"type": "object", "properties": {
+                "item": {"type": "string", "description": "Item id; omit = the selected inventory slot"}}}
         ),
         Tool(
             name="select_hotbar_slot",
@@ -6432,7 +6445,7 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_get("/api/ui/widgets", {"interactive_only": "1"} if args.get("interactive_only") else None)
 
     elif name == "ui_click":
-        body = {k: args[k] for k in ("id", "screen", "index", "x", "y") if k in args}
+        body = {k: args[k] for k in ("id", "screen", "index", "x", "y", "value") if k in args}
         if "id" not in body and not ("x" in body and "y" in body):
             return {"error": "ui_click needs 'id' (see ui_widgets) or both 'x' and 'y'"}
         return await api_post("/api/ui/click", body)
@@ -6707,6 +6720,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "socket_weapon":
         return await api_post("/api/inventory/socket", {"slot": args["slot"], "socket": args["socket"], "upgrade": args.get("upgrade", "")})
+    elif name == "use_item":
+        return await api_post("/api/inventory/use", {k: args[k] for k in ("item",) if k in args})
+
     elif name == "select_hotbar_slot":
         return await api_post("/api/inventory/select", {"slot": args["slot"]})
 

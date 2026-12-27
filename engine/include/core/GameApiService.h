@@ -135,6 +135,7 @@ public:
     std::function<nlohmann::json(float, float, const std::string&)> pointerClickProvider;   // x, y, "left"|"right"
     CharacterSheet*       playerSheet = nullptr;   // progression: /api/rpg/sheet command
     Inventory*            inventory = nullptr;     // loot: /api/rpg/inventory command
+    std::function<nlohmann::json(const std::string&)> useItemProvider;   // POST /api/inventory/use (core/ItemUse.h)
     LootContainerManager* lootContainers = nullptr; // authored persistent containers
     WorldFixtures* worldFixtures = nullptr;         // game.json "fixtures" (WorldFixtures::api)
     std::function<AmbientEmitters*()> ambientEmittersProvider;   // game.json "ambient_emitters"

@@ -1173,6 +1173,12 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"sheet", playerSheet->toJson()}};
     });
 
+    // POST /api/inventory/use {item?} - use an item as the UseItem key does (core/ItemUse.h; as the editor).
+    reg.on("inventory_use", [this](const APICommand& cmd, json& r) {
+        if (!useItemProvider) { r = {{"error", "item use not available"}}; return; }
+        r = useItemProvider(cmd.params.value("item", std::string()));
+    });
+
     // POST /api/inventory/socket {slot, socket, upgrade} — weapon upgrade sockets (as the editor; W5).
     reg.on("inventory_socket", [this](const APICommand& cmd, json& r) {
         if (!inventory) { r = {{"error", "inventory not available"}}; return; }

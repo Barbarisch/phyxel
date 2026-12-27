@@ -346,6 +346,7 @@
       "name": "Health Potion",
       "type": 3,
       "description": "Restores 20 HP.",
+      "use": {"heal": 20, "consume": 1, "cooldown": 1.0},
       "stackable": true,
       "maxStack": 8,
       "templateFile": "items/potion.voxel",

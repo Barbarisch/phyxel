@@ -88,6 +88,10 @@ struct SceneTransitionResult {
     std::string fromScene;
     std::string toScene;
     float transitionTimeMs = 0.0f;
+    /// The loaded scene's respawn point: its player.spawnPoint, else where its player starts (as a single-world load
+    /// sets it). Hosts apply it to their RespawnSystem on scene-ready (feedback EndarSpire2 2026-12-27).
+    bool playerSpawnPointSet = false;
+    glm::vec3 playerSpawnPoint{0.0f};
 };
 
 // ============================================================================
@@ -206,6 +210,10 @@ public:
     /// with the recorded position when the state says the scene was visited; a first visit keeps
     /// the authored entry. Pure, so it is unit-tested without a world.
     static void applyReentryPosition(nlohmann::json& def, const SceneReentryState& rs);
+    /// A scene definition's respawn point: player.spawnPoint (or spawn_point), else player.position. Read from the
+    /// AUTHORED definition, so re-entering a scene (which moves the player's start to where they left) keeps the
+    /// level's respawn point. False when the definition has no player block.
+    static bool authoredSpawnPoint(const nlohmann::json& def, glm::vec3& out);
     /// Forget every scene's re-entry state (a NEW game must not resume old positions).
     void clearReentryStates() { reentryStates_.clear(); }
 

@@ -509,6 +509,8 @@ struct ItemDefinition {
     nlohmann::json weapon;
     // An upgrade for a weapon socket ("upgrade": {"socket": "lens", ...weapon vocabulary}), W5.
     nlohmann::json upgrade;
+    // What using the item does ("use": {"heal": 20, "consume": 1, "cooldown": 1.0}), core/ItemUse.h.
+    nlohmann::json use;
 
     // Serialization
     nlohmann::json toJson() const {
@@ -534,6 +536,7 @@ struct ItemDefinition {
         if (ranged.enabled) j["ranged"] = ranged.toJson();
         if (weapon.is_object()) j["weapon"] = weapon;
         if (upgrade.is_object()) j["upgrade"] = upgrade;
+        if (use.is_object()) j["use"] = use;
         if (!effects.empty()) {
             j["effects"] = nlohmann::json::array();
             for (const auto& e : effects) j["effects"].push_back(e.toJson());
@@ -568,6 +571,7 @@ struct ItemDefinition {
         if (j.contains("ranged")) def.ranged = RangedWeaponInfo::fromJson(j["ranged"]);
         if (j.contains("weapon")) def.weapon = j["weapon"];
         if (j.contains("upgrade")) def.upgrade = j["upgrade"];
+        if (j.contains("use")) def.use = j["use"];
 
         if (j.contains("effects") && j["effects"].is_array()) {
             for (const auto& ej : j["effects"])

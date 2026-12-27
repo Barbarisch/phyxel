@@ -38,6 +38,11 @@ Ranged weapons are items with a `"ranged"` block (travel, `projectileVisible`, `
 ## Crafting & inventory
 `add_recipe` (ingredients → output), `craft_item`; `give_item` / `get_inventory` /
 `set_inventory_slot` / `select_hotbar_slot`.
+**Using items** (potions etc.): give the item a `"use"` block in items.json,
+`{"heal": 20, "consume": 1, "cooldown": 1.0, "event": "drank_potion"}` (all optional; bad keys are
+reported by `validate_game_definition`). The player uses the SELECTED slot with the `UseItem`
+action (U by default, rebindable); `use_item {item?}` does the same from MCP. Refusals say why (no
+use block, full health, cooldown, none left, dead). Events: `item_used` / `item_use_refused`.
 
 ## HUD (data-driven UISystem — no ImGui)
 The engine ships a **default HUD out of the box** (`resources/ui/default_hud.json`): health bar
@@ -57,6 +62,12 @@ panels/labels/buttons/images; button `action` = `transition_scene` / `quit_game`
 text). It renders via the UISystem (no ImGui). The live MCP menu tools (`create_menu`,
 `add_menu_element`, `set_menu_element`, `show_menu`/`hide_menu`/`toggle_menu`,
 `open_menu_submenu`) build UISystem menu screens too.
+**Options panels:** `slider` / `checkbox` / `dropdown` elements with a `"setting"` key are bound to the
+game's live settings and saved to `settings.json` on every change: `masterVolume`, `musicVolume`,
+`sfxVolume`, `voiceVolume`, `ambienceVolume`, `fov`, `mouseSensitivity`, `invertY`, `brightness`,
+`fullscreen` (slider `min`/`max`; dropdown `options`). `ui_widgets` reads each one's `value`
+(dropdowns also `selected`); `ui_click {id, value}` sets it as a player would. Key remapping: a
+`button` with `"action": {"type": "rebind", "binding": "<Action>"}` (packaged games).
 
 ## Pause
 ESC toggles pause (freezes sim + shows menu); `toggle_pause` / `get_pause_state` (its `last_escape` says

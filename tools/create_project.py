@@ -525,6 +525,7 @@ def create_project(
         f"    void savePlayerProfile();   // camera+health -> active scene world DB",
         f"    bool loadPlayerProfile();   // world DB -> camera+health (boot / save points)",
         f"    void applyAudioSettings();  // settings_ volumes -> EngineRuntime AudioSystem",
+        f"    void fillSettingsActions(Phyxel::UI::MenuActions& a);  // settings widgets <-> settings_ (live)",
         f"    void grantXP(int xp, const char* why);  // awardXP + level-up log/event",
         f"    void faceToward(Phyxel::Scene::AnimatedVoxelCharacter* ch, const glm::vec3& at);",
         f"    void playCastVisual(const std::string& spellId, const glm::vec3& targetPos, std::function<void()> onRelease);",
@@ -3409,6 +3410,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                 // {{{{playtime}}}}/{{{{story.<var>}}}} literal on screen.
                                 // (game-dev feedback round 5 — UIShowcase.)
                                 if (menuTokenResolver_) acts.onResolveVariable = menuTokenResolver_;
+                                // Settings widgets in a menu scene (an Options panel): live, saved on every change.
+                                fillSettingsActions(acts);
+                                {{
+                                    auto set = acts.onSetSetting;
+                                    acts.onSetSetting = [this, set](const std::string& k, float v) {{
+                                        if (set) set(k, v);
+                                        settings_.saveToFile("settings.json");
+                                    }};
+                                    auto setText = acts.onSetSettingText;
+                                    acts.onSetSettingText = [this, setText](const std::string& k, const std::string& v) {{
+                                        if (setText) setText(k, v);
+                                        settings_.saveToFile("settings.json");
+                                    }};
+                                }}
                                 Phyxel::UI::loadMenuInto(*ui, scene.menuLayout, acts);
                                 menuSceneActive_ = true;
                                 if (engine_) updateCursorMode(*engine_);
@@ -3450,6 +3465,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             // scene's lights, fixtures, ambient emitters / VFX and containers. Before, only the
                             // ROOT definition's were loaded, so a world scene had none (EndarSpire2 2026-12-26).
                             if (active) loadSceneWorldCollections(active->definition);
+                            // The respawn point is this world scene's (player.spawnPoint, else its player start).
+                            if (active && smgr->getLastTransitionResult().playerSpawnPointSet)
+                                spawnPoint_ = smgr->getLastTransitionResult().playerSpawnPoint;
                             // The NavGrid describes ONE world. It was built once at boot (on the
                             // menu scene's 3x3 title world: 96x96 cells, all walkable) and never
                             // again, so in the town the spawn was "not in grid" and every path
@@ -3889,6 +3907,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (edge && barLive) fireActionSlot(i);
                 }}
                 updateJournalToggle(*input);   // G-168: L opens/closes the journal
+                updateUseItem(*input);         // UseItem (U): drink the selected potion (core/ItemUse.h)
                 const bool pDown = input->isActionPressed("ToggleAbilities");
                 const bool pEdge = pDown && !barKeyDown_[Phyxel::Core::ActionBar::SLOT_COUNT];
                 barKeyDown_[Phyxel::Core::ActionBar::SLOT_COUNT] = pDown;
@@ -5104,109 +5123,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     screen_.goBack();
                                     if (engine_) updateCursorMode(*engine_);
                                 }};
-                                // Settings widgets read/apply GameSettings (changes apply live;
-                                // saved on Back). Standard set: Graphics / Audio / Controls.
-                                a.onGetSetting = [this](const std::string& k) -> float {{
-                                    if (k == "fov")              return settings_.fov;
-                                    if (k == "masterVolume")     return settings_.masterVolume;
-                                    if (k == "musicVolume")      return settings_.musicVolume;
-                                    if (k == "sfxVolume")        return settings_.sfxVolume;
-                                    if (k == "mouseSensitivity") return settings_.mouseSensitivity;
-                                    if (k == "fullscreen")       return settings_.fullscreen ? 1.0f : 0.0f;
-                                    if (k == "vsync")            return static_cast<float>(settings_.vsync);
-                                    if (k == "resolution") {{
-                                        if (settings_.resolutionWidth <= 1280) return 0.0f;
-                                        if (settings_.resolutionWidth >= 1920) return 2.0f;
-                                        return 1.0f;
-                                    }}
-                                    if (k == "brightness") return renderCoordinator_ ? renderCoordinator_->getAmbientLightStrength() : settings_.brightness;
-                                    if (k == "invertY")    return settings_.invertY ? 1.0f : 0.0f;
-                                    if (k == "aiProvider") {{
-                                        if (settings_.aiProvider == "openai") return 1.0f;
-                                        if (settings_.aiProvider == "ollama") return 2.0f;
-                                        return 0.0f;  // anthropic
-                                    }}
-                                    return 0.0f;
-                                }};
-                                a.onSetSetting = [this](const std::string& k, float v) {{
-                                    auto* win = engine_ ? engine_->getWindowManager() : nullptr;
-                                    auto* cam = engine_ ? engine_->getCamera() : nullptr;
-                                    if (k == "fov")                   {{ settings_.fov = v; if (cam) cam->setZoom(v); }}
-                                    else if (k == "masterVolume")     {{ settings_.masterVolume = v; applyAudioSettings(); }}
-                                    else if (k == "musicVolume")      {{ settings_.musicVolume = v; applyAudioSettings(); }}
-                                    else if (k == "sfxVolume")        {{ settings_.sfxVolume = v; applyAudioSettings(); }}
-                                    else if (k == "mouseSensitivity") {{ settings_.mouseSensitivity = v; if (cam) cam->setMouseSensitivity(v); }}
-                                    else if (k == "fullscreen")       {{ settings_.fullscreen = (v > 0.5f); if (win) win->setFullscreen(settings_.fullscreen); }}
-                                    else if (k == "vsync") {{
-                                        int mode = static_cast<int>(v + 0.5f);
-                                        settings_.vsync = static_cast<Phyxel::Core::VSyncMode>(mode);
-                                        auto* dev = engine_ ? engine_->getVulkanDevice() : nullptr;
-                                        if (dev) {{
-                                            VkPresentModeKHR pm = VK_PRESENT_MODE_IMMEDIATE_KHR;
-                                            if (mode == 1) pm = VK_PRESENT_MODE_FIFO_KHR;
-                                            else if (mode == 2) pm = VK_PRESENT_MODE_MAILBOX_KHR;
-                                            dev->setPreferredPresentMode(pm);
-                                        }}
-                                    }}
-                                    else if (k == "resolution") {{
-                                        int idx = static_cast<int>(v + 0.5f);
-                                        int w = 1600, h = 900;
-                                        if (idx == 0) {{ w = 1280; h = 720; }}
-                                        else if (idx == 2) {{ w = 1920; h = 1080; }}
-                                        settings_.resolutionWidth = w; settings_.resolutionHeight = h;
-                                        if (win) win->setSize(w, h);
-                                    }}
-                                    else if (k == "brightness") {{ settings_.brightness = v; if (renderCoordinator_) renderCoordinator_->setAmbientLightStrength(v); }}
-                                    else if (k == "invertY")    {{ settings_.invertY = (v > 0.5f); auto* in = engine_ ? engine_->getInputManager() : nullptr; if (in) in->setInvertY(settings_.invertY); }}
-                                    else if (k == "aiProvider") {{
-                                        const char* provs[] = {{ "anthropic", "openai", "ollama" }};
-                                        int idx = static_cast<int>(v + 0.5f); if (idx < 0 || idx > 2) idx = 0;
-                                        settings_.aiProvider = provs[idx];
-                                        {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
-                                    }}
-                                }};
-                                // String settings: AI model + API key (free-text fields).
-                                a.onGetSettingText = [this](const std::string& k) -> std::string {{
-                                    if (k == "aiModel")  return settings_.aiModel;
-                                    if (k == "aiApiKey") return settings_.aiApiKey;
-                                    return std::string();
-                                }};
-                                a.onSetSettingText = [this](const std::string& k, const std::string& v) {{
-                                    if (k == "aiModel")       settings_.aiModel = v;
-                                    else if (k == "aiApiKey") settings_.aiApiKey = v;
-                                    {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
-                                }};
-                                // Keybinding rebind: a "kb_<Action>" key button starts UISystem key
-                                // capture; the captured key writes GameSettings + the live InputManager
-                                // action map and refreshes the row label. ESC restores the old binding.
-                                a.onRebindKey = [this](const std::string& action) {{
-                                    if (!renderCoordinator_) return;
-                                    auto* ui = renderCoordinator_->getUISystem();
-                                    auto* in = engine_ ? engine_->getInputManager() : nullptr;
-                                    if (!ui || !in) return;
-                                    auto setRowText = [ui, action](const std::string& s) {{
-                                        if (auto* p = ui->getScreen("settings:keybindings"))
-                                            if (auto* w = p->findChild("kb_" + action))
-                                                if (w->type() == Phyxel::UI::WidgetType::Button)
-                                                    static_cast<Phyxel::UI::UIButton*>(w)->text = s;
-                                    }};
-                                    auto bindingLabel = [this](const std::string& act) -> std::string {{
-                                        const auto* b = settings_.findBinding(act);
-                                        if (!b) return std::string("(unbound)");
-                                        std::string s = Phyxel::Core::keyToString(b->key);
-                                        if (b->modifiers) s = Phyxel::Core::modifiersToString(b->modifiers) + "+" + s;
-                                        return s;
-                                    }};
-                                    setRowText("< press a key >");
-                                    ui->beginKeyCapture(
-                                        [this, in, action, setRowText, bindingLabel](int key, int mods) {{
-                                            settings_.setBinding(action, key, mods);
-                                            in->bindAction(action, key, mods);
-                                            settings_.saveToFile("settings.json");
-                                            setRowText(bindingLabel(action));
-                                        }},
-                                        [action, setRowText, bindingLabel]() {{ setRowText(bindingLabel(action)); }});
-                                }};
+                                fillSettingsActions(a);   // the settings widgets (shared with menu scenes)
                                 if (want == "pause") Phyxel::UI::loadPauseMenuInto(*ui, a);
                                 else                 Phyxel::UI::loadGameScreenInto(*ui, want, a);
                             }}
@@ -5561,12 +5478,126 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
         // ── Editor-parity persistence + audio (StandaloneParityGaps.md §1) ──────
 
+        // Settings widgets (slider / checkbox / dropdown / textinput / rebind carrying a "setting" key) read and
+        // apply GameSettings live: the built-in settings screen and every menu scene (feedback 2026-12-27).
+        void {class_name}::fillSettingsActions(Phyxel::UI::MenuActions& a) {{
+        // Settings widgets read/apply GameSettings (changes apply live;
+        // saved on Back). Standard set: Graphics / Audio / Controls.
+        a.onGetSetting = [this](const std::string& k) -> float {{
+            if (k == "fov")              return settings_.fov;
+            if (k == "masterVolume")     return settings_.masterVolume;
+            if (k == "musicVolume")      return settings_.musicVolume;
+            if (k == "sfxVolume")        return settings_.sfxVolume;
+            if (k == "voiceVolume")      return settings_.voiceVolume;
+            if (k == "ambienceVolume")   return settings_.ambienceVolume;
+            if (k == "mouseSensitivity") return settings_.mouseSensitivity;
+            if (k == "fullscreen")       return settings_.fullscreen ? 1.0f : 0.0f;
+            if (k == "vsync")            return static_cast<float>(settings_.vsync);
+            if (k == "resolution") {{
+                if (settings_.resolutionWidth <= 1280) return 0.0f;
+                if (settings_.resolutionWidth >= 1920) return 2.0f;
+                return 1.0f;
+            }}
+            if (k == "brightness") return renderCoordinator_ ? renderCoordinator_->getAmbientLightStrength() : settings_.brightness;
+            if (k == "invertY")    return settings_.invertY ? 1.0f : 0.0f;
+            if (k == "aiProvider") {{
+                if (settings_.aiProvider == "openai") return 1.0f;
+                if (settings_.aiProvider == "ollama") return 2.0f;
+                return 0.0f;  // anthropic
+            }}
+            return 0.0f;
+        }};
+        a.onSetSetting = [this](const std::string& k, float v) {{
+            auto* win = engine_ ? engine_->getWindowManager() : nullptr;
+            auto* cam = engine_ ? engine_->getCamera() : nullptr;
+            if (k == "fov")                   {{ settings_.fov = v; if (cam) cam->setZoom(v); }}
+            else if (k == "masterVolume")     {{ settings_.masterVolume = v; applyAudioSettings(); }}
+            else if (k == "musicVolume")      {{ settings_.musicVolume = v; applyAudioSettings(); }}
+            else if (k == "sfxVolume")        {{ settings_.sfxVolume = v; applyAudioSettings(); }}
+            else if (k == "voiceVolume")      {{ settings_.voiceVolume = v; applyAudioSettings(); }}
+            else if (k == "ambienceVolume")   {{ settings_.ambienceVolume = v; applyAudioSettings(); }}
+            else if (k == "mouseSensitivity") {{ settings_.mouseSensitivity = v; if (cam) cam->setMouseSensitivity(v); }}
+            else if (k == "fullscreen")       {{ settings_.fullscreen = (v > 0.5f); if (win) win->setFullscreen(settings_.fullscreen); }}
+            else if (k == "vsync") {{
+                int mode = static_cast<int>(v + 0.5f);
+                settings_.vsync = static_cast<Phyxel::Core::VSyncMode>(mode);
+                auto* dev = engine_ ? engine_->getVulkanDevice() : nullptr;
+                if (dev) {{
+                    VkPresentModeKHR pm = VK_PRESENT_MODE_IMMEDIATE_KHR;
+                    if (mode == 1) pm = VK_PRESENT_MODE_FIFO_KHR;
+                    else if (mode == 2) pm = VK_PRESENT_MODE_MAILBOX_KHR;
+                    dev->setPreferredPresentMode(pm);
+                }}
+            }}
+            else if (k == "resolution") {{
+                int idx = static_cast<int>(v + 0.5f);
+                int w = 1600, h = 900;
+                if (idx == 0) {{ w = 1280; h = 720; }}
+                else if (idx == 2) {{ w = 1920; h = 1080; }}
+                settings_.resolutionWidth = w; settings_.resolutionHeight = h;
+                if (win) win->setSize(w, h);
+            }}
+            else if (k == "brightness") {{ settings_.brightness = v; if (renderCoordinator_) renderCoordinator_->setAmbientLightStrength(v); }}
+            else if (k == "invertY")    {{ settings_.invertY = (v > 0.5f); auto* in = engine_ ? engine_->getInputManager() : nullptr; if (in) in->setInvertY(settings_.invertY); }}
+            else if (k == "aiProvider") {{
+                const char* provs[] = {{ "anthropic", "openai", "ollama" }};
+                int idx = static_cast<int>(v + 0.5f); if (idx < 0 || idx > 2) idx = 0;
+                settings_.aiProvider = provs[idx];
+                {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
+            }}
+        }};
+        // String settings: AI model + API key (free-text fields).
+        a.onGetSettingText = [this](const std::string& k) -> std::string {{
+            if (k == "aiModel")  return settings_.aiModel;
+            if (k == "aiApiKey") return settings_.aiApiKey;
+            return std::string();
+        }};
+        a.onSetSettingText = [this](const std::string& k, const std::string& v) {{
+            if (k == "aiModel")       settings_.aiModel = v;
+            else if (k == "aiApiKey") settings_.aiApiKey = v;
+            {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
+        }};
+        // Keybinding rebind: a "kb_<Action>" key button starts UISystem key
+        // capture; the captured key writes GameSettings + the live InputManager
+        // action map and refreshes the row label. ESC restores the old binding.
+        a.onRebindKey = [this](const std::string& action) {{
+            if (!renderCoordinator_) return;
+            auto* ui = renderCoordinator_->getUISystem();
+            auto* in = engine_ ? engine_->getInputManager() : nullptr;
+            if (!ui || !in) return;
+            auto setRowText = [ui, action](const std::string& s) {{
+                if (auto* p = ui->getScreen("settings:keybindings"))
+                    if (auto* w = p->findChild("kb_" + action))
+                        if (w->type() == Phyxel::UI::WidgetType::Button)
+                            static_cast<Phyxel::UI::UIButton*>(w)->text = s;
+            }};
+            auto bindingLabel = [this](const std::string& act) -> std::string {{
+                const auto* b = settings_.findBinding(act);
+                if (!b) return std::string("(unbound)");
+                std::string s = Phyxel::Core::keyToString(b->key);
+                if (b->modifiers) s = Phyxel::Core::modifiersToString(b->modifiers) + "+" + s;
+                return s;
+            }};
+            setRowText("< press a key >");
+            ui->beginKeyCapture(
+                [this, in, action, setRowText, bindingLabel](int key, int mods) {{
+                    settings_.setBinding(action, key, mods);
+                    in->bindAction(action, key, mods);
+                    settings_.saveToFile("settings.json");
+                    setRowText(bindingLabel(action));
+                }},
+                [action, setRowText, bindingLabel]() {{ setRowText(bindingLabel(action)); }});
+        }};
+        }}
+
         void {class_name}::applyAudioSettings() {{
             auto* audio = engine_ ? engine_->getAudioSystem() : nullptr;
             if (!audio) return;
             audio->setChannelVolume(Phyxel::Core::AudioChannel::Master, settings_.masterVolume);
             audio->setChannelVolume(Phyxel::Core::AudioChannel::Music,  settings_.musicVolume);
             audio->setChannelVolume(Phyxel::Core::AudioChannel::SFX,    settings_.sfxVolume);
+            audio->setChannelVolume(Phyxel::Core::AudioChannel::Voice,  settings_.voiceVolume);
+            audio->setChannelVolume(Phyxel::Core::AudioChannel::Ambience, settings_.ambienceVolume);
         }}
 
         // ── Facing (dialogue + combat juice) ────────────────────────────────────

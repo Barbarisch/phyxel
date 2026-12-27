@@ -1,3 +1,4 @@
+#include <chrono>
 #include "core/GameShell.h"
 #include "core/DoorManager.h"
 #include "core/voxfound/VoxFoundWorld.h"
@@ -25,6 +26,7 @@
 #include "core/ChunkManager.h"
 #include "core/voxfound/WorldReads.h"
 #include "core/Inventory.h"
+#include "core/ItemUse.h"
 #include "core/SoundRegistry.h"
 #include "core/PerfCapture.h"
 #include <GLFW/glfw3.h>
@@ -263,6 +265,7 @@ void GameShell::startTestApi(EngineRuntime& engine, int port, const std::string&
     gameApi_.pointerClickProvider = [this](float x, float y, const std::string& b) { return apiPointerClick(x, y, b); };
     gameApi_.playerSheet      = apiPlayerSheet();
     gameApi_.inventory        = apiInventory();
+    gameApi_.useItemProvider  = [this](const std::string& id) { return usePlayerItem(id); };
     gameApi_.lootContainers   = apiLootContainers();
     gameApi_.worldFixtures    = apiWorldFixtures();
     gameApi_.ambientEmittersProvider = [this]() { return apiAmbientEmitters(); };
@@ -382,6 +385,29 @@ void GameShell::publishJournalHud() {
     hud.setFloat("journal.completedAny", [sections]() { return sections().completed.empty() ? 0.0f : 1.0f; });
     hud.setFloat("journal.visible", [this]() -> float { return journalOpen_ ? 1.0f : 0.0f; });
     LOG_INFO("GameShell", "journal HUD published (journal.main/side/completed + journal.visible)");
+}
+
+nlohmann::json GameShell::usePlayerItem(const std::string& itemId) {
+    auto* inv = apiInventory();
+    auto* player = apiPlayer();
+    auto* hp = player ? player->getHealthComponent() : nullptr;
+    if (!inv) return {{"success", false}, {"error", "no player inventory"}};
+    if (!hp) return {{"success", false}, {"error", "no player health"}};
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    nlohmann::json r = useItem(*inv, *hp, itemUseCooldowns_, now, itemId);
+    if (auto* trig = apiTriggerSystem()) {
+        trig->onEvent(r.value("success", false) ? "item_used" : "item_use_refused", r);
+        if (r.value("success", false) && r.contains("event")) trig->onEvent(r["event"].get<std::string>(), r);
+    }
+    LOG_INFO("GameShell", "use item '{}': {}", r.value("item", itemId),
+             r.value("success", false) ? std::string("used") : r.value("error", std::string("refused")));
+    return r;
+}
+
+void GameShell::updateUseItem(Input::InputManager& input) {
+    const bool down = input.isActionPressed("UseItem");
+    if (down && !useItemKeyDown_) usePlayerItem("");
+    useItemKeyDown_ = down;
 }
 
 void GameShell::updateJournalToggle(Input::InputManager& input) {

@@ -388,6 +388,10 @@ void SceneManager::executeLoad() {
         defToLoad["player"] = manifest_.playerDefaults;
     }
 
+    // The respawn point, from the definition as authored (with playerDefaults) - before re-entry moves the start.
+    glm::vec3 authoredSpawn(0.0f);
+    const bool authoredSpawnSet = authoredSpawnPoint(defToLoad, authoredSpawn);
+
     // 2b. Re-entry: the player spawns where they LEFT (G-170). The loader places the player from
     // def["player"]["position"], so the recorded position goes in there.
     if (auto it = reentryStates_.find(targetSceneId_); it != reentryStates_.end() && it->second.visited)
@@ -401,6 +405,8 @@ void SceneManager::executeLoad() {
         lastResult_.error = "GameDefinitionLoader failed: " + result.error;
         return;
     }
+    lastResult_.playerSpawnPointSet = authoredSpawnSet;
+    lastResult_.playerSpawnPoint = authoredSpawn;
 
     // 4. Re-entry: the player was spawned at the recorded position by the loader (2b). The
     // camera rig follows the player; setting the camera here used to be the ONLY restore.
@@ -488,6 +494,22 @@ bool SceneManager::removeScene(const std::string& sceneId) {
     if (it == manifest_.scenes.end()) return false;
     manifest_.scenes.erase(it);
     reentryStates_.erase(sceneId);
+    return true;
+}
+
+bool SceneManager::authoredSpawnPoint(const nlohmann::json& def, glm::vec3& out) {
+    if (!def.contains("player") || !def["player"].is_object()) return false;
+    const auto& p = def["player"];
+    glm::vec3 v(16.0f, 20.0f, 16.0f);   // GameDefinitionLoader::loadPlayer's default start
+    auto read = [](const nlohmann::json& o, glm::vec3& into) {
+        if (o.is_object()) into = {o.value("x", into.x), o.value("y", into.y), o.value("z", into.z)};
+        else if (o.is_array() && o.size() == 3 && o[0].is_number() && o[1].is_number() && o[2].is_number())
+            into = {o[0].get<float>(), o[1].get<float>(), o[2].get<float>()};
+    };
+    if (p.contains("position")) read(p["position"], v);
+    for (const char* k : {"spawnPoint", "spawn_point"})
+        if (p.contains(k) && p[k].is_object()) read(p[k], v);
+    out = v;
     return true;
 }
 

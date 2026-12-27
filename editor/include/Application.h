@@ -32,6 +32,8 @@
 #include "core/ObjectTemplateManager.h"
 #include "core/RuntimeEntityStore.h"
 #include "core/AudioSystem.h"
+#include "core/GameSettings.h"
+#include "ui/MenuDefinition.h"
 #include "core/SoundRegistry.h"
 #include "core/AmbienceDirector.h"
 #include "core/ChopManager.h"
@@ -58,6 +60,7 @@
 #include "core/JobSystem.h"
 #include "core/MainThreadJobs.h"
 #include "core/Inventory.h"
+#include "core/ItemUse.h"
 #include "core/LootContainerManager.h"
 #include "core/WorldFixtures.h"
 #include "core/AmbientEmitters.h"
@@ -870,8 +873,14 @@ private:
     int loadContainers(const nlohmann::json& gameDef);
     int loadWorldCollections(const nlohmann::json& def);   // lights, emitters, VFX, fixtures, containers, camera
     bool m_sceneInventorySeeded = false;
+    Core::GameSettings m_menuSettings;      // a menu scene's settings widgets (<project>/settings.json)
+    bool m_menuSettingsLoaded = false;
+    void bindMenuSettings(UI::MenuActions& acts);
     std::string m_pendingMainMenuScene;   // pause menu "Main Menu" -> this menu scene, next frame   // a multi-scene session applied its first world scene's inventory
     void seedPlayerInventory(const nlohmann::json& player);
+    nlohmann::json usePlayerItem(const std::string& itemId);   // core/ItemUse.h: UseItem key + use_item API
+    Core::ItemUseCooldowns m_itemUseCooldowns;
+    bool m_useItemKeyDown = false;
     void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();

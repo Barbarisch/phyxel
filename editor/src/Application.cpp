@@ -3032,6 +3032,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                         }
                         return std::nullopt;
                     };
+                    bindMenuSettings(acts);   // an Options panel's sliders / toggles / dropdowns (settings.json)
                     UI::loadMenuInto(*ui, scene.menuLayout, acts);
                     m_showGameMenuPreview = true;
                 }
@@ -3058,6 +3059,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 // Parity with a single-scene load: the scene's lights, ambient emitters / VFX, fixtures, containers
                 // and camera block (ownerHideDistance...). (The scene's "items" are applied by the loader itself.)
                 if (active) loadWorldCollections(active->definition);
+                // The respawn point is this world scene's (player.spawnPoint, else its player start), as a single-world
+                // load sets it. It stayed the shell default, so a death respawned outside the level (EndarSpire2 2026-12-27).
+                if (active && smgr->getLastTransitionResult().playerSpawnPointSet) {
+                    respawnSystem.setSpawnPoint(smgr->getLastTransitionResult().playerSpawnPoint);
+                    playerProfile.spawnPoint = smgr->getLastTransitionResult().playerSpawnPoint;
+                }
                 // The first world scene of a session applies its authored player.inventory (an empty array too),
                 // as a single-scene load does. Later scenes keep what the player carries.
                 if (active && !m_sceneInventorySeeded && active->definition.contains("player") &&
@@ -5039,6 +5046,13 @@ void Application::update(float deltaTime) {
 
     // Update respawn system (handles death timer and auto-respawn)
     respawnSystem.update(deltaTime);
+
+    // UseItem (default U): use the selected inventory item, e.g. drink a potion (core/ItemUse.h).
+    if (inputManager && !gamePaused) {
+        const bool down = inputManager->isActionPressed("UseItem");
+        if (down && !m_useItemKeyDown) usePlayerItem("");
+        m_useItemKeyDown = down;
+    }
 
     // Advance music playlist (plays next track when current finishes)
     musicPlaylist.update(audioSystem);
@@ -17485,6 +17499,68 @@ void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Co
     m_sceneInventorySeeded = false;   // the first world scene's own player.inventory, if it has one, applies
 }
 
+void Application::bindMenuSettings(UI::MenuActions& acts) {
+    // A menu scene's settings widgets ("setting": key on slider / checkbox / dropdown) read and apply the game's
+    // settings live and save <project>/settings.json on every change - the keys a packaged game's settings screen
+    // uses (tools/create_project.py fillSettingsActions). Feedback 2026-12-27 EndarSpire2.
+    const std::string file = (std::filesystem::path(projectDir_.empty() ? "." : projectDir_) / "settings.json").string();
+    if (!m_menuSettingsLoaded) {
+        Core::GameSettings::loadFromFile(file, m_menuSettings);
+        m_menuSettingsLoaded = true;
+    }
+    acts.onGetSetting = [this](const std::string& k) -> float {
+        const auto& s = m_menuSettings;
+        if (k == "masterVolume") return s.masterVolume;
+        if (k == "musicVolume") return s.musicVolume;
+        if (k == "sfxVolume") return s.sfxVolume;
+        if (k == "voiceVolume") return s.voiceVolume;
+        if (k == "ambienceVolume") return s.ambienceVolume;
+        if (k == "fov") return s.fov;
+        if (k == "mouseSensitivity") return s.mouseSensitivity;
+        if (k == "invertY") return s.invertY ? 1.0f : 0.0f;
+        if (k == "brightness") return s.brightness;
+        if (k == "fullscreen") return s.fullscreen ? 1.0f : 0.0f;
+        return 0.0f;
+    };
+    acts.onSetSetting = [this, file](const std::string& k, float v) {
+        auto& s = m_menuSettings;
+        bool known = true;
+        if (k == "masterVolume") s.masterVolume = v;
+        else if (k == "musicVolume") s.musicVolume = v;
+        else if (k == "sfxVolume") s.sfxVolume = v;
+        else if (k == "voiceVolume") s.voiceVolume = v;
+        else if (k == "ambienceVolume") s.ambienceVolume = v;
+        else if (k == "fov") { s.fov = v; if (camera) camera->setZoom(v); }
+        else if (k == "mouseSensitivity") { s.mouseSensitivity = v; if (camera) camera->setMouseSensitivity(v); }
+        else if (k == "invertY") { s.invertY = v > 0.5f; if (inputManager) inputManager->setInvertY(s.invertY); }
+        else if (k == "brightness") { s.brightness = v; if (renderCoordinator) renderCoordinator->setAmbientLightStrength(v); }
+        else if (k == "fullscreen") s.fullscreen = v > 0.5f;   // saved; the editor window is not switched
+        else known = false;
+        if (!known) { LOG_WARN("Application", "menu setting '{}' is not a known setting key (ignored)", k); return; }
+        if (audioSystem) {
+            audioSystem->setChannelVolume(Core::AudioChannel::Master, s.masterVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Music, s.musicVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::SFX, s.sfxVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Voice, s.voiceVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Ambience, s.ambienceVolume);
+        }
+        s.saveToFile(file);
+        if (gameEventLog) gameEventLog->emit("setting_changed", {{"key", k}, {"value", v}});
+    };
+}
+
+nlohmann::json Application::usePlayerItem(const std::string& itemId) {
+    if (!inventory) return {{"success", false}, {"error", "no player inventory"}};
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    nlohmann::json r = Core::useItem(*inventory, playerHealth, m_itemUseCooldowns, now, itemId);
+    if (gameEventLog) {
+        gameEventLog->emit(r.value("success", false) ? "item_used" : "item_use_refused", r);
+        if (r.value("success", false) && r.contains("event")) gameEventLog->emit(r["event"].get<std::string>(), r);
+    }
+    LOG_INFO("Application", "use item '{}': {}", r.value("item", itemId), r.value("success", false) ? "used" : r.value("error", "refused"));
+    return r;
+}
+
 void Application::seedPlayerInventory(const nlohmann::json& player) {
     // A game with a player starts with the player's authored inventory ("player.inventory": [{"item","count"}]),
     // empty when none is given. The bare editor seeds the inventory with every material as its build palette; a
@@ -21923,6 +21999,9 @@ void Application::processAPICommands() {
                     response = {{"success", true}, {"hands", playerHandsJson()}};
                 }
 
+            } else if (cmd.action == "inventory_use") {
+                // POST /api/inventory/use {item?}: use an item as the UseItem key does ("" = the selected slot).
+                response = usePlayerItem(cmd.params.value("item", std::string()));
             } else if (cmd.action == "inventory_select") {
                 if (!inventory) {
                     response = {{"error", "Inventory not available"}};

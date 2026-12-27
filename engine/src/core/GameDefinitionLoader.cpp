@@ -1,3 +1,4 @@
+#include "core/ItemUse.h"
 #include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
 #include <unordered_map>
@@ -414,6 +415,16 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!wp.errors.empty())
                 return {false, "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) +
                                "'): " + wp.errors.front()};
+        }
+        // "use" blocks (core/ItemUse.h): a malformed value is refused with the reason.
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].is_object() || !items[i].contains("use")) continue;
+            std::vector<std::string> problems;
+            ItemUseDef::fromJson(items[i]["use"], &problems);
+            if (!items[i]["use"].is_object()) problems.push_back("use must be an object like {\"heal\": 20}");
+            if (!problems.empty())
+                return {false, "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) +
+                               "'): " + problems.front()};
         }
         // H1 hands keys (docs/HandAttachments.md): a malformed value is refused with the reason.
         for (std::size_t i = 0; i < items.size(); ++i) {

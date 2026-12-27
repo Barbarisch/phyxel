@@ -1,3 +1,4 @@
+#include "core/ItemUse.h"
 #include "core/WeaponProfile.h"
 #include <algorithm>
 #include "core/ItemRegistry.h"
@@ -130,6 +131,12 @@ int ItemRegistry::applyProjectItems(const nlohmann::json& items, std::vector<std
             const WeaponProfile wp = WeaponProfile::parse(def.weapon);
             for (const auto& e : wp.errors) warn("item '" + def.id + "': " + e);
             for (const auto& w : wp.warnings) warn("item '" + def.id + "': " + w);
+        }
+        if (!def.use.is_null()) {   // core/ItemUse.h: bad or unknown "use" keys are reported, never dropped
+            std::vector<std::string> problems;
+            ItemUseDef::fromJson(def.use, &problems);
+            if (!def.use.is_object()) problems.push_back("use must be an object like {\"heal\": 20}");
+            for (const auto& p : problems) warn("item '" + def.id + "': " + p);
         }
         if (std::find(m_projectIds.begin(), m_projectIds.end(), def.id) != m_projectIds.end()) {
             warn("items[" + std::to_string(i) + "]: duplicate id '" + def.id + "' - the first definition is kept");
