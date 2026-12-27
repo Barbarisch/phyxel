@@ -364,7 +364,7 @@ const LightBufferGPU& LightManager::getGPUData() {
     if (extraBudget_) {
         const std::unordered_set<int> inSlots(uploadedPointIds_.begin(), uploadedPointIds_.end());
         for (const PointLightEntry* e : rankedForExtras) {
-            if (xi >= MAX_EXTRA_POINT_LIGHTS) break;
+            if (xi >= static_cast<uint32_t>(extraBudget_)) break;
             if (inSlots.count(e->id)) continue;
             auto& gpu = gpuBuffer_.extraPointLights[xi];
             gpu.positionAndRadius = glm::vec4(e->light.position - viewerWorld_, e->light.radius);

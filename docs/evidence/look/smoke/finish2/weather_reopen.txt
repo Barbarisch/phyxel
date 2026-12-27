@@ -1,0 +1,2 @@
+after restart: {'owned': True, 'preset': 'storm', 'rain': 1.0, 'wetness': 1.0, 'overcast': 0.8500000238418579}
+after reset+save+restart: {'owned': False, 'preset': 'none', 'rain': 0.0}

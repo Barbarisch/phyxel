@@ -101,7 +101,11 @@ public:
     bool isDirty() const { return dirty_; }
     /// P3b: also upload the next MAX_EXTRA_POINT_LIGHTS most relevant point lights (for receivers
     /// that walk a tile's light list). Off: exactly the first MAX_POINT_LIGHTS, as before.
-    void setExtraBudget(bool on) { if (on != extraBudget_) { extraBudget_ = on; dirty_ = true; } }
+    /// How many point lights past the 32 slots are uploaded for tile-walking receivers (0 to MAX_EXTRA_POINT_LIGHTS).
+    void setExtraBudget(int count) {
+        count = count < 0 ? 0 : (count > static_cast<int>(MAX_EXTRA_POINT_LIGHTS) ? static_cast<int>(MAX_EXTRA_POINT_LIGHTS) : count);
+        if (count != extraBudget_) { extraBudget_ = count; dirty_ = true; }
+    }
 
     /// How many ENABLED point lights exist beyond the upload budget this frame. 0 means every light
     /// in the world is being uploaded. Non-zero is not an error — it is the budget doing its job —
@@ -161,7 +165,7 @@ private:
     int nextId_ = 1;
     glm::vec3 viewerWorld_{0.0f};   ///< see setViewerWorld
     bool dirty_ = true;
-    bool extraBudget_ = false;
+    int extraBudget_ = 0;
     bool warnedPointStorage_ = false;
     bool warnedSpotStorage_ = false;
     LightBufferGPU gpuBuffer_;

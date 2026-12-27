@@ -219,7 +219,7 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     static uint32_t s_fxFrame = 0;
     if (!s_effectTimeFrozen) ++s_fxFrame;
     m_lightTilesOn = q.lightsTiled;   // not gated on a measuring view: it changes cost, never a pixel
-    lightManager.setExtraBudget(m_lightTilesOn);   // the cap past 32 point lights lifts only for tile-walking receivers
+    lightManager.setExtraBudget(m_lightTilesOn ? q.lightsExtraMax : 0);   // the cap past 32 point lights lifts only for tile-walking receivers
     fx.lights = glm::vec4((q.lightsSoftShadows && !measuring) ? 1.0f : 0.0f, 1.0f /* the reference's shadow_softness */,
                           static_cast<float>(s_fxFrame & 4095u), m_lightTilesOn ? 1.0f : 0.0f);
 
