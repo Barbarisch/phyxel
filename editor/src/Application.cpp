@@ -3553,6 +3553,10 @@ void Application::run() {
         {   const double ms = deltaTime * 1000.0;   // 39.3 item 6: the worst frame between engine_timing reads
             double cur = m_frameMsMax.load(std::memory_order_relaxed);
             while (ms > cur && !m_frameMsMax.compare_exchange_weak(cur, ms, std::memory_order_relaxed)) {} }
+        // Clamp the simulated step as the packaged game does (EngineRuntime kMaxFrameDelta): a stall -- a 108 s
+        // structures load -- must not be replayed in one frame. skytest 2026-12-27: a 75 s move_along_path started
+        // by game_started finished in the first frame after the load. The worst-frame readout above stays raw.
+        deltaTime = std::min(deltaTime, 0.25f);
         
         // Reset mouse delta before polling new events
         if (inputManager) {
@@ -20119,23 +20123,32 @@ void Application::processAPICommands() {
                 if (!chunkManager) {
                     response = {{"error", "ChunkManager not available"}};
                 } else {
-                    int qx = cmd.params.value("x", 0);
-                    int qz = cmd.params.value("z", 0);
-                    int maxY = cmd.params.value("max_y", 255);
-                    int minY = cmd.params.value("min_y", 0);
-
-                    int surfaceY = -1;
-                    for (int y = maxY; y >= minY; --y) {
-                        if (chunkManager->hasVoxelAt(glm::ivec3(qx, y, qz))) {
-                            surfaceY = y;
-                            break;
-                        }
-                    }
-                    if (surfaceY >= 0) {
-                        response = {{"x", qx}, {"z", qz}, {"surface_y", surfaceY}, {"spawn_y", surfaceY + 1}};
+                    // Metres, fractional allowed (skytest 2026-12-27): the query reads the 1/8 m voxel column that
+                    // contains (x, z) and reports the exact top of its highest solid voxel (top_y, metres) and that
+                    // voxel (top_voxel). surface_y keeps its old meaning (the whole metre holding that voxel).
+                    const double qx = cmd.params.value("x", 0.0), qz = cmd.params.value("z", 0.0);
+                    const double maxY = cmd.params.value("max_y", 255.0), minY = cmd.params.value("min_y", 0.0);
+                    const int vx = int(std::floor(qx * 8.0)), vz = int(std::floor(qz * 8.0));
+                    const int vyHi = int(std::floor(maxY * 8.0)) + 7, vyLo = int(std::floor(minY * 8.0));
+                    int topVoxel = std::numeric_limits<int>::min();
+                    if (vfw && vfw->voxFoundWorldReads) {
+                        for (int vy = vyHi; vy >= vyLo; --vy)
+                            if (vfw->voxFoundEdit.voxelAt({vx, vy, vz}) != 0) { topVoxel = vy; break; }
                     } else {
-                        response = {{"x", qx}, {"z", qz}, {"surface_y", nullptr}, {"spawn_y", nullptr},
-                                    {"message", "No terrain found"}};
+                        for (int y = int(std::floor(maxY)); y >= int(std::floor(minY)); --y)
+                            if (chunkManager->hasVoxelAt(glm::ivec3(int(std::floor(qx)), y, int(std::floor(qz))))) {
+                                topVoxel = y * 8 + 7;
+                                break;
+                            }
+                    }
+                    if (topVoxel != std::numeric_limits<int>::min()) {
+                        const double topY = (topVoxel + 1) / 8.0;
+                        const int surfaceY = int(std::floor(topVoxel / 8.0));
+                        response = {{"x", qx}, {"z", qz}, {"column_voxel", {vx, vz}}, {"surface_y", surfaceY},
+                                    {"top_voxel", topVoxel}, {"top_y", topY}, {"spawn_y", topY}};
+                    } else {
+                        response = {{"x", qx}, {"z", qz}, {"column_voxel", {vx, vz}}, {"surface_y", nullptr},
+                                    {"top_y", nullptr}, {"spawn_y", nullptr}, {"message", "No terrain found"}};
                     }
                 }
 

@@ -354,6 +354,8 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     EXPECT_FALSE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "attack"}}, &npcs, &err));
     EXPECT_NE(err.find("has no clip 'attack'"), std::string::npos) << err;
     EXPECT_FALSE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err));
+    ASSERT_NE(npc->getHealthComponent(), nullptr);
+    EXPECT_TRUE(npc->getHealthComponent()->isAlive()) << "a refused set_npc_dead changes nothing";
 
     ch->setAnimationMapping("Attack", "Spider_Armature|Attack");
     ch->setAnimationMapping("Death", "Spider_Armature|die");
@@ -366,6 +368,9 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     err.clear();
     EXPECT_TRUE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err)) << err;
     EXPECT_EQ(ch->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|die");
+    // Feedback 2026-12-27: dead logically as well as visually.
+    EXPECT_FALSE(npc->getHealthComponent()->isAlive());
+    EXPECT_EQ(npc->getHealthComponent()->getHealth(), 0.0f);
 
     // A mapping to a clip the rig lacks is refused and names the mapped clip.
     auto* other = npcs.spawnNPC("Ghost", "resources/animated_characters/character_spider.anim", {4.0f, 16.0f, 0.0f},

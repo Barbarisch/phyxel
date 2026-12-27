@@ -4333,14 +4333,14 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="get_terrain_height",
-            description="Query the surface Y coordinate at a given (x, z) world position. Returns the highest voxel Y and the spawn Y (surface + 1). Useful for placing entities on terrain.",
+            description="Query the terrain top at a world (x, z) in metres (fractional values read the 1/8 m voxel column that contains them). Returns top_y (exact top of the highest solid voxel, metres), top_voxel, column_voxel, spawn_y (= top_y) and surface_y (the whole metre holding that voxel). Useful for placing entities on terrain.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "x": {"type": "integer", "description": "World X coordinate"},
-                    "z": {"type": "integer", "description": "World Z coordinate"},
-                    "max_y": {"type": "integer", "description": "Maximum Y to search (default: 255 — terrain above 255 reads as missing; pass a larger value on Mountains worlds)"},
-                    "min_y": {"type": "integer", "description": "Minimum Y to search (default: 0)"},
+                    "x": {"type": "number", "description": "World X in metres (fractional OK)"},
+                    "z": {"type": "number", "description": "World Z in metres (fractional OK)"},
+                    "max_y": {"type": "number", "description": "Highest Y to search, metres (default 255; pass more on Mountains worlds)"},
+                    "min_y": {"type": "number", "description": "Lowest Y to search, metres (default 0)"},
                 },
                 "required": ["x", "z"]
             }

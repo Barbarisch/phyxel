@@ -418,6 +418,9 @@ bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* err
     b.npc->setBehaviorSuspended(true);
     stopMoving(*b.ch);
     b.ch->die(action.value("backward", false));
+    // Feedback 2026-12-27 (EndarSpire2): the casualty must be dead LOGICALLY too -- health 0, alive false, the death
+    // callback fired once -- so combat, targeting, saves and triggers agree with the clip.
+    if (auto* hc = b.npc->getHealthComponent(); hc && hc->isAlive()) hc->kill();
     return true;
 }
 

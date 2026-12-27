@@ -2478,10 +2478,16 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     srv.Get("/api/world/terrain_height", [this](const httplib::Request& req, httplib::Response& res) {
         json params = json::object();
-        if (req.has_param("x")) params["x"] = std::stoi(req.get_param_value("x"));
-        if (req.has_param("z")) params["z"] = std::stoi(req.get_param_value("z"));
-        if (req.has_param("max_y")) params["max_y"] = std::stoi(req.get_param_value("max_y"));
-        if (req.has_param("min_y")) params["min_y"] = std::stoi(req.get_param_value("min_y"));
+        // Metres; fractional values resolve to the 1/8 m voxel column that contains them (skytest 2026-12-27).
+        try {
+            if (req.has_param("x")) params["x"] = std::stod(req.get_param_value("x"));
+            if (req.has_param("z")) params["z"] = std::stod(req.get_param_value("z"));
+            if (req.has_param("max_y")) params["max_y"] = std::stod(req.get_param_value("max_y"));
+            if (req.has_param("min_y")) params["min_y"] = std::stod(req.get_param_value("min_y"));
+        } catch (const std::exception&) {
+            res.set_content(json{{"error", "x, z, min_y and max_y must be numbers (metres)"}}.dump(), "application/json");
+            return;
+        }
         json result = queueAndWait("get_terrain_height", params);
         res.set_content(result.dump(), "application/json");
     });
