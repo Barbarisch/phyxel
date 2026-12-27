@@ -73,6 +73,8 @@ TEST_F(QualitySettingsTest, TierDefaultsAreTheMeasuredTable) {
         {"reflect.fallback",     {true, false, false, false, false}},
         {"fog.enabled",          {false, false, false, false, false}},
         {"weather.enabled",      {false, false, false, false, false}},
+        {"motion_blur.enabled",  {false, false, false, false, false}},
+        {"dof.enabled",          {false, false, false, false, false}},
     };
     size_t boolKnobs = 0;
     for (size_t t = 0; t < 5; ++t) {

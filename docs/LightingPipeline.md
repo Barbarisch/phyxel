@@ -658,9 +658,21 @@ effect off; a pass that is off is not drawn (G1).
   (128^3 shape, 32^3 detail, 512^2 weather) and uploaded once. Lit by the key body's light BEFORE the
   weather's overcast dimming, and at a quarter strength at night (this engine's night light is raised for
   play; at full strength the clouds glowed against a black sky). Cover = `clouds.coverage` (0.45) with no
-  weather, `mix(0.2, 1.0, overcast)` once weather is set; the layer drifts with the wind. Deviations from
+  weather, `mix(0.2, 1.0, min(overcast / 0.8, 1))` once weather is set (full cover from overcast 0.8, so a storm
+  shows no blue gaps); the layer drifts with the wind. Deviations from
   the reference: one image where it keeps two, no cloud shadow on the ground, no curved planet, steps 96 /
   64 / 48 by tier. Clouds do not shade the terrain: the weather's overcast value does that.
+- **Motion blur and depth of field (`motion_blur.*`, `dof.*`, OFF in every tier, as the reference ships
+  them).** Both run inside the tone-map pass (`post_process.frag`), on scene radiance before bloom and
+  the tone map, so they add no pass and cost no taps when off. Binding 2 of that pass, which held the
+  disabled SSAO image, now carries the scene depth. Motion blur: camera motion only (reprojection of
+  the pixel's depth through last frame's view-projection), 8 taps each way, shutter 0.5, capped at 4% of
+  the image height; off on the frame after a camera cut. Depth of field: the reference's spiral gather
+  with its occlusion rule (near blur spreads over what is behind, far blur never bleeds onto what is in
+  focus), aperture 0.02, 12 px cap; auto focus reads 24 depth samples in the middle of the view per
+  pixel where the reference keeps an eased value. Deviations: one pass where the reference has four,
+  no per-object motion (a moving character is not blurred), no eased focus, and a pixel that depth of
+  field blurred takes no motion blur. Neither runs in a measuring view (G5).
 
 - **Overcast sky and air (weather).** Under overcast the sky fill and the distance haze lose their blue
   (the fill keeps its strength) and the haze darkens to 0.55. With the cloud volume off, `sky.frag` draws
@@ -1113,6 +1125,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 <!-- lighting-model-fingerprint: 3eeb4af076af2d2c -->
 - 2026-12-26 — Tier defaults ON (LookQualityPlan 7a cost table); volumetric clouds (P8); overcast sky deck, grey haze and precipitation haze; fog on water and glass (`phxFogForward`); 64 extra point lights behind the tile lists and dim-light sampling; 36-direction ambient; reactive alpha on grass and leaf cards; rain streaks straight under wind (space shear, 8 shells); `reflect.roughness_max` 0.4 -> 0.6 (our materials are authored rougher than the reference's); `fog.density` stand-in 0.03 -> 0.01. Smoke check on the Look Lab (stills looked at, engine log 0 errors); cost of the new parts in LookQualityPlan 7a.
+- 2026-12-27 — Motion blur and depth of field in the tone-map pass (default off); binding 2 of that pass is now the scene depth; storm cloud cover reaches 100% from overcast 0.8.
 
 ## Related
 

@@ -2,6 +2,7 @@
 // 14) from the quality knobs and last frame's matrices, and tells the PostProcessor which passes run.
 // Everything here is off at the default tier, and a measuring view (tone-map curve 0, a shadow debug
 // mode) turns every effect off for that frame (guardrail G5).
+#include <glm/gtc/matrix_transform.hpp>
 #include "graphics/RenderCoordinator.h"
 #include "graphics/PostProcessor.h"
 #include "graphics/Camera.h"
@@ -183,7 +184,8 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
     {
         const bool cloudsWanted = q.cloudsEnabled && !measuring && postProcessor->fxAvailable(Fx::Clouds) &&
                                   postProcessor->fxAvailable(Fx::CloudComposite) && !m_skyBodies.fullSphereSpace;
-        const float coverage = wx.owned ? glm::mix(0.2f, 1.0f, wx.overcast) : q.cloudsCoverage;
+        // Full cover from overcast 0.8 up: at 0.85 (storm) a linear map left blue gaps in a storm sky.
+        const float coverage = wx.owned ? glm::mix(0.2f, 1.0f, std::min(wx.overcast / 0.8f, 1.0f)) : q.cloudsCoverage;
         const bool cloudsOn = cloudsWanted && coverage > 0.0f && postProcessor->ensureCloudNoise();
         postProcessor->setFxEnabled(Fx::Clouds, cloudsOn);
         postProcessor->setFxEnabled(Fx::CloudComposite, cloudsOn);
@@ -222,6 +224,16 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
                           static_cast<float>(s_fxFrame & 4095u), m_lightTilesOn ? 1.0f : 0.0f);
 
     vulkanDevice->updateScreenFx(currentFrame, fx);
+    // Motion blur and depth of field (tone-map pass). Camera motion only: last frame's clip position
+    // of this frame's pixel = prevViewProj x translate(camera delta) x invViewProj. Off in a measuring
+    // view and on the frame after a cut.
+    {
+        const glm::dmat4 reproj = usable ? m_fxPrev.viewProj * glm::translate(glm::dmat4(1.0), camNow - m_fxPrev.camera) * glm::inverse(viewProj)
+                                         : glm::dmat4(1.0);
+        const bool lensOk = !measuring && usable;
+        postProcessor->setLens(glm::mat4(reproj), (lensOk && q.motionBlurEnabled) ? q.motionBlurShutter : 0.0f,
+                               !measuring && q.dofEnabled, q.dofFocusDistance, q.dofAperture, proj[3][2], proj[2][2]);
+    }
     m_fxPrev.viewProj = viewProj;
     m_fxPrev.camera = camNow;
     m_fxPrev.have = true;

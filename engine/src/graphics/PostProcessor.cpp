@@ -732,9 +732,12 @@ void PostProcessor::updateDescriptorSet() {
 
     // SSAO blurred result (binding 2) — use a white 1x1 fallback if not yet created
     VkDescriptorImageInfo ssaoImageInfo{};
-    ssaoImageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    ssaoImageInfo.imageView = (ssaoBlurImageView != VK_NULL_HANDLE) ? ssaoBlurImageView : bloomUp[0].view;
-    ssaoImageInfo.sampler = (ssaoSampler != VK_NULL_HANDLE) ? ssaoSampler : offscreenSampler;
+    // Binding 2 held the disabled SSAO image; it now carries the SCENE DEPTH, which motion blur and
+    // depth of field read (post_process.frag). Same fallback when the depth view does not exist yet.
+    const bool haveDepth = depthImageView != VK_NULL_HANDLE && depthSampler != VK_NULL_HANDLE;
+    ssaoImageInfo.imageLayout = haveDepth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ssaoImageInfo.imageView = haveDepth ? depthImageView : bloomUp[0].view;
+    ssaoImageInfo.sampler = haveDepth ? depthSampler : offscreenSampler;
 
     // OIT accum (binding 3) and reveal (binding 4)
     VkDescriptorImageInfo oitAccumInfo{};
@@ -873,6 +876,13 @@ void PostProcessor::drawQuad(VkCommandBuffer commandBuffer) {
 
     GradePush push{m_gradeExposure, m_gradeCurve, m_bloomIntensity, m_ditherAmount, m_ditherPhase,
                    (m_resolvedTarget >= 0) ? 1 : 0};
+    // The reference's limits: motion capped at 4% of the image height, blur radius at 12 pixels,
+    // blur pixels = aperture x image height per unit of inverse distance.
+    push.shutter = m_lensShutter;
+    push.maxMotion = 0.04f * static_cast<float>(height);
+    push.reproj = m_lensReproj;
+    push.dof = glm::vec4(m_lensFocus > 0.0f ? 1.0f / m_lensFocus : 0.0f, m_lensAperture * static_cast<float>(height), 12.0f, m_lensDofOn ? 1.0f : 0.0f);
+    push.lens = glm::vec4(m_lensP32, m_lensP22, 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);

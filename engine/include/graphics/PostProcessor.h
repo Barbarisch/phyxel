@@ -52,6 +52,12 @@ public:
     // Pushed as push constants at composite time; RenderCoordinator sets these each frame from the
     // same values it uploads to the scene UBO, so the two can never drift apart.
     void setTonemap(float exposure, int curve) { m_gradeExposure = exposure; m_gradeCurve = curve; }
+    /// Motion blur and depth of field, applied in the tone-map pass (post_process.frag), after the
+    /// reference engine's motion_blur / dof shaders. shutter 0 and dofOn false cost no taps.
+    void setLens(const glm::mat4& reproj, float shutter, bool dofOn, float focusDistance, float aperture, float p32, float p22) {
+        m_lensReproj = reproj; m_lensShutter = shutter; m_lensDofOn = dofOn; m_lensFocus = focusDistance;
+        m_lensAperture = aperture; m_lensP32 = p32; m_lensP22 = p22;
+    }
 
     // Bloom knobs, live-tunable via POST /api/debug/tonemap. intensity 0 = off.
     void setBloom(float intensity, float threshold, float knee) {
@@ -252,7 +258,11 @@ private:
     VkPipeline blitPipeline = VK_NULL_HANDLE;
 
     // Must match the GradePush block in post_process.frag.
-    struct GradePush { float exposure; int curve; float bloom; float dither; int phase; int oitDone; };
+    struct GradePush { float exposure; int curve; float bloom; float dither; int phase; int oitDone;
+                       float shutter; float maxMotion;      // motion blur: share of the frame the shutter is open, cap in pixels
+                       glm::mat4 reproj;                    // this frame's (ndc, depth) -> last frame's clip (camera motion only)
+                       glm::vec4 dof;                       // 1 / focus distance (<= 0: auto), blur pixels per unit of 1/distance, max radius px, on
+                       glm::vec4 lens; };                   // P[3][2], P[2][2] (distance from depth), texel width, texel height
 
     // Temporal resolve. Two colour + depth targets, written alternately: this frame writes one and
     // reads the other as history. The composite and the first bloom downsample each have one extra
@@ -325,6 +335,9 @@ private:
     void updateTaaDescriptorSets();   // MUST run after every resize
     void cleanupTaa();
     void renderTaa(VkCommandBuffer commandBuffer);
+    glm::mat4 m_lensReproj{1.0f};
+    float m_lensShutter = 0.0f, m_lensFocus = 0.0f, m_lensAperture = 0.02f, m_lensP32 = 0.0f, m_lensP22 = 0.0f;
+    bool  m_lensDofOn = false;
     float m_gradeExposure = 8.0f;   // mirrors RenderCoordinator's calibrated default
     int   m_gradeCurve = 1;         // 1 = AgX
 

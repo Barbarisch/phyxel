@@ -14,7 +14,7 @@ layout (location = 0) out vec4 outColor;
 
 layout (set = 0, binding = 0) uniform sampler2D sceneColor;
 layout (set = 0, binding = 1) uniform sampler2D bloomBlur;
-layout (set = 0, binding = 2) uniform sampler2D ssaoTex;
+layout (set = 0, binding = 2) uniform sampler2D sceneDepth;   // was the disabled SSAO image
 layout (set = 0, binding = 3) uniform sampler2D oitAccum;   // OIT accumulation (RGBA16F)
 layout (set = 0, binding = 4) uniform sampler2D oitReveal;  // OIT reveal factor (R8_UNORM)
 
@@ -27,6 +27,11 @@ layout(push_constant) uniform GradePush {
     float dither;     // tone-map dither in 8-bit output steps; 0 = off
     int   phase;      // dither pattern of this frame, 0..7; held while effect time is frozen
     int   oitDone;    // 1 = sceneColor is the temporal resolve, which already composited transparency
+    float shutter;    // motion blur: share of the frame the shutter is open; 0 = off
+    float maxMotion;  // motion blur: longest blur, pixels
+    mat4  reproj;     // this frame's (ndc, depth, 1) -> last frame's clip position (camera motion only)
+    vec4  dof;        // x 1/focus distance (<= 0 auto), y blur pixels per unit of 1/distance, z max radius px, w on
+    vec4  lens;       // x P[3][2], y P[2][2] (view distance = x / (depth + y)), zw texel size
 } grade;
 
 // The EXACT sRGB transfer pair, matching the hardware encode of the swapchain. A pow(2.2) stand-in is
@@ -67,18 +72,109 @@ float phxDitherNoise(ivec2 p, int phase) {
 // Re-enable deliberately (thresholded bloom, fixed SSAO) once they match the
 // editor preview too — they must be visible during authoring, not only in
 // packaged games.
+// The scene at a screen position, transparency composited (every lens tap reads this).
+vec3 phxSceneAt(vec2 uv) {
+    vec3 color = textureLod(sceneColor, uv, 0.0).rgb;
+    if (grade.oitDone == 0) {
+        vec4 accum = textureLod(oitAccum, uv, 0.0);
+        // reveal = product of (1 - alpha) across all transparent layers: 0 covered, 1 nothing transparent
+        if (accum.a > 1e-5) color = mix(accum.rgb / accum.a, color, textureLod(oitReveal, uv, 0.0).r);
+    }
+    return color;
+}
+
+// ---- Motion blur and depth of field, after the reference engine (motion_blur.wgsl, dof_*.wgsl) ----
+// 1 / view distance at a screen position; 0 for the sky (reverse-Z: depth 0 is the far plane).
+float phxInvDistance(vec2 uv) {
+    float d = textureLod(sceneDepth, uv, 0.0).r;
+    return d <= 0.0 ? 0.0 : (d + grade.lens.y) / grade.lens.x;
+}
+// Pixels this position moved since last frame through camera motion alone.
+vec2 phxScreenMotion(vec2 uv) {
+    float d = textureLod(sceneDepth, uv, 0.0).r;
+    vec4 c = grade.reproj * vec4(uv * 2.0 - 1.0, max(d, 1.0e-6), 1.0);
+    if (c.w <= 0.0) return vec2(0.0);
+    return (uv - (c.xy / c.w * 0.5 + 0.5)) / grade.lens.zw;
+}
+vec3 phxMotionBlur(vec2 uv, vec3 own) {
+    vec2 motion = phxScreenMotion(uv) * grade.shutter;
+    float len = length(motion);
+    if (len > grade.maxMotion) motion *= grade.maxMotion / len;
+    float taps = min(floor(min(len, grade.maxMotion) * 0.5), 8.0);   // MOTION_TAPS
+    if (taps < 1.0) return own;
+    vec3 color = own;
+    float total = 1.0;
+    for (float i = 1.0; i <= taps; i += 1.0) {
+        float t = 0.5 * i / taps;
+        float weight = 1.0 - 2.0 * t + 0.5 / taps;
+        color += (phxSceneAt(uv + motion * t * grade.lens.zw) + phxSceneAt(uv - motion * t * grade.lens.zw)) * weight;
+        total += 2.0 * weight;
+    }
+    return color / total;
+}
+// The inverse distances of the near and far end of what is in focus. Manual: both the set distance.
+// Auto: the harmonic mean distances of a small and a large disc in the middle of the view (the
+// reference's dof_focus, with 8 + 16 samples where it takes 32 + 256, and no easing over time: this
+// pass keeps no state).
+vec2 phxFocusRange() {
+    if (grade.dof.x > 0.0) return vec2(grade.dof.x);
+    float inner = 0.0, all = 0.0;
+    float aspect = grade.lens.z / grade.lens.w;   // texel w / texel h = height / width
+    for (int i = 0; i < 24; ++i) {
+        float r = 0.15 * sqrt((float(i) + 0.5) / 24.0);
+        float a = float(i) * 2.39996323;
+        float inv = phxInvDistance(vec2(0.5) + vec2(cos(a) * aspect, sin(a)) * r);
+        all += inv;
+        if (i < 8) inner += inv;
+    }
+    inner /= 8.0; all /= 24.0;
+    return vec2(max(inner, all), min(inner, all));
+}
+// Signed blur radius in pixels: negative in front of the focus range, positive behind, 0 inside.
+float phxBlurRadius(vec2 uv, vec2 range) {
+    float inv = phxInvDistance(uv);
+    float apart = min(range.x - inv, 0.0) + max(range.y - inv, 0.0);
+    return clamp(apart * grade.dof.y, -grade.dof.z, grade.dof.z);
+}
+vec3 phxDepthOfField(vec2 uv, vec3 own) {
+    vec2 range = phxFocusRange();
+    float blur = phxBlurRadius(uv, range);
+    float size = abs(blur);
+    const vec2 RIM[8] = vec2[8](vec2(0.7, 0.7), vec2(0.7, -0.7), vec2(-0.7, 0.7), vec2(-0.7, -0.7),
+                                vec2(0.0, 1.0), vec2(0.0, -1.0), vec2(1.0, 0.0), vec2(-1.0, 0.0));
+    for (int i = 0; i < 8; ++i)
+        size = max(size, abs(phxBlurRadius(uv + RIM[i] * grade.dof.z * grade.lens.zw, range)));
+    size = min(size, grade.dof.z);
+    if (size < 0.75) return own;
+    float n = phxDitherNoise(ivec2(gl_FragCoord.xy), grade.phase) + 0.5;
+    float radius = 0.5 + n * 0.5;                                    // RADIUS_STEP
+    float angle = fract(n * 7.31) * 6.2831853;
+    vec3 color = own;
+    float total = 1.0;
+    for (int guard = 0; guard < 320 && radius < size; ++guard) {
+        radius += 0.5 / radius;
+        vec2 at = uv + vec2(cos(angle), sin(angle)) * radius * grade.lens.zw;
+        float sampleBlur = phxBlurRadius(at, range);
+        if (sampleBlur > blur) sampleBlur = min(abs(sampleBlur), abs(blur * 2.0));
+        float reach = smoothstep(radius - 0.5, radius + 0.5, min(abs(sampleBlur), grade.dof.z));
+        color += mix(color / total, phxSceneAt(at), reach);
+        total += 1.0;
+        angle += 2.39996323;
+    }
+    return color / total;
+}
+
 void main()
 {
-    vec3 color = texture(sceneColor, inUV).rgb;
-
-    // OIT composite: blend transparent geometry onto opaque scene
-    vec4 accum  = texture(oitAccum, inUV);
-    float reveal = texture(oitReveal, inUV).r;
-    if (grade.oitDone == 0 && accum.a > 1e-5) {
-        vec3 transparentColor = accum.rgb / accum.a;
-        // reveal = product of (1 - alpha) across all transparent layers
-        // 0 = fully covered by transparent, 1 = nothing transparent
-        color = mix(transparentColor, color, reveal);
+    vec3 color = phxSceneAt(inUV);
+    // Depth of field first, then motion blur where the pixel is in focus. (The reference chains
+    // them as two passes; in this single pass a blurred pixel takes depth of field only.)
+    if (grade.dof.w > 0.5) {
+        vec3 focused = color;
+        color = phxDepthOfField(inUV, color);
+        if (grade.shutter > 0.0 && color == focused) color = phxMotionBlur(inUV, color);
+    } else if (grade.shutter > 0.0) {
+        color = phxMotionBlur(inUV, color);
     }
 
     // Bloom is ADDED BEFORE the tone map, because bloom is light -- it has to go through the same

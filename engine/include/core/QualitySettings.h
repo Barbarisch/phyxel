@@ -102,6 +102,16 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Surfaces rougher than this are not traced (start: 0.4).")                                                         \
     X(bool,  reflectFallback,     "reflect.fallback",        0, 1,   true, false, false, false, false, "",     "P5c", true,  \
       "Occupancy-traced reflection where the screen misses.")                                                             \
+    X(bool,  motionBlurEnabled,   "motion_blur.enabled",     0, 1,   false, false, false, false, false, "",     "extra", true,  \
+      "Camera motion blur in the tone-map pass (the reference's motion_blur.wgsl); off by default, as the reference ships it.") \
+    X(float, motionBlurShutter,   "motion_blur.shutter",     0.0f, 1.0f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, "share of frame", "extra", true, \
+      "Share of the frame the shutter stays open.") \
+    X(bool,  dofEnabled,          "dof.enabled",             0, 1,   false, false, false, false, false, "",     "extra", true,  \
+      "Depth of field in the tone-map pass (the reference's dof shaders); off by default, as the reference ships it.") \
+    X(float, dofFocusDistance,    "dof.focus_distance",      0.0f, 1000.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, "m (0 = auto)", "extra", true, \
+      "Focus distance; 0 focuses on what the middle of the view sees.") \
+    X(float, dofAperture,         "dof.aperture",            0.0f, 0.5f, 0.02f, 0.02f, 0.02f, 0.02f, 0.02f, "m", "extra", true, \
+      "Lens aperture; larger blurs more.") \
     X(bool,  cloudsEnabled,       "clouds.enabled",          0, 1,   true, true, true, false, false, "",     "P8",  true,  \
       "Volumetric clouds marched at half resolution. Off = the pass is not drawn; an overcast sky is a flat grey instead.") \
     X(float, cloudsCoverage,      "clouds.coverage",         0.0f, 1.0f, 0.45f, 0.45f, 0.45f, 0.45f, 0.45f, "0..1", "P8", true, \
