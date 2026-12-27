@@ -1,6 +1,8 @@
 #include "core/voxfound/Heightfield.h"
 
 #include <algorithm>
+#include <climits>
+#include <memory>
 #include <fstream>
 #include <iterator>
 
@@ -201,10 +203,9 @@ std::string parseHeightfield(const nlohmann::json& j, const std::vector<fs::path
             return "heightfield: material_map_file must be .json or .r8 (got " + x + ")";
         }
     }
-    if (heightfieldCellCount(s) > kHeightfieldMaxCells)
+    if (heightfieldCellCount(s) > kHeightfieldMaxVolume)
         return "heightfield: writes " + std::to_string(heightfieldCellCount(s)) +
-               " cells, over the 33,554,432 limit - raise base_y (only the surface needs to be solid over generated "
-               "terrain) or split it into several entries";
+               " cells, over the 8,589,934,592 limit - raise base_y or split it into several entries";
     return {};
 }
 
@@ -262,6 +263,103 @@ std::string heightfieldCells(const HeightfieldSpec& s, const HeightfieldMaterial
                     for (int a = 0; a < s.clearAbove; ++a) emit({x, top + a, z}, 0);
                 }
         }
+    return {};
+}
+
+namespace {
+int hfFloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+}
+
+std::string heightfieldField(const HeightfieldSpec& s, const HeightfieldMaterialFn& material, HeightfieldField& out) {
+    struct State {
+        HeightfieldSpec spec;
+        std::vector<uint8_t> layerIdx, paletteIdx;
+        uint8_t fill = 0;
+        int topDepth = 1, band = 1;
+        glm::ivec2 fpLo{0};          // 8x8 footprint grid covering the field (min corner, in footprints)
+        int fw = 0, fd = 0;
+        std::vector<int32_t> minTop, maxTop;   // per footprint: min column top / max top + clear_above
+        std::vector<uint8_t> full;   // every one of its 64 columns has a column
+    };
+    auto st = std::make_shared<State>();
+    st->spec = s;
+    std::string err;
+    auto resolve = [&](const std::string& name, std::vector<uint8_t>& into) -> bool {
+        const int m = material(name, &err);
+        if (m <= 0 || m >= kHeightfieldKeep) {
+            err = "heightfield: material '" + name + "': " + (err.empty() ? std::string("unknown") : err);
+            return false;
+        }
+        into.push_back(uint8_t(m));
+        return true;
+    };
+    for (const auto& l : s.layers) if (!resolve(l.material, st->layerIdx)) return err;
+    std::vector<uint8_t> fillIdx;
+    if (!resolve(s.fill, fillIdx)) return err;
+    st->fill = fillIdx[0];
+    for (const auto& p : s.palette) if (!resolve(p, st->paletteIdx)) return err;
+    st->topDepth = s.layers.empty() ? 1 : s.layers.front().depth;
+    int layersDepth = 0;
+    for (const auto& l : s.layers) layersDepth += l.depth;
+    st->band = std::max(layersDepth, st->topDepth);
+
+    auto topAt = [](const HeightfieldSpec& sp, int x, int z, size_t* kOut) -> int32_t {
+        const int i = hfFloorDiv(x - sp.origin.x, sp.cell), j = hfFloorDiv(z - sp.origin.y, sp.cell);
+        if (i < 0 || j < 0 || i >= sp.w || j >= sp.d) return HeightfieldSpec::kNoColumn;
+        const size_t k = size_t(j) * size_t(sp.w) + size_t(i);
+        if (kOut) *kOut = k;
+        return sp.tops[k];
+    };
+    // Footprint stats over the field's x/z extent, aligned to the world's 8-voxel block grid.
+    const int x0 = s.origin.x, z0 = s.origin.y, x1 = s.origin.x + s.w * s.cell - 1, z1 = s.origin.y + s.d * s.cell - 1;
+    st->fpLo = {hfFloorDiv(x0, 8), hfFloorDiv(z0, 8)};
+    st->fw = hfFloorDiv(x1, 8) - st->fpLo.x + 1;
+    st->fd = hfFloorDiv(z1, 8) - st->fpLo.y + 1;
+    const size_t nf = size_t(st->fw) * size_t(st->fd);
+    st->minTop.assign(nf, INT32_MAX);
+    st->maxTop.assign(nf, INT32_MIN);
+    st->full.assign(nf, 1);
+    for (int fz = 0; fz < st->fd; ++fz)
+        for (int fx = 0; fx < st->fw; ++fx) {
+            const size_t f = size_t(fz) * size_t(st->fw) + size_t(fx);
+            for (int dz = 0; dz < 8; ++dz)
+                for (int dx = 0; dx < 8; ++dx) {
+                    const int32_t t = topAt(s, (st->fpLo.x + fx) * 8 + dx, (st->fpLo.y + fz) * 8 + dz, nullptr);
+                    if (t == HeightfieldSpec::kNoColumn) { st->full[f] = 0; continue; }
+                    st->minTop[f] = std::min(st->minTop[f], t);
+                    st->maxTop[f] = std::max(st->maxTop[f], t + s.clearAbove);
+                }
+        }
+
+    out.voxel = [st, topAt](glm::ivec3 p) -> uint8_t {
+        const auto& sp = st->spec;
+        size_t k = 0;
+        const int32_t top = topAt(sp, p.x, p.z, &k);
+        if (top == HeightfieldSpec::kNoColumn || p.y < sp.baseY) return uint8_t(kHeightfieldKeep);
+        if (p.y >= top) return int64_t(p.y) < int64_t(top) + sp.clearAbove ? uint8_t(0) : uint8_t(kHeightfieldKeep);
+        const int64_t depth = int64_t(top) - 1 - p.y;
+        const uint8_t over = sp.materialMap.empty() ? 0 : sp.materialMap[k];
+        if (over && depth < st->topDepth) return st->paletteIdx[over - 1];
+        int64_t acc = 0;
+        for (size_t L = 0; L < sp.layers.size(); ++L) {
+            acc += sp.layers[L].depth;
+            if (depth < acc) return st->layerIdx[L];
+        }
+        return st->fill;
+    };
+    out.block = [st](glm::ivec3 b) -> int {
+        const int fx = hfFloorDiv(b.x, 8) - st->fpLo.x, fz = hfFloorDiv(b.z, 8) - st->fpLo.y;
+        if (fx < 0 || fz < 0 || fx >= st->fw || fz >= st->fd) return kHeightfieldKeep;
+        const size_t f = size_t(fz) * size_t(st->fw) + size_t(fx);
+        if (st->maxTop[f] == INT32_MIN) return kHeightfieldKeep;   // no column in this footprint
+        const int y0 = b.y, y1 = b.y + 7;
+        if (y1 < st->spec.baseY || y0 >= st->maxTop[f]) return kHeightfieldKeep;
+        // whole block = fill: every column present, block above base, and its top voxel at least `band` below the
+        // shallowest surface (depth of y1 = top - 1 - y1 >= band for every column)
+        if (st->full[f] && y0 >= st->spec.baseY && int64_t(y1) + 1 + st->band <= int64_t(st->minTop[f]))
+            return st->fill;
+        return -1;
+    };
     return {};
 }
 

@@ -141,8 +141,9 @@ TEST(Heightfield, RefusesWithTheReason) {
     refuse(j, "file not found: nope.r16");
     j = base(); j.erase("base_y");
     refuse(j, "missing base_y");
-    j = base(); j["size"] = {1024, 1024}; j["heights"] = json(std::vector<int>(1024 * 1024, 40));
-    refuse(j, "over the 33,554,432 limit");
+    // SolidTiledTerrain T1: placement is a field (whole blocks), so the cap is on volume (8 G cells), not 32 M.
+    j = base(); j["size"] = {1024, 1024}; j["heights"] = json(std::vector<int>(1024 * 1024, 9000));
+    refuse(j, "over the 8,589,934,592 limit");
 }
 
 TEST(Heightfield, TheSameEntryGivesTheSameCells) {

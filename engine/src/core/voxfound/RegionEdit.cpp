@@ -284,6 +284,12 @@ RegionEdit::Stats RegionEdit::applyBox(glm::ivec3 lo, glm::ivec3 hi, uint8_t mat
     return applyImpl(lo, hi, nullptr, material, gpu, err);
 }
 
+RegionEdit::Stats RegionEdit::applyField(glm::ivec3 lo, glm::ivec3 hi, const std::function<uint8_t(glm::ivec3)>& materialAt,
+                                         const std::function<int(glm::ivec3)>& blockAt, FaceBuilderGpu* gpu,
+                                         std::string* err) {
+    return applyImpl(lo, hi, nullptr, 0, gpu, err, nullptr, SIZE_MAX, &materialAt, nullptr, &blockAt);
+}
+
 bool RegionEdit::brush(glm::ivec3 at, int size, uint8_t material, Stats& st, FaceBuilderGpu* gpu, std::string* err) {
     if (!brushSizeOk(size)) {
         if (err) *err = "brush size must be 1, 2, 4 or 8 voxels (got " + std::to_string(size) + ")";
@@ -609,7 +615,8 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                                         uint8_t material, FaceBuilderGpu* gpu, std::string* err,
                                         const BlockStore* source, size_t sourceChunk,
                                         const std::function<uint8_t(glm::ivec3)>* materialAt,
-                                        const std::function<bool(glm::ivec3)>* blockListed) {
+                                        const std::function<bool(glm::ivec3)>* blockListed,
+                                        const std::function<int(glm::ivec3)>* blockAt) {
     Stats st;
     lo = glm::max(lo, m_lo * kN);
     hi = glm::min(hi, (m_hi + 1) * kN - 1);
@@ -645,6 +652,26 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                     uint8_t srcUniform = 0;   // F3.3: a load writes the saved block; uniform = one entry
                     const bool fromSource = source && i == sourceChunk;
                     if (source && !fromSource) continue;
+                    int blockMat = -1;   // SolidTiledTerrain T1: a field's whole-block answer
+                    if (blockAt) {
+                        blockMat = (*blockAt)(c.originVoxel + bl);
+                        if (blockMat == kFieldKeep) continue;
+                        if (blockMat >= 0 && !(sLo == bl && sHi == bl + 7)) blockMat = -1;   // clipped: per voxel
+                    }
+                    if (blockMat >= 0) {
+                        uint8_t cur = 0;
+                        if (!m_generatorWrite && !c.base &&
+                            !(c.store.uniformBlock({bx, by, bz}, cur) && cur == uint8_t(blockMat)))
+                            c.base = std::make_shared<const BlockStore>(c.store);
+                        const int n = c.store.fillBlock({bx, by, bz}, uint8_t(blockMat));
+                        if (n) {
+                            st.voxelsChanged += size_t(n);
+                            eLo = glm::min(eLo, bl);
+                            eHi = glm::max(eHi, bl + 7);
+                            ++st.blocksFilled;
+                        }
+                        continue;
+                    }
                     if (!inside && !materialAt && sLo == bl && sHi == bl + 7 &&
                         (!fromSource || source->uniformBlock({bx, by, bz}, srcUniform))) {
                         uint8_t cur = 0;   // §3.1 edit layer: the base, before the first change
@@ -669,6 +696,7 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
                                 const uint8_t want = fromSource ? source->at(p)
                                                      : materialAt ? (*materialAt)(c.originVoxel + p)
                                                                   : material;
+                                if (blockAt && want == kFieldKeep) continue;   // a field leaves this voxel alone
                                 if (c.store.at(p) == want) continue;
                                 if (!c.base && !m_generatorWrite) c.base = std::make_shared<const BlockStore>(c.store);   // §3.1 edit layer
                                 c.store.set(p, want);

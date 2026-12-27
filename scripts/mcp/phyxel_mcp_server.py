@@ -7848,10 +7848,17 @@ async def _launch_asset_editor(args: dict) -> dict:
     await _kill_process_on_port(port)
 
     exe_path = PROJECT_ROOT / "build" / "editor" / config / "phyxel.exe"
+    promoted = _promoted_binary()
+    if EXPECTED_PROJECT and promoted is not None and "config" not in args:
+        # Game sessions run the PROMOTED engine, as launch_engine does: an asset editor started from the build
+        # output locked phyxel.exe and broke the engine's next link (2026-12-27).
+        exe_path = promoted
     if not exe_path.exists():
         exe_path = PROJECT_ROOT / "build" / "game" / config / "phyxel.exe"
     if not exe_path.exists():
         return {"error": "Engine executable not found. Build the project first."}
+    if exe_path.parent.parent == PROJECT_ROOT / "build" / "editor":
+        exe_path = _shadow_copy(exe_path)   # never lock the build output
 
     editor_flag = "--interaction-editor" if interaction_editor else "--asset-editor"
     cmd = [str(exe_path), editor_flag, str(abs_path), "--port", str(port)]

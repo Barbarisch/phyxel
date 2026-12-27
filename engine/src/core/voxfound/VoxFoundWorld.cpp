@@ -1969,6 +1969,49 @@ nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& par
             }
         }
     }
+    // SolidTiledTerrain T1: a placed field is written as a FIELD -- its interior as whole 8^3 blocks, the surface
+    // band per voxel, one rebuild per touched chunk -- not as a cell list (a solid field over skytest's area is
+    // ~600 M cells). Equal, voxel for voxel, to the cell writer (HeightfieldField.EqualsTheCellWriter).
+    if (!dry) {
+        HeightfieldField field;
+        if (std::string fe = heightfieldField(spec, [this](const std::string& n, std::string* err) {
+                                                  return voxFoundMaterial(n, err); }, field); !fe.empty())
+            return {{"success", false}, {"world", "voxfound"}, {"error", fe}};
+        glm::ivec3 lo, hi;
+        nlohmann::json r = {{"world", "voxfound"}, {"samples", {spec.w, spec.d}}, {"cell", spec.cell},
+                            {"cells", heightfieldCellCount(spec)}, {"voxels_changed", 0}, {"success", true}};
+        if (!heightfieldVoxelBox(spec, lo, hi)) return r;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto read = [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); };
+        const bool pending = !voxFoundBulkLoad && voxFoundHistory.begin("heightfield", lo, hi, read);
+        std::string err;
+        RegionEdit::Stats st = voxFoundEdit.applyField(lo, hi, field.voxel, field.block, nullptr, &err);
+        voxFoundOccBump(st.rebuilt);
+        voxFoundLodMark(st);
+        const bool recorded = pending && voxFoundHistory.commit(read);
+        if (voxFoundBuilder)
+            for (size_t i : st.rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(i));
+        voxFoundAssemble(voxFoundLeafTex, &st.changed);
+        r["voxels_changed"] = st.voxelsChanged;
+        r["blocks_filled"] = st.blocksFilled;
+        r["chunks_rebuilt"] = st.rebuilt.size();
+        r["undo"] = recorded ? "recorded" : (pending ? "no_change" : "not_recorded");
+        r["wall_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!err.empty()) { r["error"] = err; r["success"] = false; }
+        const std::string key = params.value("ledger_key", std::string());
+        if (!key.empty() && r["success"].get<bool>()) {
+            std::string sig;
+            for (const auto& src : spec.sources) sig += voxFoundFileSig(src) + ";";
+            voxFoundDefLedger[key] = {{"kind", "heightfield"}, {"def", def}, {"base_dirs", params["base_dirs"]},
+                                      {"sources", spec.sources}, {"sig", sig}, {"cells", heightfieldCellCount(spec)},
+                                      {"box", {lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}}};
+        }
+        return r;
+    }
+    if (heightfieldCellCount(spec) > kHeightfieldMaxCells)
+        return {{"success", false}, {"world", "voxfound"},
+                {"error", "heightfield dry run: " + std::to_string(heightfieldCellCount(spec)) +
+                          " cells is over the 33,554,432-cell list limit"}};
     constexpr size_t kBatch = size_t(4) << 20;   // cells per paint call: bounds memory on a large field
     std::vector<std::pair<glm::ivec3, uint8_t>> batch;
     size_t changed = 0, clipped = 0, emitted = 0;
