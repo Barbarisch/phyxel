@@ -93,6 +93,9 @@ public:
         int index = 0;   ///< nth drawn widget with this id on this screen (repeater rows share one id)
         bool interactive = false, enabled = true;
         float x = 0, y = 0, w = 0, h = 0;
+        bool hasValue = false;   ///< slider value / checkbox 0|1 / dropdown index (settings readback)
+        float value = 0.0f;
+        std::string selected;    ///< dropdown: the selected option's text
     };
     std::vector<DrawnWidget> drawnWidgets();
     /// Click the centre of the drawn widget with this id: the `index`-th drawn one (repeater rows share an id;
@@ -103,6 +106,9 @@ public:
         float x = 0, y = 0;
     };
     WidgetClick clickWidget(const std::string& id, const std::string& screen = "", int index = 0);
+    /// Set a drawn slider / checkbox / dropdown's value as a player would (its onChange runs). False + why if the
+    /// widget is missing, disabled or not a value widget. (Deterministic settings tests, feedback 2026-12-27.)
+    bool setWidgetValue(const std::string& id, float value, std::string& why, const std::string& screen = "");
     void forEachDrawnWidget(const std::function<void(const std::string&, UIWidget&)>& fn);
 
     // ── Screen management ───────────────────────────────────────

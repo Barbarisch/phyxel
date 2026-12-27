@@ -29,6 +29,8 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
                             {"enabled", w.enabled}, {"x", w.x}, {"y", w.y}, {"w", w.w}, {"h", w.h},
                             {"center", {{"x", w.x + w.w * 0.5f}, {"y", w.y + w.h * 0.5f}}}};
         if (!w.text.empty()) e["text"] = w.text;
+        if (w.hasValue) e["value"] = w.value;
+        if (!w.selected.empty()) e["selected"] = w.selected;
         list.push_back(std::move(e));
     }
     return {{"success", true}, {"widgets", list}, {"count", list.size()}, {"screens", ui.visibleScreenNames()},
@@ -39,6 +41,14 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
 /// {"id", "screen"?} clicks that widget's centre; else {"x", "y"} as before. Returns null json when neither was given.
 inline nlohmann::json uiClickByIdJson(UISystem& ui, const nlohmann::json& params) {
     if (!params.contains("id")) return nullptr;
+    if (params.contains("value") && params["value"].is_number()) {   // set a slider / checkbox / dropdown
+        std::string why;
+        const bool ok = ui.setWidgetValue(params.value("id", std::string()), params["value"].get<float>(), why,
+                                          params.value("screen", std::string()));
+        nlohmann::json out = {{"success", ok}, {"id", params.value("id", std::string())}, {"value", params["value"]}};
+        if (!ok) out["error"] = why;
+        return out;
+    }
     const std::string id = params.value("id", std::string());
     const int index = params.value("index", 0);
     const auto r = ui.clickWidget(id, params.value("screen", std::string()), index);

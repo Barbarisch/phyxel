@@ -360,12 +360,53 @@ std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
         d.interactive = interactive(w.type());
         d.enabled = w.enabled;
         if (w.type() == WidgetType::Button) d.text = static_cast<UIButton&>(w).text;
+        if (w.type() == WidgetType::Slider) { d.hasValue = true; d.value = static_cast<UISlider&>(w).value; }
+        if (w.type() == WidgetType::Checkbox) { d.hasValue = true; d.value = static_cast<UICheckbox&>(w).checked ? 1.0f : 0.0f; }
+        if (w.type() == WidgetType::Dropdown) {
+            auto& dd = static_cast<UIDropdown&>(w);
+            d.hasValue = true;
+            d.value = static_cast<float>(dd.selectedIndex);
+            if (dd.selectedIndex >= 0 && dd.selectedIndex < static_cast<int>(dd.options.size()))
+                d.selected = dd.options[static_cast<size_t>(dd.selectedIndex)];
+        }
         const float wdt = std::max(w.size.x, w.measureWidth(&font_, theme_));
         const glm::vec2 lo = toWindow(w.lastDrawPos), hi = toWindow(w.lastDrawPos + glm::vec2(wdt, w.size.y));
         d.x = lo.x; d.y = lo.y; d.w = hi.x - lo.x; d.h = hi.y - lo.y;
         out.push_back(std::move(d));
     });
     return out;
+}
+
+bool UISystem::setWidgetValue(const std::string& id, float value, std::string& why, const std::string& screen) {
+    UIWidget* target = nullptr;
+    forEachDrawnWidget([&](const std::string& s, UIWidget& w) {
+        if (!target && w.id == id && (screen.empty() || s == screen)) target = &w;
+    });
+    if (!target) { why = "no drawn widget with id '" + id + "' on a visible screen"; return false; }
+    if (!target->enabled) { why = "the widget is disabled"; return false; }
+    switch (target->type()) {
+        case WidgetType::Slider: {
+            auto& s = static_cast<UISlider&>(*target);
+            s.value = std::clamp(value, std::min(s.minVal, s.maxVal), std::max(s.minVal, s.maxVal));
+            if (s.onChange) s.onChange(s.value);
+            return true;
+        }
+        case WidgetType::Checkbox: {
+            auto& c = static_cast<UICheckbox&>(*target);
+            c.checked = value > 0.5f;
+            if (c.onChange) c.onChange(c.checked);
+            return true;
+        }
+        case WidgetType::Dropdown: {
+            auto& d = static_cast<UIDropdown&>(*target);
+            const int i = static_cast<int>(value + 0.5f);
+            if (i < 0 || i >= static_cast<int>(d.options.size())) { why = "dropdown index out of range"; return false; }
+            d.selectedIndex = i;
+            if (d.onChange) d.onChange(i);
+            return true;
+        }
+        default: why = "not a slider, checkbox or dropdown"; return false;
+    }
 }
 
 UISystem::WidgetClick UISystem::clickWidget(const std::string& id, const std::string& screen, int index) {
