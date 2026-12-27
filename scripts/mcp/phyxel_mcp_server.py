@@ -5414,6 +5414,15 @@ async def _check_project_loaded() -> dict | None:
             if err and not _is_no_project_error(err):
                 return None
         if err:
+            # Confirm before refusing: /api/engine/status (answered off the game loop) names the project the
+            # engine holds. EndarSpire2 2026-12-27: tools were refused in a multi-scene world whose project
+            # engine_identity matched.
+            try:
+                es = await api_get("/api/engine/status")
+                if isinstance(es, dict) and es.get("loaded_project"):
+                    return None
+            except Exception:
+                pass
             return {
                 "error": "No game project is loaded.",
                 "hint": (

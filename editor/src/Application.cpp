@@ -3058,6 +3058,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 // Parity with a single-scene load: the scene's lights, ambient emitters / VFX, fixtures, containers
                 // and camera block (ownerHideDistance...). (The scene's "items" are applied by the loader itself.)
                 if (active) loadWorldCollections(active->definition);
+                // The first world scene of a session applies its authored player.inventory (an empty array too),
+                // as a single-scene load does. Later scenes keep what the player carries.
+                if (active && !m_sceneInventorySeeded && active->definition.contains("player") &&
+                    active->definition["player"].is_object() && active->definition["player"].contains("inventory")) {
+                    seedPlayerInventory(active->definition["player"]);
+                }
+                if (active) m_sceneInventorySeeded = true;
             };
 
             // A2i (WaterCore 47): the water core across scenes - the leaving scene's live water into its chunks and records before they
@@ -17454,7 +17461,10 @@ void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Co
     m_subtitles.reset();
     m_video.reset();
     m_worldOverlaysVisible = true;
-    seedPlayerInventory(manifest.playerDefaults);
+    // A game never keeps the editor's material palette as the player's inventory, playerDefaults or not
+    // (EndarSpire2 2026-12-27: no playerDefaults -> the 36 palette stacks stayed and take_all said "full").
+    seedPlayerInventory(manifest.playerDefaults.is_object() ? manifest.playerDefaults : nlohmann::json::object());
+    m_sceneInventorySeeded = false;   // the first world scene's own player.inventory, if it has one, applies
 }
 
 void Application::seedPlayerInventory(const nlohmann::json& player) {

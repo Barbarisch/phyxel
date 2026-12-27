@@ -20,8 +20,9 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 class BusyLoopEngine:
-    def __init__(self, info_reply):
+    def __init__(self, info_reply, engine_status=None):
         self.info_reply = info_reply
+        self.engine_status = engine_status or {"ok": True}
         self.posts = []
         outer = self
 
@@ -38,6 +39,8 @@ class BusyLoopEngine:
                 p = self.path.split("?")[0]
                 if p == "/api/project/info":
                     self._reply(outer.info_reply)
+                elif p == "/api/engine/status":
+                    self._reply(outer.engine_status)
                 else:
                     self._reply({"ok": True})
 
@@ -85,3 +88,14 @@ def test_real_no_project_answer_still_blocks():
     r = _run_end_dialogue(eng)
     assert "No game project is loaded" in json.dumps(r), r
     assert eng.posts == [], eng.posts
+
+
+def test_no_project_answer_is_confirmed_against_engine_status():
+    # EndarSpire2 2026-12-27: in a multi-scene world get_player_state / get_camera were refused as "No game
+    # project is loaded" while engine_identity matched the project. The engine's off-loop status says which
+    # project it holds; a project there means the tool runs.
+    eng = BusyLoopEngine({"error": "No project loaded. Launch engine with --project <dir>"},
+                         {"mode": "project", "loaded_project": "C:/Games/EndarSpire2"})
+    r = _run_end_dialogue(eng)
+    assert "No game project" not in json.dumps(r), r
+    assert "/api/dialogue/end" in eng.posts, eng.posts

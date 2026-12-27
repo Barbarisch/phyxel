@@ -869,6 +869,7 @@ private:
     /// reload never doubles them. Returns how many were registered.
     int loadContainers(const nlohmann::json& gameDef);
     int loadWorldCollections(const nlohmann::json& def);   // lights, emitters, VFX, fixtures, containers, camera
+    bool m_sceneInventorySeeded = false;   // a multi-scene session applied its first world scene's inventory
     void seedPlayerInventory(const nlohmann::json& player);
     void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
