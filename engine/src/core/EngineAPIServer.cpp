@@ -13,6 +13,7 @@
 #endif
 
 #include "core/EngineAPIServer.h"
+#include "core/LoadProgress.h"
 #include "core/DiceSystem.h"
 #include "core/ItemRegistry.h"
 #include "core/WeaponStrike.h"
@@ -195,6 +196,8 @@ void EngineAPIServer::setupRoutes() {
             {"build_config", "Debug"}
 #endif
         };
+        // A game-definition load in progress (LoadProgress.h): answered here because the game loop is busy with it.
+        response["load"] = LoadProgress::instance().json();
         res.set_content(response.dump(), "application/json");
     });
 

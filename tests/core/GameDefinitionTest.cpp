@@ -342,12 +342,14 @@ TEST(GameDefinitionTest, StaticTemplateUsesTheSwitchedWorldGrid8Path) {
     subs.definitionDirectory = definitionRoot.string();
     json captured;
     std::string action;
+    std::vector<bool> bulk;
 
     Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
     GameDefinitionLoader::setSwitchedReady(true);
     GameDefinitionLoader::setSwitchedEdit(
         [&](const std::string& a, const json& p, json& response) {
             if (a.rfind("island_", 0) == 0) { response = {{"success", true}}; return true; }   // the island check
+            if (a == "bulk_load") { bulk.push_back(p.value("on", false)); response = {{"success", true}}; return true; }
             action = a;
             captured = p;
             response = {{"success", true}};
@@ -371,6 +373,9 @@ TEST(GameDefinitionTest, StaticTemplateUsesTheSwitchedWorldGrid8Path) {
     ASSERT_TRUE(result.success) << result.error;
     EXPECT_EQ(result.structuresPlaced, 1);
     EXPECT_EQ(action, "spawn_template");
+    // The placements are not undoable edits: the load turns bulk mode on before them and off after (feedback
+    // 2026-12-26 skytest: recording each template for undo was 119 s of a 202 s load).
+    EXPECT_EQ(bulk, (std::vector<bool>{true, false}));
     EXPECT_EQ(captured["name"], "imported_room");
     EXPECT_EQ(std::filesystem::path(captured["path"].get<std::string>()).lexically_normal(),
               (definitionRoot / "templates_g8/kotor_rooms/imported_room.voxel").lexically_normal());
@@ -400,6 +405,7 @@ TEST(GameDefinitionTest, StaticTemplateUsesProjectLocalGrid8RootWithoutAuthoredP
     GameDefinitionLoader::setSwitchedEdit(
         [&](const std::string& a, const json& p, json& response) {
             if (a.rfind("island_", 0) == 0) { response = {{"success", true}}; return true; }   // the island check
+            if (a == "bulk_load") { response = {{"success", true}}; return true; }   // the load's no-undo mode
             captured = p;
             response = {{"success", true}};
             return true;

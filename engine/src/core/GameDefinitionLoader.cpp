@@ -4,6 +4,7 @@
 #include "core/Decals.h"
 #include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
+#include "core/LoadProgress.h"
 #include "core/DamageTypeRegistry.h"
 #include "core/voxfound/Heightfield.h"
 #include <cctype>
@@ -903,6 +904,7 @@ json GameDefinitionLoader::applyDeferred() {
     if (!s_deferred.has) return {{"deferred", false}};
     Deferred d = std::move(s_deferred);
     s_deferred = Deferred{};
+    struct ProgressEnd { ~ProgressEnd() { LoadProgress::instance().end(); } } progressEnd;   // load() left it open
     GameDefinitionResult r;
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r, d.islandCheck);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
@@ -971,6 +973,15 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
 
     std::string gameName = definition.value("name", "Untitled Game");
     LOG_INFO("GameDefinitionLoader", "Loading game definition: " + gameName);
+    // Load progress for /api/status (LoadProgress.h): the loop is busy for the whole load, the API thread is not.
+    LoadProgress::instance().begin(gameName);
+    // Content deferred until the switched world boots keeps the load open (applyDeferred ends it).
+    struct ProgressEnd {
+        ~ProgressEnd() {
+            if (s_deferred.has) LoadProgress::instance().phase("world boot (structures wait for it)");
+            else LoadProgress::instance().end();
+        }
+    } progressEnd;
 
     // game.json "items" (the project's own item definitions) register BEFORE the player and NPCs: an NPC's
     // authored weapon resolves through the registry at spawn. The hosts registered them after load() returned,
@@ -1564,9 +1575,36 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         if (result.structuresRemoved == 0 && s_switchedEditFn("definition_ledger", json::object(), lr))
             for (const auto& k : lr.value("keys", json::array())) ledgerPresent.insert(k.get<std::string>());
     }
+    // Progress (LoadProgress.h): a deferred structures pass runs outside load(), so it opens its own record.
+    const bool ownProgress = !LoadProgress::instance().active();
+    if (ownProgress) {   // named after the load() that deferred them (it ended when it returned)
+        const json last = LoadProgress::instance().json();
+        LoadProgress::instance().begin(last.contains("last") ? last["last"].value("definition", std::string("?")) +
+                                                                   " (deferred structures)"
+                                                             : std::string("deferred structures"));
+    }
+    LoadProgress::instance().phase("structures", structures.size());
+    // Bulk load (feedback 2026-12-26 skytest): a definition's placements are not undoable edits. Recording each
+    // template's box for undo was 119 s of a 202 s, 203-template load. The history is cleared: an undo recorded
+    // before the load would write its old cells back over the loaded world.
+    const bool bulk = ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn;
+    if (bulk) { json br; s_switchedEditFn("bulk_load", {{"on", true}}, br); }
+    struct BulkEnd {
+        bool on, own;
+        ~BulkEnd() {
+            if (on) { json br; s_switchedEditFn("bulk_load", {{"on", false}}, br); }
+            if (own) LoadProgress::instance().end();
+        }
+    } bulkEnd{bulk, ownProgress};
     size_t structureIndex = 0;
     for (const auto& s : structures) {
         const std::string ledgerKey = structureIndex < ledgerKeys.size() ? ledgerKeys[structureIndex] : std::string();
+        {
+            std::string what = s.value("type", std::string("?"));
+            for (const char* k : {"id", "template", "name", "path", "heightfield"})
+                if (s.contains(k) && s[k].is_string()) { what += " " + s[k].get<std::string>(); break; }
+            LoadProgress::instance().item(what, structureIndex);
+        }
         ++structureIndex;
         std::string stype = s["type"].get<std::string>();
 

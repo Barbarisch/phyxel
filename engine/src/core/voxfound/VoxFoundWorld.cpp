@@ -1895,7 +1895,8 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
         return ms;
     };
     nlohmann::json paintMs = nlohmann::json::object();
-    const bool pending = voxFoundHistory.begin(label, lo, hi, read);
+    // A definition load's placements are not recorded for undo (bulk_load; feedback 2026-12-26 skytest).
+    const bool pending = !voxFoundBulkLoad && voxFoundHistory.begin(label, lo, hi, read);
     paintMs["undo_begin"] = stepMs();
     std::string err;
     // A big paint's chunks are re-meshed on CPU worker threads (RegionEdit::applyImpl); the device rows path was
@@ -4149,6 +4150,13 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
                                       {"sig", voxFoundFileSig(path)}, {"rotation", p.value("rotation", 0)},
                                       {"origin", o}, {"cells", response.value("template_cells", size_t(0))}};
         }
+        return true;
+    }
+    if (action == "bulk_load") {   // a game definition's placements: not undoable (the history is cleared)
+        const bool on = p.value("on", false);
+        if (on && !voxFoundBulkLoad) voxFoundHistory.clear();
+        voxFoundBulkLoad = on;
+        response = {{"success", true}, {"bulk_load", voxFoundBulkLoad}};
         return true;
     }
     if (action == "island_record") {   // start (clears) / stop recording placed templates' cells

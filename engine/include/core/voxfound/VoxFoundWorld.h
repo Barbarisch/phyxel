@@ -336,6 +336,7 @@ public:
     // Island check (core/voxfound/IslandCheck.h): while recording, every placed template's cells are kept with
     // its label so the loader can report disconnected / unsupported pieces once the level is placed.
     bool voxFoundIslandRecording = false;
+    bool voxFoundBulkLoad = false;   // a game definition is placing its structures: paints skip the undo history
     std::vector<std::pair<std::string, bool>> voxFoundIslandOwners;   // label, allow_islands
     std::vector<std::tuple<glm::ivec3, uint8_t, uint32_t>> voxFoundIslandCells;
     nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
