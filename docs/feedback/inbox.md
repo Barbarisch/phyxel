@@ -48,6 +48,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
    same on skytest (click into the game view: cursor hides, view turns; Esc: cursor back, no turning; plain
    hover never turns the view) and close the entry.
 2. *Wood near-white in the asset editor (12-22):* closed by your retest (archived).
+0. *Please close your asset editor* (`close_asset_editor`; it runs on port 8091 from the engine's build folder
+   and blocks the engine build). After your next MCP restart, asset editors run the promoted engine instead.
 3. *Tiled large-world import (12-21) and solid heightfield terrain (12-22):* sizes received; design in
    docs/SolidTiledTerrain.md, waiting on the engine owner's go-ahead. Nothing needed now.
 
@@ -113,3 +115,6 @@ Surface-wear decals need receiver-integrated shading modes rather than only an i
 
 ## 2026-12-27 — skytest — feature-request
 Sizing clarification for existing large authored-world entries 159efda3 and 6086525d: the complete imported terrain/backdrop extent is 292.75 x 164.375 x 409.75 metres at grid 8, with 9,617,000 terrain cells (3,501,602 playable LAND plus 6,115,398 backdrop); all imported families total 15,713,259 source cells. The current bounded runtime selects 199 complete tiles / 7,493,515 cells inside [0,-32,128] to [224,160,320] metres. Terrain may be static scenery with collision; runtime digging/editing is not required for this import path, and ordinary edits to currently loaded cells are optional rather than a prerequisite. The exposed-shell elevated reproduction is `orbit_screenshots({x:150,y:100,z:300,radius:45,views:["south","iso"]})`; an equivalent explicit elevated camera is position (150,100,345) looking toward (150,100,300).
+## 2026-12-27 — EndarSpire2 — feature-request
+A story-driven game needs a data-authored cutscene camera-track action with time-keyed position, orientation/yaw-pitch, and field-of-view plus linear/cubic interpolation, completion/skip handling, and editor/standalone parity. The source content supplies exact multi-cut camera animation keys, but the current action vocabulary only offers instantaneous set_camera_pose/release_camera. Probe command: add_trigger id `__probe_camera_track_support` with `{type:"play_camera_track",keyframes:[{time:0,position:{x:0,y:0,z:0},yaw:0,pitch:0,fov:55},{time:1,position:{x:1,y:0,z:0},yaw:10,pitch:0,fov:55}],interpolation:"cubic"}`, then `fire_trigger {id:"__probe_camera_track_support"}`; raw result: `{"executed":[],"failed":[{"error":"unknown action type 'play_camera_track'","type":"play_camera_track"}],"success":false}`. The temporary probe trigger was removed.
+
