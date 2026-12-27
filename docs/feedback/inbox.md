@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git 0272b6a9 (2026-12-27).** New: set_npc_dead kills health; editor frame step clamped (load stalls no longer finish paths); fractional get_terrain_height; solid heightfields at scale (whole-block write); save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
+**Newest promoted build: git 8c069a2a (2026-12-27).** New: party trigger actions (add_party_member / remove_party_member / set_party_leader); play_sound channels case-insensitive; list_paths cue_failures; set_npc_dead kills health; editor frame step clamped (load stalls no longer finish paths); fractional get_terrain_height; solid heightfields at scale (whole-block write); save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
