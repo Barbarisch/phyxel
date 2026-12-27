@@ -900,6 +900,15 @@ void GameDefinitionLoader::setSwitchedEdit(std::function<bool(const std::string&
     s_switchedEditFn = std::move(fn);
 }
 void GameDefinitionLoader::setSwitchedReady(bool ready) { s_switchedReady = ready; }
+std::vector<std::string> GameDefinitionLoader::applyLocalization(const json& definition) {
+    // A multi-scene game's root game.json never reaches load() (its scenes do, without the block), so the hosts call
+    // this at the session start: a menu scene's "@key" text resolved nowhere (EndarSpire2 2026-12-27).
+    auto& L = Localization::instance();
+    const std::string projRes = AssetManager::instance().projectResourcesDir();
+    if (definition.contains("localization") || !L.configured() || L.projectResourcesDir() != projRes)
+        return L.configure(definition.value("localization", json::object()), "resources", projRes);
+    return {};
+}
 json GameDefinitionLoader::applyDeferred() {
     if (!s_deferred.has) return {{"deferred", false}};
     Deferred d = std::move(s_deferred);
@@ -996,13 +1005,7 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
 
     // Localization catalogs (docs/Localization.md): <engine>/resources/locale + <project>/resources/locale and the
     // definition's "localization" block. A scene definition carries no block and keeps the game's configuration.
-    {
-        auto& L = Localization::instance();
-        const std::string projRes = AssetManager::instance().projectResourcesDir();
-        if (definition.contains("localization") || !L.configured() || L.projectResourcesDir() != projRes)
-            for (const auto& w : L.configure(definition.value("localization", json::object()), "resources", projRes))
-                result.warnings.push_back("localization: " + w);
-    }
+    for (const auto& w : applyLocalization(definition)) result.warnings.push_back("localization: " + w);
 
     // Navigation metadata is per definition/scene; never leak it across loads.
     if (subsystems.npcManager) {

@@ -17458,6 +17458,8 @@ void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Co
     // (playerDefaults.inventory) - the session part of loadContainers. The per-world collections load per
     // world scene, in onSceneReady (loadWorldCollections), so the inventory carries across scenes.
     if (rootDef.contains("items")) Core::ItemRegistry::instance().applyProjectItems(rootDef["items"]);
+    for (const auto& w : Core::GameDefinitionLoader::applyLocalization(rootDef))
+        LOG_WARN("Application", "localization: {}", w);
     m_subtitles.reset();
     m_video.reset();
     m_worldOverlaysVisible = true;

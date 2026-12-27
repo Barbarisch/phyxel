@@ -243,6 +243,9 @@ public:
     static void setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn);
     static void setSwitchedReady(bool ready);
     static json applyDeferred();
+    /// Localization catalogs + the definition's "localization" block (docs/Localization.md). load() calls it; a
+    /// multi-scene host calls it with the ROOT definition at session start. Returns warnings.
+    static std::vector<std::string> applyLocalization(const json& definition);
 
     /// Export the current game state as a game definition JSON.
     static json exportDefinition(const GameSubsystems& subsystems);
