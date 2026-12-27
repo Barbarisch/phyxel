@@ -54,7 +54,7 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "Cosine-weighted rays per half-resolution pixel (start: 2).")                                                      \
     X(float, aoReach,             "ao.reach",                0.25f, 8.0f, 2.4f, 2.4f, 2.4f, 2.4f, 2.4f, "world units (m)", "P3a", true,  \
       "Occlusion ray reach (start: 2.4).")                                                                               \
-    X(bool,  lightsTiled,         "lights.tiled",            0, 1,   true, true, true, false, false, "",     "P3b", true,  \
+    X(bool,  lightsTiled,         "lights.tiled",            0, 1,   true, true, false, false, false, "",     "P3b", true,  \
       "Per-tile light lists: receivers skip lights that cannot reach their screen tile. Off = every uploaded light.")                                        \
     X(bool,  lightsDimSampling,   "lights.dim_sampling",     0, 1,   true, false, false, false, false, "",     "P3b", true,  \
       "A light dimmer than 4 display steps at a fragment is shadow-traced only some frames (averaged by the temporal resolve).") \

@@ -530,16 +530,46 @@ shafts and lamp glow are drawn in the fog a world asks for, never whether the fo
 | Bloom, dither, metered exposure (max 1.5x) | on | on | on | on | on |
 | Temporal anti-aliasing | on | on | on | on | off |
 | Contact shading | on | on | on | off | off |
-| Tiled light lists (+64 lights) | on | on | on | off | off |
+| Tiled light lists (+64 lights) | on | on | off | off | off |
 | Light shafts, lamp glow in fog | on | on | off | off | off |
 | Far ambient cascade, edit refresh | on | on | off | off | off |
 | Reflections | on | off | off | off | off |
 | Soft local-light shadows, dim-light sampling | on | off | off | off | off |
 | 36-direction ambient | on | off | off | off | off |
 | Volumetric clouds | on | on | on | off | off |
-| Worst-pose sum from the table (ms) | all | 4.6 + clouds | 2.2 + clouds | 0.8 | 0.15 |
+| Measured total, worst town pose (ms) | 46 | 5.7 | about 2.2 (see below) | 0.8 | 0.3 |
 
-The engine's default tier is 60. Clouds are placed by their own measurement (below).
+The engine's default tier is 60.
+
+**Second run: what was built after the first table, and each tier's total.**
+
+| Second run, commit `4d15dc56` (3 repeats) | Lab overview | Lab sky | Lab lamp bay | Town street | Town spawn | Town interior stair |
+|---|---|---|---|---|---|---|
+| **Everything off: GPU frame, ms** | **19.8** | **13.2** | **25.6** | **23.2** | **29.3** | **32.0** |
+| P8 clouds, 96 steps | +0.03 | +0.91 | +0.05 | +0.34 | -0.43 | +0.02 |
+| P8 clouds, 48 steps | +0.02 | +0.53 | -0.04 | -0.05 | -0.39 | -0.02 |
+| P3b tiled lists + 64 extra lights | +0.57 | +0.00 | -0.11 | +0.61 | +1.41 | +3.55 |
+| Soft shadows + tiled + anti-aliasing | +5.80 | +0.51 | +11.18 | +10.85 | +23.16 | +50.66 |
+| the same + dim-light sampling | +5.28 | +0.52 | +9.92 | +5.55 | +12.01 | +33.52 |
+| P6 36-direction ambient | +0.60 | +0.74 | +0.55 | +0.73 | +1.30 | +0.64 |
+| **Tier "above" defaults** | +0.24 | +0.20 | +0.15 | +0.25 | -0.27 | +0.07 |
+| **Tier 120 defaults** | +0.70 | +0.68 | +0.64 | +0.75 | +0.78 | +0.57 |
+| **Tier 60 defaults** (as measured: with tiled lights) | +3.12 | +1.76 | +1.44 | +2.67 | +3.65 | +5.65 |
+| **Tier 30 defaults** | +7.36 | +2.07 | +2.09 | +4.54 | +3.97 | +5.71 |
+| **Moonshot defaults** | +22.63 | +3.48 | +12.67 | +16.24 | +22.36 | +45.97 |
+| Tier 60 defaults, storm | +3.60 | +2.50 | +1.86 | +2.71 | +3.06 | +5.46 |
+
+- Clouds cost under 1 ms even with the sky filling the view; they stay on down to tier 60.
+- **Tiled lights moved from tier 60 to tier 30 after this run.** With the 64 extra lights they light
+  more lamps, and that costs 3.5 ms on the town's interior stair (1.4 ms before the extras). The tier 60
+  row above was measured WITH them (5.7 ms at the stair, over its 2.5 ms share); without them the
+  first table gives about 2.2 ms there. Tier 60 was not re-measured after the move.
+- Dim-light sampling takes a third to a half off soft shadows in the town (50.7 to 33.5 ms on the
+  stair, 23.2 to 12.0 at spawn). Soft shadows remain a moonshot-only effect on this machine.
+- Moonshot costs 16 to 46 ms in the town on the laptop. That is its definition (the best look,
+  measured), not a tier to play at here.
+- "Everything off" drifted between the runs (Lab lamp bay 16.8 then 25.6 ms): each row is a paired
+  difference inside its own run, so the rows hold; the absolute baselines do not compare across runs.
 
 ## 8. Ledger
 

@@ -641,8 +641,8 @@ effect off; a pass that is off is not drawn (G1).
 
 - **Tier defaults are ON since 2026-12-26 (LookQualityPlan section 7a).** The per-tier columns of
   `QualitySettings.h` now turn effects on, from the measured whole-frame costs: bloom, dither and metered
-  exposure at every tier; the temporal resolve down to 120; contact occlusion, tiled lights and clouds down
-  to 60; shafts, lamp glow, far ambient and edit refresh down to 30; reflections, soft local shadows,
+  exposure at every tier; the temporal resolve down to 120; contact occlusion and clouds down
+  to 60; tiled lights (with their 64 extra lights), shafts, lamp glow, far ambient and edit refresh down to 30; reflections, soft local shadows,
   dim-light sampling and 36-direction ambient at moonshot only. `fog.enabled` and `weather.enabled` are off
   in every tier: fog and weather are world state. "All knobs are off at every tier" above no longer holds;
   a measuring view still turns every effect off. `QualitySettingsTest.TierDefaultsAreTheMeasuredTable` pins

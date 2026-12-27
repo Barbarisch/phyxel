@@ -59,7 +59,7 @@ TEST_F(QualitySettingsTest, TierDefaultsAreTheMeasuredTable) {
         {"tonemap.dither",       {true, true, true, true, true}},
         {"taa.enabled",          {true, true, true, true, false}},
         {"ao.enabled",           {true, true, true, false, false}},
-        {"lights.tiled",         {true, true, true, false, false}},
+        {"lights.tiled",         {true, true, false, false, false}},
         {"clouds.enabled",       {true, true, true, false, false}},
         {"shafts.enabled",       {true, true, false, false, false}},
         {"shafts.local_glow",    {true, true, false, false, false}},
