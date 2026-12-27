@@ -822,6 +822,40 @@
       }
     },
     {
+      "name": "EnergyShell",
+      "category": "material",
+      "description": "See-through, dimly glowing shell of an energy blade (owner-signed look 2026-12-26: white glow core inside, tint per voxel)",
+      "emissive": true,
+      "emissiveBrightness": 0.12,
+      "alpha": 0.6,
+      "alphaSource": "material",
+      "physics": {
+        "mass": 1.0,
+        "friction": 0.5,
+        "restitution": 0.5,
+        "linearDamping": 0.1,
+        "angularDamping": 0.1,
+        "breakForceMultiplier": 1.0,
+        "bondStrength": 0.5,
+        "angularVelocityScale": 1.0,
+        "colorTint": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "textures": {
+        "side_n": "energyshell_side_n.png",
+        "side_s": "energyshell_side_s.png",
+        "side_e": "energyshell_side_e.png",
+        "side_w": "energyshell_side_w.png",
+        "top": "energyshell_top.png",
+        "bottom": "energyshell_bottom.png"
+      }
+    },
+    {
       "name": "Mirror",
       "description": "Reflective mirror surface",
       "category": "material",

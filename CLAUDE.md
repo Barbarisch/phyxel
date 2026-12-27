@@ -269,7 +269,7 @@ Use the `/visual-test` skill — it handles the full lifecycle (build check → 
 
 ## Materials
 
-Data-driven from `resources/materials.json` (133 materials — the table below is the core subset;
+Data-driven from `resources/materials.json` (136 materials — the table below is the core subset;
 roofing/finish/state materials live in the JSON). Names are **case-sensitive**; an unknown name
 renders as a magenta missing-texture checkerboard. Confirm live with the `list_materials` MCP
 tool. (Cork and Rubber no longer exist.) CC0 photo sources + asset IDs:

@@ -1835,6 +1835,27 @@
     "subcubes": 0,
     "total": 9
   },
+  "door_ship_sliding_double": {
+    "category": "architecture",
+    "cubes": 0,
+    "dims_units": [
+      4.0,
+      4.0,
+      1.0
+    ],
+    "file": "architecture/door_ship_sliding_double.voxel",
+    "fine_voxels": 0,
+    "materials": [
+      "Gold",
+      "Metal",
+      "Slate",
+      "Steel"
+    ],
+    "microcubes": 0,
+    "resolution_class": "subcube",
+    "subcubes": 64,
+    "total": 64
+  },
   "door_wood": {
     "category": "architecture",
     "created": "2026-04-21T00:00:00.000000+00:00",
@@ -1978,7 +1999,7 @@
     "display_name": "Blue Energy Blade",
     "file": "weapons/energy_blade_blue.voxel",
     "fine_grid": 81,
-    "fine_voxels": 682,
+    "fine_voxels": 1014,
     "grip_point_units": [
       0.0432,
       0.1296,
@@ -1988,9 +2009,10 @@
       "energy_blade_blue"
     ],
     "materials": [
+      "EnergyShell",
       "Steel",
       "Wood",
-      "glow_blue"
+      "glow"
     ],
     "method": "gen_items",
     "microcubes": 0,
@@ -2003,7 +2025,7 @@
       "emissive",
       "melee"
     ],
-    "total": 682,
+    "total": 1014,
     "version": 1
   },
   "energy_blade_red": {
@@ -2018,7 +2040,7 @@
     "display_name": "Red Energy Blade",
     "file": "weapons/energy_blade_red.voxel",
     "fine_grid": 81,
-    "fine_voxels": 682,
+    "fine_voxels": 1014,
     "grip_point_units": [
       0.0432,
       0.1296,
@@ -2028,9 +2050,10 @@
       "energy_blade_red"
     ],
     "materials": [
+      "EnergyShell",
       "Steel",
       "Wood",
-      "glow_red"
+      "glow"
     ],
     "method": "gen_items",
     "microcubes": 0,
@@ -2043,7 +2066,7 @@
       "emissive",
       "melee"
     ],
-    "total": 682,
+    "total": 1014,
     "version": 1
   },
   "energy_pistol": {
@@ -3368,7 +3391,6 @@
       "Metal",
       "WoodWalnut"
     ],
-    "metrics_sidecar": true,
     "microcubes": 76,
     "resolution_class": "microcube",
     "subcubes": 0,

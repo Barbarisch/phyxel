@@ -36,8 +36,10 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
    say what is wrong.
 2. *Second-hand target (12-24):* on your atypical two-handed item, set `held.secondGrip [x,y,z]` (and
    `held.secondGripTolerance` if needed); report the `contact` readback. Close or say what is wrong.
-3. *Energy blade (12-25):* build one of YOUR blades with the signed-off recipe in that entry. Close it, or say
-   if blended (not additive) shading does not read as energy - additive is the only thing left on it.
+3. *Energy blade (12-25):* the engine's own `energy_blade_red` / `energy_blade_blue` now ship the signed-off
+   recipe (white core in a see-through `EnergyShell` tinted the blade colour, two lights) - restart to get it.
+   Use `EnergyShell` + a `tint=` on your own blades' shell voxels (no project shell material needed). Close it,
+   or say if blended (not additive) shading does not read as energy - additive is the only thing left on it.
 4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
    quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
    under 30 FPS.

@@ -98,12 +98,21 @@
       },
       "effects": [
         {
-          "id": "blade_glow",
-          "anchor": [0.0432, 0.8457, 0.0432],
+          "id": "blade_glow_lo",
+          "anchor": [0.0432, 0.6, 0.0432],
           "light": {
-          "color": [0.2, 0.55, 1.0],
-          "intensity": 1.7,
-          "radius": 4.5
+            "color": [0.2, 0.55, 1.0],
+            "intensity": 1.4,
+            "radius": 3.5
+          }
+        },
+        {
+          "id": "blade_glow_hi",
+          "anchor": [0.0432, 1.15, 0.0432],
+          "light": {
+            "color": [0.2, 0.55, 1.0],
+            "intensity": 1.4,
+            "radius": 3.5
           }
         }
       ]
@@ -131,12 +140,21 @@
       },
       "effects": [
         {
-          "id": "blade_glow",
-          "anchor": [0.0432, 0.8457, 0.0432],
+          "id": "blade_glow_lo",
+          "anchor": [0.0432, 0.6, 0.0432],
           "light": {
-          "color": [1.0, 0.12, 0.08],
-          "intensity": 1.7,
-          "radius": 4.5
+            "color": [1.0, 0.12, 0.08],
+            "intensity": 1.4,
+            "radius": 3.5
+          }
+        },
+        {
+          "id": "blade_glow_hi",
+          "anchor": [0.0432, 1.15, 0.0432],
+          "light": {
+            "color": [1.0, 0.12, 0.08],
+            "intensity": 1.4,
+            "radius": 3.5
           }
         }
       ]
