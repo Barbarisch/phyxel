@@ -140,10 +140,17 @@ def find_engine_binary(config: str = "Debug") -> Path:
     for p in candidates:
         if p.exists():
             return p
+    # The engine no longer builds a generic game binary (build/game was retired): the editor exe is not a game
+    # (it would ship the editor's panels). A project without its own C++ build packages through produce_game.py,
+    # which scaffolds the standalone exe from game.json, builds it and validates the package (feedback
+    # 2026-12-27 EndarSpire2: this message used to say "build the engine first", which cannot help).
     raise FileNotFoundError(
-        f"Engine binary not found. Checked:\n"
-        + "\n".join(f"  {c}" for c in candidates)
-        + "\nBuild the engine first: cmake --build build --config " + config
+        "No standalone game executable to package: this project has no game build of its own (no "
+        "CMakeLists.txt in the project directory), and the engine ships no generic game binary. Run\n"
+        "  python tools/produce_game.py <Name> --project-dir <project dir> --output <dist dir>\n"
+        "from the engine repo: it scaffolds the game's C++ executable from game.json, builds Release, "
+        "packages and launches it to validate. (Checked for a generic binary at: "
+        + ", ".join(str(c) for c in candidates) + ")"
     )
 
 

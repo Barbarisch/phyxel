@@ -326,7 +326,9 @@ def _all_tools() -> list[Tool]:
                 "Phyxel game-dev procedures (world, characters, assets, mechanics, playtest, "
                 "package, production loop) - the same guides Claude Code loads as skills, served "
                 "to any agent. No topic: list topics + when to use each. With topic: the guide. "
-                "Read 'phyxel-playtest' before driving the engine."),
+                "Read 'phyxel-playtest' before driving the engine. Reference topics serve engine docs "
+                "a game needs: hud (full HUD schema + the default HUD as an example), localization, "
+                "ambient-vfx, weapons, hands."),
             inputSchema={"type": "object", "properties": {
                 "topic": {"type": "string", "description": "Guide name, e.g. phyxel-world or world"}
             }, "required": []}
