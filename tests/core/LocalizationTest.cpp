@@ -165,7 +165,7 @@ TEST_F(LocalizationTest, SlotCaptionsAbbreviateTheTranslatedNameWithoutSplitting
     LocDirs::write(d.project / "locale" / "en.json", R"({"item.cell":"Energiezelle Überladen"})");
     Localization::instance().configure(nlohmann::json::object(), d.engine.string(), d.project.string());
     const std::string c = UI::inventorySlotCaption("@item.cell", 1);
-    EXPECT_EQ(c, "Energi.");
+    EXPECT_EQ(c, "Energi\xC3\x9C");  // first word + the initial "U-umlaut" of the second, never a split character
     const std::string u = UI::inventorySlotCaption("\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C", 1);
     EXPECT_EQ(u, "\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C\xC3\x9C.");  // 6 whole "Ü" + "."
 }

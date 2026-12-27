@@ -33,10 +33,41 @@ std::string inventorySlotCaption(const std::string& name, int count, bool select
         while (i < full.size() && k < cps) { BitmapFont::nextCodepoint(full, i); ++k; }
         return full.substr(0, i);
     };
-    std::size_t cpCount = 0;
-    for (std::size_t i = 0; i < full.size(); ++cpCount) BitmapFont::nextCodepoint(full, i);
+    auto cps = [](const std::string& s) {
+        std::size_t k = 0;
+        for (std::size_t i = 0; i < s.size(); ++k) BitmapFont::nextCodepoint(s, i);
+        return k;
+    };
     std::string n = full;
-    if (cpCount > room) n = room >= 2 ? prefix(room - 1) + "." : prefix(room);
+    if (cps(full) > room) {
+        // Multi-word names keep the first word and add the INITIALS of the rest, so "Stone" and "Stone bricks"
+        // never shorten to the same caption and "Power Cell" never ends in a stray space ("Power C", "StB").
+        std::string first, initials;
+        const std::size_t sp = full.find(' ');
+        if (sp != std::string::npos) {
+            first = full.substr(0, sp);
+            std::size_t i = sp;
+            while (i < full.size()) {
+                while (i < full.size() && full[i] == ' ') ++i;
+                if (i >= full.size()) break;
+                const std::size_t b = i;
+                BitmapFont::nextCodepoint(full, i);
+                std::string ch = full.substr(b, i - b);
+                if (ch.size() == 1 && ch[0] >= 'a' && ch[0] <= 'z') ch[0] = static_cast<char>(ch[0] - 'a' + 'A');
+                initials += ch;
+                while (i < full.size() && full[i] != ' ') ++i;
+            }
+        }
+        const std::size_t ni = cps(initials);
+        auto firstPrefix = [&first](std::size_t k) {
+            std::size_t i = 0, c = 0;
+            while (i < first.size() && c < k) { BitmapFont::nextCodepoint(first, i); ++c; }
+            return first.substr(0, i);
+        };
+        if (!first.empty() && cps(first) + 1 + ni <= room) n = first + " " + initials;
+        else if (!first.empty() && ni >= 1 && room > ni) n = firstPrefix(room - ni) + initials;
+        else n = room >= 2 ? prefix(room - 1) + "." : prefix(room);
+    }
     const std::string c = n + suffix;
     return selected ? "[" + c + "]" : c;
 }

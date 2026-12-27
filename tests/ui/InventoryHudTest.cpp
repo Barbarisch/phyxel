@@ -75,6 +75,14 @@ TEST(InventoryHudTest, CaptionsFitASlot) {
     EXPECT_EQ(UI::inventorySlotCaption("Cobblestone", 1), "Cobble.");
     EXPECT_EQ(UI::inventorySlotCaption("Cobblestone", 1, true), "[Cobb.]");
     EXPECT_EQ(UI::inventorySlotCaption("Longsword", 99, true), "[L x99]");
+    // Multi-word: first word + initials of the rest -- no trailing space, and no two names collapse together.
+    EXPECT_EQ(UI::inventorySlotCaption("Power Cell", 1), "Power C");
+    EXPECT_EQ(UI::inventorySlotCaption("Stone bricks", 32), "StB x32");
+    EXPECT_NE(UI::inventorySlotCaption("Stone bricks", 32), UI::inventorySlotCaption("Stone", 32));
+    EXPECT_EQ(UI::inventorySlotCaption("Health Potion", 1), "HealthP");
+    for (const char* n : {"Power Cell", "Stone bricks", "Health Potion", "Longsword of the Barrow"})
+        for (int c : {1, 32})
+            EXPECT_EQ(UI::inventorySlotCaption(n, c).find(" ."), std::string::npos) << n;
     for (const char* n : {"A", "Longsword of the Barrow", "Hollow Relic"})
         for (int c : {1, 9, 99, 999})
             for (bool s : {false, true})
