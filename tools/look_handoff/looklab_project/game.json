@@ -1,0 +1,28 @@
+{
+  "name": "LookLab",
+  "description": "One-chunk rig for look-quality work (docs/LookQualityPlan.md section 3). Built by tools/look_lab.py; every voxel in it is hand-placed by that script.",
+  "version": "1.0",
+  "world": {
+    "type": "Flat",
+    "from": {
+      "x": -1,
+      "y": 0,
+      "z": -1
+    },
+    "to": {
+      "x": 1,
+      "y": 0,
+      "z": 1
+    },
+    "flora": false
+  },
+  "camera": {
+    "position": {
+      "x": -10,
+      "y": 34,
+      "z": -10
+    },
+    "yaw": 45,
+    "pitch": -30
+  }
+}

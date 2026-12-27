@@ -1,0 +1,130 @@
+{
+ "off": [
+  [
+   "POST",
+   "/api/weather",
+   {
+    "reset": true
+   }
+  ],
+  [
+   "POST",
+   "/api/quality",
+   {
+    "tier": "60",
+    "clear_overrides": true,
+    "overrides": {
+     "bloom.enabled": false,
+     "exposure.auto": false,
+     "tonemap.dither": false,
+     "taa.enabled": false,
+     "ao.enabled": false,
+     "lights.tiled": false,
+     "lights.dim_sampling": false,
+     "lights.soft_shadows": false,
+     "ambient.far_cascade": false,
+     "ambient.rays_36": false,
+     "ambient.edit_refresh": false,
+     "weather.enabled": false,
+     "fog.enabled": false,
+     "shafts.enabled": false,
+     "shafts.local_glow": false,
+     "reflect.environment": false,
+     "reflect.screen": false,
+     "reflect.fallback": false,
+     "clouds.enabled": false
+    }
+   }
+  ]
+ ],
+ "tier_above": [
+  [
+   "POST",
+   "/api/weather",
+   {
+    "reset": true
+   }
+  ],
+  [
+   "POST",
+   "/api/quality",
+   {
+    "tier": "above",
+    "clear_overrides": true,
+    "overrides": {}
+   }
+  ]
+ ],
+ "tier_120": [
+  [
+   "POST",
+   "/api/weather",
+   {
+    "reset": true
+   }
+  ],
+  [
+   "POST",
+   "/api/quality",
+   {
+    "tier": "120",
+    "clear_overrides": true,
+    "overrides": {}
+   }
+  ]
+ ],
+ "tier_60": [
+  [
+   "POST",
+   "/api/weather",
+   {
+    "reset": true
+   }
+  ],
+  [
+   "POST",
+   "/api/quality",
+   {
+    "tier": "60",
+    "clear_overrides": true,
+    "overrides": {}
+   }
+  ]
+ ],
+ "tier_30": [
+  [
+   "POST",
+   "/api/weather",
+   {
+    "reset": true
+   }
+  ],
+  [
+   "POST",
+   "/api/quality",
+   {
+    "tier": "30",
+    "clear_overrides": true,
+    "overrides": {}
+   }
+  ]
+ ],
+ "tier_moonshot": [
+  [
+   "POST",
+   "/api/weather",
+   {
+    "reset": true
+   }
+  ],
+  [
+   "POST",
+   "/api/quality",
+   {
+    "tier": "moonshot",
+    "clear_overrides": true,
+    "overrides": {}
+   }
+  ]
+ ]
+}
