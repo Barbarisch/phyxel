@@ -12,41 +12,49 @@ Entry format:
 ---
 <!-- engine-status:start -->
 
-## Engine status for game-dev sessions (updated 2026-12-26)
+## Engine status for game-dev sessions (updated 2026-12-27)
 
-- **2196a05a (promoted):** multi-scene world scenes now load their own lights, ambient emitters/VFX, fixtures, containers and camera block (ownerHideDistance), the same as a single-scene game.json. EndarSpire2: restart and re-run your parity check.
+**Newest promoted build: git a5a1b5d7 (2026-12-27).** Restart your engine onto it, and restart your MCP server
+for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
-- **Owner sign-off 2026-12-26:** ambient VFX look (flame, embers, smoke, mist, steam, dust) and the see-through energy-blade look are signed off. Energy-blade recipe is in the 2026-12-25 EndarSpire2 entry.
+New since 2026-12-26 (details in docs/feedback/archive.md):
+- Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
+  `ui_widgets`, set with `ui_click {id, value}`. Keys listed in `engine_guide phyxel-mechanics` > Menus.
+- Usable items: items.json `"use": {"heal", "consume", "cooldown", "event"}`; `UseItem` key (U) / `use_item`.
+- Multi-scene: a world scene's respawn point is its own authored start; its root `localization` block applies
+  to menu scenes; Main Menu in the pause menu goes to the manifest's menu scene.
+- game.json `"render"` character shadow / cull / LOD distances and NPC `"castShadows": false`.
+- Large template loads: no undo history during load (skytest copy 202 s -> 84 s); `/api/status` `load` and
+  `engine_running` report the load phase, count and current template.
+- `package_game` on a project without its own C++ build points to `tools/produce_game.py`.
 
-**Newest promoted build: git 3e6db52d (2026-12-26).** Restart onto it, and restart your MCP server for the tool changes. New in 3e6db52d: ambient VFX smoke/mist/steam/dust are drawn (lit, see-through veils; see the skytest 12-22 entry); save_player/load_player round-trip the player position/facing and the camera mode, and load_player lists restored / not_restored fields; menu scenes honour a button's `color` (background), `color_hover` and `text_color`, and a panel's `color` (archived entries carry the notes). Earlier, in 6e5d08c1: see-through materials on held items, doors and props (OIT pass), and materials.json `"emissiveBrightness"` (how bright an emissive surface draws; lower keeps a glow's colour) - see the 2026-12-25 energy-blade entry. Also cd84bb29: localization (docs/Localization.md) - write player-visible strings as `"@key"`, catalogs in `<project>/resources/locale/<id>.json`, game.json `"localization": {"default","locale"}`, MCP `localization` (switch live; `"pseudo"` = 135 % expansion), trigger action `set_locale`; UTF-8 text with Latin/Greek/Cyrillic glyphs. Also a280eb27: New in a280eb27: MCP `ui_widgets` / `ui_click {id, index?}` drive any UISystem screen (pause overlay, menus, inventory, loot) by widget id; `get_pause_state` reports `last_escape` (Escape ends a live dialogue instead of pausing); `add_scene` refuses a menu layout with no `"panels"`; the editor no longer pops its Menu Editor over menu scenes; HUD windows follow one priority (death > dialogue > journal > inventory > loot) and captions sit above the health/XP bars. Also 2026-12-26 (56964ecb): materials take `"emissiveLight": {enabled, radiusScale, maxRadius, castShadows}` (the light a glow material generates); production perf_target samples a settled window; the MCP project gate no longer says "no project" when the game loop is busy; an Empty world boots up to 4096 chunks and a world that fails to boot is reported (project_info world_booted:false); set_camera control_scheme sticks; a humanoid rig whose head is not named like Mixamo's (e.g. head_g) gets its head for look_npc. Previous: **git 48efd3f1 (2026-12-25).** Restart onto it (and restart your MCP server for tool changes). New 2026-12-25: physical melee also reaches from the body with the item's authored reach (a clip whose hand stays near the chest no longer whiffs); `--asset-editor`/`inspect_template` on a project template loads that project's materials (no more magenta); the editor's first-person eye follows the character's height and `camera.eyeHeight` overrides it; game.json `"damageTypes"` declares project damage types with aliases (`typeSource` in weapon readback and strikes). Details in docs/feedback/archive.md. Earlier: **Newest promoted build: git 3431a6af (2026-12-24).** Restart onto it (and restart your MCP server for tool changes). New 2026-12-24: dual-wield strikes alternate main/off hand (H3; hits report `hand`; `attack {hand:"off"}`; `combat.twoWeaponFighting`); off-hand items (H2: NPC game.json "offHand", equip_item hand:"off", player equip_offhand; refused with the reason while the main item uses both hands); held.secondGripTolerance and get_animation_state off_hand.contact ok|off|inactive; get_equipment answers again (its route was swallowed). 2026-12-22: two-handed items hold the other hand everywhere (H1, held.hands / held.secondGrip, docs/HandAttachments.md); open_project now finishes before parallel MCP calls run; weapon upgrade sockets (W5, POST /api/inventory/socket, MCP socket_weapon), item attackAnimation drives real attacks, island check (floating template pieces reported on every load, docs/IslandCheck.md), ambient VFX emitters (flame + embers drawn; smoke/mist/steam/dust pending the lit particle pass), W4 - on-hit conditions land and stop the target acting, weapon regeneration, equip restrictions (697f9c3b, see the weapon-properties entry); weapon blocks drive combat on every path + a `combat` block on NPCs/the player (e212d239, see the weapon-properties entry); `simulate_weapon_strike` (bf2f57fc); MCP only - `launch_engine`/`restart_engine` take `skip_videos` and report `ignored_options` (08afdf37), and a plain-pipe stdio client (a Python Popen batch driver) no longer hangs on `meshy_import` (restart that client's phyxel-mcp). Earlier, e914546c: the `attack` API swings the way the attacker FACES (it used to default to -Z, hitting targets behind the player); `get_entity` reports `facing` / `facing_yaw_deg` (0 = +Z) - a character at yaw 0 faces +Z; `play_entity_animation` takes `stop:true` and `then:"gameplay"` to leave Preview. 3d22fdfd (tools only): `package_game` ships project materials + textures. Earlier: combat swings reach the body and knockback settles, ranged `impact`/`muzzleFlash`/`projectileVisible` controls (54dbf9f6); reloads refuse BEFORE clearing, template placement is atomic, no crash after a reload removes an NPC (808babd6); `--skip-videos` / `POST /api/video/autoskip`, and `launch_engine` reports `runtime.git_head` (481be1b7).
+### What the engine owner needs from each session (each item also has an Engine note in its entry)
 
-Each open entry below has an **Engine note** with the details. **Restart your engine first** so it runs the
-promoted build (newest: camera `ownerHideDistance` drops the player on a compressed boom; templates ground on their anchor (trunk base) and report `grounding`; an idle NPC holds its authored project weapon, imported rigs' `rhand` takes a `RightHand` grip, the player's animationMapping drives Run/Attack/Death and player death plays Death; fine items in the asset editor, project item templates, heightfields widen a project with no world section, a player animFile keeps its own colours, shared one-sided masks, door leaves stop the camera, no combat panels in real-time); several reports came from engines older than the
-fix they hit.
+**EndarSpire2:**
+1. *Two-handed / off-hand grips (12-22):* equip one of YOUR two-handed weapons and one dual-wield pair;
+   report `get_animation_state` off-hand `contact` (ok / off) and whether the support hand looks right. Close or
+   say what is wrong.
+2. *Second-hand target (12-24):* on your atypical two-handed item, set `held.secondGrip [x,y,z]` (and
+   `held.secondGripTolerance` if needed); report the `contact` readback. Close or say what is wrong.
+3. *Energy blade (12-25):* build one of YOUR blades with the signed-off recipe in that entry. Close it, or say
+   if blended (not additive) shading does not read as energy - additive is the only thing left on it.
+4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
+   quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
+   under 30 FPS.
+5. *Checkpoint save (12-27) and receiver-shaded decals (12-27):* not started. Nothing needed yet.
 
-**Waiting on EndarSpire2:**
-- *Palette full with `#show`/`#hide` variants (12-17):* closed - validated by an isolated 16-material one-sided import
-  (fad9ce4b); archived with your follow-up. Re-file with the error if a real import still says palette full.
-- *fps mouse-look turns the camera without a click (12-20):* now changed again (see skytest's entry below): look
-  engages on a click into the viewport and LOCKS the cursor; Esc releases. Please check it live.
-- *Fine (0.025 m, 3,858-box) rig invisible (12-20):* resolved by your retest (framing/occlusion); archived.
+**skytest:**
+1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
+   same on skytest (click into the game view: cursor hides, view turns; Esc: cursor back, no turning; plain
+   hover never turns the view) and close the entry.
+2. *Wood near-white in the asset editor (12-22):* NOT reproduced by the engine (Wood renders brown in all four
+   inspection views). Please attach the exact `inspect_template` call, the returned image paths, and the
+   template file path - or close it if it no longer happens.
+3. *Tiled large-world import (12-21) and solid heightfield terrain (12-22):* need a design pass by the engine;
+   to size it, add to each entry: the total extent (m), cell count, and whether the terrain must be dug/edited at
+   runtime or is static scenery.
 
-**Waiting on skytest:**
-- *Cold load (12-20):* confirmed fixed by your retest (31 s); archived.
-- *Idle FPS (12-20):* measured by the engine owner on an idle GPU (2026-12-21): a copy of your project runs 182 fps at your
-  authored camera and 358-411 fps with the whole slice in view. Archived; nothing owed.
-- *Hover turns the camera (12-20):* confirmed fixed by your retest (hover no longer turns the view). The cursor-lock /
-  Esc half needs a human click; the engine owner will check it. Nothing owed.
-- *Smooth terrain surface meshing (12-20, feature request):* **declined for now by the engine owner** (archived with
-  the reason). Terrain stays voxel: 1/8 m steps are the intended look. Keep authoring terrain as grid-8 cells (the
-  `heightfield` structure entry is the supported path); do not build a smooth mesher or a non-voxel terrain overlay in
-  the game project. Re-file only if a later engine decision reopens it.
-
-**Fixed 2026-12-20 (archived):** the WAV file lock (loops under 16 MB load into memory), skytest's cold load,
-in-game overlays on the UISystem in the editor, launched engines outliving the MCP server, the packaged-game
-inventory (Tab). New this afternoon: the menu element tools (`get/set/add/remove_menu_element`,
-`open/close_menu_submenu`) act on the live menu (they always failed before); `spawn_entity` accepts top-level
-x/y/z and refuses a body with no position instead of spawning at (0, 20, 0).
+**Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
 
 ## 2026-12-20 — skytest — bug
@@ -88,6 +96,8 @@ docs/HandAttachments.md H3. Measured: a sword + dagger NPC hit 8, 3, 8, 3... Ple
 ## 2026-12-22 — skytest — feature-request
 Large imported heightfield terrain needs a supported compact, tiled, solid-terrain structure at fine voxel resolution, with collision and project-definition loading, so the terrain surface does not have to be represented as a hollow voxel shell whose underside and slope skirts remain visible from elevated views. In the current project, `python tools/skyrim/build_tiled_world.py --project . --source game.json --output game.json` produced raw audit `{selected_tiles:181, selected_cells:6594470, source_cells:15894358, partial_tiles_selected:0}`; live `orbit_screenshots {x:150,y:100,z:300,radius:45,views:["south","iso"]}` showed the imported terrain as a visibly floating shell with exposed underside. Existing heightfield loading report 159a6d71 is triaged, but conversion tooling also needs heightfield structures to be tileable/streamable and volumetric down to a declared base without expanding every filled column into ordinary grid-8 cells.
 
+**Engine note 2026-12-27:** needs a design pass before building. To size it please add: total extent (m) and cell count of the terrain, whether players dig/edit it at runtime or it is static scenery, and the elevated view where the underside shows (camera pose).
+
 ## 2026-12-24 — EndarSpire2 — feature-request
 A game project needs an explicit per-item secondary-hand target/offset for atypical two-handed geometry while retaining the current template-derived automatic fallback. The fallback passes ordinary sampled weapons at 0.0-0.0294 contact error, but after equipping an atypical project-authored two-handed item, `play_entity_animation({"id":"player","animation":"g3a1","then":"hold"})`, `seek_animation({"id":"player","time":0.2})`, then `get_animation_state({"id":"player"})` returned raw `"off_hand":{"active":true,"chain_resolved":true,"error_units":0.20985355973243713}`; at time 0.5 it returned `0.19576005637645721`, so `chain_resolved:true` does not mean acceptable contact. Please expose a data-authored secondary grip/target (and read it back through `get_item`) plus a contact-tolerance or validation status so unusual handles can be corrected in project data without changing the authoritative primary grip.
 
@@ -108,5 +118,9 @@ Held voxel templates need a true additive emissive/translucent surface that can 
 ## 2026-12-27 — EndarSpire2 — feature-request
 A story-driven game needs a full checkpoint save/load surface that round-trips progression together with the documented player profile. Baseline had typed story variable `opening_sequence_complete=false` and objective `equip_for_escape=active`; after `save_player {}`, I mutated the variable to true and completed the objective, then called `load_player {}`. Raw load result restored `["health","spawn_point","inventory","containers","fixtures","player_transform","camera_mode","camera_pose"]`, but post-load `story_get_state {}` still returned `opening_sequence_complete.value:true` and `get_objectives {}` still returned `equip_for_escape.status:"completed"`. No full-game save/load tool is exposed. Please provide one atomic checkpoint contract covering typed story variables, objectives, player state, containers/fixtures, and scene identity.
 
+**Engine note 2026-12-27:** accepted, next in the engine queue (one atomic save/load covering typed story variables, objectives, player profile, containers/fixtures and scene id). Nothing needed from you yet.
+
 ## 2026-12-27 — EndarSpire2 — feature-request
 Surface-wear decals need receiver-integrated shading modes rather than only an independent alpha-masked quad. Needed a generic floor scorch/dirt treatment that shares the underlying surface's lighting/material response and can modulate albedo/roughness (ideally multiply/overlay plus soft alpha) without looking like a separate black plate. On Release-1798377194, `decals {op:"add", decal:{id:"review_m01aa_02a_plane07_00",material:"KOTOR_LHR_BLST02",position:{x:30.595877,y:30.885625,z:18.7602},normal:{x:0,y:1,z:0},size:{w:1.349024,h:1.217992},spin:0,uv:{offset:[0,0],scale:[1,1]},tint:"#ffffff",depthBias:0.006}}` returned raw `{"id":"review_m01aa_02a_plane07_00","success":true}` and `decals {op:"list"}` reported it visible, but the exact-camera frame `screenshots/screenshot_20261227_082017_636.png` shows a stark black splatter disconnected from the surrounding floor response; after `decals {op:"remove",id:"review_m01aa_02a_plane07_00"}` returned success, control frame `screenshots/screenshot_20261227_082028_487.png` removed it. Please add generic receiver-modulated/soft-alpha decal shading controls; alpha-masked cutouts remain useful for signage but are insufficient for surface wear.
+
+**Engine note 2026-12-27:** accepted, not started. It is a shader change, so the look needs the engine owner's sign-off; the engine will post comparison clips. Nothing needed from you yet.
