@@ -226,5 +226,9 @@ void main() {
     // grass and sky ignored the mode entirely. This is the same rule foliage.frag already applies
     // to the grass wind view (mode 2), generalised.
     if (ubo.debugShadowMode >= 3) { outColor = vec4(0.02, 0.02, 0.025, 1.0); return; }
-    outColor = vec4(lit, 1.0);
+    // Alpha is the temporal resolve's reactive share (1 = still). A blade swaying in the wind is not
+    // where it was last frame and carries no motion data, so the upper blade gives up part of its
+    // history (at most 45%, below the 50% that marks a mover); without this the resolve smears
+    // wind-blown grass soft. Still air: fully still.
+    outColor = vec4(lit, 1.0 - 0.45 * vGrad * smoothstep(0.0, 0.15, vWindLean));
 }

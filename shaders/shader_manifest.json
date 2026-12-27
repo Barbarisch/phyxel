@@ -13,7 +13,7 @@
     },
     "character.frag": {
       "built": true,
-      "sources": "468fcce0a77a2cd8eb781f563db152f17e97393b0fc3d7cafa1d913421429c69",
+      "sources": "af56ee385957626a44d370a8fb4416c177fcf794f5acb984af2bb8557c1789f8",
       "spv_present": true
     },
     "character.vert": {
@@ -31,9 +31,19 @@
       "sources": "628282c66a6bb2ae2ad79e24e056b747618a35c7030a856db088c7f12f124860",
       "spv_present": true
     },
+    "cloud_composite.frag": {
+      "built": true,
+      "sources": "3f14bc5d249a3ea6abac0a76c003f4b0d8697e74a5bd52918dc73d3eb94befc3",
+      "spv_present": true
+    },
+    "cloud_march.frag": {
+      "built": true,
+      "sources": "d60b339c73711363d0edc50f76e405608653bbad760bf8612e8699132a4441d0",
+      "spv_present": true
+    },
     "contact_ao.frag": {
       "built": true,
-      "sources": "0749d189757255150ebfa12bb3197fcc20fef9f014ef33b4fc9dc37482eab37d",
+      "sources": "e29bbf4643416277770dee1f39c2fbc61463f758810513036575f65ed9c53a54",
       "spv_present": true
     },
     "debug_line.frag": {
@@ -108,17 +118,17 @@
     },
     "fog_composite.frag": {
       "built": true,
-      "sources": "b0fa8e3a325d3893e96e4689350dbd297222c0f29123199eb99ebd929d7b0d78",
+      "sources": "2e82b649a2b81b9bea3d79106997fb5349075c91bc53d240387eb75da542a3e0",
       "spv_present": true
     },
     "fog_shafts.frag": {
       "built": true,
-      "sources": "882a2297dc19434785bc7b79d8ab518659e476255cd618d3b7b7d123d3602456",
+      "sources": "f82922b115ac1747d11f2f65477e06dc51647eb4f6d179aa23508fbd6321f3be",
       "spv_present": true
     },
     "foliage.frag": {
       "built": true,
-      "sources": "ed5c3376c445d8f0edea343ce4aee09d0ceeef32b4e7434e34a346e02a309a5d",
+      "sources": "af34a37bda38addfcbfa46fb182598a991f8baae7a50e8eabfb1622d274f4174",
       "spv_present": true
     },
     "foliage.vert": {
@@ -143,17 +153,17 @@
     },
     "gi_probe.comp": {
       "built": true,
-      "sources": "465f78f81bb4b6dde67412681462916e6479d09f89e5fffc94431afee3722640",
+      "sources": "cfb0c0a820ab1bc0c7102ff2c728f7b30949b32f699dfb0379546c6370bf7fec",
       "spv_present": true
     },
     "grass.frag": {
       "built": true,
-      "sources": "e032284107828982262fa28efa53e544469b293dc693649657af65141430c9d5",
+      "sources": "ca749f0a9be5422563f750b096caa41c35f18ab3e6a1fbfdf8fa940661854888",
       "spv_present": true
     },
     "grass.vert": {
       "built": true,
-      "sources": "fa5a7e661843ad78591fff37446adb7bb9816229b0234f6563f1be1ab74d235a",
+      "sources": "4cd1d033bda500dd0d3af9005d481be6594974a0f8b4e2f3c92f6234e99c363d",
       "spv_present": true
     },
     "grass_shadow.frag": {
@@ -263,7 +273,7 @@
     },
     "reflection_trace.frag": {
       "built": true,
-      "sources": "bdd645a55b86751c1ff79928347aa53f8f113e98f9d95dc99664a4bd003dfc48",
+      "sources": "d88d2083ec6b4d2d6efc1ca736fd1441f46536b347a02df4549e9ada460815fa",
       "spv_present": true
     },
     "shadow.frag": {
@@ -278,7 +288,7 @@
     },
     "sky.frag": {
       "built": true,
-      "sources": "0713a728cfe17573751ba3ce5a5db847eb9523fa1263b6b055194979231acf87",
+      "sources": "b3bb0908a2b99766625d002aeca5793dcc8ef50ab4d54f3195b582baa232c695",
       "spv_present": true
     },
     "sky.vert": {
@@ -383,7 +393,7 @@
     },
     "transparent_voxel.frag": {
       "built": true,
-      "sources": "221c6815de1ddec968f2abcf3bbed51aefd8c46e78bde5d78330d7106bcfbd49",
+      "sources": "a8522f87683b78dd27a25a3b1cd7da1da01ea0b23316964a560a64fcc622d5f0",
       "spv_present": true
     },
     "ui.frag": {
@@ -408,7 +418,7 @@
     },
     "voxel.frag": {
       "built": true,
-      "sources": "f34aa7b592f52aacc926a8fa068e5f57a9bbc17160829babaed26434dcc9716f",
+      "sources": "166357e24cb1e1c1858176d8d94869970b3e533c2ed01de8e18f4c2ded2bcd8c",
       "spv_present": true
     },
     "voxel_depth.frag": {
@@ -493,7 +503,7 @@
     },
     "voxfound_leafmass.frag": {
       "built": true,
-      "sources": "7f3ff9cc6b3afbd8b410785932ac96ecfb750c247a2f046777bc50b4cff3eb1b",
+      "sources": "2e366856690994250f01393092c54f15c95e659d15932dca0178916b20b78c24",
       "spv_present": true
     },
     "voxfound_lod.comp": {
@@ -503,7 +513,7 @@
     },
     "water_surface.frag": {
       "built": true,
-      "sources": "c38fd865f9c61c00079398f2417c83bf78da3e4459fac356ea7691549cf3b60d",
+      "sources": "30d998d6087e57f3b861c97639b31b9ffb189cbdec974db68660ef0cf3045c82",
       "spv_present": true
     },
     "water_surface.vert": {
@@ -628,12 +638,12 @@
     },
     "weather_cover.frag": {
       "built": true,
-      "sources": "0d5b57c32bf01148dbb5aa9c5fc3150cfa57b2348e3877db12c264c94b35d557",
+      "sources": "166c6c93dd7df230f4ca173f5f362cbbf3056d49c9282cc6092b7b8d4db53f42",
       "spv_present": true
     },
     "weather_rain.frag": {
       "built": true,
-      "sources": "bdf9934f7c7cf5c02ed1a09761fb4f67a80f7d407997cfb3453ba5799a6d2d9f",
+      "sources": "5450f6107e8a21cb4cd2f820a639cd4e17032ecc4e8ea3c81bcbba207f9ccbf8",
       "spv_present": true
     }
   }

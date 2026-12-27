@@ -15,14 +15,18 @@ namespace Graphics {
 
 namespace {
 constexpr VkFormat kFxFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-constexpr const char* kFxShaders[6] = {"contact_ao.frag.spv", "reflection_trace.frag.spv",
+constexpr const char* kFxShaders[8] = {"contact_ao.frag.spv", "reflection_trace.frag.spv",
                                        "fog_shafts.frag.spv", "fog_composite.frag.spv",
-                                       "weather_cover.frag.spv", "weather_rain.frag.spv"};
+                                       "weather_cover.frag.spv", "weather_rain.frag.spv",
+                                       "cloud_march.frag.spv", "cloud_composite.frag.spv"};
+// The order the passes are drawn in: the clouds go over the sky BEFORE the fog and the rain, so both
+// lie over the clouds as over everything else.
+constexpr size_t kFxOrder[8] = {0, 1, 2, 6, 7, 3, 4, 5};
 }
 
 bool PostProcessor::createFxStatic() {
     VkDevice vk = device->getDevice();
-    for (size_t i = 0; i < m_fx.size(); ++i) { m_fx[i].frag = kFxShaders[i]; m_fx[i].blendsIntoScene = (i == 3 || i == 5); }
+    for (size_t i = 0; i < m_fx.size(); ++i) { m_fx[i].frag = kFxShaders[i]; m_fx[i].blendsIntoScene = (i == 3 || i == 5 || i == 7); }
     m_fx[static_cast<size_t>(FxId::Cover)].fixedSize = kFxCoverTexels;
 
     auto makePass = [&](bool blend, VkRenderPass& out) {
@@ -59,7 +63,7 @@ bool PostProcessor::createFxStatic() {
     };
     if (!makePass(false, fxTargetPass) || !makePass(true, fxBlendPass)) return false;
 
-    std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+    std::array<VkDescriptorSetLayoutBinding, 7> bindings{};   // 4-6: the cloud noise
     for (uint32_t i = 0; i < bindings.size(); ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -88,7 +92,7 @@ bool PostProcessor::createFxStatic() {
     si.magFilter = si.minFilter = VK_FILTER_NEAREST;
     if (vkCreateSampler(vk, &si, nullptr, &fxNearestSampler) != VK_SUCCESS) return false;
 
-    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(m_fx.size()) * 2 * 4};
+    VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, static_cast<uint32_t>(m_fx.size()) * 2 * 7};
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pi.maxSets = static_cast<uint32_t>(m_fx.size()) * 2; pi.poolSizeCount = 1; pi.pPoolSizes = &ps;
     if (vkCreateDescriptorPool(vk, &pi, nullptr, &fxPool) != VK_SUCCESS) return false;
@@ -109,6 +113,7 @@ bool PostProcessor::createFxStatic() {
         if (code.empty() || vkCreateShaderModule(vk, &ci, nullptr, &m) != VK_SUCCESS) return VK_NULL_HANDLE;
         return m;
     };
+    if (!createCloudNoiseImages()) LOG_WARN("PostProcessor", "cloud noise images failed; clouds stay off");
     VkShaderModule vert = load("post_process.vert.spv");
     for (auto& f : m_fx) {
         VkShaderModule frag = vert ? load(f.frag) : VK_NULL_HANDLE;
@@ -230,11 +235,13 @@ void PostProcessor::updateFxDescriptorSets() {
     const FxPass& contact = m_fx[static_cast<size_t>(FxId::Contact)];
     const FxPass& shafts = m_fx[static_cast<size_t>(FxId::Shafts)];
     const FxPass& cover = m_fx[static_cast<size_t>(FxId::Cover)];
+    const FxPass& clouds = m_fx[static_cast<size_t>(FxId::Clouds)];
     for (auto& f : m_fx)
         for (uint32_t i = 0; i < 2; ++i) {
             // A pass that blends into the scene cannot sample the scene colour; it gets, at 1 and 2,
             // this frame's and last frame's image of the pass that feeds it (fog: shafts; rain: cover).
-            const FxPass& feed = (&f == &m_fx[static_cast<size_t>(FxId::Rain)]) ? cover : shafts;
+            const FxPass& feed = (&f == &m_fx[static_cast<size_t>(FxId::Rain)]) ? cover
+                               : (&f == &m_fx[static_cast<size_t>(FxId::CloudComposite)]) ? clouds : shafts;
             // 0 scene depth; 1 own history (the fog composite: this frame's shafts); 2 scene colour (the
             // fog composite writes it, so it gets the shafts' history there); 3 this frame's contact image
             // (the contact pass itself: its history again).
@@ -243,16 +250,18 @@ void PostProcessor::updateFxDescriptorSets() {
                 {fxLinearSampler, f.blendsIntoScene ? feed.view[i] : f.view[1 - i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                 {offscreenSampler, f.blendsIntoScene ? feed.view[1 - i] : offscreenImageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                 {fxLinearSampler, (&f == &contact) ? contact.view[1 - i] : contact.view[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-            VkWriteDescriptorSet w[4]{};
-            for (uint32_t b = 0; b < 4; ++b) {
+            VkDescriptorImageInfo noise[3];
+            for (int n = 0; n < 3; ++n) noise[n] = {cloudNoiseSampler, cloudNoiseView[n], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet w[7]{};
+            for (uint32_t b = 0; b < 7; ++b) {
                 w[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 w[b].dstSet = f.sets[i];
                 w[b].dstBinding = b;
                 w[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 w[b].descriptorCount = 1;
-                w[b].pImageInfo = &info[b];
+                w[b].pImageInfo = b < 4 ? &info[b] : &noise[b - 4];
             }
-            vkUpdateDescriptorSets(vk, 4, w, 0, nullptr);
+            vkUpdateDescriptorSets(vk, cloudNoiseView[0] ? 7 : 4, w, 0, nullptr);
         }
     // The scene's own bindings 15-17 sample what these passes wrote last frame.
     const FxPass& refl = m_fx[static_cast<size_t>(FxId::Reflection)];
@@ -262,6 +271,7 @@ void PostProcessor::updateFxDescriptorSets() {
 void PostProcessor::cleanupFx() {
     VkDevice vk = device->getDevice();
     destroyFxSized();
+    destroyCloudNoise();
     for (auto& f : m_fx) { if (f.pipeline) vkDestroyPipeline(vk, f.pipeline, nullptr); f.pipeline = VK_NULL_HANDLE; }
     if (fxCoverView) vkDestroyImageView(vk, fxCoverView, nullptr);
     if (fxCoverImage) vkDestroyImage(vk, fxCoverImage, nullptr);
@@ -287,7 +297,8 @@ void PostProcessor::renderScreenFx(VkCommandBuffer commandBuffer, uint32_t frame
     // So the fog composite fogs the opaque scene; water and glass are drawn over it unfogged (owed).
     if (late) return;
     ++m_fxFrameCounter;
-    for (auto& f : m_fx) {
+    for (size_t order : kFxOrder) {
+        auto& f = m_fx[order];
         if (!f.enabled || f.pipeline == VK_NULL_HANDLE) { if (!f.blendsIntoScene) f.written[fi] = false; continue; }
         uint32_t w = f.blendsIntoScene ? width : fxWidth, h = f.blendsIntoScene ? height : fxHeight;
         if (f.fixedSize) {   // the cover map: a square in the corner; too small a window leaves it unwritten

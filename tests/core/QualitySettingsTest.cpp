@@ -2,6 +2,8 @@
 // What is pinned here: the route's contract (round trip, all-or-nothing, clamp reported) and
 // guardrail G2 (every effect is off in every tier until its gate has passed).
 
+#include <array>
+#include <map>
 #include <set>
 #include "core/QualitySettings.h"
 
@@ -46,20 +48,48 @@ TEST_F(QualitySettingsTest, DefaultIsTheStandardTierWithNoOverrides) {
         EXPECT_EQ(it.value()["source"], "tier") << it.key();
 }
 
-// G2 (LookQualityPlan.md section 2): a phase lands dark. This fails the moment a table entry turns
-// an effect on; change it in the commit that records the gate.
-TEST_F(QualitySettingsTest, EveryEffectIsOffInEveryTier) {
-    int boolKnobs = 0;
-    for (const char* tier : kTiers) {
-        const json r = q().apply({{"tier", tier}});
-        ASSERT_EQ(r["applied"], true) << tier;
+// The tier defaults (LookQualityPlan.md section 7a, measured 2026-12-26). This table is the claim:
+// changing a default in the knob table means changing it here in the same commit, with its cost.
+// Fog and weather are WORLD state (docs/Weather.md): their stand-in switches are off in every tier.
+TEST_F(QualitySettingsTest, TierDefaultsAreTheMeasuredTable) {
+    // knob -> on at {moonshot, 30, 60, 120, above}
+    const std::map<std::string, std::array<bool, 5>> expected = {
+        {"bloom.enabled",        {true, true, true, true, true}},
+        {"exposure.auto",        {true, true, true, true, true}},
+        {"tonemap.dither",       {true, true, true, true, true}},
+        {"taa.enabled",          {true, true, true, true, false}},
+        {"ao.enabled",           {true, true, true, false, false}},
+        {"lights.tiled",         {true, true, true, false, false}},
+        {"clouds.enabled",       {true, true, true, false, false}},
+        {"shafts.enabled",       {true, true, false, false, false}},
+        {"shafts.local_glow",    {true, true, false, false, false}},
+        {"ambient.far_cascade",  {true, true, false, false, false}},
+        {"ambient.edit_refresh", {true, true, false, false, false}},
+        {"ambient.rays_36",      {true, false, false, false, false}},
+        {"lights.dim_sampling",  {true, false, false, false, false}},
+        {"lights.soft_shadows",  {true, false, false, false, false}},
+        {"reflect.environment",  {true, false, false, false, false}},
+        {"reflect.screen",       {true, false, false, false, false}},
+        {"reflect.fallback",     {true, false, false, false, false}},
+        {"fog.enabled",          {false, false, false, false, false}},
+        {"weather.enabled",      {false, false, false, false, false}},
+    };
+    size_t boolKnobs = 0;
+    for (size_t t = 0; t < 5; ++t) {
+        const json r = q().apply({{"tier", kTiers[t]}});
+        ASSERT_EQ(r["applied"], true) << kTiers[t];
         for (auto it = r["knobs"].begin(); it != r["knobs"].end(); ++it) {
             if (it.value()["type"] != "bool") continue;
             ++boolKnobs;
-            EXPECT_EQ(it.value()["value"], false) << it.key() << " at tier " << tier;
+            const auto e = expected.find(it.key());
+            ASSERT_NE(e, expected.end()) << "a new switch must be listed here: " << it.key();
+            EXPECT_EQ(it.value()["value"].get<bool>(), e->second[t]) << it.key() << " at tier " << kTiers[t];
         }
     }
-    EXPECT_GT(boolKnobs, 0);  // control: the loop looked at something
+    EXPECT_EQ(boolKnobs, expected.size() * 5);   // every listed switch exists
+    // A tier never turns on what a costlier tier leaves off (moonshot >= 30 >= 60 >= 120 >= above).
+    for (const auto& [name, on] : expected)
+        for (size_t t = 1; t < 5; ++t) EXPECT_TRUE(on[t - 1] || !on[t]) << name;
 }
 
 // The route says which knobs some code reads. This list is the claim; adding a reader means
@@ -91,26 +121,26 @@ TEST_F(QualitySettingsTest, TierRoundTripsThroughEveryValue) {
 }
 
 TEST_F(QualitySettingsTest, OverrideSetsTheResolvedValueAndNullClearsIt) {
-    ASSERT_FALSE(q().knobs().taaEnabled);
-    json r = q().apply({{"overrides", {{"taa.enabled", true}, {"ao.reach", 1.5}, {"ao.rays", 4}}}});
+    ASSERT_FALSE(q().knobs().reflectScreen);
+    json r = q().apply({{"overrides", {{"reflect.screen", true}, {"ao.reach", 1.5}, {"ao.rays", 4}}}});
     ASSERT_EQ(r["applied"], true);
-    EXPECT_TRUE(q().knobs().taaEnabled);
+    EXPECT_TRUE(q().knobs().reflectScreen);
     EXPECT_FLOAT_EQ(q().knobs().aoReach, 1.5f);
     EXPECT_EQ(q().knobs().aoRays, 4);
-    EXPECT_EQ(r["knobs"]["taa.enabled"]["source"], "override");
-    EXPECT_EQ(r["knobs"]["taa.enabled"]["tier_value"], false);
+    EXPECT_EQ(r["knobs"]["reflect.screen"]["source"], "override");
+    EXPECT_EQ(r["knobs"]["reflect.screen"]["tier_value"], false);
     EXPECT_EQ(r["knobs"]["bloom.enabled"]["source"], "tier");
     EXPECT_EQ(r["overrides"].size(), 3u);
 
     // An override outlives a tier change.
     r = q().apply({{"tier", "30"}});
-    EXPECT_TRUE(q().knobs().taaEnabled);
-    EXPECT_EQ(r["knobs"]["taa.enabled"]["source"], "override");
+    EXPECT_TRUE(q().knobs().reflectScreen);
+    EXPECT_EQ(r["knobs"]["reflect.screen"]["source"], "override");
 
-    r = q().apply({{"overrides", {{"taa.enabled", nullptr}}}});
+    r = q().apply({{"overrides", {{"reflect.screen", nullptr}}}});
     ASSERT_EQ(r["applied"], true);
-    EXPECT_FALSE(q().knobs().taaEnabled);
-    EXPECT_EQ(r["knobs"]["taa.enabled"]["source"], "tier");
+    EXPECT_FALSE(q().knobs().reflectScreen);
+    EXPECT_EQ(r["knobs"]["reflect.screen"]["source"], "tier");
     EXPECT_EQ(r["overrides"].size(), 2u);
 
     r = q().apply({{"clear_overrides", true}});

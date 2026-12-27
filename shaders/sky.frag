@@ -85,5 +85,14 @@ void main() {
     // D4: the sky fills most of a frame and implements no per-system isolation view, so in modes
     // 3-9 it must go dark rather than swamp the measurement those views exist to make.
     if (ubo.debugShadowMode >= 3) { outColor = vec4(0.01, 0.01, 0.015, 1.0); return; }
+    // Weather with the cloud volume off (push.camUp.w = overcast): a flat grey deck. The sky's
+    // brightness away from the sun is kept, its colour and the sun's disc are not.
+    float overcast = push.camUp.w;
+    if (overcast > 0.0) {
+        vec3 base = phxSkyRadiance(normalize(vec3(dir.x, max(dir.y, 0.25), dir.z)), push.toSun.xyz, altitudeM);
+        float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+        vec3 deck = vec3(0.92, 0.95, 1.0) * lum * mix(0.9, 0.45, overcast) * mix(0.75, 1.0, smoothstep(-0.1, 0.5, dir.y));
+        radiance = mix(radiance, deck, smoothstep(0.0, 0.85, overcast));
+    }
     outColor = vec4(radiance, 1.0);
 }

@@ -199,5 +199,7 @@ void main() {
     // D4: same rule as grass — a per-system view this pass does not implement must go flat dark
     // rather than swamp the measurement.
     if (ubo.debugShadowMode >= 3) { outColor = vec4(0.02, 0.02, 0.025, 1.0); return; }
-    outColor = vec4(lit, 1.0);
+    // Alpha = the temporal resolve's reactive share (1 = still): leaf cards flutter without motion
+    // data, so they give up 30% of their history (grass.frag does the same for blades).
+    outColor = vec4(lit, 0.7);
 }

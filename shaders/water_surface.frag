@@ -151,6 +151,7 @@ layout(push_constant) uniform PushConstants {
 } pc;
 
 #include "water_common.glsl"
+#include "screenfx.glsl"   // the fog a surface drawn after the fog composite takes itself (phxFogForward)
 
 void main() {
     WaterSurfaceInput inp;
@@ -249,4 +250,6 @@ void main() {
     inp.scatterLit   = pc.screen.w > 0.5 ? 0.0 : 1.0;   // 21.3: water_render_core {scatter: "legacy"} sets w = 1 (A/B only)
 
     outColor = shadeWaterSurface(inp);
+    // Water is drawn after the fog composite, so it takes the fog here.
+    outColor.rgb = phxFogForward(outColor.rgb, fragWorldPos - pc.camPosTime.xyz, ubo.ambientColor);
 }

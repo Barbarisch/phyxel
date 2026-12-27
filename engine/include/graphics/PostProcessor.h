@@ -1,5 +1,7 @@
 #pragma once
 
+#include <future>
+#include <memory>
 #include <functional>
 #include <vulkan/vulkan.h>
 #include <glm/glm.hpp>
@@ -107,7 +109,11 @@ public:
     /// history (or the image it composites), scene colour, and this frame's contact image.
     /// Contact / Reflection / Shafts write a half-resolution ping-pong pair (frame f writes index f and
     /// reads 1-f); Fog blends into the scene colour. A pass that is off is not drawn and costs nothing.
-    enum class FxId { Contact = 0, Reflection = 1, Shafts = 2, Fog = 3, Cover = 4, Rain = 5, Count = 6 };
+    enum class FxId { Contact = 0, Reflection = 1, Shafts = 2, Fog = 3, Cover = 4, Rain = 5, Clouds = 6, CloudComposite = 7, Count = 8 };
+    /// P8 cloud noise (PostProcessorClouds.cpp): generated on worker threads the first time it is asked
+    /// for; false until it has been uploaded. Call once per frame while clouds are wanted.
+    bool ensureCloudNoise();
+    struct CloudNoiseData { std::vector<uint8_t> shape, detail, weather; };
     static constexpr uint32_t kFxCoverTexels = 256;   // P7: the weather cover map is this many texels square, in the corner of a half-resolution target
     void setFxEnabled(FxId id, bool on) { m_fx[static_cast<size_t>(id)].enabled = on; }
     void setFxPush(FxId id, const glm::vec4& a, const glm::vec4& b) { auto& f = m_fx[static_cast<size_t>(id)]; f.push[0] = a; f.push[1] = b; }
@@ -289,7 +295,11 @@ private:
         VkPipeline pipeline = VK_NULL_HANDLE; VkDescriptorSet sets[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
         glm::vec4 push[2] = {glm::vec4(0.0f), glm::vec4(0.0f)};
     };
-    std::array<FxPass, 6> m_fx;
+    std::array<FxPass, 8> m_fx;
+    VkImage cloudNoiseImage[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}; VkDeviceMemory cloudNoiseMemory[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE};
+    VkImageView cloudNoiseView[3] = {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}; VkSampler cloudNoiseSampler = VK_NULL_HANDLE;
+    std::future<std::shared_ptr<CloudNoiseData>> m_cloudNoiseJob; bool m_cloudNoiseReady = false;
+    bool createCloudNoiseImages(); void destroyCloudNoise();
     uint32_t fxWidth = 0, fxHeight = 0;   // half resolution, rounded up
     uint32_t m_fxFrameCounter = 0;
     VkRenderPass fxTargetPass = VK_NULL_HANDLE, fxBlendPass = VK_NULL_HANDLE;

@@ -1004,7 +1004,10 @@ void RenderCoordinator::drawSky(VkCommandBuffer cmd, const glm::mat4* viewOverri
     // renders a permanent midnight — pinned by AtmosphereTest.DirectionConventionIsTowardTheBody.
     Vulkan::RenderPipeline::SkyPushConstants push{};
     push.camRight   = glm::vec4(right * scaleX, altitudeM);
-    push.camUp      = glm::vec4(up * scaleY, 0.0f);
+    // w: how overcast the sky is when the cloud volume is NOT drawn (the flat grey stand-in).
+    const bool cloudVolume = postProcessor && Core::QualitySettings::instance().knobs().cloudsEnabled &&
+                             postProcessor->fxAvailable(PostProcessor::FxId::Clouds);
+    push.camUp      = glm::vec4(up * scaleY, (m_weather.frame().owned && !cloudVolume) ? m_weather.frame().overcast : 0.0f);
     // The sky goes through the SAME exposure and curve as the world; a sky with its own would drift
     // from the ground it meets, and that seam is the most visible artifact available.
     push.camForward = glm::vec4(forward, m_exposure);
@@ -4466,6 +4469,18 @@ void RenderCoordinator::drawFrame() {
                                ? glm::vec3(0.0f) : Atmosphere::hazeHorizon(toSun, altitudeM);
             a.hazeZenithColor  = m_skyBodies.fullSphereSpace
                                ? glm::vec3(0.0f) : Atmosphere::hazeZenith(toSun, altitudeM);
+            // Weather: under cloud the sky's fill and the distance haze lose their blue and the haze
+            // darkens (grey air, not a blue horizon). The fill keeps its strength. (docs/Weather.md)
+            if (m_weather.frame().owned && m_weather.frame().overcast > 0.0f) {
+                const float o = m_weather.frame().overcast;
+                const glm::vec3 lum(0.2126f, 0.7152f, 0.0722f);
+                auto grey = [&](const glm::vec3& c, float keep) { return glm::mix(c, glm::vec3(glm::dot(c, lum)) * keep, o); };
+                a.ambientColor = grey(a.ambientColor, 1.0f);
+                // the grey deck's brightness low in the sky (sky.frag's deck: luminance x mix(0.9, 0.45, o) x 0.8)
+                m_airHazeLum = glm::dot(a.hazeHorizonColor, lum) * glm::mix(0.9f, 0.45f, o) * 0.8f;
+                a.hazeHorizonColor = grey(a.hazeHorizonColor, 0.55f);
+                a.hazeZenithColor = grey(a.hazeZenithColor, 0.55f);
+            }
             a.moonDirection    = -skyMoonToward();   // light-travel convention, like the cycle's
             a.moonColor        = moonlight;
             a.exposure         = m_exposure;
@@ -4514,6 +4529,7 @@ void RenderCoordinator::drawFrame() {
         }
         // Weather: cloud takes direct light from the key body (sun or moon). The sky fill is left
         // alone, so an overcast day is flat and shadowless, not dark. (docs/Weather.md)
+        m_keyLightClear = sunColor;
         if (m_weather.frame().owned) sunColor *= 1.0f - 0.85f * m_weather.frame().overcast;
     }
 

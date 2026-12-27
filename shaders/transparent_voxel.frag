@@ -73,6 +73,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 
 #include "occupancy.glsl"   // U2 / D14: glass gets the same visibility term as stone
 #include "gi_field.glsl"    // THE ambient term (probe field); G-141: no receiver traces its own sky
+#include "screenfx.glsl"    // the fog a blended surface takes itself (phxFogForward)
 
 layout(set = 0, binding = 1) uniform sampler2DArray textureArray;     // class 0 albedo: 512px
 layout(set = 0, binding = 5) uniform sampler2DArray textureArrayHi;   // class 1 albedo: 1024px (GlassTransparency.md §1)
@@ -258,6 +259,7 @@ void main() {
     float z = -(ubo.view * vec4(inWorldPos, 1.0)).z;
     float weight = alpha * clamp(0.03 / (1e-5 + pow(z / 200.0, 4.0)), 0.01, 3000.0);
 
+    litColor = phxFogForward(litColor, inWorldPos, ubo.ambientColor);   // glass is drawn after the fog composite
     accumColor   = vec4(litColor * alpha * weight, alpha * weight);
     revealFactor = 1.0 - alpha;
 }

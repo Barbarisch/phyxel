@@ -139,3 +139,105 @@ TEST(WeatherSystem, GameDefinitionBlockIsParsed) {
     EXPECT_FALSE(GameDefinitionLoader::parseWeather({{"world", json::object()}}, s));
     EXPECT_FALSE(GameDefinitionLoader::parseWeather({{"weather", {{"preset", "nope"}}}}, s));
 }
+
+// ---- Automatic weather and save / restore ---------------------------------------------------------
+namespace {
+// Runs `w` for `seconds` and returns the presets it passed through, in order (no repeats in a row).
+std::vector<std::string> runAndList(WeatherSystem& w, float seconds) {
+    std::vector<std::string> seen;
+    for (float t = 0.0f; t < seconds; t += 0.25f) {
+        w.advance(0.25f);
+        if (seen.empty() || seen.back() != w.presetName()) seen.push_back(w.presetName());
+    }
+    return seen;
+}
+}  // namespace
+
+TEST(WeatherSystem, AutomaticWeatherChangesByItselfAndRepeatsForTheSameSeed) {
+    auto make = [](int seed) {
+        WeatherSystem w;
+        w.apply(WeatherSettings::fromJson({{"auto", true}, {"autoMinutes", 0.1}, {"autoSeed", seed}}));
+        return w;
+    };
+    WeatherSystem a = make(7), b = make(7), c = make(8);
+    EXPECT_TRUE(a.frame().owned);
+    EXPECT_TRUE(a.automatic());
+    const auto la = runAndList(a, 600.0f), lb = runAndList(b, 600.0f), lc = runAndList(c, 600.0f);
+    EXPECT_GE(la.size(), 5u) << "ten minutes at a 6 s period must pass through several weathers";
+    EXPECT_EQ(la, lb) << "the same seed and biome give the same sequence";
+    EXPECT_NE(la, lc) << "another seed gives another sequence";
+    for (const auto& name : la) EXPECT_NE(WeatherSystem::findPreset(name), nullptr) << name;
+}
+
+TEST(WeatherSystem, ClimateFollowsTheBiome) {
+    EXPECT_STREQ(WeatherSystem::climateFor("Snow").name, "cold");
+    EXPECT_STREQ(WeatherSystem::climateFor("Tundra").name, "cold");
+    EXPECT_STREQ(WeatherSystem::climateFor("Desert").name, "dry");
+    EXPECT_STREQ(WeatherSystem::climateFor("Savanna").name, "dry");
+    EXPECT_STREQ(WeatherSystem::climateFor("Jungle").name, "wet");
+    EXPECT_STREQ(WeatherSystem::climateFor("Forest").name, "temperate");
+    EXPECT_STREQ(WeatherSystem::climateFor("").name, "temperate");
+
+    // A cold place never rains and a dry or wet place never snows, however long it runs.
+    auto listFor = [](const char* biome) {
+        WeatherSystem w;
+        w.setBiome(biome);
+        w.apply(WeatherSettings::fromJson({{"auto", true}, {"autoMinutes", 0.05}}));
+        return runAndList(w, 1800.0f);
+    };
+    for (const auto& name : listFor("Tundra")) { EXPECT_NE(name, "rain"); EXPECT_NE(name, "storm"); EXPECT_NE(name, "drizzle"); }
+    for (const auto& name : listFor("Desert")) { EXPECT_NE(name, "snow"); EXPECT_NE(name, "blizzard"); }
+    for (const auto& name : listFor("Jungle")) { EXPECT_NE(name, "snow"); EXPECT_NE(name, "blizzard"); }
+    bool snowed = false;
+    for (const auto& name : listFor("Snow")) snowed |= (name == "snow" || name == "blizzard");
+    EXPECT_TRUE(snowed) << "half an hour of cold weather at a 3 s period must include snow";
+}
+
+TEST(WeatherSystem, AnAuthoredSkyHoldsForOnePeriodBeforeAutomaticTakesOver) {
+    WeatherSystem w;
+    w.apply(WeatherSettings::fromJson({{"preset", "storm"}, {"auto", true}, {"autoMinutes", 1.0}}));
+    EXPECT_EQ(w.presetName(), "storm");
+    for (int i = 0; i < 4 * 55; ++i) w.advance(0.25f);   // 55 s of a 60 s period
+    EXPECT_EQ(w.presetName(), "storm");
+    EXPECT_FLOAT_EQ(w.frame().rain, 1.0f);
+}
+
+TEST(WeatherSystem, SaveAndRestoreComeBackToTheSameWeatherMidBlend) {
+    WeatherSystem w;
+    w.apply(WeatherSettings::fromJson({{"preset", "rain"}, {"wetness", 0.6}, {"puddles", 0.2}}));
+    w.apply(WeatherSettings::fromJson({{"preset", "clear"}, {"transitionSeconds", 40}, {"auto", true}, {"autoSeed", 5}}));
+    for (int i = 0; i < 40; ++i) w.advance(0.25f);   // 10 s into a 40 s blend
+    const json saved = json::parse(w.saveState().dump());   // through text, as the world database stores it
+
+    WeatherSystem r;
+    ASSERT_TRUE(r.restoreState(saved));
+    EXPECT_TRUE(r.frame().owned);
+    EXPECT_EQ(r.presetName(), w.presetName());
+    EXPECT_FLOAT_EQ(r.frame().rain, w.frame().rain);
+    EXPECT_FLOAT_EQ(r.frame().wetness, w.frame().wetness);
+    EXPECT_FLOAT_EQ(r.frame().puddles, w.frame().puddles);
+    EXPECT_TRUE(r.automatic());
+    // Both carry on identically: the blend finishes and the automatic sequence resumes at the same step.
+    for (int i = 0; i < 4 * 900; ++i) { w.advance(0.25f); r.advance(0.25f); }
+    EXPECT_EQ(r.presetName(), w.presetName());
+    EXPECT_FLOAT_EQ(r.frame().fog, w.frame().fog);
+    EXPECT_FLOAT_EQ(r.frame().wetness, w.frame().wetness);
+}
+
+TEST(WeatherSystem, RestoreRefusesABadBlobAndChangesNothing) {
+    WeatherSystem w;
+    w.apply(WeatherSettings::fromJson({{"preset", "snow"}}));
+    EXPECT_FALSE(w.restoreState(json::object()));
+    EXPECT_FALSE(w.restoreState({{"version", 2}}));
+    EXPECT_FALSE(w.restoreState({{"version", 1}, {"now", {1, 2, 3}}}));
+    EXPECT_FALSE(w.restoreState(json("text")));
+    EXPECT_EQ(w.presetName(), "snow");
+    EXPECT_TRUE(w.frame().owned);
+}
+
+TEST(WeatherSystem, AutomaticFieldsAreValidated) {
+    EXPECT_TRUE(WeatherSettings::validate({{"auto", true}, {"autoMinutes", 8}, {"autoSeed", 3}}).first);
+    EXPECT_FALSE(WeatherSettings::validate({{"auto", "yes"}}).first);
+    EXPECT_FALSE(WeatherSettings::validate({{"autoMinutes", 0}}).first);
+    EXPECT_FALSE(WeatherSettings::validate({{"autoSeed", 1.5}}).first);
+}

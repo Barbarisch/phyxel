@@ -261,8 +261,10 @@ const LightBufferGPU& LightManager::getGPUData() {
     for (const auto& e : pointLights_)
         if (e.light.enabled) rankedPoints.push_back(&e);
     const size_t desiredCount = std::min<size_t>(rankedPoints.size(), MAX_POINT_LIGHTS);
+    // P3b: with the extra budget on, rank far enough to fill it too (the first desiredCount are the same).
+    const size_t rankCount = std::min<size_t>(rankedPoints.size(), MAX_POINT_LIGHTS + (extraBudget_ ? MAX_EXTRA_POINT_LIGHTS + MAX_POINT_LIGHTS : 0));
     std::partial_sort(
-        rankedPoints.begin(), rankedPoints.begin() + desiredCount, rankedPoints.end(),
+        rankedPoints.begin(), rankedPoints.begin() + rankCount, rankedPoints.end(),
         [this, &retainedIds](const PointLightEntry* a, const PointLightEntry* b) {
             const float ra = relevance(a->light.position, a->light.radius)
                            - (retainedIds.count(a->id) ? kPointSelectionHysteresis : 0.0f);
@@ -271,6 +273,7 @@ const LightBufferGPU& LightManager::getGPUData() {
             return (ra != rb) ? (ra < rb)
                               : tieLess(a->light.position, a->id, b->light.position, b->id);
         });
+    const std::vector<const PointLightEntry*> rankedForExtras(rankedPoints.begin(), rankedPoints.begin() + rankCount);
     rankedPoints.resize(desiredCount);
     std::unordered_set<int> desiredIds;
     for (const auto* e : rankedPoints) desiredIds.insert(e->id);
@@ -354,6 +357,27 @@ const LightBufferGPU& LightManager::getGPUData() {
         ++pi;
     }
     gpuBuffer_.numPointLights = pi;
+
+    // P3b: the extras are the next most relevant lights that hold no slot above. No fade envelope:
+    // they are the least relevant lights uploaded, and only tile-walking receivers see them.
+    uint32_t xi = 0;
+    if (extraBudget_) {
+        const std::unordered_set<int> inSlots(uploadedPointIds_.begin(), uploadedPointIds_.end());
+        for (const PointLightEntry* e : rankedForExtras) {
+            if (xi >= MAX_EXTRA_POINT_LIGHTS) break;
+            if (inSlots.count(e->id)) continue;
+            auto& gpu = gpuBuffer_.extraPointLights[xi];
+            gpu.positionAndRadius = glm::vec4(e->light.position - viewerWorld_, e->light.radius);
+            gpu.colorAndIntensity = glm::vec4(e->light.color, e->light.intensity);
+            gpu.extentAndPad      = glm::vec4(e->light.extent, e->light.areaHalfExtent);
+            for (uint32_t li = 0; li < MAX_POINT_LIGHT_LOBES; ++li) {
+                gpu.lobeCenterOffset[li] = glm::vec4(e->light.lobeCenterOffset[li], 0.0f);
+                gpu.lobeHalfExtent[li] = glm::vec4(e->light.lobeHalfExtent[li], li == 0 ? float(e->light.lobeCount) : 0.0f);
+            }
+            ++xi;
+        }
+    }
+    gpuBuffer_.numExtraPointLights = xi;
 
     std::vector<const SpotLightEntry*> liveSpots;
     liveSpots.reserve(spotLights_.size());

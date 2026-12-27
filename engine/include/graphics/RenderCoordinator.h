@@ -1459,6 +1459,17 @@ private:
     // Day/Night cycle
     DayNightCycle m_dayNightCycle;
     Core::WeatherSystem m_weather;
+public:
+    /// The weather rides the world save: world_meta["weather_state"]. Written by the host at each
+    /// world save; read back here the first frame a world database is seen (a saved weather wins
+    /// over the game definition's block, as a save game should).
+    void saveWeatherState();
+private:
+    void* m_weatherDb = nullptr;            // the world database the weather was last restored from (identity only)
+    uint32_t m_weatherBiomeTick = 0;
+    glm::dvec3 m_cloudOffset{0.0};          // P8: how far the wind has carried the cloud noise (m)
+    float m_airHazeLum = 0.0f;              // brightness of the overcast sky near the horizon: what rain haze fades terrain into
+    glm::vec3 m_keyLightClear{0.0f};        // the key body's light before the weather's overcast dims it (lights the clouds)
 
     // Cached matrices
     glm::mat4 cachedViewMatrix;

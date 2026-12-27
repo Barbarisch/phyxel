@@ -108,10 +108,11 @@ struct SpotLightGPU {
 layout(std430, set = 0, binding = 3) readonly buffer LightBuffer {
     uint numPointLights;
     uint numSpotLights;
-    uint _pad0;
+    uint numExtraPointLights;   // P3b: lights past the first 32, read only through a tile's light list
     uint _pad1;
     PointLightGPU pointLights[32];
     SpotLightGPU spotLights[16];
+    PointLightGPU extraPointLights[64];
 } lights;
 
 layout(std430, set = 0, binding = 4) readonly buffer AtlasUVBuffer {
@@ -558,46 +559,55 @@ void main() {
     // that second march to every area light makes cost scale with the authored fixture count. Pick
     // the strongest facing area source for this fragment; this caps soft visibility at one extra
     // march while placing it on the shadow whose transition is most visible.
-    uint softAreaLight = 32u;
+    // P3b: point light i is lights.pointLights[i] for i < 32 and lights.extraPointLights[i - 32] past
+    // that. The extras exist only while the tiled lists are on, and a tile's bits say which reach here.
+    #define PL(i, field) ((i) < 32u ? lights.pointLights[i].field : lights.extraPointLights[(i) - 32u].field)
+    const uint pointEnd = 32u + (fx.lights.w > 0.5 ? min(lights.numExtraPointLights, 64u) : 0u);
+    uint softAreaLight = 0xFFFFFFFFu;
     float softAreaScore = 0.0;
-    const uvec2 lightTiles = phxLightTileMask(inWorldPos);   // P3b: lights that can reach this screen tile
+    const uvec4 lightTiles = phxLightTileMask(inWorldPos);   // P3b: lights that can reach this screen tile
     if (!kSkipMarch && !kCountOnly && !kContribOnly) {
-        for (uint i = 0u; i < lights.numPointLights && i < 32u; ++i) {
-            if ((lightTiles.x & (1u << i)) == 0u) continue;
-            vec3 halfExtent = lights.pointLights[i].extentAndPad.yzw;
+        for (uint i = 0u; i < pointEnd; ++i) {
+            if (i < 32u && i >= lights.numPointLights) continue;
+            if (((i < 32u ? lightTiles.x >> i : (i < 64u ? lightTiles.z >> (i - 32u) : lightTiles.w >> (i - 64u))) & 1u) == 0u) continue;
+            vec3 halfExtent = PL(i, extentAndPad).yzw;
             bool hasArea = max(halfExtent.x, max(halfExtent.y, halfExtent.z)) > (0.5 / 8.0) ||
-                           lights.pointLights[i].lobeHalfExtent[0].w > 0.5;
+                           PL(i, lobeHalfExtent[0].w) > 0.5;
             if (!hasArea) continue;
-            vec3 toCenter = lights.pointLights[i].positionAndRadius.xyz - inWorldPos;
+            vec3 toCenter = PL(i, positionAndRadius).xyz - inWorldPos;
             float centerDist = length(toCenter);
-            float radius = lights.pointLights[i].positionAndRadius.w;
+            float radius = PL(i, positionAndRadius).w;
             if (centerDist >= radius || dot(N, toCenter) <= 0.0) continue;
-            float score = lights.pointLights[i].colorAndIntensity.w *
+            float score = PL(i, colorAndIntensity).w *
                           calcAttenuation(centerDist, radius) *
-                          max(lights.pointLights[i].colorAndIntensity.r,
-                              max(lights.pointLights[i].colorAndIntensity.g,
-                                  lights.pointLights[i].colorAndIntensity.b));
+                          max(PL(i, colorAndIntensity).r,
+                              max(PL(i, colorAndIntensity).g,
+                                  PL(i, colorAndIntensity).b));
             if (score > softAreaScore) {
                 softAreaScore = score;
                 softAreaLight = i;
             }
         }
     }
-    for (uint i = 0u; i < lights.numPointLights && i < 32u; i++) {
-        if ((lightTiles.x & (1u << i)) == 0u) continue;
-        vec3 lightCenter = lights.pointLights[i].positionAndRadius.xyz;
+    for (uint i = 0u; i < pointEnd; i++) {
+        if (i < 32u && i >= lights.numPointLights) continue;
+        if (((i < 32u ? lightTiles.x >> i : (i < 64u ? lightTiles.z >> (i - 32u) : lightTiles.w >> (i - 64u))) & 1u) == 0u) continue;
+        vec3 lightCenter = PL(i, positionAndRadius).xyz;
         // Grouped ceiling strips remain a visible extended source while using
         // one budget slot. Shade from the nearest point of their axis-aligned
         // emitter box; ordinary point lights upload a zero half-extent.
-        vec3 areaHalf = lights.pointLights[i].extentAndPad.yzw;
+        vec3 areaHalf = PL(i, extentAndPad).yzw;
         vec3 lightPos, visibilityCenter, visibilityHalfExtent;
+        vec4 lobeCenterOffset[4], lobeHalfExtent[4];
+        if (i < 32u) { lobeCenterOffset = lights.pointLights[i].lobeCenterOffset; lobeHalfExtent = lights.pointLights[i].lobeHalfExtent; }
+        else { lobeCenterOffset = lights.extraPointLights[i - 32u].lobeCenterOffset; lobeHalfExtent = lights.extraPointLights[i - 32u].lobeHalfExtent; }
         phxSparseAreaLightDomain(lightCenter, areaHalf,
-            lights.pointLights[i].lobeCenterOffset,
-            lights.pointLights[i].lobeHalfExtent, inWorldPos,
+            lobeCenterOffset,
+            lobeHalfExtent, inWorldPos,
             lightPos, visibilityCenter, visibilityHalfExtent);
-        float radius = lights.pointLights[i].positionAndRadius.w;
-        vec3 lightColor = lights.pointLights[i].colorAndIntensity.xyz;
-        float intensity = lights.pointLights[i].colorAndIntensity.w;
+        float radius = PL(i, positionAndRadius).w;
+        vec3 lightColor = PL(i, colorAndIntensity).xyz;
+        float intensity = PL(i, colorAndIntensity).w;
         vec3 toLight = lightPos - inWorldPos;
         float dist = length(toLight);
         if (dist < radius) {
@@ -623,15 +633,27 @@ void main() {
                 // binary, so tracing can only keep or remove this value.
                 vec3 unoccluded = pbrBRDF(N, V, ldir, albedo, rough, metallic,
                                           lightColor * intensity * atten * kLocalLightPhotometry);
-                float lightCount = max(float(lights.numPointLights + lights.numSpotLights), 1.0);
+                float lightCount = max(float(lights.numPointLights + lights.numSpotLights + (pointEnd - 32u)), 1.0);
                 if (max(unoccluded.r, max(unoccluded.g, unoccluded.b)) <=
                     1.0 / (255.0 * lightCount)) continue;
+                // P3b dim-light sampling (lights.dim_sampling): a light worth less than the threshold
+                // here is traced with chance share / threshold and weighted back by 1 / chance, so the
+                // expected light is unchanged, no sample exceeds the threshold, and the marches for the
+                // many dim lights of a lit street fall with their dimness. The temporal resolve averages it.
+                if (fx.ambient.y > 0.0) {
+                    float m = max(unoccluded.r, max(unoccluded.g, unoccluded.b));
+                    if (m < fx.ambient.y) {
+                        float chance = m / fx.ambient.y;
+                        if (phxFxRand2(ivec2(gl_FragCoord.xy), 300u + i, uint(fx.lights.z)).x >= chance) continue;
+                        unoccluded /= chance;
+                    }
+                }
                 dbgMarchCount += 1.0;
                 float vis = 1.0;
                 bool softLocal = fx.lights.x > 0.5;
                 if (!kSkipMarch && !kCountOnly && !kContribOnly) {
                     if (softLocal) {
-                        float body = lights.pointLights[i].extentAndPad.x;
+                        float body = PL(i, extentAndPad).x;
                         vec3 halfExtent = max(max(visibilityHalfExtent - vec3(0.5 / 8.0), vec3(0.0)), vec3(body * 0.5)) * fx.lights.y;
                         vis = phxSoftLightVisibility(inWorldPos + ubo.cameraWorld, Ng, visibilityCenter + ubo.cameraWorld,
                                                      halfExtent, body, ubo.occupancyBox, i);
@@ -640,12 +662,12 @@ void main() {
                                                      lightPos + ubo.cameraWorld,
                                                      visibilityCenter + ubo.cameraWorld,
                                                      visibilityHalfExtent,
-                                                     lights.pointLights[i].extentAndPad.x,
+                                                     PL(i, extentAndPad).x,
                                                      ubo.occupancyBox);
                     } else {
                         vis = phxLightVisibility(inWorldPos + ubo.cameraWorld, Ng,
                                                  lightPos + ubo.cameraWorld,
-                                                 lights.pointLights[i].extentAndPad.x,
+                                                 PL(i, extentAndPad).x,
                                                  ubo.occupancyBox);
                     }
                 }

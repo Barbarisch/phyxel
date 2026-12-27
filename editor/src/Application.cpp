@@ -3891,6 +3891,7 @@ void Application::run() {
 // 35 (A2c): the water core's records - the body rows (Phase D) and the slept boxes - written wherever chunks are saved (the
 // placed-object rule, applied to water: a save that wrote the spans without the boxes reloaded a pond nothing could wake)
 void Application::saveWaterMeta() {
+    if (renderCoordinator) renderCoordinator->saveWeatherState();   // the weather rides every world save too (docs/Weather.md)
     if (!waterCore || !chunkManager) return;
     auto* ws = chunkManager->m_streamingManager.getWorldStorage();
     if (!ws || !ws->getDb()) return;

@@ -482,6 +482,65 @@ have no effect on P3a, and the Lighting Lab pins that with a wall-facing-a-wall 
 
 ---
 
+## 7a. Measured cost and the tier defaults (2026-12-26)
+
+**What was measured.** Commit `153ea991`, Release, laptop RTX 1000 Ada (6 GB), 14:00, by
+`tools/perf_harness.py sample` (settled, pose-verified, 240 GPU frames per sample, 4 interleaved repeats
+per pose). Each row is one effect switched on alone and is the median of the four paired differences
+against everything off at the same pose, in ms of GPU frame. Rows and raw samples:
+`docs/evidence/look/cost/{ab.json,looklab.jsonl,ravenmere.jsonl}` (git-ignored). Ravenmere is the town
+scene (scene id and a street voxel checked before, scene id after; engine log 0 errors).
+
+| Effect (alone, against everything off) | Lab overview | Lab bays | Lab lamp bay | Town street | Town spawn | Town interior stair |
+|---|---|---|---|---|---|---|
+| **Everything off: GPU frame, ms** | **19.5** | **16.7** | **16.8** | **21.8** | **28.1** | **31.2** |
+| P1 bloom + dither + metered exposure | +0.12 | +0.12 | +0.13 | +0.11 | -0.01 | +0.15 |
+| P2 temporal anti-aliasing | +0.54 | +0.47 | +0.55 | +0.49 | +0.53 | +0.61 |
+| P3a contact shading | +1.04 | +0.56 | +0.86 | +1.01 | +1.19 | +1.15 |
+| P3b tiled light lists | +0.05 | +0.15 | +0.05 | -0.49 | -0.48 | +1.38 |
+| P3c soft local-light shadows | +5.10 | +2.44 | +10.62 | +9.83 | +21.78 | +46.28 |
+| P4a fog (reference density) | +0.12 | -0.03 | +0.02 | +0.03 | +0.02 | +0.07 |
+| P4 fog + shafts + lamp glow | +0.56 | +0.16 | +0.49 | +0.94 | +1.85 | +1.43 |
+| P5 reflections (all three) | +1.74 | +0.82 | +0.51 | +1.95 | +2.61 | +2.08 |
+| P6 far ambient + edit refresh | +4.01 | +0.43 | +0.17 | +1.57 | +0.72 | +0.52 |
+| P7 weather: storm preset | +0.27 | +0.29 | +0.44 | +0.26 | -0.44 | -0.03 |
+| Everything on, clear sky | +21.39 | +7.80 | +15.12 | +21.85 | +35.59 | +64.08 |
+| Everything on, storm | +21.14 | +8.31 | +15.26 | +21.37 | +32.41 | +63.21 |
+
+**Reading it.**
+- Soft local-light shadows are the outlier: 2 to 46 ms, growing with the number of lamps in view (the
+  interior stair has the most). Nothing else exceeds 3 ms at a town pose.
+- Everything together costs more than the rows add up to (Lab overview: 13.4 summed, 21.4 measured).
+  The cause was not isolated; soft shadows are the likely multiplier.
+- Tiled light lists save about 0.5 ms outdoors in the town and cost 1.4 ms on the interior stair.
+- The far ambient cascade costs 4 ms at the Lab overview and 0.5 to 1.6 ms in the town.
+- Repeat spread at the town spawn pose is wide (townsfolk walk through it); read that column as +-1 ms.
+- **Not in this table:** volumetric clouds, dim-light sampling, the 64 extra lights, 36-direction
+  ambient (built after it; see the rows below the table when measured), CPU frame time, and any
+  RTX 4090 number (**owed**; the tier names are frame-rate targets on the target machine, and the
+  laptop does not reach 60 fps in the town with everything off).
+
+**The rule used to set the defaults.** A tier may spend about 15% of its frame on these effects, at the
+worst town pose: 5 ms at 30, 2.5 ms at 60, 1.25 ms at 120, 0.6 ms above. Moonshot takes everything.
+Fog and weather are world state (`docs/Weather.md`) and are in no tier column: a tier decides whether
+shafts and lamp glow are drawn in the fog a world asks for, never whether the fog exists.
+
+| Effect | moonshot | 30 | 60 | 120 | above |
+|---|---|---|---|---|---|
+| Bloom, dither, metered exposure (max 1.5x) | on | on | on | on | on |
+| Temporal anti-aliasing | on | on | on | on | off |
+| Contact shading | on | on | on | off | off |
+| Tiled light lists (+64 lights) | on | on | on | off | off |
+| Light shafts, lamp glow in fog | on | on | off | off | off |
+| Far ambient cascade, edit refresh | on | on | off | off | off |
+| Reflections | on | off | off | off | off |
+| Soft local-light shadows, dim-light sampling | on | off | off | off | off |
+| 36-direction ambient | on | off | off | off | off |
+| Volumetric clouds | on | on | on | off | off |
+| Worst-pose sum from the table (ms) | all | 4.6 + clouds | 2.2 + clouds | 0.8 | 0.15 |
+
+The engine's default tier is 60. Clouds are placed by their own measurement (below).
+
 ## 8. Ledger
 
 | Phase | State | Evidence |
@@ -499,5 +558,9 @@ have no effect on P3a, and the Lighting Lab pins that with a wall-facing-a-wall 
 | P7 weather | BUILT 2026-12-26, default off, smoke-checked on the Look Lab only (rain+wet+puddles and snow; log clean). Reference surface constants; rain is a screen-space shell pass, not particles (deviation, stated). Not built: presets, game.json/world persistence, splashes, falling snow, wind slant, weathering of grass/foliage/characters/far terrain. | `docs/LightingPipeline.md` section 6, Screen effects |
 | Weather system | BUILT 2026-12-26 after the owner asked for general weather support: weather is world state (`docs/Weather.md`), set by `game.json` "weather", `/api/weather` or MCP; nine presets, transitions, wet ground / puddles / snow cover that build and clear over time, overcast sun dimming, wind, falling snow. Unit tests `WeatherSystemTest` (10) pass; live on the Look Lab: every preset, a 4 s transition read mid-blend, wetting then drying, bad input refused, reset returns the image to within grass-sway noise of the start; log clean. Preset values and rates are mine, untuned. NOT done: sky clouds, far terrain stays sunlit under overcast, automatic weather, save/load of current weather, sound, packaged-game check (scaffold edited, not regenerated), Ravenmere. | `docs/Weather.md` |
 | P2 leftovers | DONE 2026-12-26 (`fed00f4f`), checked live on the Look Lab: fracture bodies are marked as movers only while awake (4.39% of the view awake, 0.87% asleep = the empty-ground baseline; CPU body solver, because the GPU body solver still loses the device); a translucent ghost draws translucent and is marked by its silhouette. Numbers and images: `docs/evidence/look/final/README.md`. |
+| Tier defaults | **ON 2026-12-26** from the 7a cost table (default tier 60: bloom, dither, metered exposure, anti-aliasing, contact shading, tiled lights, clouds). Decided by me under the owner's goal; the table is the place to change it. | `QualitySettingsTest.TierDefaultsAreTheMeasuredTable` |
+| P8 clouds | BUILT 2026-12-26 from the reference's design and constants; cover follows the weather's overcast. Decisions: one image not two, no ground shadow, CPU noise, quarter strength at night. Smoke check Look Lab day / night / storm / snow, log clean. | `docs/LightingPipeline.md` Screen effects |
+| Look defects | 2026-12-26: storm sky and far terrain grey and hazed (was blue and sunlit); rain streaks straight under wind and denser (8 shells); grass and leaf cards write a reactive share for the resolve; stand-in fog density 0.03 -> 0.01 and fog comes from weather only; water and glass take fog. Each seen in a still on the Look Lab; grass softness not re-measured in motion. | `docs/evidence/look/smoke/` (git-ignored) |
+| Owed items | 2026-12-26: 64 extra point lights behind the tile lists + dim-light sampling (P3b); `reflect.roughness_max` 0.6 (P5; the reference's 0.4 left our Metal untraced); 36-direction ambient (P6); weather saved with the world + automatic per-biome weather (unit-tested; live: automatic weather stepped through presets on the Look Lab). Not exercised live: a save / reopen round trip, a scene with more than 32 lamps. | `docs/Weather.md` |
 | Final pack | CAPTURED 2026-12-26 at `fed00f4f`: `docs/evidence/look/final/` (Look Lab + Ravenmere town; everything off vs on, one pair per effect, clips), index in its README. Owner comparison 2026-12-26: the combined look is better than off (the bloom / foggy light is the most visible change and is liked); the rain clip "showed promise". No per-knob values were ruled on (fog density, exposure maximum still mine). Decisions taken without asking: weather shown on top of "everything on", not inside it; contact shading and soft shadows compared against anti-aliasing alone. |
 | P8 clouds | undecided | |

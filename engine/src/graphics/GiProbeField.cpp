@@ -127,7 +127,8 @@ void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
     push.originAndSpacing = glm::vec4(gridOrigin, far ? kFarSpacing : kSpacing);
     // M5.3: w carries this frame's refresh PHASE. Each probe is updated once every `phases`
     // frames and the dispatch shrinks to match, which is what makes 18 directions affordable.
-    const uint32_t phases = far ? kFarPhases : std::clamp(s_phases, 1u, 32u);
+    const uint32_t rayScale = s_rays36 ? 2u : 1u;
+    const uint32_t phases = far ? kFarPhases * rayScale : std::clamp(s_phases * rayScale, 1u, 64u);
     uint32_t& phaseRef = far ? m_phaseFar : m_phase;
     phaseRef %= phases;
     push.dims = glm::ivec4(kDimX, kDimY, kDimZ, static_cast<int>(phaseRef));
@@ -139,7 +140,7 @@ void GiProbeField::recordUpdate(VkCommandBuffer cmd, VkDescriptorSet set,
     push.sunDirection = glm::vec4(sunDirection, static_cast<float>(phases));
     // .w = the probe-pass option bits (optionBits(): GI-1 skip buried, GI-2 two-level trace).
     push.sunColor = glm::vec4(sunColor, static_cast<float>(optionBits()));
-    push.cameraWorld = glm::vec4(cameraWorld, 0.0f);
+    push.cameraWorld = glm::vec4(cameraWorld, s_rays36 ? 1.0f : 0.0f);   // w: 36 directions this refresh
     // Only 1/phases of the grid this frame; the shader receives the same count in sunDirection.w.
     const uint32_t slice = dispatchProbeCount(phases);
     const uint32_t groups = dispatchGroupCount(phases);

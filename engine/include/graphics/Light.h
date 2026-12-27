@@ -12,6 +12,10 @@ static constexpr uint32_t MAX_POINT_LIGHTS = 32;
 /// Maximum number of spot lights supported simultaneously
 static constexpr uint32_t MAX_SPOT_LIGHTS = 16;
 static constexpr uint32_t MAX_POINT_LIGHT_LOBES = 4;
+/// Point lights uploaded BEYOND the first MAX_POINT_LIGHTS when the tiled light lists are on
+/// (LookQualityPlan P3b): only voxel.frag reads them, and only through its tile's bits, so the cost
+/// of a light is paid where it reaches. Every other receiver keeps the first MAX_POINT_LIGHTS.
+static constexpr uint32_t MAX_EXTRA_POINT_LIGHTS = 64;
 
 /// Who registered a light. Required when a light is added (LightManager::addPointLight /
 /// addSpotLight take it as their FIRST parameter, with no default), so an untagged creation site
@@ -106,10 +110,11 @@ struct alignas(16) SpotLightGPU {
 struct LightBufferGPU {
     uint32_t numPointLights = 0;
     uint32_t numSpotLights = 0;
-    uint32_t _pad0 = 0;
+    uint32_t numExtraPointLights = 0;   // was padding: the receivers that do not read the extras ignore it
     uint32_t _pad1 = 0;
     PointLightGPU pointLights[MAX_POINT_LIGHTS];
     SpotLightGPU spotLights[MAX_SPOT_LIGHTS];
+    PointLightGPU extraPointLights[MAX_EXTRA_POINT_LIGHTS];   // appended: the layout before it is unchanged
 };
 
 } // namespace Graphics

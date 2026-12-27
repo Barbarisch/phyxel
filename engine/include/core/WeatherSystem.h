@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
@@ -39,10 +40,13 @@ struct WeatherSettings {
     std::optional<float> snowCover;           ///< 0..1, sets the ground state directly
     std::optional<float> accumulationScale;   ///< speeds or slows the ground state; >= 0
     std::optional<bool>  paused;              ///< freezes transitions and accumulation
+    std::optional<bool>  automatic;           ///< "auto": the weather changes by itself, by the local biome's climate
+    std::optional<float> autoMinutes;         ///< mean real minutes one automatic weather lasts (default 8); 0.05..1440
+    std::optional<int>   autoSeed;            ///< seeds the automatic sequence (default 1)
 
     bool any() const {
         return preset || transitionSeconds || fog || rain || snowfall || wind || overcast ||
-               wetness || puddles || snowCover || accumulationScale || paused;
+               wetness || puddles || snowCover || accumulationScale || paused || automatic || autoMinutes || autoSeed;
     }
 
     static WeatherSettings fromJson(const nlohmann::json& j);
@@ -59,6 +63,13 @@ struct WeatherPreset {
     float snowfall;   ///< 0..1
     float wind;       ///< m/s
     float overcast;   ///< 0..1
+};
+
+/// How often each preset comes up where a climate holds: weights, in presets() order
+/// (clear, overcast, mist, fog, drizzle, rain, storm, snow, blizzard). Authored, not measured.
+struct WeatherClimate {
+    const char* name;
+    float weight[9];
 };
 
 /// What the renderer reads each frame.
@@ -85,6 +96,22 @@ public:
     /// Advance the blend and the ground state by `dt` real seconds (clamped to 0.25 s a call).
     void advance(float dt);
 
+    /// Automatic weather (docs/Weather.md). The climates, and which one a biome name maps to (by
+    /// substring, case-insensitive: snow/tundra -> cold, desert/savanna -> dry, jungle -> wet,
+    /// anything else -> temperate).
+    static const std::vector<WeatherClimate>& climates();
+    static const WeatherClimate& climateFor(const std::string& biome);
+    /// The biome under the viewer; the host calls this now and then. "" = unknown (temperate).
+    void setBiome(const std::string& biome) { m_biome = biome; }
+    const std::string& biome() const { return m_biome; }
+    bool automatic() const { return m_auto; }
+
+    /// Everything needed to come back to this weather after a save and a load (sky, where the
+    /// blend is going, ground state, automatic settings). restoreState returns false, changing
+    /// nothing, on a malformed or empty blob.
+    nlohmann::json saveState() const;
+    bool restoreState(const nlohmann::json& j);
+
     const WeatherFrame& frame() const { return m_now; }
     const std::string& presetName() const { return m_preset; }
     bool paused() const { return m_paused; }
@@ -106,6 +133,13 @@ private:
     float m_accumulationScale = 1.0f;
     bool m_paused = false;
     std::string m_preset = "none";
+    // Automatic weather: when m_autoLeft runs out the next preset is drawn from the biome's climate
+    // with a counter-based hash (the same seed and the same biomes give the same sequence).
+    bool m_auto = false;
+    float m_autoMinutes = 8.0f, m_autoLeft = 0.0f;
+    uint32_t m_autoSeed = 1, m_autoStep = 0;
+    std::string m_biome;
+    void drawAutomatic();
 };
 
 }  // namespace Core

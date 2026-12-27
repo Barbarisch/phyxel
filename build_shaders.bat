@@ -111,6 +111,8 @@ echo Compiling temporal resolve fragment shader...
 %GLSLANG% -V -I. shaders\weather_rain.frag -o shaders\weather_rain.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\fog_shafts.frag -o shaders\fog_shafts.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\fog_composite.frag -o shaders\fog_composite.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\cloud_march.frag -o shaders\cloud_march.frag.spv || goto :shader_error
+%GLSLANG% -V -I. shaders\cloud_composite.frag -o shaders\cloud_composite.frag.spv || goto :shader_error
 %GLSLANG% -V -I. shaders\blit.frag -o shaders\blit.frag.spv || goto :shader_error
 
 echo Compiling bloom fragment shader...

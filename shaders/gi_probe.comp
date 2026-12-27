@@ -267,7 +267,12 @@ void main() {
     // captures minutes apart -- a 1%-of-sphere opening is hit by 0.18 of 18 rays per refresh, so a
     // short window is a coin flip (at 0.08 a doorway-lit wall still drifted +-27% over 20 s). The price
     // is a ~2.5 s fade after a world edit.
-    float kBlend = boosted ? max(fx.spare[2].x, 0.05) : 0.05;
+    // P6 (ambient.rays_36): pc.cameraWorld.w = 1 traces the set twice, under two rotations, and the
+    // probe is refreshed half as often. Twice the rays per refresh at twice the blend keeps the same
+    // noise and the same fade time; what changes is that a small opening is found twice as often
+    // per refresh, which is what the doorway-lit wall's drift was.
+    bool rays36 = pc.cameraWorld.w > 0.5;
+    float kBlend = boosted ? max(fx.spare[2].x, 0.05) : (rays36 ? 0.10 : 0.05);
     uint hseed = idx * 747796405u + uint(pc.ambientColor.w) * 2891336453u;
     hseed ^= hseed >> 16; hseed *= 0x7feb352du; hseed ^= hseed >> 15; hseed *= 0x846ca68bu; hseed ^= hseed >> 16;
     float ha = float(hseed & 0xFFFFu) / 65535.0;
@@ -277,8 +282,11 @@ void main() {
     mat3 rot = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy) *      // spin about Y
                mat3(1.0, 0.0, 0.0, 0.0, ct, st, 0.0, -st, ct);         // tilt about X
 
-    for (int d = 0; d < 18; ++d) {
-        vec3 dir = rot * GI_DIRS[d];
+    // The second set: the first, turned by a fixed rotation that maps no direction onto another.
+    const mat3 kSecond = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
+    int rayCount = rays36 ? 36 : 18;
+    for (int d = 0; d < rayCount; ++d) {
+        vec3 dir = d < 18 ? rot * GI_DIRS[d] : rot * (kSecond * GI_DIRS[d - 18]);
         vec3 radiance;
         vec3 hitPos, hitN;
         // GI-2: the micro march over the first unit, the cube walk beyond it -- the micro march's

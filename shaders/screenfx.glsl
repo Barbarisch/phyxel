@@ -25,11 +25,15 @@ layout(std140, set = 0, binding = 14) uniform PhxScreenFx {
     vec4 fogB;             // colour rgb, distance
     vec4 fogC;             // ambient share, on, shafts on, spare
     vec4 lights;           // x soft local shadows on, y softness, z frame counter, w spare
-    vec4 ambient;          // x far ambient on, yzw spare
+    vec4 ambient;          // x far ambient on, y dim-light sampling threshold (0 = off), zw spare
     vec4 cameraWorld;      // xyz: the camera, world
     vec4 spare[3];
+    vec4 cloudA;           // P8 clouds: coverage, density, type, erosion
+    vec4 cloudB;           // bottom (m above sea level), thickness (m), 1 when the cloud image is drawn, spare
+    vec4 cloudC;           // xyz: the noise offset the wind has built up (m); w spare
+    vec4 air;              // weather in the air: x precipitation extinction per m (all heights), y its distance cap (m), z overcast 0..1, w spare
     mat4 lightTileViewProj;   // P3b: the main camera's view-projection the tiles were built with
-    uvec4 lightTiles[1152];   // 64 x 36 tiles, two per element: (point mask, spot mask) each
+    uvec4 lightTiles[2304];   // 64 x 36 tiles: x point lights 0-31, y spot lights, zw the extra point lights 0-63
 } fx;
 
 // P3b tiled light lists: which of the uploaded lights can reach this fragment's screen tile
@@ -37,16 +41,14 @@ layout(std140, set = 0, binding = 14) uniform PhxScreenFx {
 // bounding sphere (RenderCoordinator::updateLightTiles). The tile is found from the fragment's
 // position through the MAIN camera, so a mirror pass or any other view gets the right answer or,
 // off screen, every light. Off (fx.lights.w): every light, as before.
-uvec2 phxLightTileMask(vec3 relPos) {
-    if (fx.lights.w < 0.5) return uvec2(0xFFFFFFFFu);
+uvec4 phxLightTileMask(vec3 relPos) {
+    if (fx.lights.w < 0.5) return uvec4(0xFFFFFFFFu);
     vec4 c = fx.lightTileViewProj * vec4(relPos, 1.0);
-    if (c.w <= 1.0e-4) return uvec2(0xFFFFFFFFu);
+    if (c.w <= 1.0e-4) return uvec4(0xFFFFFFFFu);
     vec2 uv = c.xy / c.w * 0.5 + 0.5;
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return uvec2(0xFFFFFFFFu);
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return uvec4(0xFFFFFFFFu);
     ivec2 t = ivec2(uv * vec2(64.0, 36.0));
-    int idx = t.y * 64 + t.x;
-    uvec4 w = fx.lightTiles[idx >> 1];
-    return (idx & 1) == 0 ? w.xy : w.zw;
+    return fx.lightTiles[t.y * 64 + t.x];
 }
 
 layout(set = 0, binding = 15) uniform sampler2D phxContactTex;     // r occlusion share, g distance from last camera
@@ -236,6 +238,22 @@ float phxFogDepth(float y0, float y1, float dist) {
     float span = falloff * (hi - lo);
     float above = span > 0.01 ? aboveDist * lower * (1.0 - exp(-span)) / span : aboveDist * lower * (1.0 - span * 0.5);
     return below + above;
+}
+// The fog for a surface drawn AFTER the fog composite (water, glass, anything blended over the
+// scene): the same closed-form transmittance and the constant glow, without the shaft image.
+vec3 phxFogForward(vec3 color, vec3 relPos, vec3 ambientColor) {
+    if (fx.fogC.y < 0.5) return color;
+    float dist = length(relPos);
+    float reach = min(dist, fx.fogB.w);
+    float camY = fx.cameraWorld.y;
+    float T = exp(-phxFogDepth(camY, camY + relPos.y / max(dist, 1e-4) * reach, reach));
+    vec3 fogRadiance = fx.fogB.rgb * ambientColor * (fx.fogC.x / 3.14159265);
+    color = color * T + fogRadiance * (1.0 - T);
+    if (fx.air.x > 0.0) {   // precipitation haze, toward the overcast sky's brightness (fog_composite.frag)
+        float Tp = exp(-fx.air.x * min(dist, fx.air.y));
+        color = color * Tp + vec3(0.92, 0.95, 1.0) * fx.air.w * (1.0 - Tp);
+    }
+    return color;
 }
 // Henyey-Greenstein, the reference's form.
 float phxFogPhase(float cosTheta, float g) {

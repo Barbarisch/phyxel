@@ -115,6 +115,9 @@ public:
     /// was ~2-3/255 linear, x8 after exposure, so a frozen night gate could never read ~0. Held,
     /// the probes converge to one value. Default false.
     static inline bool s_holdRayRotation = false;
+    /// P6 (ambient.rays_36): 36 directions per refresh at half the refresh rate - the cost of 18 at
+    /// the normal rate, with twice the chance per refresh of finding a small opening.
+    static inline bool s_rays36 = false;
     static int optionBits() { return (s_skipBuried ? 1 : 0) | (s_twoLevelTrace ? 2 : 0); }
 
 private:

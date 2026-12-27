@@ -639,6 +639,55 @@ effect off; a pass that is off is not drawn (G1).
   downward views. Not affected by weather: the sky dome (no clouds), the far-terrain tiers' brightness under
   overcast beyond what the fog covers, characters, grass and foliage surfaces.
 
+- **Tier defaults are ON since 2026-12-26 (LookQualityPlan section 7a).** The per-tier columns of
+  `QualitySettings.h` now turn effects on, from the measured whole-frame costs: bloom, dither and metered
+  exposure at every tier; the temporal resolve down to 120; contact occlusion, tiled lights and clouds down
+  to 60; shafts, lamp glow, far ambient and edit refresh down to 30; reflections, soft local shadows,
+  dim-light sampling and 36-direction ambient at moonshot only. `fog.enabled` and `weather.enabled` are off
+  in every tier: fog and weather are world state. "All knobs are off at every tier" above no longer holds;
+  a measuring view still turns every effect off. `QualitySettingsTest.TierDefaultsAreTheMeasuredTable` pins
+  the table.
+
+- **Volumetric clouds (P8, `clouds.*`, on down to tier 60).** After the reference (`clouds.wgsl`,
+  `cloud_march.wgsl`, `cloud_noise.wgsl`) with its constants: a layer 1500 m up and 2500 m thick over a
+  flat ground plane, density = weather map x height profile x shape noise, eroded by detail noise; extinction
+  0.06; two-lobe phase (0.7 / -0.25, weight 0.3); three scattering octaves; 6 light steps; sun scale 2,
+  ambient scale 0.7; history blend 0.1. `cloud_march.frag` marches at half resolution, only where a pixel is
+  sky or next to sky; `cloud_composite.frag` blends the result over sky pixels (after the contact,
+  reflection and shaft passes, before fog). Noise is generated on the CPU on worker threads at first use
+  (128^3 shape, 32^3 detail, 512^2 weather) and uploaded once. Lit by the key body's light BEFORE the
+  weather's overcast dimming, and at a quarter strength at night (this engine's night light is raised for
+  play; at full strength the clouds glowed against a black sky). Cover = `clouds.coverage` (0.45) with no
+  weather, `mix(0.2, 1.0, overcast)` once weather is set; the layer drifts with the wind. Deviations from
+  the reference: one image where it keeps two, no cloud shadow on the ground, no curved planet, steps 96 /
+  64 / 48 by tier. Clouds do not shade the terrain: the weather's overcast value does that.
+
+- **Overcast sky and air (weather).** Under overcast the sky fill and the distance haze lose their blue
+  (the fill keeps its strength) and the haze darkens to 0.55. With the cloud volume off, `sky.frag` draws
+  a flat grey deck from `push.camUp.w` = overcast and hides the sun disc. Rain and snow add extinction at
+  every height (`fx.air`: 0.004 /m at full precipitation, counted over at most 400 m) that fades terrain
+  into the deck's brightness; the sky itself is not hazed. Ours, not the reference's.
+
+- **Fog on surfaces drawn after the fog composite.** Water (`water_surface.frag`) and glass
+  (`transparent_voxel.frag`) take the same closed-form fog and precipitation haze themselves
+  (`phxFogForward`, `screenfx.glsl`), without the shaft image. Before this they stayed crisp in fog.
+
+- **Tiled lights: 64 more point lights, and dim-light sampling (P3b).** With `lights.tiled` on, the light
+  buffer carries up to 64 point lights past the first 32 (`extraPointLights`, appended, so the nine other
+  shaders that declare the buffer are unchanged) and `voxel.frag` reaches them only through its tile's bits
+  (a tile is now four words: point 0-31, spot, extra 0-63). Extras have no fade envelope. With
+  `lights.dim_sampling` (moonshot) a light worth under 4 display steps at a fragment is shadow-traced with
+  chance = share / threshold and weighted by 1 / chance: same expected light, fewer marches, noise for the
+  temporal resolve. Other receivers (characters, foliage, grass, water) still see 32 + 16.
+
+- **36-direction ambient (P6, `ambient.rays_36`, moonshot).** `gi_probe.comp` traces its 18-direction set
+  twice per refresh, the second turned by a fixed rotation, at half the refresh rate and twice the blend:
+  the cost of 18, the same fade time, and a small opening found twice as often per refresh.
+
+- **Temporal resolve and blown grass.** `grass.frag` and `foliage.frag` now write a reactive share in alpha
+  (grass: up to 0.45 at a blade tip that is leaning in the wind; leaf cards 0.3), so the resolve trusts
+  history less there and moving blades stop smearing into a soft mat.
+
 ### SSAO — still disabled
 Depth-derivative normals degenerate at grazing angles and draw a dark band across screen centre.
 `PostProcessor.h ssaoEnabled = false`, and nothing consumes its output. A forward renderer has no
@@ -1063,6 +1112,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - 2026-12-26 — Weather system: fog density and the wet/snow/rain amounts come from `Core::WeatherSystem` once set (presets, transitions, ground state integrated from the sky); overcast dims the key light; wind follows the weather; `weather_rain.frag` gains falling snow, wind lean and a steep-view fade. Default: no weather, nothing drawn.
 
 <!-- lighting-model-fingerprint: 3eeb4af076af2d2c -->
+- 2026-12-26 — Tier defaults ON (LookQualityPlan 7a cost table); volumetric clouds (P8); overcast sky deck, grey haze and precipitation haze; fog on water and glass (`phxFogForward`); 64 extra point lights behind the tile lists and dim-light sampling; 36-direction ambient; reactive alpha on grass and leaf cards; rain streaks straight under wind (space shear, 8 shells); `reflect.roughness_max` 0.4 -> 0.6 (our materials are authored rougher than the reference's); `fog.density` stand-in 0.03 -> 0.01. Smoke check on the Look Lab (stills looked at, engine log 0 errors); cost of the new parts in LookQualityPlan 7a.
 
 ## Related
 

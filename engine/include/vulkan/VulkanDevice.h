@@ -607,11 +607,15 @@ public:
             glm::vec4 ambient{0.0f};         // x far ambient on, yzw spare
             glm::vec4 cameraWorld{0.0f};     // xyz: the camera, world
             glm::vec4 spare[3]{};
+            glm::vec4 cloudA{0.0f};          // P8 clouds: coverage, density, type, erosion
+            glm::vec4 cloudB{0.0f};          // bottom (m above sea level), thickness (m), on, spare
+            glm::vec4 cloudC{0.0f};          // xyz noise offset (m)
+            glm::vec4 air{0.0f};             // x precipitation extinction per m, y its distance cap (m), z overcast, w spare
             // P3b tiled light lists: the view-projection the tiles were built with (the main camera's,
             // camera-relative) and, per tile of a fixed 64 x 36 grid over the screen, two words: bit i of
             // the first = point light i can reach the tile, of the second = spot light i. Two tiles per uvec4.
             glm::mat4 lightTileViewProj{1.0f};
-            glm::uvec4 lightTiles[kLightTilesX * kLightTilesY / 2]{};
+            glm::uvec4 lightTiles[kLightTilesX * kLightTilesY]{};   // per tile: x point lights 0-31, y spot lights, z and w the extra point lights 0-63
         };
         /// Everything but the light tiles (they are written after the light selection, by the call below).
         void updateScreenFx(uint32_t frameIndex, const ScreenFxUBO& fx);

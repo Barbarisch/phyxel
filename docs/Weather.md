@@ -64,6 +64,29 @@ point, not a measurement, and is expected to be tuned by eye.
 Giving `wetness`, `puddles` or `snowCover` in a block sets it directly (a scene that opens on wet
 streets). `paused` freezes both the transition and the ground.
 
+## Automatic weather
+
+`"auto": true` lets the weather change by itself. Every `autoMinutes` (default 8, each period 0.5 to
+1.5 times that) it draws the next preset from the climate of the biome under the camera and blends to
+it over at most 60 s. The sequence is a pure function of `autoSeed`, the step number and the climate,
+so the same world gives the same weather. A preset given beside `auto` holds for one period first.
+
+| Climate | Biomes (by name) | Never |
+|---|---|---|
+| cold | snow, tundra, taiga, alpine | rain, drizzle, storm |
+| dry | desert, savanna | snow, blizzard, mist, fog, drizzle; rain is rare |
+| wet | jungle, swamp, rain(forest) | snow, blizzard |
+| temperate | everything else | snow, blizzard |
+
+The weights are authored starting points (`WeatherSystem::climates()`).
+
+## Saved with the world
+
+The weather (sky, ground state, a blend in progress, the automatic step) is written to the world
+database (`world_meta["weather_state"]`) whenever the editor saves the world, and restored when that
+world is opened; a saved state wins over the `game.json` block. A packaged game has no world-save path
+yet (a standalone parity gap), so it starts from its `game.json` block each run.
+
 ## What each value drives
 
 | Value | Drives |
@@ -72,7 +95,8 @@ streets). `paused` freezes both the transition and the ground.
 | rain, snowfall | Falling streaks and flakes (`weather_rain.frag`), stopped under roofs by the cover map. |
 | wetness, puddles, snowCover | Surface darkening, gloss, puddle mirrors and snow tops (`phxWeatherSurface`). |
 | wind | Grass and foliage sway (`WindSystem` speed and gustiness), water wind speed, and the lean of rain and snow. |
-| overcast | Takes up to 85% of the direct sun or moon light. The sky fill is untouched, so an overcast day is flat, not dark. |
+| overcast | Takes up to 85% of the direct sun or moon light; greys the sky fill and the distance haze; sets the cloud cover (`mix(0.2, 1.0, overcast)`) when clouds are drawn, or a flat grey sky when they are not. |
+| rain, snowfall (again) | Haze in the air at every height, so distant terrain fades into the sky. |
 
 ## Relation to the quality knobs
 
@@ -83,9 +107,9 @@ weather.
 
 ## Not built
 
-- Clouds in the sky: `overcast` dims the sun but the sky dome still looks clear.
-- Weather that changes by itself (a forecast), or that depends on biome or temperature. A game sets it.
-- Saving the current weather with a world save: a load starts from the `game.json` block.
+- Clouds do not cast shadows on the ground; overcast dims the sun everywhere at once.
+- Weather that differs from place to place within one view (a storm front), or follows temperature.
+- Weather saved by a packaged game (no world-save path there yet).
 - Rain sound, splashes, lightning.
 - Characters, grass and foliage do not get wet or snowy; only world surfaces do.
 - Scripting (`phyxel.*` Python) access.

@@ -68,5 +68,13 @@ void main() {
     } else {
         inscatter = fogRadiance * (1.0 - T);   // the reference's constant glow
     }
+    // Weather in the air: rain or snow cuts visibility at every height, out to a capped distance.
+    // Its colour is the overcast sky's (fx.air.w, the grey deck's brightness), so far terrain fades
+    // INTO the sky. The sky itself is left alone: the deck or the cloud volume is already the weather.
+    if (fx.air.x > 0.0 && !sky) {
+        float Tp = exp(-fx.air.x * min(dist, fx.air.y));
+        inscatter = inscatter * Tp + vec3(0.92, 0.95, 1.0) * fx.air.w * (1.0 - Tp);
+        T *= Tp;
+    }
     outColor = vec4(inscatter, T);
 }
