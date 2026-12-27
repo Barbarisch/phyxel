@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "core/HostActions.h"
+#include "core/Party.h"
 #include "core/ObjectiveTracker.h"
 #include "core/NPCManager.h"
 #include "core/SoundRegistry.h"
@@ -379,4 +380,29 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     other->getAnimatedCharacter()->setAnimationMapping("Death", "no_such_clip");
     EXPECT_FALSE(HostActions::setNpcDead({{"name", "Ghost"}}, &npcs, &err));
     EXPECT_NE(err.find("no_such_clip"), std::string::npos) << err;
+}
+
+// EndarSpire2 2026-12-27: party membership as shared trigger / dialogue actions.
+TEST(HostActionsTest, PartyActionsAddRemoveAndHandOverTheLead) {
+    Party party;
+    std::string err, evt;
+    nlohmann::json data;
+    ASSERT_TRUE(HostActions::partyAction({{"type", "add_party_member"}, {"entity_id", "Trask Ulgo"}, {"level", 2}},
+                                         &party, 1, &evt, &data, &err)) << err;
+    EXPECT_EQ(evt, "party_joined");
+    ASSERT_TRUE(party.hasMember("npc_Trask Ulgo")) << "a bare NPC name resolves to its entity id";
+    EXPECT_EQ(party.getMember("npc_Trask Ulgo")->name, "Trask Ulgo");
+    EXPECT_EQ(party.getLeaderId(), "npc_Trask Ulgo") << "the first member leads";
+    ASSERT_TRUE(HostActions::partyAction({{"type", "join_party"}, {"entity_id", "npc_Bastila"}}, &party, 3, &evt, &data, &err));
+    EXPECT_EQ(party.getMember("npc_Bastila")->characterLevel, 3);
+    ASSERT_TRUE(HostActions::partyAction({{"type", "set_party_leader"}, {"entity_id", "Bastila"}}, &party, 1, &evt, &data, &err));
+    EXPECT_EQ(evt, "party_leader_changed");
+    EXPECT_EQ(party.getLeaderId(), "npc_Bastila");
+    ASSERT_TRUE(HostActions::partyAction({{"type", "remove_party_member"}, {"entity_id", "Bastila"}}, &party, 1, &evt, &data, &err));
+    EXPECT_EQ(evt, "party_left");
+    EXPECT_EQ(party.getLeaderId(), "npc_Trask Ulgo") << "a removed leader hands over";
+    EXPECT_FALSE(HostActions::partyAction({{"type", "set_party_leader"}, {"entity_id", "Nobody"}}, &party, 1, &evt, &data, &err));
+    EXPECT_NE(err.find("not in the party"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partyAction({{"type", "add_party_member"}}, &party, 1, &evt, &data, &err));
+    EXPECT_EQ(party.size(), 1);
 }

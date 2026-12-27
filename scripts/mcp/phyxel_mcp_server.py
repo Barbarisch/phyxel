@@ -2617,7 +2617,7 @@ def _all_tools() -> list[Tool]:
                         "world - open_door / close_door / toggle_door / lock_door / unlock_door {door}, "
                         "set_fixture_enabled, set_ambient_emitter {id, active}, move_along_path (riders: seat / lead / clip), stop_path, "
                         "take_seat {name, prop, seat} / leave_seat {name, position?} (props' seats; held until leave), "
-                        "spawn_effect {effect, position, scale?, duration?}, play_sound {event | file, channel?, volume?, position?}. "
+                        "spawn_effect {effect, position, scale?, duration?}, play_sound {event | file, channel? (sfx|voice|music|ambience|master, case-insensitive), volume?, position?}. "
                         "Any action may carry delay (seconds). A failed action is reported in fire_trigger's "
                         "'failed' list and as a trigger_action_failed event. Field details: "
                         "docs/GameCreationGuide.md. 'once' defaults true. Triggers can also be authored in "

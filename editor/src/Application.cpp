@@ -1015,6 +1015,17 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (Core::HostActions::isPartyAction(type)) {
+            // Party membership (EndarSpire2 2026-12-27), shared with the standalone shell.
+            std::string err, evt;
+            nlohmann::json data;
+            if (!Core::HostActions::partyAction(a, &m_rpgParty, 1, &evt, &data, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                if (gameEventLog) gameEventLog->emit(evt, data);
+                triggerSystem->onEvent(evt, data);
+            }
         } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {
             // Timed routes and seats (core/PathMotion.h), shared with the standalone shell.
             std::string err;
@@ -1104,7 +1115,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active"};
+            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader"};
             const std::string err = Core::HostActions::unknownActionError(type, kKnown);
             LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
             triggerSystem->reportActionFailure(type, tid, err);
@@ -17784,7 +17795,8 @@ void Application::registerDoorCommands() {
     });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
         r = {{"success", true}, {"paths", m_paths.status()}, {"seated", m_paths.seatedStatus()},
-             {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()}};
+             {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()},
+             {"cue_failures", triggerSystem ? triggerSystem->actionFailuresFrom("path:") : nlohmann::json::array()}};
     });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (shared with the standalone host)
         const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");

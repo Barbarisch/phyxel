@@ -246,7 +246,8 @@ void GameApiService::registerCommands() {
         r = {{"success", true},
              {"paths", pathMotion ? pathMotion->status() : json::array()},
              {"seated", pathMotion ? pathMotion->seatedStatus() : json::array()},
-             {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()}};
+             {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()},
+             {"cue_failures", triggers ? triggers->actionFailuresFrom("path:") : json::array()}};
     });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (same command as the editor)
         const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");

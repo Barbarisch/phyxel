@@ -1,5 +1,6 @@
 #include "core/DoorManager.h"
 #include "core/HostActions.h"
+#include "core/Party.h"
 #include "core/VfxSystem.h"
 
 #include "core/AssetManager.h"
@@ -97,13 +98,17 @@ bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* 
         std::error_code ec;
         if (path.empty() || !std::filesystem::is_regular_file(path, ec))
             return fail(error, "play_sound: sound file '" + file + "' not found");
-        const std::string ch = action.value("channel", std::string("SFX"));
+        // Channel names are case-insensitive (skytest 2026-12-27: "voice" was refused); a bad one names the valid set.
+        std::string ch = action.value("channel", std::string("sfx"));
+        for (auto& c : ch) c = char(std::tolower(static_cast<unsigned char>(c)));
         AudioChannel channel = AudioChannel::SFX;
-        if (ch == "Master") channel = AudioChannel::Master;
-        else if (ch == "Music") channel = AudioChannel::Music;
-        else if (ch == "Voice") channel = AudioChannel::Voice;
-        else if (ch == "Ambience") channel = AudioChannel::Ambience;
-        else if (ch != "SFX") return fail(error, "play_sound: unknown channel '" + ch + "'");
+        if (ch == "master") channel = AudioChannel::Master;
+        else if (ch == "music") channel = AudioChannel::Music;
+        else if (ch == "voice") channel = AudioChannel::Voice;
+        else if (ch == "ambience" || ch == "ambient") channel = AudioChannel::Ambience;
+        else if (ch != "sfx")
+            return fail(error, "play_sound: unknown channel '" + action.value("channel", std::string()) +
+                               "' (valid: sfx, voice, music, ambience, master)");
         if (position) audio->playSound3D(path, *position, channel, volume);
         else audio->playSound(path, channel, volume);
         return true;
@@ -391,6 +396,45 @@ bool spawnEffect(const nlohmann::json& action, VfxSystem* vfx, std::string* erro
         p.lifetime *= k; p.lifetimeVar *= k;
     }
     vfx->spawnBurst(pos, p);
+    return true;
+}
+
+bool isPartyAction(const std::string& t) {
+    return t == "add_party_member" || t == "join_party" || t == "remove_party_member" || t == "leave_party" ||
+           t == "set_party_leader";
+}
+
+bool partyAction(const nlohmann::json& action, Party* party, int defaultLevel, std::string* event,
+                 nlohmann::json* eventData, std::string* error) {
+    const std::string type = action.value("type", std::string());
+    if (!party) return fail(error, type + ": this host has no party");
+    std::string id = action.value("entity_id", action.value("id", action.value("npc", std::string())));
+    if (id.empty()) return fail(error, type + ": needs 'entity_id'");
+    if (id != "player" && id.rfind("npc_", 0) != 0 && !party->hasMember(id)) id = "npc_" + id;
+    if (type == "add_party_member" || type == "join_party") {
+        if (action.contains("level") && !action["level"].is_number_integer())
+            return fail(error, type + ": 'level' must be an integer");
+        const int level = action.value("level", defaultLevel > 0 ? defaultLevel : 1);
+        if (level < 1) return fail(error, type + ": 'level' must be >= 1");
+        std::string name = action.value("name", std::string());
+        if (name.empty()) name = id.rfind("npc_", 0) == 0 ? id.substr(4) : id;
+        const bool already = party->hasMember(id);
+        if (!already) party->addMember(id, name, level);
+        if (action.value("leader", false) || party->getLeaderId().empty()) party->setLeader(id);
+        *event = "party_joined";
+        *eventData = {{"id", id}, {"name", name}, {"already_member", already}, {"leader", party->getLeaderId()}};
+        return true;
+    }
+    if (!party->hasMember(id)) return fail(error, type + ": '" + id + "' is not in the party");
+    if (type == "set_party_leader") {
+        party->setLeader(id);
+        *event = "party_leader_changed";
+        *eventData = {{"id", id}};
+        return true;
+    }
+    party->removeMember(id);   // a removed leader hands over to the first remaining member
+    *event = "party_left";
+    *eventData = {{"id", id}, {"leader", party->getLeaderId()}};
     return true;
 }
 

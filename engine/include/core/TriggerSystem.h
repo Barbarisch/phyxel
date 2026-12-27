@@ -76,6 +76,14 @@ public:
         ++m_failureCount;
         if (m_eventSink) m_eventSink("trigger_action_failed", f);
     }
+    /// The recorded failures whose source id starts with `prefix` (e.g. "path:" = timed-path cue actions; skytest
+    /// 2026-12-27: a cue's failed play_sound only bumped cues_fired). Newest last, at most the last 64 of all sources.
+    nlohmann::json actionFailuresFrom(const std::string& prefix) const {
+        nlohmann::json out = nlohmann::json::array();
+        for (const auto& f : m_failures)
+            if (f.value("trigger", std::string()).rfind(prefix, 0) == 0) out.push_back(f);
+        return out;
+    }
     /// Monotonic count of reported failures (take it before running actions, then read actionFailuresSince).
     size_t actionFailureCount() const { return m_failureCount; }
     /// The failures reported after the count was `count` (at most the last 64).

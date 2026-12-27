@@ -20,6 +20,7 @@ class AudioSystem;
 class SoundRegistry;
 class EntityRegistry;
 class ObjectiveTracker;
+class Party;
 
 // ============================================================================
 // Shared host actions (trigger "then" / dialogue node "actions"), one implementation for the editor and the
@@ -84,6 +85,16 @@ bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::strin
 bool lookNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"set_npc_dead","name":"Guard","backward":true} -- suspends the NPC and holds the final death pose.
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// Party membership (EndarSpire2 2026-12-27), shared by triggers and dialogue actions in the editor and packaged games:
+///   {"type":"add_party_member","entity_id":"npc_Trask","name":"Trask","level":1,"leader":false}   (alias join_party)
+///   {"type":"remove_party_member","entity_id":"npc_Trask"}                                        (alias leave_party)
+///   {"type":"set_party_leader","entity_id":"npc_Trask"}
+/// entity_id may be a bare NPC name ("Trask Ulgo" -> "npc_Trask Ulgo") or "player". On success *event / *eventData name
+/// the event to emit (party_joined / party_left / party_leader_changed). A remove of a non-member, a leader that is not a
+/// member, or a missing id fails with the reason and changes nothing.
+bool partyAction(const nlohmann::json& action, Party* party, int defaultLevel, std::string* event,
+                 nlohmann::json* eventData, std::string* error);
+bool isPartyAction(const std::string& type);
 /// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}
 bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"remove_npc","name":"Guard"}
