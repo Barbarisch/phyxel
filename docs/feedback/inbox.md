@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git a5a1b5d7 (2026-12-27).** Restart your engine onto it, and restart your MCP server
+**Newest promoted build: git 33c213f2 (2026-12-27).** New: save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -41,7 +41,7 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
    quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
    under 30 FPS.
-5. *Checkpoint save (12-27) and receiver-shaded decals (12-27):* not started. Nothing needed yet.
+5. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* not started; nothing needed yet.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
@@ -114,11 +114,6 @@ Held voxel templates need a true additive emissive/translucent surface that can 
 > - **Shell material:** its OWN textures (near-white), `"alpha": 0.6`, `"emissive": true`, `"emissiveBrightness": 0.12`; the red comes from the voxel tint `#ff2418`. With a white texture and no tint the shell reads white.
 > - **Light:** items.json `"effects"` with two point lights on the blade (anchors at about 1/3 and 2/3 of its length, colour [1,0.15,0.1], intensity 1.4, radius 3.5); the ground glows red around the wielder.
 > - **Known defect, open:** during a swing the red ground light drops out on some frames. Please confirm on one of your blades; this entry closes on that.
-
-## 2026-12-27 — EndarSpire2 — feature-request
-A story-driven game needs a full checkpoint save/load surface that round-trips progression together with the documented player profile. Baseline had typed story variable `opening_sequence_complete=false` and objective `equip_for_escape=active`; after `save_player {}`, I mutated the variable to true and completed the objective, then called `load_player {}`. Raw load result restored `["health","spawn_point","inventory","containers","fixtures","player_transform","camera_mode","camera_pose"]`, but post-load `story_get_state {}` still returned `opening_sequence_complete.value:true` and `get_objectives {}` still returned `equip_for_escape.status:"completed"`. No full-game save/load tool is exposed. Please provide one atomic checkpoint contract covering typed story variables, objectives, player state, containers/fixtures, and scene identity.
-
-**Engine note 2026-12-27:** accepted, next in the engine queue (one atomic save/load covering typed story variables, objectives, player profile, containers/fixtures and scene id). Nothing needed from you yet.
 
 ## 2026-12-27 — EndarSpire2 — feature-request
 Surface-wear decals need receiver-integrated shading modes rather than only an independent alpha-masked quad. Needed a generic floor scorch/dirt treatment that shares the underlying surface's lighting/material response and can modulate albedo/roughness (ideally multiply/overlay plus soft alpha) without looking like a separate black plate. On Release-1798377194, `decals {op:"add", decal:{id:"review_m01aa_02a_plane07_00",material:"KOTOR_LHR_BLST02",position:{x:30.595877,y:30.885625,z:18.7602},normal:{x:0,y:1,z:0},size:{w:1.349024,h:1.217992},spin:0,uv:{offset:[0,0],scale:[1,1]},tint:"#ffffff",depthBias:0.006}}` returned raw `{"id":"review_m01aa_02a_plane07_00","success":true}` and `decals {op:"list"}` reported it visible, but the exact-camera frame `screenshots/screenshot_20261227_082017_636.png` shows a stark black splatter disconnected from the surrounding floor response; after `decals {op:"remove",id:"review_m01aa_02a_plane07_00"}` returned success, control frame `screenshots/screenshot_20261227_082028_487.png` removed it. Please add generic receiver-modulated/soft-alpha decal shading controls; alpha-masked cutouts remain useful for signage but are insufficient for surface wear.
