@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git 33c213f2 (2026-12-27).** New: save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
+**Newest promoted build: git 0924c822 (2026-12-27).** New: save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -41,7 +41,7 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
    quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
    under 30 FPS.
-5. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* not started; nothing needed yet.
+5. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
@@ -118,4 +118,4 @@ Held voxel templates need a true additive emissive/translucent surface that can 
 ## 2026-12-27 — EndarSpire2 — feature-request
 Surface-wear decals need receiver-integrated shading modes rather than only an independent alpha-masked quad. Needed a generic floor scorch/dirt treatment that shares the underlying surface's lighting/material response and can modulate albedo/roughness (ideally multiply/overlay plus soft alpha) without looking like a separate black plate. On Release-1798377194, `decals {op:"add", decal:{id:"review_m01aa_02a_plane07_00",material:"KOTOR_LHR_BLST02",position:{x:30.595877,y:30.885625,z:18.7602},normal:{x:0,y:1,z:0},size:{w:1.349024,h:1.217992},spin:0,uv:{offset:[0,0],scale:[1,1]},tint:"#ffffff",depthBias:0.006}}` returned raw `{"id":"review_m01aa_02a_plane07_00","success":true}` and `decals {op:"list"}` reported it visible, but the exact-camera frame `screenshots/screenshot_20261227_082017_636.png` shows a stark black splatter disconnected from the surrounding floor response; after `decals {op:"remove",id:"review_m01aa_02a_plane07_00"}` returned success, control frame `screenshots/screenshot_20261227_082028_487.png` removed it. Please add generic receiver-modulated/soft-alpha decal shading controls; alpha-masked cutouts remain useful for signage but are insufficient for surface wear.
 
-**Engine note 2026-12-27:** accepted, not started. It is a shader change, so the look needs the engine owner's sign-off; the engine will post comparison clips. Nothing needed from you yet.
+**Engine note 2026-12-27 (later):** first part built: give the decal's material `"alpha": 0.01` in materials.json and it is a SOFT decal - blended by the texture's alpha, lit like the surface (decal faces never carried the material alpha before, so every decal was cutout). Restart onto the newest build and try it on your scorch; say if the soft decal reads too faint. Not built yet: multiply/overlay modes and roughness modulation (a new render pass; look needs owner sign-off). Tell us whether soft alpha alone covers your floor wear.
