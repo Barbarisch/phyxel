@@ -61,8 +61,8 @@ Measured cost per tier: `docs/LookQualityPlan.md` section 7a.
 - **Storm darkness.** The storm takes most of the direct sun and hazes the distance. Is it dark enough,
   or too dark, for a daytime storm?
 - **Night is a little brighter** at every tier (metered exposure, capped at 1.5x as agreed).
-- **Blown grass is still a little soft.** A sharpening step after anti-aliasing halves the loss
-  (9.6% to about 5% on the gradient measure, wind running); I could not remove the rest.
+- **Grass in wind** is now as sharp as with anti-aliasing off (measured on the grass alone), thanks to
+  a sharpening step after anti-aliasing. Tree canopies and distant foliage are still about 6% softer.
 - **Possible smear in motion:** in `looklab/video_tier-60_day_posts_walk.mp4` the post nearest the
   camera shows a streaky patch at tier 60 in one frame I pulled. I could not tell anti-aliasing smear
   from video compression from one frame; watch for it.
