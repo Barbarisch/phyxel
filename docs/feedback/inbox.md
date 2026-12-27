@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git 0924c822 (2026-12-27).** New: save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
+**Newest promoted build: git 59b3672e (2026-12-27).** New: solid heightfields at scale (whole-block write); save_player / load_player are a full checkpoint (story variables, objectives, scene id). Restart your engine onto it, and restart your MCP server
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
