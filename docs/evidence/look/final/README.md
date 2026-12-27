@@ -1,6 +1,6 @@
 # Final look pack: the old look against the new defaults
 
-Captured 2026-12-27 at commit `16ab351a`, Release, laptop RTX 1000 Ada (no RTX 4090 capture exists).
+Captured 2026-12-27, all of it in one run, on the code this README is committed with (tiled lights and the far ambient cascade at moonshot only, sharpening after anti-aliasing, full storm cover). Release, laptop RTX 1000 Ada (no RTX 4090 capture exists).
 Every file is a side-by-side pair with the setting named in each half. Images and clips are
 git-ignored and exist only on this laptop.
 
@@ -10,8 +10,9 @@ street voxel were checked before capture and the scene id after. Stills come fro
 screenshot route; clips are screen recordings of the editor flying a fixed camera path. "Old look" =
 every effect switched off by override. Tiers were set through `POST /api/quality {"tier": ...}`,
 weather through `POST /api/weather {"preset": ...}`. Engine logs: 0 errors in every run.
-I looked at one frame from six of the clips and at about a dozen of the still pairs, not at every file,
-and watched no clip in motion. The first recording of the Ravenmere clips captured a terminal window
+I looked at one frame from six of the clips and at two of the still pairs of this capture (and at one
+frame of each of the nine Ravenmere weather clips of the capture before it), not at every file, and
+watched no clip in motion. The first recording of the Ravenmere clips captured a terminal window
 instead of the game (the recorder flagged it); they were deleted and re-recorded. It happened once more on the
 weather re-record; the recorder now accepts only a window owned by an engine process.
 
@@ -36,7 +37,7 @@ weather re-record; the recorder now accepts only a window owned by an engine pro
 - `packaged/`: the standalone Look Lab game (`LookLabGame.exe --test`). It came up at tier 60 with
   bloom, dither, metered exposure, anti-aliasing, contact shading and clouds on, and raining, from the
   `"weather"` block in its own `game.json`. Default against old look: 37% of pixels differ; default
-  against itself: 11% (clouds and anti-aliasing move between captures). One view only.
+  against itself: 18% (clouds and anti-aliasing move between captures). One view only.
 - `earlier_all_on_vs_off/`: the pack from 2026-12-26 (everything on against everything off, per
   effect). Kept for reference; it predates clouds, the storm sky and the tier defaults.
 
@@ -60,16 +61,13 @@ Measured cost per tier: `docs/LookQualityPlan.md` section 7a.
 - **Storm darkness.** The storm takes most of the direct sun and hazes the distance. Is it dark enough,
   or too dark, for a daytime storm?
 - **Night is a little brighter** at every tier (metered exposure, capped at 1.5x as agreed).
+- **Blown grass is still a little soft.** A sharpening step after anti-aliasing halves the loss
+  (9.6% to about 5% on the gradient measure, wind running); I could not remove the rest.
 - **Possible smear in motion:** in `looklab/video_tier-60_day_posts_walk.mp4` the post nearest the
   camera shows a streaky patch at tier 60 in one frame I pulled. I could not tell anti-aliasing smear
   from video compression from one frame; watch for it.
 - **Night clouds** are drawn at a quarter strength so they do not glow against the black sky; they
   read as dim grey shapes.
-- **The weather clips were re-recorded on the final code** (commit `6542bd22`): the storm sky is
-  solid and the rain has no long bright streaks close to the camera. The tier stills and the
-  `video_tier-*` clips are from `16ab351a`; since then the far ambient cascade and tiled lights moved
-  from tier 30 to moonshot, so the tier 30 stills here still include them (on a clear day tier 30 now
-  looks like tier 60).
 - In the night storm clip a lamp is mirrored in a puddle on the street; that is the wet-ground
   response at the default tier, with no reflection effect on.
 - In the Ravenmere weather clips, mist and drizzle barely differ from clear over a short street, and

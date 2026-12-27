@@ -356,7 +356,7 @@ void PostProcessor::updateTaaDescriptorSets() {
 
         const TaaTarget& resolved = taaTargets[i];
         write(compositeTaaSets[i], {{resolved.colorView, offscreenSampler}, {bloomStreak.view, offscreenSampler},
-                                    {ssao, ssaoS}, {accum, oitS}, {reveal, oitS}});
+                                    {ssao, ssaoS}, {accum, oitS}, {reveal, oitS}, {offscreenImageView, offscreenSampler}});
         if (depthImageView != VK_NULL_HANDLE && depthSampler != VK_NULL_HANDLE) {   // binding 2 = scene depth (motion blur, depth of field)
             dw.dstSet = compositeTaaSets[i];
             dw.dstBinding = 2;

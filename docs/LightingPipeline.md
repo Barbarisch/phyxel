@@ -662,6 +662,12 @@ effect off; a pass that is off is not drawn (G1).
   shows no blue gaps); the layer drifts with the wind. Deviations from
   the reference: one image where it keeps two, no cloud shadow on the ground, no curved planet, steps 96 /
   64 / 48 by tier. Clouds do not shade the terrain: the weather's overcast value does that.
+- **Sharpening after the temporal resolve (`taa.sharpen` 0.2, `taa.sharpen_moving` 2.0; runs only when the
+  resolve ran).** In the tone-map pass, before depth of field, bloom and the tone map: a 4-neighbour
+  unsharp step clamped to the neighbourhood's own range. Strength = `taa.sharpen` + `taa.sharpen_moving`
+  x the pixel's reactive share (capped at 1.5), the share read from the scene target's alpha through
+  binding 5 of that pass. Not in the reference: added because wind-moved grass read soft (it halves the
+  loss; LookQualityPlan ledger). Off in a measuring view (G5) and with the linear control curve.
 - **Motion blur and depth of field (`motion_blur.*`, `dof.*`, OFF in every tier, as the reference ships
   them).** Both run inside the tone-map pass (`post_process.frag`), on scene radiance before bloom and
   the tone map, so they add no pass and cost no taps when off. Binding 2 of that pass, which held the
@@ -1125,6 +1131,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 <!-- lighting-model-fingerprint: 3eeb4af076af2d2c -->
 - 2026-12-26 — Tier defaults ON (LookQualityPlan 7a cost table); volumetric clouds (P8); overcast sky deck, grey haze and precipitation haze; fog on water and glass (`phxFogForward`); 64 extra point lights behind the tile lists and dim-light sampling; 36-direction ambient; reactive alpha on grass and leaf cards; rain streaks straight under wind (space shear, 8 shells); `reflect.roughness_max` 0.4 -> 0.6 (our materials are authored rougher than the reference's); `fog.density` stand-in 0.03 -> 0.01. Smoke check on the Look Lab (stills looked at, engine log 0 errors); cost of the new parts in LookQualityPlan 7a.
+- 2026-12-27 — Sharpening after the temporal resolve (`taa.sharpen`, `taa.sharpen_moving`); the tone-map pass gains binding 5 (the scene target, for its reactive alpha).
 - 2026-12-27 — Tiled lights are moonshot only (3.9 ms in the town's interior stair, more than they save); `lights.extra_max` sets how many lamps past 32 they may use.
 - 2026-12-27 — The far ambient cascade is moonshot only (tier 30 was 6.65 ms at the Lab overview against a 5 ms share); rain streaks fade in from 1.5 to 5 m.
 - 2026-12-27 — Motion blur and depth of field in the tone-map pass (default off); binding 2 of that pass is now the scene depth; storm cloud cover reaches 100% from overcast 0.8.

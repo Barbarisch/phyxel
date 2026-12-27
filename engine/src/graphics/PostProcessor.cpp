@@ -553,9 +553,14 @@ bool PostProcessor::createDescriptorSetLayout() {
     oitRevealLayoutBinding.pImmutableSamplers = nullptr;
     oitRevealLayoutBinding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
 
-    std::array<VkDescriptorSetLayoutBinding, 5> bindings = {
+    // Binding 5: the scene target as drawn, whose alpha is the temporal resolve's "still" share; the
+    // sharpening step reads it to sharpen wind-moved pixels harder (post_process.frag).
+    VkDescriptorSetLayoutBinding sceneRawLayoutBinding = oitRevealLayoutBinding;
+    sceneRawLayoutBinding.binding = 5;
+
+    std::array<VkDescriptorSetLayoutBinding, 6> bindings = {
         samplerLayoutBinding, bloomSamplerLayoutBinding, ssaoLayoutBinding,
-        oitAccumLayoutBinding, oitRevealLayoutBinding};
+        oitAccumLayoutBinding, oitRevealLayoutBinding, sceneRawLayoutBinding};
 
     VkDescriptorSetLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -793,6 +798,15 @@ void PostProcessor::updateDescriptorSet() {
     descriptorWrites[4].pImageInfo = &oitRevealInfo;
 
     vkUpdateDescriptorSets(device->getDevice(), static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
+
+    VkDescriptorImageInfo sceneRawInfo{offscreenSampler, offscreenImageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet rawWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    rawWrite.dstSet = descriptorSet;
+    rawWrite.dstBinding = 5;
+    rawWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    rawWrite.descriptorCount = 1;
+    rawWrite.pImageInfo = &sceneRawInfo;
+    vkUpdateDescriptorSets(device->getDevice(), 1, &rawWrite, 0, nullptr);
 }
 
 // Set the viewport + scissor for a whole render pass. Dynamic viewport state is command-buffer
@@ -883,6 +897,8 @@ void PostProcessor::drawQuad(VkCommandBuffer commandBuffer) {
     push.reproj = m_lensReproj;
     push.dof = glm::vec4(m_lensFocus > 0.0f ? 1.0f / m_lensFocus : 0.0f, m_lensAperture * static_cast<float>(height), 12.0f, m_lensDofOn ? 1.0f : 0.0f);
     push.lens = glm::vec4(m_lensP32, m_lensP22, 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
+    const bool sharpenOn = m_resolvedTarget >= 0 && m_gradeCurve != 0;
+    push.extra = glm::vec4(sharpenOn ? m_resolveSharpen : 0.0f, sharpenOn ? m_resolveSharpenMoving : 0.0f, 0.0f, 0.0f);
     vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 
     vkCmdDraw(commandBuffer, 3, 1, 0, 0);

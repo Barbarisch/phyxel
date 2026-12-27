@@ -16,7 +16,8 @@ layout (set = 0, binding = 0) uniform sampler2D sceneColor;
 layout (set = 0, binding = 1) uniform sampler2D bloomBlur;
 layout (set = 0, binding = 2) uniform sampler2D sceneDepth;   // was the disabled SSAO image
 layout (set = 0, binding = 3) uniform sampler2D oitAccum;   // OIT accumulation (RGBA16F)
-layout (set = 0, binding = 4) uniform sampler2D oitReveal;  // OIT reveal factor (R8_UNORM)
+layout (set = 0, binding = 4) uniform sampler2D oitReveal;
+layout (set = 0, binding = 5) uniform sampler2D sceneRaw;    // the scene as drawn; a = the resolve's "still" share (1 = still)  // OIT reveal factor (R8_UNORM)
 
 // Exposure + curve arrive as push constants rather than a UBO: two scalars, changed per frame by
 // POST /api/debug/tonemap, and this pass owns no descriptor set beyond its samplers.
@@ -32,6 +33,7 @@ layout(push_constant) uniform GradePush {
     mat4  reproj;     // this frame's (ndc, depth, 1) -> last frame's clip position (camera motion only)
     vec4  dof;        // x 1/focus distance (<= 0 auto), y blur pixels per unit of 1/distance, z max radius px, w on
     vec4  lens;       // x P[3][2], y P[2][2] (view distance = x / (depth + y)), zw texel size
+    vec4  extra;      // x sharpening of the temporally resolved image (0 = off); y added per unit of reactive share
 } grade;
 
 // The EXACT sRGB transfer pair, matching the hardware encode of the swapchain. A pow(2.2) stand-in is
@@ -164,9 +166,25 @@ vec3 phxDepthOfField(vec2 uv, vec3 own) {
     return color / total;
 }
 
+// Sharpening after the temporal resolve. Not in the reference engine: its resolve leaves moving
+// foliage (grass in wind is marked reactive, so it leans on the blurred current frame) softer than
+// the same view without anti-aliasing. A 4-neighbour unsharp step, clamped to the neighbourhood's
+// own range so it cannot ring or brighten a highlight (bloom and exposure see the same range).
+vec3 phxResolveSharpen(vec2 uv, vec3 c) {
+    vec3 n = phxSceneAt(uv + vec2(0.0, -grade.lens.w)), s = phxSceneAt(uv + vec2(0.0, grade.lens.w));
+    vec3 w = phxSceneAt(uv + vec2(-grade.lens.z, 0.0)), e = phxSceneAt(uv + vec2(grade.lens.z, 0.0));
+    vec3 lo = min(c, min(min(n, s), min(w, e))), hi = max(c, max(max(n, s), max(w, e)));
+    // Wind-moved grass and leaves gave up part of their history and lean on the resampled current
+    // frame, which is the softest thing the resolve produces: they get more.
+    float reactive = 1.0 - clamp(textureLod(sceneRaw, uv, 0.0).a, 0.0, 1.0);
+    float strength = min(grade.extra.x + grade.extra.y * reactive, 1.5);
+    return clamp(c + strength * 0.5 * (4.0 * c - n - s - w - e), lo, hi);
+}
+
 void main()
 {
     vec3 color = phxSceneAt(inUV);
+    if (grade.extra.x > 0.0) color = phxResolveSharpen(inUV, color);
     // Depth of field first, then motion blur where the pixel is in focus. (The reference chains
     // them as two passes; in this single pass a blurred pixel takes depth of field only.)
     if (grade.dof.w > 0.5) {

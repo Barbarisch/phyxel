@@ -44,6 +44,10 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "One output step of dither after the tone map.")                                                                   \
     X(bool,  taaEnabled,          "taa.enabled",             0, 1,   true, true, true, true, false, "",     "P2a", true,  \
       "Temporal resolve (jitter + history). Off = no jitter, no history.")                                               \
+    X(float, taaSharpen,          "taa.sharpen",             0.0f, 1.0f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, "strength", "P2a", true, \
+      "Sharpening of the temporally resolved image (clamped to the neighbourhood, so no halos). Not in the reference: added because blown grass read soft.") \
+    X(float, taaSharpenMoving,    "taa.sharpen_moving",      0.0f, 6.0f, 2.0f, 2.0f, 2.0f, 2.0f, 2.0f, "strength per reactive share", "P2a", true, \
+      "Extra sharpening where the resolve gave up history (wind-moved grass and leaves, untracked movers).") \
     X(int,   taaJitterCount,      "taa.jitter_count",        1, 64,  8,     8,     8,     8,     8,     "samples", "P2a", true,  \
       "Length of the Halton jitter sequence (the reference's 8).")                                                       \
     X(float, taaHistoryWeight,    "taa.history_weight",      0.0f, 0.95f, 0.92f, 0.92f, 0.92f, 0.92f, 0.92f, "share", "P2a", true, \

@@ -231,6 +231,7 @@ void RenderCoordinator::updateScreenFx(const glm::mat4& view, const glm::mat4& p
         const glm::dmat4 reproj = usable ? m_fxPrev.viewProj * glm::translate(glm::dmat4(1.0), camNow - m_fxPrev.camera) * glm::inverse(viewProj)
                                          : glm::dmat4(1.0);
         const bool lensOk = !measuring && usable;
+        postProcessor->setResolveSharpen(measuring ? 0.0f : q.taaSharpen, measuring ? 0.0f : q.taaSharpenMoving);
         postProcessor->setLens(glm::mat4(reproj), (lensOk && q.motionBlurEnabled) ? q.motionBlurShutter : 0.0f,
                                !measuring && q.dofEnabled, q.dofFocusDistance, q.dofAperture, proj[3][2], proj[2][2]);
     }
