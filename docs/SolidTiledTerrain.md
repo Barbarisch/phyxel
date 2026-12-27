@@ -1,7 +1,7 @@
 # Solid tiled terrain (design, 2026-12-27)
 
 Feedback: skytest 2026-12-21 (tiled import of a large authored world) and 2026-12-22 (solid heightfield
-terrain instead of a hollow shell). Status: **design only, not built.**
+terrain instead of a hollow shell). Status: **T1 built 2026-12-27** (160 x 160 m solid field, 517.9 M cells, 15.0 s load, 1.8 GB); T2 is the converter (skytest); T3 not started.
 
 ## The ask, with skytest's numbers
 
