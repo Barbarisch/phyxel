@@ -809,7 +809,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="decals",
-            description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). Alpha-MASKED only (texels under the cutout threshold are not drawn). A game.json load/reload replaces every decal.",
+            description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). An opaque material is alpha-masked (texels under the cutout threshold are not drawn); a see-through material (materials.json alpha < 1, e.g. 0.01) gives a soft decal blended by the texture alpha. A game.json load/reload replaces every decal.",
             inputSchema={
                 "type": "object",
                 "properties": {

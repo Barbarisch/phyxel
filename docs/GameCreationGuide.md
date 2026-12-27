@@ -962,8 +962,10 @@ not restarted per metre), no voxels and no collision. They are lit and shadowed 
   the surface; `depthBias` (metres, default 0.004) lifts it off along `normal` so it does not z-fight.
 - `uv.scale` > 1 repeats the image; `offset` picks the part shown. `spin` turns it about the normal (a wall decal's
   image is upright at 0; a floor decal's top points to -Z).
-- **Alpha-masked only:** texels whose alpha is under the shared cutout threshold are not drawn (give the PNG an alpha
-  channel); there is no soft alpha blend. One-sided: seen from the normal side.
+- **Hard or soft edges:** with an opaque material, texels whose alpha is under the shared cutout threshold are not
+  drawn (give the PNG an alpha channel). Give the material `"alpha": 0.01` in materials.json for a **soft** decal: it
+  blends over the surface with the texture's alpha as coverage and is lit like the surface. No multiply/overlay
+  modes yet. One-sided: seen from the normal side.
 - A load or reload of the definition REPLACES every decal (decals added at runtime included). Bad entries fail
   validation naming the field and index; an unknown material is refused with the reason.
 - Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the

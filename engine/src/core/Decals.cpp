@@ -154,7 +154,11 @@ bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error)
     f.uvScale = d.uvScale;
     f.textureIndex = reg.getTextureIndex(d.material, 0);
     const MaterialDef* md = reg.getMaterial(d.material);
-    f.faceId = 0u | ((d.tint & KINEMATIC_FACE_TINT_MASK) << 3) | (md && md->emissive ? KINEMATIC_FACE_EMISSIVE_BIT : 0u);
+    // A see-through material (alpha < 1) makes a SOFT decal: the face carries the material alpha like every other
+    // kinematic face, so it is drawn in the see-through pass with the texture's alpha as coverage (feedback
+    // EndarSpire2 2026-12-27: decals were alpha-masked only - this bit was never set on decal faces).
+    f.faceId = 0u | ((d.tint & KINEMATIC_FACE_TINT_MASK) << 3) | (md && md->emissive ? KINEMATIC_FACE_EMISSIVE_BIT : 0u)
+             | (md ? (kinematicFaceAlpha4(md->alpha) << KINEMATIC_FACE_ALPHA_SHIFT) : 0u);
     const glm::vec3 half(d.size.x * 0.5f, d.size.y * 0.5f, 0.0f);
     kvm.addFaces(std::string(kPrefix) + d.id, {f}, decalTransform(d), -half, half);
     return true;
