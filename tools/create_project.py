@@ -2786,6 +2786,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // Everything a world owns, from a multi-scene WORLD scene's definition: replaced, never doubled,
             // on every scene change (the root game.json path loads the same keys in loadGameDefinition).
             if (renderCoordinator_) {{
+                for (const auto& w : renderCoordinator_->applyRenderSettings(def.value("render", nlohmann::json())))
+                    LOG_WARN("{class_name}", "render: {{}}", w);
                 std::string lightError;
                 Phyxel::Graphics::SceneLights::apply(def.value("lights", nlohmann::json::array()),
                                                      renderCoordinator_->getLightManager(), &lightError);
@@ -3312,6 +3314,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     renderCoordinator_->setSkyBodies(Phyxel::Graphics::SkyBodies::fromJson(gameDef["sky"]));
                     LOG_INFO("{class_name}", "sky: {{}} bodies from game.json", renderCoordinator_->getSkyBodies().bodies.size());
                 }}
+                // game.json "render": character shadow / cull / LOD distances (as the editor).
+                if (renderCoordinator_)
+                    for (const auto& w : renderCoordinator_->applyRenderSettings(gameDef.value("render", nlohmann::json())))
+                        LOG_WARN("{class_name}", "render: {{}}", w);
                 // Authored scene lights (game.json "lights"), same helper as the editor.
                 if (gameDef.contains("lights") && renderCoordinator_) {{
                     std::string lightError;

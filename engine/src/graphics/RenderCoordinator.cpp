@@ -5486,7 +5486,14 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         if (distSq > cullDistSq) { ++m_charStats.culled; continue; }
 
         bool       inMain   = cameraFrustum.intersects(rel, kCharacterCullRadius);
-        const bool inShadow = lightFrustum.intersects(rel, kCharacterCullRadius);
+        bool       inShadow = lightFrustum.intersects(rel, kCharacterCullRadius);
+        // Bounded shadow work (feedback EndarSpire2 2026-12-27: 35 rigs = 1337 shadow draws): a character past the
+        // shadow distance, or authored castShadows:false, is still drawn but casts nothing.
+        if (inShadow && (!ch->castsShadow() ||
+                         (m_charShadowDistance > 0.0f && distSq > m_charShadowDistance * m_charShadowDistance))) {
+            inShadow = false;
+            ++m_charStats.shadowSkipped;
+        }
 
         // G-147 + Endar Spire: fade the camera's OWN character as a wall-compressed boom
         // approaches it, then drop it from the MAIN pass at the body. It keeps casting a shadow.
@@ -5629,7 +5636,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
             // shadow as a living body. That measured true the first time this
             // shipped (drawn_shadow counted ghost, specter AND orc), so the
             // exclusion belongs in this list, not in the main draw split.
-            const bool castsShadow = !ch->isTranslucent();
+            const bool castsShadow = !ch->isTranslucent() && candidates[ci].shadowVisible;
             for (size_t g = 0; castsShadow && g < blob.groupSpans.size(); ++g) {
                 const auto& span = blob.groupSpans[g];
                 CharacterBatch b;
@@ -6031,6 +6038,40 @@ glm::vec3 RenderCoordinator::skyMoonToward() const {
     for (size_t i = 0; i < m_skyBodies.bodies.size() && i < m_skyBodies.directions.size(); ++i)
         if (!m_skyBodies.bodies[i].emissive) return glm::normalize(m_skyBodies.directions[i]);
     return glm::normalize(-m_dayNightCycle.getMoonDirection());
+}
+
+std::vector<std::string> RenderCoordinator::applyRenderSettings(const nlohmann::json& render) {
+    std::vector<std::string> warnings;
+    const CharacterLodDefaults def;
+    float shadow = 0.0f, cull = def.cullDistance, lod1 = def.lod1Distance, lod2 = def.lod2Distance;
+    if (!render.is_null() && !render.is_object()) warnings.push_back("render must be an object");
+    if (render.is_object()) {
+        for (auto it = render.begin(); it != render.end(); ++it) {
+            float* into = it.key() == "characterShadowDistance" ? &shadow
+                        : it.key() == "characterCullDistance"   ? &cull
+                        : it.key() == "characterLod1Distance"   ? &lod1
+                        : it.key() == "characterLod2Distance"   ? &lod2 : nullptr;
+            if (!into) {
+                warnings.push_back("render." + it.key() + " is not a supported key (characterShadowDistance, "
+                                   "characterCullDistance, characterLod1Distance, characterLod2Distance)");
+                continue;
+            }
+            if (!it->is_number() || it->get<float>() < 0.0f) {
+                warnings.push_back("render." + it.key() + " must be a number >= 0 metres");
+                continue;
+            }
+            *into = it->get<float>();
+        }
+    }
+    setCharacterShadowDistance(shadow);
+    setCharacterCullDistance(cull);
+    setCharacterLodDistances(lod1, lod2);
+    return warnings;
+}
+
+nlohmann::json RenderCoordinator::renderSettingsJson() const {
+    return {{"characterShadowDistance", m_charShadowDistance}, {"characterCullDistance", m_charCullDistance},
+            {"characterLod1Distance", m_charLod1Distance}, {"characterLod2Distance", m_charLod2Distance}};
 }
 
 } // namespace Graphics

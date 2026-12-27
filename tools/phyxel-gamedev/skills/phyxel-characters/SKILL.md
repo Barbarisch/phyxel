@@ -83,6 +83,14 @@ Inspect/iterate: `list_npcs`, `spawn_npc`, `set_npc_behavior`, `set_npc_dialogue
 `set_npc_appearance`, `remove_npc`. Dialogue runtime: `start_dialogue`, `advance_dialogue`,
 `select_dialogue_choice`.
 
+**Character render cost (crowds, big interiors):** every character casts a shadow by default, and
+each rig is drawn into the shadow pass once per bone group. Bound it in `game.json` (or a world
+scene's definition): `"render": {"characterShadowDistance": 25, "characterCullDistance": 120,
+"characterLod1Distance": 35, "characterLod2Distance": 80}` (metres from the camera; 0 shadow
+distance = no limit; absent keys = defaults). Past the shadow distance a character is still drawn but
+casts nothing; `"castShadows": false` on an NPC does the same at any distance. Readback:
+`get_render_stats` -> `characters.shadow_skipped`, `draw_calls_shadow` and `render_settings`.
+
 ## Story (the `"story"` block / story_* tools)
 Arcs contain **beats** (key moments): `Hard` (must happen, in order under strict modes), `Soft`
 (should), `Optional` (enrichment). **Constraint modes**: `Strict` (exact order), `Guided`

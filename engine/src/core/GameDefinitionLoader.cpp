@@ -405,6 +405,18 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         return {false, "damageTypes must be an array of names or {\"id\", \"label\", \"aliases\"} objects"};
     const DamageTypeRegistry::Scope damageTypes(definition);   // weapon blocks below parse against these
 
+    // "render" (RenderCoordinator::applyRenderSettings): a distance that is not a number >= 0 is refused; unknown
+    // keys are load-time warnings.
+    if (definition.contains("render")) {
+        if (!definition["render"].is_object()) return {false, "render must be an object"};
+        for (const char* k : {"characterShadowDistance", "characterCullDistance", "characterLod1Distance",
+                              "characterLod2Distance"}) {
+            const auto& r = definition["render"];
+            if (r.contains(k) && !(r[k].is_number() && r[k].get<float>() >= 0.0f))
+                return {false, std::string("render.") + k + " must be a number >= 0 metres (got " + r[k].dump() + ")"};
+        }
+    }
+
     // Item weapon blocks: a bad value of an implemented key is an error (unknown keys are warnings, see
     // weaponWarnings). docs/WeaponProperties.md.
     if (definition.contains("items") && definition["items"].is_array()) {
@@ -2437,6 +2449,14 @@ void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehavior
             LOG_WARN("GameDefinitionLoader", "NPC '{}': {}", npcDef.value("id", npcDef.value("name", std::string("?"))), w);
     const std::string faction = npcDef.value("faction", "");
     if (!faction.empty()) npc->setFaction(faction);
+    // "castShadows": false keeps a (distant, background) NPC out of the shadow pass; it is still drawn.
+    if (npcDef.is_object() && npcDef.contains("castShadows")) {
+        if (!npcDef["castShadows"].is_boolean())
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': castShadows must be true or false - ignored",
+                     npcDef.value("id", npcDef.value("name", std::string("?"))));
+        else if (auto* ch = npc->getAnimatedCharacter())
+            ch->setCastsShadow(npcDef["castShadows"].get<bool>());
+    }
     // An authored "weapon" on an NPC that is not a fighter (idle, patrol, scripted...) is held
     // in its main hand: NpcHeldItems draws the equipped item. Combat and ranged behaviors own
     // their weapon themselves. Feedback 2026-12-20: an idle boss with weapon: <project item>

@@ -1824,6 +1824,8 @@ void GameApiService::registerCommands() {
              {"character_pipeline_stats",       psj(prof->getPipelineStats(Phyxel::GpuProfiler::STATS_SLOT_CHARACTER))},
              {"character_draw_calls_main",   renderCoordinator->getCharacterRenderStats().drawCallsMain},
              {"character_draw_calls_shadow", renderCoordinator->getCharacterRenderStats().drawCallsShadow},
+             {"character_shadow_skipped",    renderCoordinator->getCharacterRenderStats().shadowSkipped},
+             {"render_settings",             renderCoordinator->renderSettingsJson()},
              {"shadow_chunks_drawn",     fs.shadowChunksDrawn},
              {"shadow_instances_drawn",  fs.shadowInstancesDrawn},
              {"visible_chunks",          fs.visibleChunkCount},

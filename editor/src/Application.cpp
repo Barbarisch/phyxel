@@ -10556,7 +10556,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                     {"parts_batched", renderCoordinator->getCharacterRenderStats().partsBatched},
                     {"draw_calls_main",   renderCoordinator->getCharacterRenderStats().drawCallsMain},
                     {"draw_calls_shadow", renderCoordinator->getCharacterRenderStats().drawCallsShadow},
+                    {"shadow_skipped", renderCoordinator->getCharacterRenderStats().shadowSkipped},
                     {"build_ms",      renderCoordinator->getCharacterRenderStats().buildMs},
+                    {"render_settings", renderCoordinator->renderSettingsJson()},
                 }},
                 // Kinematic-object culling (items/furniture/doors; 2026-08-07).
                 {"kinematic", {
@@ -17605,6 +17607,9 @@ int Application::loadWorldCollections(const nlohmann::json& gameDef) {
     // game.json "lights": authored scene lights, replaced (never doubled) on every load / reload.
     if (renderCoordinator) {
         std::string lightError;
+        // game.json "render": character shadow / cull / LOD distances (absent = the defaults).
+        for (const auto& w : renderCoordinator->applyRenderSettings(gameDef.value("render", nlohmann::json())))
+            LOG_WARN("Application", "render: {}", w);
         Graphics::SceneLights::apply(gameDef.value("lights", nlohmann::json::array()),
                                      renderCoordinator->getLightManager(), &lightError);
         if (!lightError.empty()) LOG_WARN("Application", "game.json lights: {}", lightError);

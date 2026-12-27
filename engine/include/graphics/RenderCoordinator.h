@@ -160,6 +160,7 @@ public:
         uint32_t partsBatched = 0;  ///< instances actually uploaded this frame
         uint32_t drawCallsMain   = 0;  ///< one per bone group per visible character
         uint32_t drawCallsShadow = 0;
+        uint32_t shadowSkipped = 0;  ///< in the light frustum but kept out of the shadow pass (distance / castShadows)
         double   buildMs = 0.0;     ///< CPU: cull + batch + upload, once per frame
     };
     const CharacterRenderStats& getCharacterRenderStats() const { return m_charStats; }
@@ -336,6 +337,14 @@ public:
     /// by default — this is a safety net for huge worlds, not an aesthetic LOD knob.
     void  setCharacterCullDistance(float d) { m_charCullDistance = d; }
     float getCharacterCullDistance() const { return m_charCullDistance; }
+    /// Characters farther than this from the camera cast no shadow (they are still drawn). 0 = no limit (default).
+    void  setCharacterShadowDistance(float d) { m_charShadowDistance = d > 0.0f ? d : 0.0f; }
+    float getCharacterShadowDistance() const { return m_charShadowDistance; }
+    /// game.json "render" block: characterShadowDistance, characterCullDistance, characterLod1Distance,
+    /// characterLod2Distance. Absent keys reset to the defaults, so a scene change replaces the previous
+    /// world's values. Returns warnings for unknown or bad keys (never silently dropped). Editor + packaged games.
+    std::vector<std::string> applyRenderSettings(const nlohmann::json& render);
+    nlohmann::json renderSettingsJson() const;
 
     /// Distances at which characters drop to a decimated part set. 0 disables LOD.
     void setCharacterLodDistances(float lod1, float lod2) {
@@ -1162,6 +1171,7 @@ private:
     size_t   m_charInstanceHighWater = 0;
     uint32_t m_charInstanceCapacity = kCharacterInstanceCapacity;
     float    m_charCullDistance     = CharacterLodDefaults{}.cullDistance;
+    float    m_charShadowDistance   = 0.0f;   ///< 0 = no limit
     bool     m_shadowCharactersEnabled = true;
     float    m_charLod1Distance = CharacterLodDefaults{}.lod1Distance;
     float    m_charLod2Distance = CharacterLodDefaults{}.lod2Distance;
