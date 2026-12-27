@@ -63,7 +63,9 @@ float precip(bool snow, float amount, vec3 dir, float horiz, float sceneDist, fl
         float speed = fall * (1.0 + SPEED_RANDOM * (hash1(id + 7.7) * 2.0 - 1.0));
         float along = fract((world.y + pc.a.x * speed) / cellH + hash1(id + 5.3)) * cellH;
         float centre = 0.2 + 0.6 * hash1(id + 3.1);
-        float fade = smoothstep(0.3, 1.2, t);
+        // Rain fades in later than the reference's 0.3 to 1.2 m: a 0.4 m streak on a shell 1.5 to 2.5 m
+        // away spans a tenth of the view and read as a few long bright lines across the frame.
+        float fade = snow ? smoothstep(0.3, 1.2, t) : smoothstep(1.5, 5.0, t);
         if (snow) {
             centre += 0.12 * sin(pc.a.x * (0.9 + hash1(id + 1.7)) + hash1(id + 9.1) * 6.2831);
             float size = max(0.014, 1.3 * t * pixelAngle);

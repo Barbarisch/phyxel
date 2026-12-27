@@ -532,12 +532,13 @@ shafts and lamp glow are drawn in the fog a world asks for, never whether the fo
 | Contact shading | on | on | on | off | off |
 | Tiled light lists (+64 lights) | on | on | off | off | off |
 | Light shafts, lamp glow in fog | on | on | off | off | off |
-| Far ambient cascade, edit refresh | on | on | off | off | off |
+| Far ambient cascade | on | off | off | off | off |
+| Ambient edit refresh | on | on | off | off | off |
 | Reflections | on | off | off | off | off |
 | Soft local-light shadows, dim-light sampling | on | off | off | off | off |
 | 36-direction ambient | on | off | off | off | off |
 | Volumetric clouds | on | on | on | off | off |
-| Measured total, worst town pose (ms) | 46 | 5.7 | about 2.2 (see below) | 0.8 | 0.3 |
+| Measured total, worst town pose (ms) | 46 | 5.4 (third run) | 2.0 (third run) | 0.8 | 0.3 |
 
 The engine's default tier is 60.
 
@@ -566,6 +567,14 @@ The engine's default tier is 60.
   first table gives about 2.2 ms there. Tier 60 was not re-measured after the move.
 - Dim-light sampling takes a third to a half off soft shadows in the town (50.7 to 33.5 ms on the
   stair, 23.2 to 12.0 at spawn). Soft shadows remain a moonshot-only effect on this machine.
+- **Third run, 2026-12-27, on the final defaults** (3 repeats, fresh launches; `cost/looklab3.jsonl`,
+  `looklab4.jsonl`, `ravenmere5.jsonl`). Tier 60 after tiled lights moved: +1.6 to +1.9 ms on the Lab,
+  +1.65 / +1.95 / +1.99 ms in the town (stair, spawn, street), inside its 2.5 ms share. Tier 30 measured
+  +6.65 ms at the Lab overview, so **the far ambient cascade moved to moonshot only**; after that tier
+  30 is +2.3 to +3.0 ms on the Lab and +5.36 / +3.73 / +2.94 ms in the town. The stair is 0.4 ms over
+  the 5 ms guide; kept, because the lifted light cap is what tier 30 buys there. Depth of field adds
+  +1.2 to +1.4 ms at tier 60. Motion blur read +0.0 ms, but the camera was still, so it took no taps:
+  its cost in motion is not measured. Both are off in every tier.
 - Moonshot costs 16 to 46 ms in the town on the laptop. That is its definition (the best look,
   measured), not a tier to play at here.
 - "Everything off" drifted between the runs (Lab lamp bay 16.8 then 25.6 ms): each row is a paired
@@ -593,6 +602,8 @@ The engine's default tier is 60.
 | Look defects | 2026-12-26: storm sky and far terrain grey and hazed (was blue and sunlit); rain streaks straight under wind and denser (8 shells); grass and leaf cards write a reactive share for the resolve; stand-in fog density 0.03 -> 0.01 and fog comes from weather only; water and glass take fog. Each seen in a still on the Look Lab; grass softness not re-measured in motion. | `docs/evidence/look/smoke/` (git-ignored) |
 | Owed items | 2026-12-26: 64 extra point lights behind the tile lists + dim-light sampling (P3b); `reflect.roughness_max` 0.6 (P5; the reference's 0.4 left our Metal untraced); 36-direction ambient (P6); weather saved with the world + automatic per-biome weather (unit-tested; live: automatic weather stepped through presets on the Look Lab). Not exercised live: a save / reopen round trip, a scene with more than 32 lamps. | `docs/Weather.md` |
 | Lens extras | BUILT 2026-12-27, off in every tier as the reference ships them: camera motion blur (`motion_blur.*`) and depth of field (`dof.*`) inside the tone-map pass, from the reference's `motion_blur.wgsl` / `dof_*.wgsl` and constants. Smoke check on the Look Lab: focus at 3 m blurs the far posts and sky, focus at 60 m blurs the near grass, auto focus keeps the middle of the view sharp; a 10 u/s forward dolly streaks the frame edges and keeps the centre sharp. Decisions: one pass where the reference has four; no per-object motion; auto focus has no easing. Cost not measured. Also: storm cloud cover now reaches 100% (was 88%, blue gaps). Lit particles and smoke: not built. | `docs/evidence/look/smoke/lens/` |
+| Finish checks | 2026-12-27, Look Lab unless said: rain fades in from 1.5 to 5 m (the long bright near streaks are gone in stills from above and level); blown grass under anti-aliasing is 9% softer on the gradient measure (10.57 to 9.64, three stills each; it was 16%), which is the size of the aliasing the pass removes, and no more is planned; 48 lamps on open ground at night light visibly more of the rig with the lifted cap (tier 30) than with 32 (22% of pixels differ, bright pixels 297k against 275k); reflections on the wet Ravenmere street in a storm change 20% of pixels at moonshot and show sky and buildings in the road, and roughness limit 0.6 against the old 0.4 changes 5.6%; storm sky solid with full cover. Seen and not looked into: a white disc at the end of the street in one Ravenmere day still at tier 60. | `docs/evidence/look/smoke/finish/` |
+| Verify, final code | 2026-12-27 on the far-cascade-moved build: fast unit tier 4657 of 4675 pass, 3 failed (the two FloraForge parity tests and the barrow-floor test, which predate this branch), 13 skipped, 2 pass alone (`WorldReads.Cost`, `PlayerTurnControllerTest.AreaSpellHitsMultipleTargetsInRadius`); packaged LookLabGame rebuilt: tier 60, default effects on, rain from its `game.json`, default against old look 37.1% of pixels, log 0 errors; Ravenmere day, storm, night with the town scene verified before and after, log 0 errors. | `docs/evidence/look/final/packaged/game_check.json`, `smoke/finish/ravenmere/` |
 | Verify (goal item 6) | 2026-12-27: fast unit tier 4658 of 4675 pass, the 3 failures (two FloraForge parity, CharacterStanding barrow floor) predate this branch; packaged LookLabGame came up at tier 60 with the default effects on and in rain from its own `game.json` weather block, log 0 errors; Ravenmere town captured day, night and storm, scene verified before and after, log 0 errors. | `docs/evidence/look/final/packaged/game_check.json` |
 | Final pack v2 | CAPTURED 2026-12-27 at `16ab351a`: old look vs each tier (Look Lab all five, Ravenmere 60 and moonshot), nine weather preset clips, storm and snow in the town. Supersedes the row below, whose files moved to `final/earlier_all_on_vs_off/`. Open: storm sky shows blue gaps with clouds on; a possible smear in the posts walk; neither investigated. | `docs/evidence/look/final/README.md` |
 | Final pack | CAPTURED 2026-12-26 at `fed00f4f`: `docs/evidence/look/final/` (Look Lab + Ravenmere town; everything off vs on, one pair per effect, clips), index in its README. Owner comparison 2026-12-26: the combined look is better than off (the bloom / foggy light is the most visible change and is liked); the rain clip "showed promise". No per-knob values were ruled on (fog density, exposure maximum still mine). Decisions taken without asking: weather shown on top of "everything on", not inside it; contact shading and soft shadows compared against anti-aliasing alone. |

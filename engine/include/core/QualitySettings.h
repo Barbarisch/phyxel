@@ -60,7 +60,7 @@ enum class QualityTier : uint8_t { Moonshot = 0, T30, T60, T120, Above, Count };
       "A light dimmer than 4 display steps at a fragment is shadow-traced only some frames (averaged by the temporal resolve).") \
     X(bool,  lightsSoftShadows,   "lights.soft_shadows",     0, 1,   true, false, false, false, false, "",     "P3c", true,  \
       "Jittered emitter-extent visibility for every light. Off = the two-endpoint filter on one light.")                 \
-    X(bool,  ambientFarCascade,   "ambient.far_cascade",     0, 1,   true, true, false, false, false, "",     "P6",  true,  \
+    X(bool,  ambientFarCascade,   "ambient.far_cascade",     0, 1,   true, false, false, false, false, "",     "P6",  true,  \
       "A second ambient probe grid at twice the spacing: ambient past 48 u, and near rays that leave their reach read it.") \
     X(bool,  ambientRays36,       "ambient.rays_36",         0, 1,   true, false, false, false, false, "",     "P6",  true,  \
       "36 probe ray directions per refresh at half the refresh rate (the cost of 18): small openings are found more steadily.") \

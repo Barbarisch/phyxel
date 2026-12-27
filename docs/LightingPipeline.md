@@ -642,7 +642,7 @@ effect off; a pass that is off is not drawn (G1).
 - **Tier defaults are ON since 2026-12-26 (LookQualityPlan section 7a).** The per-tier columns of
   `QualitySettings.h` now turn effects on, from the measured whole-frame costs: bloom, dither and metered
   exposure at every tier; the temporal resolve down to 120; contact occlusion and clouds down
-  to 60; tiled lights (with their 64 extra lights), shafts, lamp glow, far ambient and edit refresh down to 30; reflections, soft local shadows,
+  to 60; tiled lights (with their 64 extra lights), shafts, lamp glow and edit refresh down to 30; the far ambient cascade, reflections, soft local shadows,
   dim-light sampling and 36-direction ambient at moonshot only. `fog.enabled` and `weather.enabled` are off
   in every tier: fog and weather are world state. "All knobs are off at every tier" above no longer holds;
   a measuring view still turns every effect off. `QualitySettingsTest.TierDefaultsAreTheMeasuredTable` pins
@@ -1125,6 +1125,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 <!-- lighting-model-fingerprint: 3eeb4af076af2d2c -->
 - 2026-12-26 — Tier defaults ON (LookQualityPlan 7a cost table); volumetric clouds (P8); overcast sky deck, grey haze and precipitation haze; fog on water and glass (`phxFogForward`); 64 extra point lights behind the tile lists and dim-light sampling; 36-direction ambient; reactive alpha on grass and leaf cards; rain streaks straight under wind (space shear, 8 shells); `reflect.roughness_max` 0.4 -> 0.6 (our materials are authored rougher than the reference's); `fog.density` stand-in 0.03 -> 0.01. Smoke check on the Look Lab (stills looked at, engine log 0 errors); cost of the new parts in LookQualityPlan 7a.
+- 2026-12-27 — The far ambient cascade is moonshot only (tier 30 was 6.65 ms at the Lab overview against a 5 ms share); rain streaks fade in from 1.5 to 5 m.
 - 2026-12-27 — Motion blur and depth of field in the tone-map pass (default off); binding 2 of that pass is now the scene depth; storm cloud cover reaches 100% from overcast 0.8.
 
 ## Related

@@ -63,7 +63,7 @@ TEST_F(QualitySettingsTest, TierDefaultsAreTheMeasuredTable) {
         {"clouds.enabled",       {true, true, true, false, false}},
         {"shafts.enabled",       {true, true, false, false, false}},
         {"shafts.local_glow",    {true, true, false, false, false}},
-        {"ambient.far_cascade",  {true, true, false, false, false}},
+        {"ambient.far_cascade",  {true, false, false, false, false}},
         {"ambient.edit_refresh", {true, true, false, false, false}},
         {"ambient.rays_36",      {true, false, false, false, false}},
         {"lights.dim_sampling",  {true, false, false, false, false}},

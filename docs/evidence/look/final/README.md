@@ -35,7 +35,7 @@ instead of the game (the recorder flagged it); they were deleted and re-recorded
 - `packaged/`: the standalone Look Lab game (`LookLabGame.exe --test`). It came up at tier 60 with
   bloom, dither, metered exposure, anti-aliasing, contact shading and clouds on, and raining, from the
   `"weather"` block in its own `game.json`. Default against old look: 37% of pixels differ; default
-  against itself: 15% (clouds and anti-aliasing move between captures). One view only.
+  against itself: 13% (clouds and anti-aliasing move between captures). One view only.
 - `earlier_all_on_vs_off/`: the pack from 2026-12-26 (everything on against everything off, per
   effect). Kept for reference; it predates clouds, the storm sky and the tier defaults.
 
@@ -46,8 +46,8 @@ instead of the game (the recorder flagged it); they were deleted and re-recorded
 | Bloom, dither, metered exposure | yes | yes | yes | yes | yes |
 | Anti-aliasing | | yes | yes | yes | yes |
 | Contact shading, clouds | | | yes | yes | yes |
-| Tiled lights (+64 lamps), light shafts, lamp glow, far ambient | | | | yes | yes |
-| Reflections, soft lamp shadows, 36-direction ambient | | | | | yes |
+| Tiled lights (+64 lamps), light shafts, lamp glow | | | | yes | yes |
+| Far ambient, reflections, soft lamp shadows, 36-direction ambient | | | | | yes |
 
 Fog, rain, snow and wet ground are weather, set by the world, and are drawn at every tier.
 Measured cost per tier: `docs/LookQualityPlan.md` section 7a.
@@ -64,15 +64,15 @@ Measured cost per tier: `docs/LookQualityPlan.md` section 7a.
   from video compression from one frame; watch for it.
 - **Night clouds** are drawn at a quarter strength so they do not glow against the black sky; they
   read as dim grey shapes.
-- **Rain** still shows a few long bright streaks close to the camera.
-- **Blue gaps in a storm sky.** With clouds on, a storm's cloud cover is 88%, so patches of blue
-  still show (`ravenmere/weather_storm_day_street_turn.mp4`). A storm probably wants full cover.
+- **Changed after this pack was captured** (the clips still show the earlier state; stills of the
+  fixed state are in `../smoke/finish/`): rain no longer draws long bright streaks close to the camera;
+  a storm's cloud cover is now complete (the clips show blue gaps at 88%); the far ambient cascade
+  moved from tier 30 to moonshot, so the tier 30 stills here include it.
 - The Ravenmere day clips are short (3 s turns); the night walk is 12 s.
 
 ## Not in this pack
 
 - RTX 4090 captures or timings.
-- A scene with more than 32 lamps in view (the lifted light cap is built but was not exercised).
 - A world save and reopen showing the weather restored (unit-tested only).
 - Water or glass in fog (built; no pose here has either in fog).
 - Blown grass measured in motion after the anti-aliasing change (stills only).
