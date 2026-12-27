@@ -3055,6 +3055,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 // 58.6: a world scene gets its water settings as a single-world game does (its own "water" block, else the
                 // defaults) - before, a multi-scene game never set them and its water never stepped
                 if (active) applyWorldWater(active->definition, "scene");
+                // Parity with a single-scene load: the scene's lights, ambient emitters / VFX, fixtures, containers
+                // and camera block (ownerHideDistance...). (The scene's "items" are applied by the loader itself.)
+                if (active) loadWorldCollections(active->definition);
             };
 
             // A2i (WaterCore 47): the water core across scenes - the leaving scene's live water into its chunks and records before they
@@ -8157,6 +8160,7 @@ void Application::autoLoadGameDefinition() {
                 m_combatDirector.setMode(Core::combatModeFromString(modeStr));
             }
             setupGameHud(gameDef);
+            startMultiSceneSession(gameDef, manifest);
             // Ensure the scene state machine has live subsystem pointers before the
             // per-frame pump runs (it also refreshes, but transitionTo logs sooner).
             refreshSceneSubsystems();
@@ -17435,13 +17439,54 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     // game.json "items": the project's own item definitions (stack sizes, types...), registered before the
     // player's inventory and the containers are filled; replaced on every load / reload.
     Core::ItemRegistry::instance().applyProjectItems(gameDef.value("items", nlohmann::json()));
-    // A (re)loaded game starts with no authored camera beat and its world overlays shown.
-    releaseAuthoredCamera();
-    m_paths.clear();   // a (re)loaded game starts with no route running
-    m_npcMoves.clear();
     m_subtitles.reset();
     m_video.reset();
     m_worldOverlaysVisible = true;
+    seedPlayerInventory(gameDef.value("player", nlohmann::json()));
+    return loadWorldCollections(gameDef);
+}
+
+void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest) {
+    // A multi-scene game starts once: the root's own items and the player's starting inventory
+    // (playerDefaults.inventory) - the session part of loadContainers. The per-world collections load per
+    // world scene, in onSceneReady (loadWorldCollections), so the inventory carries across scenes.
+    if (rootDef.contains("items")) Core::ItemRegistry::instance().applyProjectItems(rootDef["items"]);
+    m_subtitles.reset();
+    m_video.reset();
+    m_worldOverlaysVisible = true;
+    seedPlayerInventory(manifest.playerDefaults);
+}
+
+void Application::seedPlayerInventory(const nlohmann::json& player) {
+    // A game with a player starts with the player's authored inventory ("player.inventory": [{"item","count"}]),
+    // empty when none is given. The bare editor seeds the inventory with every material as its build palette; a
+    // game kept those 36 full stacks as the player's real inventory, so nothing could be picked up or looted
+    // (feedback 2026-12-16: take_all -> "the player's inventory is full").
+    if (!inventory || !player.is_object()) return;
+    inventory->clear();
+    int given = 0, refused = 0;
+    const auto& inv = player.value("inventory", nlohmann::json::array());
+    for (const auto& e : inv.is_array() ? inv : nlohmann::json::array()) {
+        const std::string id = e.is_object() ? e.value("item", e.value("id", std::string())) : std::string();
+        const int count = e.is_object() ? e.value("count", 1) : 0;
+        if (id.empty() || count <= 0) { ++refused; continue; }
+        const int left = inventory->addItem(id, count);
+        given += count - left;
+        if (left > 0) ++refused;
+    }
+    LOG_INFO("Application", "Player inventory set from game.json: {} item(s){}", given,
+             refused ? " (" + std::to_string(refused) + " entr(ies) malformed or did not fit)" : std::string());
+}
+
+int Application::loadWorldCollections(const nlohmann::json& gameDef) {
+    // Everything a WORLD owns, loaded from one definition: a single-scene game.json, or the definition of the
+    // multi-scene world scene that just became ready (EndarSpire2 2026-12-26: a world scene loaded its
+    // geometry, doors and NPCs but none of its lights, ambient emitters, containers or camera block, because
+    // only the single-scene path ran this). Replaced, never doubled, on every load / scene change.
+    // A (re)loaded world starts with no authored camera beat and no route running.
+    releaseAuthoredCamera();
+    m_paths.clear();
+    m_npcMoves.clear();
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
     m_controlSchemeOverride.clear();
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
@@ -17459,25 +17504,6 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
         Graphics::SceneLights::apply(gameDef.value("lights", nlohmann::json::array()),
                                      renderCoordinator->getLightManager(), &lightError);
         if (!lightError.empty()) LOG_WARN("Application", "game.json lights: {}", lightError);
-    }
-    // A game with a player starts with the player's authored inventory ("player.inventory": [{"item","count"}]),
-    // empty when none is given. The bare editor seeds the inventory with every material as its build palette; a
-    // game kept those 36 full stacks as the player's real inventory, so nothing could be picked up or looted
-    // (feedback 2026-12-16: take_all -> "the player's inventory is full").
-    if (inventory && gameDef.contains("player") && gameDef["player"].is_object()) {
-        inventory->clear();
-        int given = 0, refused = 0;
-        const auto& inv = gameDef["player"].value("inventory", nlohmann::json::array());
-        for (const auto& e : inv.is_array() ? inv : nlohmann::json::array()) {
-            const std::string id = e.is_object() ? e.value("item", e.value("id", std::string())) : std::string();
-            const int count = e.is_object() ? e.value("count", 1) : 0;
-            if (id.empty() || count <= 0) { ++refused; continue; }
-            const int left = inventory->addItem(id, count);
-            given += count - left;
-            if (left > 0) ++refused;
-        }
-        LOG_INFO("Application", "Player inventory set from game.json: {} item(s){}", given,
-                 refused ? " (" + std::to_string(refused) + " entr(ies) malformed or did not fit)" : std::string());
     }
     if (worldFixtures && placedObjectManager)
         worldFixtures->load(gameDef.value("fixtures", nlohmann::json()), *placedObjectManager);
@@ -21526,6 +21552,7 @@ void Application::processAPICommands() {
                                 m_combatDirector.setMode(Core::combatModeFromString(modeStr));
                             }
                             setupGameHud(cmd.params);
+                            startMultiSceneSession(cmd.params, manifest);
                             bool ok = sm->transitionTo(startId);
                             int sceneCount = static_cast<int>(manifest.scenes.size());
                             response = {

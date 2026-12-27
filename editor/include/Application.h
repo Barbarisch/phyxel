@@ -868,6 +868,9 @@ private:
     /// (Re)load game.json "containers": drops the previous containers and their interaction fixtures first, so a
     /// reload never doubles them. Returns how many were registered.
     int loadContainers(const nlohmann::json& gameDef);
+    int loadWorldCollections(const nlohmann::json& def);   // lights, emitters, VFX, fixtures, containers, camera
+    void seedPlayerInventory(const nlohmann::json& player);
+    void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();
     void registerProfilingCommands();

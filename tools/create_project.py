@@ -519,6 +519,7 @@ def create_project(
         "",
         "private:",
         f"    bool loadGameDefinition(Phyxel::Core::EngineRuntime& engine);",
+        f"    void loadSceneWorldCollections(const nlohmann::json& def);  // a world scene's lights/emitters/VFX/fixtures/containers",
         f"    Phyxel::Scene::Entity* spawnEntity(const std::string& type, const glm::vec3& pos, const std::string& animFile);",
         f"    void updateCursorMode(Phyxel::Core::EngineRuntime& engine);",
         f"    void savePlayerProfile();   // camera+health -> active scene world DB",
@@ -2780,6 +2781,38 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             return true;
         }}
 
+        void {class_name}::loadSceneWorldCollections(const nlohmann::json& def) {{
+            // Everything a world owns, from a multi-scene WORLD scene's definition: replaced, never doubled,
+            // on every scene change (the root game.json path loads the same keys in loadGameDefinition).
+            if (renderCoordinator_) {{
+                std::string lightError;
+                Phyxel::Graphics::SceneLights::apply(def.value("lights", nlohmann::json::array()),
+                                                     renderCoordinator_->getLightManager(), &lightError);
+                if (!lightError.empty()) LOG_WARN("{class_name}", "scene lights: {{}}", lightError);
+            }}
+            if (placedObjects_) worldFixtures_.load(def.value("fixtures", nlohmann::json()), *placedObjects_);
+            if (auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr) {{
+                const std::string err = em->load(def.value("ambient_emitters", nlohmann::json()));
+                if (!err.empty()) LOG_ERROR("{class_name}", "scene ambient_emitters not loaded: {{}}", err);
+            }}
+            if (auto* av = engine_ ? engine_->getAmbientVfx() : nullptr) {{
+                if (renderCoordinator_)
+                    av->bindRenderer(renderCoordinator_->getVfxSystem(), &renderCoordinator_->getLightManager());
+                const std::string err = av->load(def.value("ambient_vfx", nlohmann::json()));
+                if (!err.empty()) LOG_ERROR("{class_name}", "scene ambient_vfx not loaded: {{}}", err);
+            }}
+            if (placedObjects_) {{
+                for (const auto& id : lootContainers_.containerIds())
+                    if (const auto* st = lootContainers_.get(id); st && !st->objectId.empty())
+                        placedObjects_->remove(st->objectId);
+                lootContainers_.clear();
+                if (def.contains("containers") && def["containers"].is_array()) {{
+                    const int loaded = lootContainers_.loadDefinitions(def["containers"], *placedObjects_);
+                    LOG_INFO("{class_name}", "Scene loaded {{}} of {{}} world container(s)", loaded, def["containers"].size());
+                }}
+            }}
+        }}
+
         bool {class_name}::loadGameDefinition(Phyxel::Core::EngineRuntime& engine) {{
             if (!std::filesystem::exists("game.json")) return false;
 
@@ -3413,6 +3446,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             const auto* active = smgr ? smgr->getActiveScene() : nullptr;
                             bool isMenu = active && active->sceneType == Phyxel::Core::SceneType::Menu;
                             if (isMenu) return;  // keep the menu visible
+                            // Parity with a single-scene game.json (editor: loadWorldCollections): the world
+                            // scene's lights, fixtures, ambient emitters / VFX and containers. Before, only the
+                            // ROOT definition's were loaded, so a world scene had none (EndarSpire2 2026-12-26).
+                            if (active) loadSceneWorldCollections(active->definition);
                             // The NavGrid describes ONE world. It was built once at boot (on the
                             // menu scene's 3x3 title world: 96x96 cells, all walkable) and never
                             // again, so in the town the spawn was "not in grid" and every path
