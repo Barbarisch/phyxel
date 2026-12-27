@@ -584,6 +584,8 @@ The engine's default tier is 60.
   defaults (`ravenmere8.jsonl`, 3 repeats): tier 60 +1.59 / +2.14 / +1.91 ms and tier 30 +1.55 / +2.14 /
   +2.01 ms (stair, spawn, street). Tier 30 now differs from tier 60 by light shafts, lamp glow in fog
   and the ambient edit refresh, and has about 3 ms of its share unspent on this machine.
+- **Sharpening after the resolve** (`cost/looklab9.jsonl`, 3 repeats): +0.00 / +0.08 / +0.05 ms at tier
+  60 on the Lab (bays, lamp bay, overview). Tier 60 with it against the old look: +2.0 / +2.3 / +1.8 ms.
 - **Motion blur with the camera moving** (shuttling 3 m at 10 u/s in front of the Lab posts, 8
   interleaved 360-frame windows): +0.08 ms at shutter 0.5, +0.11 ms at shutter 1.0.
 - Moonshot costs 16 to 46 ms in the town on the laptop. That is its definition (the best look,
