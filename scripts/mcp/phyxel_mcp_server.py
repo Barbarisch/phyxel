@@ -794,7 +794,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="ambient_vfx",
-            description="Authored persistent environmental effects from game.json \"ambient_vfx\" (docs/AmbientVfx.md): presets flame, embers, smoke, mist, steam, dust; each {id, preset, position [x,y,z], direction, scale, rate, lifetime, color, intensity, area (spawn half-extent m), seed, active, cull_distance (m, default 40), light (true | false | {color, intensity, radius, flicker})}. action=list (default) reports each emitter's definition and live state: in_range, emitted, budget_skipped, light_id, drawn, and blend: "glow" (flame, embers: additive, emissive) or "veil" (smoke, mist, steam, dust: lit by sun + sky and alpha-blended, so they darken what is behind them; their color is an albedo and intensity is unused). set_active {id, active} switches one (trigger action set_ambient_vfx does the same). reset restarts every emitter's sequence from its seed. All ambient emitters together keep <= 3000 live particles.",
+            description="Authored persistent environmental effects from game.json \"ambient_vfx\" (docs/AmbientVfx.md): presets flame, embers, smoke, mist, steam, dust; each {id, preset, position [x,y,z], direction, scale, rate, lifetime, color, intensity, area (spawn half-extent m), seed, active, cull_distance (m, default 40), light (true | false | {color, intensity, radius, flicker})}. action=list (default) reports each emitter's definition and live state: in_range, emitted, budget_skipped, light_id, drawn, and blend: \"glow\" (flame, embers: additive, emissive) or \"veil\" (smoke, mist, steam, dust: lit by sun + sky and alpha-blended, so they darken what is behind them; their color is an albedo and intensity is unused). set_active {id, active} switches one (trigger action set_ambient_vfx does the same). reset restarts every emitter's sequence from its seed. All ambient emitters together keep <= 3000 live particles.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -9118,6 +9118,21 @@ async def _check_engine_running() -> dict:
                 "world generation, chunk remesh or load is in progress. It does NOT mean no "
                 f"project is loaded. Wait for the job to finish and re-check. (detail: {err})"
             )
+            # A game-definition load reports its progress through /api/status (LoadProgress.h): name it.
+            try:
+                st = await api_get("/api/status")
+                load = st.get("load") if isinstance(st, dict) else None
+                if isinstance(load, dict) and load.get("active"):
+                    info["load_progress"] = load
+                    info["project_warning"] = (
+                        f"The engine is LOADING the game definition '{load.get('definition')}': phase "
+                        f"{load.get('phase')} {load.get('done')}/{load.get('total')}, now on "
+                        f"'{load.get('item')}' ({load.get('item_ms', 0) / 1000:.1f} s on it, "
+                        f"{load.get('elapsed_ms', 0) / 1000:.0f} s in all). The game loop answers when it "
+                        "finishes; re-check. An item whose seconds keep rising without the count moving is "
+                        "the stall to report.")
+            except Exception:
+                pass
         else:
             info["project_loaded"] = False
             info["project_warning"] = (
