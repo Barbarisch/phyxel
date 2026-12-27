@@ -12,7 +12,8 @@ every effect switched off by override. Tiers were set through `POST /api/quality
 weather through `POST /api/weather {"preset": ...}`. Engine logs: 0 errors in every run.
 I looked at one frame from six of the clips and at about a dozen of the still pairs, not at every file,
 and watched no clip in motion. The first recording of the Ravenmere clips captured a terminal window
-instead of the game (the recorder flagged it); they were deleted and re-recorded.
+instead of the game (the recorder flagged it); they were deleted and re-recorded. It happened once more on the
+weather re-record; the recorder now accepts only a window owned by an engine process.
 
 ## Watch these first
 
@@ -64,10 +65,12 @@ Measured cost per tier: `docs/LookQualityPlan.md` section 7a.
   from video compression from one frame; watch for it.
 - **Night clouds** are drawn at a quarter strength so they do not glow against the black sky; they
   read as dim grey shapes.
-- **Changed after this pack was captured** (the clips still show the earlier state; stills of the
-  fixed state are in `../smoke/finish/`): rain no longer draws long bright streaks close to the camera;
-  a storm's cloud cover is now complete (the clips show blue gaps at 88%); the far ambient cascade
-  moved from tier 30 to moonshot, so the tier 30 stills here include it.
+- **The weather clips were re-recorded on the final code** (commit `6542bd22`): the storm sky is
+  solid and the rain has no long bright streaks close to the camera. The tier stills and the
+  `video_tier-*` clips are from `16ab351a`; since then the far ambient cascade moved from tier 30 to
+  moonshot, so the tier 30 stills here still include it.
+- In the night storm clip a lamp is mirrored in a puddle on the street; that is the wet-ground
+  response at the default tier, with no reflection effect on.
 - The Ravenmere day clips are short (3 s turns); the night walk is 12 s.
 
 ## Not in this pack

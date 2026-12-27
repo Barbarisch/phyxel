@@ -55,12 +55,30 @@ def find_window(prefix):
                 if buf.value.startswith(prefix):
                     found.append((hwnd, buf.value))
         return True
+    # More than one window can carry the title (a terminal tab or a folder window named after the
+    # project recorded as "the game" twice, 2026-12-27). Keep the ones owned by an engine process.
+    def is_engine(hwnd):
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid))
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        buf = ctypes.create_unicode_buffer(1024); n = wintypes.DWORD(1024)
+        ok = ctypes.windll.kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
+        ctypes.windll.kernel32.CloseHandle(h)
+        exe = buf.value.replace('\\', '/').lower() if ok else ''
+        return exe.endswith('/phyxel.exe') or '/dist/' in exe
 
     user32.EnumWindows(cb, 0)
     if not found:
         raise SystemExit(f'no visible window whose title starts with "{prefix}"')
+    all_titles = [t for _, t in found]
+    found = [f for f in found if is_engine(f[0])]
+    if not found:
+        raise SystemExit(f'no ENGINE window whose title starts with "{prefix}" (windows with that title: {all_titles})')
     hwnd, title = found[0]
     user32.ShowWindow(hwnd, 9)          # SW_RESTORE
+    user32.SetWindowPos(ctypes.c_void_p(hwnd), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)   # topmost, keep size and place
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.5)
     rc = wintypes.RECT()
