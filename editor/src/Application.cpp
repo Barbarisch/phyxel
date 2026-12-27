@@ -1026,10 +1026,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 if (gameEventLog) gameEventLog->emit(evt, data);
                 triggerSystem->onEvent(evt, data);
             }
-        } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {
+        } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat" ||
+                   type == "play_camera_track") {
             // Timed routes and seats (core/PathMotion.h), shared with the standalone shell.
             std::string err;
-            const bool ok = type == "move_along_path" ? m_paths.start(a, &err)
+            nlohmann::json track;
+            const bool ok = type == "play_camera_track"
+                    ? (Core::cameraTrackToPath(a, &track, &err) && m_paths.start(track, &err))
+                : type == "move_along_path" ? m_paths.start(a, &err)
                 : type == "take_seat"                 ? m_paths.takeSeat(a, &err)
                 : type == "leave_seat"                ? m_paths.leaveSeat(a, &err)
                 : (m_paths.stop(a.value("id", a.value("path", std::string())))
@@ -1115,7 +1119,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader"};
+            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track"};
             const std::string err = Core::HostActions::unknownActionError(type, kKnown);
             LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
             triggerSystem->reportActionFailure(type, tid, err);
@@ -1265,6 +1269,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             cam["rig"] = gameplayRigOverride_;   // a set_camera {mode:"overhead"...} override ("" = the game's own)
             cam["owner_fade_distance"] = camera->ownerFadeDistance();
             cam["owner_hide_distance"] = camera->ownerHideDistance();
+            cam["fov"] = camera->getZoom();   // degrees (perspective); play_camera_track keyframes drive it
             if (renderCoordinator) {   // the player's own draw this frame (packaged games: /api/state)
                 cam["camera_owner_alpha"] = renderCoordinator->cameraOwnerAlpha();
                 cam["camera_owner_hidden"] = renderCoordinator->cameraOwnerHidden();
@@ -7854,6 +7859,7 @@ void Application::wirePathMotion() {
             m_authoredCamera.position = p.position;
             m_authoredCamera.yaw = p.yaw;
             m_authoredCamera.pitch = p.pitch;
+            m_authoredCamera.fov = p.fov;
             m_authoredCameraActive = true;
             return true;
         }
