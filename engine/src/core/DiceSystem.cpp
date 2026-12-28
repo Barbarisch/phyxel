@@ -100,7 +100,10 @@ DiceExpression DiceExpression::parse(const std::string& raw) {
         case 20:  expr.die = DieType::D20;  break;
         case 100: expr.die = DieType::D100; break;
         default:
-            throw std::invalid_argument("Unknown die type d" + dieStr);
+            // Any other die from d1 to d1000 (a d3, d7, or a constant d1): DieType is an int-backed enum and the roller
+            // reads its value as the face count.
+            if (dieVal < 1 || dieVal > 1000) throw std::invalid_argument("Unknown die type d" + dieStr);
+            expr.die = static_cast<DieType>(dieVal);
     }
 
     return expr;

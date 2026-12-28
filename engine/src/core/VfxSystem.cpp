@@ -167,7 +167,14 @@ void VfxSystem::update(float dt) {
 
         // Fade brightness over remaining life (ease-out for a soft tail).
         float t = p.lifetime / p.maxLifetime; // 1 -> 0
-        p.color.a = t * t;
+        if (p.veil) {
+            // opacity 0 -> peak (mid-life) -> 0, so a puff neither pops in nor pops out; the cube grows as it rises
+            const float age = 1.0f - t;
+            p.color.a = p.peakAlpha * 4.0f * age * (1.0f - age);
+            p.scale = p.baseScale * (1.0f + (p.growth - 1.0f) * age);
+        } else {
+            p.color.a = t * t;
+        }
 
         ++active;
     }
@@ -234,7 +241,16 @@ void VfxSystem::spawnBurst(const glm::vec3& position, const VfxBurstParams& para
         p.lifetime    = life;
         p.maxLifetime = life;
         // Slight per-particle color jitter for a livelier look.
-        p.color = glm::vec4(emissive * frand(0.8f, 1.15f), 1.0f);
+        p.veil = params.veil;
+        if (params.veil) {
+            // albedo, not emission: a lighter/darker jitter that stays a plausible grey/colour
+            p.color = glm::vec4(glm::clamp(params.color * frand(0.9f, 1.08f), glm::vec3(0.0f), glm::vec3(1.0f)), 0.0f);
+            p.peakAlpha = params.peakAlpha;
+            p.growth = params.growth;
+            p.baseScale = p.scale;
+        } else {
+            p.color = glm::vec4(emissive * frand(0.8f, 1.15f), 1.0f);
+        }
         p.active = true;
         ++spawned;
         ++m_activeCount; // keep count live between updates
@@ -354,6 +370,7 @@ int VfxSystem::emitParticle(const glm::vec3& pos, const glm::vec3& vel, float si
     p.maxLifetime = lifetime;
     p.gravity     = gravity;
     p.drag        = drag;
+    p.veil        = false;
     p.active      = true;
     ++m_activeCount; // kept live; update()'s loop recomputes anyway
     return idx;

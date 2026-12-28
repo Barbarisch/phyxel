@@ -155,6 +155,65 @@ TEST(NpcHeldItemsTest, ACarriedTorchIsDrawnAtTheHandAndItsLightRidesIt) {
     EXPECT_TRUE(r.lights.empty()) << "putting the torch away must remove its light";
 }
 
+// H2 (docs/HandAttachments.md): an off-hand item is drawn on the OTHER hand, refused (with the
+// reason) while the main item needs both hands, drawn again when it does not, and leaves with
+// the NPC.
+TEST(NpcHeldItemsTest, AnOffHandItemIsDrawnOnTheOtherHandUnlessTheMainItemNeedsBoth) {
+    Rig r;
+    Scene::NPCEntity* cass = r.spawn("Cass", glm::vec3(16.5f, 16.0f, 16.5f));
+    ASSERT_NE(cass, nullptr) << "run from the repo root";
+    const ItemDefinition* sword = ItemRegistry::instance().getItem("short_sword");
+    const ItemDefinition* dagger = ItemRegistry::instance().getItem("dagger");
+    const ItemDefinition* maul = ItemRegistry::instance().getItem("maul");
+    ASSERT_TRUE(sword && dagger && maul);
+    ASSERT_TRUE(cass->getEquipment().equip(*sword));
+    ASSERT_TRUE(cass->getEquipment().equipOffHand(*dagger));
+    r.tick();
+    ASSERT_EQ(r.held->heldItem("Cass"), "short_sword");
+    ASSERT_EQ(r.held->heldOffItem("Cass"), "dagger") << "refused: " << r.held->offHandRefusal("Cass");
+    EXPECT_EQ(r.held->offHandRefusal("Cass"), "");
+    const std::string offBone = r.held->offHandBone("Cass");
+    EXPECT_FALSE(offBone.empty());
+    EXPECT_NE(offBone, sword->held.gripBone) << "the off item is on the other hand";
+
+    // The off item sits at the off hand: its grip origin is the off bone + its grip offset.
+    auto* body = cass->getAnimatedCharacter();
+    glm::vec3 offPos, mainPos;
+    glm::quat offRot, mainRot;
+    ASSERT_TRUE(body->getBoneWorldTransform(offBone, offPos, offRot));
+    ASSERT_TRUE(body->getBoneWorldTransform(sword->held.gripBone, mainPos, mainRot));
+    const glm::vec3 offGrip(r.kin.getTransform(r.held->heldOffMeshId("Cass"))[3]);
+    const glm::vec3 mainGrip(r.kin.getTransform(r.held->heldMeshId("Cass"))[3]);
+    const glm::vec3 wantOff = offPos + offRot * dagger->held.offOffset();
+    std::printf("[offhand] offBone=%s offGrip=(%.3f,%.3f,%.3f) want=(%.3f,%.3f,%.3f) mainGrip=(%.3f,%.3f,%.3f)\n",
+                offBone.c_str(), offGrip.x, offGrip.y, offGrip.z, wantOff.x, wantOff.y, wantOff.z,
+                mainGrip.x, mainGrip.y, mainGrip.z);
+    EXPECT_LT(glm::length(offGrip - wantOff), 0.03f) << "the off item follows the off hand";
+    EXPECT_GT(glm::length(offGrip - mainGrip), 0.2f) << "the two items are in different hands";
+    EXPECT_FALSE(body->offHandPinActive()) << "a one-hand main item pins nothing";
+
+    // A two-handed main item: the off item is put away, with the reason.
+    ASSERT_TRUE(cass->getEquipment().equip(*maul));
+    r.tick();
+    ASSERT_EQ(r.held->heldItem("Cass"), "maul");
+    EXPECT_EQ(r.held->heldOffItem("Cass"), "");
+    EXPECT_EQ(r.held->heldOffMeshId("Cass"), "");
+    EXPECT_NE(r.held->offHandRefusal("Cass").find("uses both hands"), std::string::npos)
+        << r.held->offHandRefusal("Cass");
+
+    // Back to one hand: drawn again.
+    ASSERT_TRUE(cass->getEquipment().equip(*sword));
+    r.tick();
+    EXPECT_EQ(r.held->heldOffItem("Cass"), "dagger");
+    EXPECT_EQ(r.held->offHandRefusal("Cass"), "");
+
+    const size_t meshes = r.kin.count();
+    r.npcs.removeNPC("Cass");
+    r.tick();
+    EXPECT_EQ(r.held->heldOffItem("Cass"), "");
+    EXPECT_EQ(r.kin.count(), meshes - 2) << "both hands' meshes leave with the NPC";
+}
+
 // An unknown item draws nothing, and a despawned
 // NPC takes its item and its light with it.
 TEST(NpcHeldItemsTest, UnknownItemsDrawNothingAndADespawnTakesTheLight) {

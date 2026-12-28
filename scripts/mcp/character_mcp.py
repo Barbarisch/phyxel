@@ -33,6 +33,18 @@ from anim_format import parse, write  # noqa: E402
 SUFFIXES = {".glb", ".gltf", ".fbx"}
 
 
+def _material_contract(stdout: str) -> list:
+    """The converter's per-material report: name, roughness, metallic (None = engine default kept), source."""
+    import json
+    for line in stdout.splitlines():
+        if line.startswith("MATERIAL_SURFACES "):
+            try:
+                return list(json.loads(line[len("MATERIAL_SURFACES "):]).values())
+            except ValueError:
+                return []
+    return []
+
+
 def _bind_height(af) -> float:
     """World height of the bind pose (box centres +- half size, through the bone hierarchy)."""
 
@@ -181,6 +193,9 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
             "root_bones": [b.name for b in af.bones if b.parent_id < 0],
             "voxels": len(af.boxes),
             "colours": len({tuple(round(v, 3) for v in b.color) for b in af.boxes if b.color}),
+            # Source glTF pbrMetallicRoughness kept per voxel (Box "r g b roughness metallic"): the material contract.
+            "materials": _material_contract(r.stdout),
+            "voxels_with_surface": sum(1 for b in af.boxes if b.surface is not None),
             "bind_height_m": round(height, 3),
             "clips": [{"name": c.name, "duration_s": round(c.duration, 3),
                        "root_motion": list(c.root_motion) if c.root_motion else None,

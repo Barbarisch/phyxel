@@ -180,6 +180,23 @@ struct HeldItemInfo {
     // IK-pins the off-hand to `itemTransform * secondGrip` when the grip class is two-handed.
     bool hasSecondGrip = false;
     glm::vec3 secondGrip{0.0f};
+    // H1 (docs/HandAttachments.md): 0 = decide from the item's data, 1 or 2 = authored.
+    // "secondGrip": "auto" asks for the derived point; secondGripDistance (m) tunes it.
+    int hands = 0;
+    bool secondGripAuto = false;
+    float secondGripDistance = 0.0f;
+    // How far (m) the other hand may miss the second grip and still count as holding it; 0 = 0.05 m.
+    float secondGripTolerance = 0.0f;
+    float contactTolerance() const { return secondGripTolerance > 0.0f ? secondGripTolerance : 0.05f; }
+    // H2: how the item sits in the OFF hand. offGripBone "" = the rig's off hand (the other arm of
+    // the grip bone); offGripOffset / offGripEulerDeg default to gripOffset / gripEulerDeg.
+    std::string offGripBone;
+    bool hasOffGripOffset = false;
+    glm::vec3 offGripOffset{0.0f};
+    bool hasOffGripEuler = false;
+    glm::vec3 offGripEulerDeg{0.0f};
+    glm::vec3 offOffset() const { return hasOffGripOffset ? offGripOffset : gripOffset; }
+    glm::vec3 offEulerDeg() const { return hasOffGripEuler ? offGripEulerDeg : gripEulerDeg; }
 
     // Optional held light (torch, lantern)
     glm::vec3 lightColor{1.0f, 0.8f, 0.5f};
@@ -195,6 +212,13 @@ struct HeldItemInfo {
         j["gripEulerDeg"] = {gripEulerDeg.x, gripEulerDeg.y, gripEulerDeg.z};
         j["scale"] = scale;
         if (hasSecondGrip) j["secondGrip"] = {secondGrip.x, secondGrip.y, secondGrip.z};
+        else if (secondGripAuto) j["secondGrip"] = "auto";
+        if (hands == 1 || hands == 2) j["hands"] = hands;
+        if (secondGripDistance > 0.0f) j["secondGripDistance"] = secondGripDistance;
+        if (secondGripTolerance > 0.0f) j["secondGripTolerance"] = secondGripTolerance;
+        if (!offGripBone.empty()) j["offGripBone"] = offGripBone;
+        if (hasOffGripOffset) j["offGripOffset"] = {offGripOffset.x, offGripOffset.y, offGripOffset.z};
+        if (hasOffGripEuler) j["offGripEulerDeg"] = {offGripEulerDeg.x, offGripEulerDeg.y, offGripEulerDeg.z};
         if (hasLight()) {
             j["light"] = {
                 {"color", {lightColor.r, lightColor.g, lightColor.b}},
@@ -219,6 +243,24 @@ struct HeldItemInfo {
         if (j.contains("secondGrip") && j["secondGrip"].is_array() && j["secondGrip"].size() == 3) {
             h.hasSecondGrip = true;
             h.secondGrip = vec3("secondGrip", glm::vec3(0.0f));
+        } else if (j.contains("secondGrip") && j["secondGrip"].is_string() &&
+                   j["secondGrip"].get<std::string>() == "auto") {
+            h.secondGripAuto = true;
+        }
+        if (j.contains("hands") && j["hands"].is_number_integer()) h.hands = j["hands"].get<int>();
+        if (j.contains("secondGripDistance") && j["secondGripDistance"].is_number())
+            h.secondGripDistance = j["secondGripDistance"].get<float>();
+        if (j.contains("secondGripTolerance") && j["secondGripTolerance"].is_number())
+            h.secondGripTolerance = j["secondGripTolerance"].get<float>();
+        if (j.contains("offGripBone") && j["offGripBone"].is_string())
+            h.offGripBone = j["offGripBone"].get<std::string>();
+        if (j.contains("offGripOffset") && j["offGripOffset"].is_array() && j["offGripOffset"].size() == 3) {
+            h.hasOffGripOffset = true;
+            h.offGripOffset = vec3("offGripOffset", glm::vec3(0.0f));
+        }
+        if (j.contains("offGripEulerDeg") && j["offGripEulerDeg"].is_array() && j["offGripEulerDeg"].size() == 3) {
+            h.hasOffGripEuler = true;
+            h.offGripEulerDeg = vec3("offGripEulerDeg", glm::vec3(0.0f));
         }
         if (j.contains("light")) {
             const auto& l = j["light"];
@@ -465,6 +507,10 @@ struct ItemDefinition {
     // The data-authored weapon mechanics ("weapon" block, docs/WeaponProperties.md), kept as authored and
     // interpreted by WeaponProfile::forItem -- unknown keys survive the round trip.
     nlohmann::json weapon;
+    // An upgrade for a weapon socket ("upgrade": {"socket": "lens", ...weapon vocabulary}), W5.
+    nlohmann::json upgrade;
+    // What using the item does ("use": {"heal": 20, "consume": 1, "cooldown": 1.0}), core/ItemUse.h.
+    nlohmann::json use;
 
     // Serialization
     nlohmann::json toJson() const {
@@ -489,6 +535,8 @@ struct ItemDefinition {
         if (holdable) j["held"] = held.toJson();
         if (ranged.enabled) j["ranged"] = ranged.toJson();
         if (weapon.is_object()) j["weapon"] = weapon;
+        if (upgrade.is_object()) j["upgrade"] = upgrade;
+        if (use.is_object()) j["use"] = use;
         if (!effects.empty()) {
             j["effects"] = nlohmann::json::array();
             for (const auto& e : effects) j["effects"].push_back(e.toJson());
@@ -522,6 +570,8 @@ struct ItemDefinition {
         if (j.contains("held")) def.held = HeldItemInfo::fromJson(j["held"]);
         if (j.contains("ranged")) def.ranged = RangedWeaponInfo::fromJson(j["ranged"]);
         if (j.contains("weapon")) def.weapon = j["weapon"];
+        if (j.contains("upgrade")) def.upgrade = j["upgrade"];
+        if (j.contains("use")) def.use = j["use"];
 
         if (j.contains("effects") && j["effects"].is_array()) {
             for (const auto& ej : j["effects"])

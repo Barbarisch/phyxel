@@ -20,6 +20,7 @@ layout(location = 5) in vec3 inWorldPos;
 // U1: static_voxel.vert already emits this; the transparent pass simply never declared it, which
 // is why glass had no sky gating at all.
 layout(location = 6) in float vSkyLight;
+layout(location = 8) in vec3  vTint;    // per-voxel tint (every voxel vertex shader writes it; 1,1,1 = none)
 // The exact chunk origin, for seeding anything that must be a pure function of world position (the
 // crack). static_voxel.vert emits these for the opaque pass and the OIT pipeline is built with the
 // same vertex shader; this pass simply never declared them (GlassTransparency.md §1).
@@ -144,6 +145,7 @@ void main() {
     // Class-aware sampling, shared with voxel.frag. The old single-array lookup sent every
     // 1024-class material -- Glass included -- to the placeholder checkerboard (GlassTransparency.md §1).
     vec4 textureColor = phxSampleAlbedo(textureIndex, texCoord);
+    textureColor.rgb *= vTint;   // 2026-12-26: tint was dropped here (tinted glass drew untinted)
 
     // NO texture-alpha discard here. Coverage is continuous: the material's alpha is the floor and
     // the texture can only ADD coverage (max below). Discarding low-alpha texels would punch holes
@@ -239,6 +241,11 @@ void main() {
         vec3 diffuseLight = max(finalLight - sharedSpec, vec3(0.0));
         litColor = (textureColor.rgb * diffuseLight * alpha + specLight) / alpha;
     }
+
+    // EMISSIVE see-through (2026-12-26, an energy blade's coloured shell around a bright core): self-lit like
+    // voxel.frag's emissive path -- albedo x emissiveMultiplier, no sun/ambient -- at the material's coverage, so
+    // the opaque core behind it stays visible through (1 - alpha) of it.
+    if ((flags & 1u) != 0u) litColor = textureColor.rgb * ubo.emissiveMultiplier * phxEmissiveBrightnessOf(textureIndex);
 
     // CRACKS ON GLASS (GlassTransparency.md §4: reviewer's decision, bright FROSTED lines). Same field as stone -- same
     // crackField, same world-position seed via the shared helper, this material's crackStyle -- but

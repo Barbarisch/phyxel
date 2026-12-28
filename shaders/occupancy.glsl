@@ -568,6 +568,7 @@ float phxEmitterRunLength(vec3 lightWorld, vec3 dirOut, int maxCells, ivec4 occB
 float phxLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 lightWorld,
                          float emitterExtent, ivec4 occBox) {
     if ((occBox.w & 2) == 0) return 1.0;   // light tracing off / no occupancy
+    if (emitterExtent < 0.0) return 1.0;   // the light opted out of shadows (PointLight::castsShadows)
     float density = float(phxOccMicroPerAxis(occBox));
 
     // Centre of the adjacent air cell: robust to interpolated surface error without skipping a
@@ -641,6 +642,7 @@ float phxLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 lightWorld,
 float phxAreaLightVisibility(vec3 surfaceWorld, vec3 geomNormal, vec3 primaryLightWorld,
                              vec3 areaCenterWorld, vec3 areaHalfExtent, float emitterExtent,
                              ivec4 occBox) {
+    if (emitterExtent < 0.0) return 1.0;   // no-shadow light: no primary or secondary march
     float primary = phxLightVisibility(surfaceWorld, geomNormal, primaryLightWorld,
                                        emitterExtent, occBox);
     vec3 usableHalf = max(areaHalfExtent - vec3(0.5 / 8.0), vec3(0.0));

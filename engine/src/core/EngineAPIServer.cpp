@@ -13,6 +13,7 @@
 #endif
 
 #include "core/EngineAPIServer.h"
+#include "core/LoadProgress.h"
 #include "core/DiceSystem.h"
 #include "core/ItemRegistry.h"
 #include "core/WeaponStrike.h"
@@ -195,6 +196,8 @@ void EngineAPIServer::setupRoutes() {
             {"build_config", "Debug"}
 #endif
         };
+        // A game-definition load in progress (LoadProgress.h): answered here because the game loop is busy with it.
+        response["load"] = LoadProgress::instance().json();
         res.set_content(response.dump(), "application/json");
     });
 
@@ -454,7 +457,9 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     // GET /api/entity/:id — Get entity details
     // ====================================================================
-    srv.Get("/api/entity/(.*)", [this](const httplib::Request& req, httplib::Response& res) {
+    // Not "/<id>/equipment": that route is registered later and the greedy (.*) swallowed it, so
+    // get_equipment always answered "Entity not found: <id>/equipment" (found 2026-12-24, H2).
+    srv.Get(R"(/api/entity/((?!.*/equipment$).*))", [this](const httplib::Request& req, httplib::Response& res) {
         std::string id = req.matches[1];
         if (id.empty()) {
             json err = {{"error", "Entity ID required"}};
@@ -1398,6 +1403,26 @@ void EngineAPIServer::setupRoutes() {
     // Body: { "x": float, "y": float }  (UI/offscreen space = window resolution)
     // Returns: { "success": true, "consumed": bool }. Test hook for HUD/menu buttons.
     // ====================================================================
+    // GET /api/localization -- locale, catalogs, missing keys/glyphs; POST {"locale": id} switches (docs/Localization.md).
+    srv.Get("/api/localization", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("localization", json::object()).dump(), "application/json");
+    });
+    srv.Post("/api/localization", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            res.set_content(queueAndWait("localization", json::parse(req.body)).dump(), "application/json");
+        } catch (const std::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", std::string("invalid JSON: ") + e.what()}}.dump(), "application/json");
+        }
+    });
+
+    // GET /api/ui/widgets[?interactive_only=1] -- every widget drawn last UI frame on a visible screen, with its rect.
+    srv.Get("/api/ui/widgets", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = {{"interactive_only", req.has_param("interactive_only") &&
+                                            req.get_param_value("interactive_only") != "0"}};
+        res.set_content(queueAndWait("ui_widgets", params).dump(), "application/json");
+    });
+
     srv.Post("/api/ui/click", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = json::parse(req.body);
@@ -2470,10 +2495,16 @@ void EngineAPIServer::setupRoutes() {
     // ====================================================================
     srv.Get("/api/world/terrain_height", [this](const httplib::Request& req, httplib::Response& res) {
         json params = json::object();
-        if (req.has_param("x")) params["x"] = std::stoi(req.get_param_value("x"));
-        if (req.has_param("z")) params["z"] = std::stoi(req.get_param_value("z"));
-        if (req.has_param("max_y")) params["max_y"] = std::stoi(req.get_param_value("max_y"));
-        if (req.has_param("min_y")) params["min_y"] = std::stoi(req.get_param_value("min_y"));
+        // Metres; fractional values resolve to the 1/8 m voxel column that contains them (skytest 2026-12-27).
+        try {
+            if (req.has_param("x")) params["x"] = std::stod(req.get_param_value("x"));
+            if (req.has_param("z")) params["z"] = std::stod(req.get_param_value("z"));
+            if (req.has_param("max_y")) params["max_y"] = std::stod(req.get_param_value("max_y"));
+            if (req.has_param("min_y")) params["min_y"] = std::stod(req.get_param_value("min_y"));
+        } catch (const std::exception&) {
+            res.set_content(json{{"error", "x, z, min_y and max_y must be numbers (metres)"}}.dump(), "application/json");
+            return;
+        }
         json result = queueAndWait("get_terrain_height", params);
         res.set_content(result.dump(), "application/json");
     });
@@ -4376,10 +4407,52 @@ void EngineAPIServer::setupRoutes() {
     });
 
     // POST /api/inventory/select — Set selected hotbar slot
+    // POST /api/inventory/use {item?} - use an item (drink a potion) exactly as the UseItem key does; empty item =
+    // the selected slot. Refusals come back with the reason (core/ItemUse.h).
+    srv.Post("/api/inventory/use", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            res.set_content(queueAndWait("inventory_use", params).dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+
     srv.Post("/api/inventory/select", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = json::parse(req.body);
             json result = queueAndWait("inventory_select", params);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+
+    // POST /api/inventory/offhand {item} - put an inventory item in the player's off hand ("" empties it);
+    // GET reads what each hand draws (docs/HandAttachments.md H2). Refusals come back with the reason.
+    srv.Post("/api/inventory/offhand", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            json result = queueAndWait("inventory_offhand", params);
+            res.set_content(result.dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+    srv.Get("/api/inventory/offhand", [this](const httplib::Request&, httplib::Response& res) {
+        json result = queueAndWait("inventory_offhand", json::object());
+        res.set_content(result.dump(), "application/json");
+    });
+
+    // POST /api/inventory/socket {slot, socket, upgrade} — socket (or, with upgrade "", unsocket) a weapon upgrade
+    // in the weapon in that slot (docs/WeaponProperties.md W5). Refused with the reason when it does not fit.
+    srv.Post("/api/inventory/socket", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = json::parse(req.body);
+            json result = queueAndWait("inventory_socket", params);
             res.set_content(result.dump(), "application/json");
         } catch (const json::exception& e) {
             res.status = 400;
@@ -4630,6 +4703,7 @@ void EngineAPIServer::setupRoutes() {
         }
         json params = {{"entityId", entityId}, {"itemId", body["itemId"]}};
         if (body.contains("instance_uuid")) params["instance_uuid"] = body["instance_uuid"];  // carry item-instance identity
+        if (body.contains("hand")) params["hand"] = body["hand"];   // H2: "off" = the off hand
         json result = queueAndWait("equip_item", params);
         res.set_content(result.dump(), "application/json");
     });

@@ -121,6 +121,7 @@ struct GameDefinitionResult {
     /// Non-fatal omissions are explicit: callers must not mistake a partial load
     /// for a complete one merely because later definition sections continued.
     std::vector<std::string> warnings;
+    json islandCheck;   ///< disconnected / unsupported template pieces (core/voxfound/IslandCheck.h), when run
     std::vector<std::string> skippedSections;
 
     // Counts of what was created
@@ -241,11 +242,15 @@ class GameDefinitionLoader {
 public:
     /// Load a complete game definition. Must be called on the game loop thread.
     static GameDefinitionResult load(const json& definition, GameSubsystems& subsystems);
+    static GameDefinitionResult loadImpl(const json& definition, GameSubsystems& subsystems);
     /// docs/VoxelFoundationPlan.md D3c-1: the switched world. Its edit path (bound by VoxFoundWorld); its readiness
     /// (a switched boot that is not up yet DEFERS structures + transition markers); applyDeferred places them.
     static void setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn);
     static void setSwitchedReady(bool ready);
     static json applyDeferred();
+    /// Localization catalogs + the definition's "localization" block (docs/Localization.md). load() calls it; a
+    /// multi-scene host calls it with the ROOT definition at session start. Returns warnings.
+    static std::vector<std::string> applyLocalization(const json& definition);
 
     /// Export the current game state as a game definition JSON.
     static json exportDefinition(const GameSubsystems& subsystems);
@@ -279,6 +284,9 @@ public:
 
     /// Faction + real-time combat loadout (weapon, ranges, cooldowns, spells, tactics) for an NPC whose behavior is
     /// already `type`. The one implementation for game.json NPCs and live behavior switches.
+    /// Read a game.json "combat" block (tags, species, alignment, armorClass, resistances {resistant|vulnerable|
+    /// immune: [type names]}, saves {CON: 2}) onto an entity. Returns one warning per key it did not apply.
+    static std::vector<std::string> applyCombatTraits(Scene::Entity* entity, const json& combat);
     static void applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType type, const json& npcDef,
                                    GameSubsystems& sub);
 
@@ -310,13 +318,25 @@ private:
     /// Persisted with the recipe; a stored recipe's value wins (the terrain was carved for it).
     static void loadWorld(const json& worldDef, float bakeSeaLevelY, GameSubsystems& sub,
                           GameDefinitionResult& result);
-    static void loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result);
+    static void loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result,
+                               const json& islandCheck = json());
+    /// game.json "island_check": false | {min_cells, max_listed}. Returns "" or the reason it is malformed.
+    static std::string validateIslandCheck(const json& v);
     static void loadDoors(const json& doors, GameSubsystems& sub, GameDefinitionResult& result);
     /// Every transition trigger's visible marker (factored out of load(); deferred with the structures, D3c-1).
     static void placeTransitionMarkers(const json& triggers, GameSubsystems& sub);
     static void loadPlayer(const json& playerDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadCamera(const json& cameraDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadNPCs(const json& npcsDef, GameSubsystems& sub, GameDefinitionResult& result);
+public:
+    /// Empty when every trigger action type in the definition (top-level and per-scene triggers, nested
+    /// on_complete / on_arrive / on_fail lists) is one the hosts run; else the first unknown one with its path and the
+    /// closest real type. Also refuses a bare action passed as a definition. validate_game_definition reports it.
+    static std::string unknownActionTypes(const json& definition);
+    /// "" or the first unusable entity_reached_region trigger region, with its JSON path and the reason
+    /// (TriggerSystem::normalizeRegion), at the top level and in every scene.
+    static std::string badTriggerRegions(const json& definition);
+private:
     static void loadLocations(const json& locationsDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadStory(const json& storyDef, GameSubsystems& sub, GameDefinitionResult& result);
 };

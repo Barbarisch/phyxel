@@ -22,8 +22,9 @@ class HudDataContext;
 void registerInventoryHud(HudDataContext& hud, Core::Inventory* inventory,
                           std::function<bool()> isOpen, std::function<void()> onClose);
 
-/// Short slot caption: the item's display name cut to fit a slot button, plus " xN" for a stack.
-std::string inventorySlotCaption(const std::string& name, int count);
+/// Short slot caption, at most 7 characters (a slot's width at its caption scale): the item's display name cut to fit,
+/// " xN" for a stack, "[...]" round the selected hotbar slot. The full name is the slot's tooltip.
+std::string inventorySlotCaption(const std::string& name, int count, bool selected = false);
 
 }  // namespace UI
 }  // namespace Phyxel

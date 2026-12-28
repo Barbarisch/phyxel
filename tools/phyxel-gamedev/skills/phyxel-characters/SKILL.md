@@ -36,6 +36,12 @@ Live iteration: `set_camera` accepts the same `mode` values + `control_scheme` â
 running game/editor between styles instantly to find what fits. Defaults when unauthored:
 first-person + fps. Full design: engine `docs/CameraControlSystem.md`.
 
+Rig knobs are JSON too (no C++ needed), applied to the rig `camera.mode` names: `distance`,
+`distanceMin`/`distanceMax`, `zoomStep`, `fov`, `eyeHeight`, `orthoScale`, `pitchClampMin`/`Max`
+(full list: engine `docs/GameCreationGuide.md`). `eyeHeight` is metres above the character's
+feet; unauthored, it is derived from the character's height (about 0.9 x its height), e.g.
+`"camera": {"mode": "first_person", "eyeHeight": 1.6}`. Read it back with `get_camera`.
+
 ### When JSON isn't enough â€” override the engine classes (C++ projects only)
 A scaffolded game's class subclasses `Phyxel::Core::GameShell`; that subclass is the game's
 own code and the intended customization surface. Escalate in order:
@@ -76,6 +82,14 @@ fully declarative:
 Inspect/iterate: `list_npcs`, `spawn_npc`, `set_npc_behavior`, `set_npc_dialogue`,
 `set_npc_appearance`, `remove_npc`. Dialogue runtime: `start_dialogue`, `advance_dialogue`,
 `select_dialogue_choice`.
+
+**Character render cost (crowds, big interiors):** every character casts a shadow by default, and
+each rig is drawn into the shadow pass once per bone group. Bound it in `game.json` (or a world
+scene's definition): `"render": {"characterShadowDistance": 25, "characterCullDistance": 120,
+"characterLod1Distance": 35, "characterLod2Distance": 80}` (metres from the camera; 0 shadow
+distance = no limit; absent keys = defaults). Past the shadow distance a character is still drawn but
+casts nothing; `"castShadows": false` on an NPC does the same at any distance. Readback:
+`get_render_stats` -> `characters.shadow_skipped`, `draw_calls_shadow` and `render_settings`.
 
 ## Story (the `"story"` block / story_* tools)
 Arcs contain **beats** (key moments): `Hard` (must happen, in order under strict modes), `Soft`

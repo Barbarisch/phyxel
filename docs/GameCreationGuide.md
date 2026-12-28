@@ -853,6 +853,20 @@ project's textures, and refuses a project material whose texture file exists in 
   glass: only its `alpha` fraction shows the lit colour (a lamp-lit 0.02 pane is a faint 2% haze; use ~0.004 for clean
   glass, down to one alpha step), and it reflects lights as a sharp highlight whatever its alpha.
   `docs/GlassTransparency.md` section 10.
+- `"emissiveBrightness"` (default 1) scales how bright an `"emissive": true` surface DRAWS. At 1 a glow clips to near
+  white after exposure whatever its colour; lower values (0.03-0.2) keep the colour. It is stored per texture, so a material
+  using `textureOf` shares its source's value (a warning names the clash): give it its own `textures` instead.
+- See-through materials (`alpha` < 0.99) work on held items, doors and other moving objects too, not just world voxels. An
+  energy blade: an opaque bright core (e.g. `glow`) wrapped in a shell of an emissive, see-through material
+  (`"emissive": true, "alpha": 0.3, "alphaSource": "material", "emissiveBrightness": 0.05`, tinted with the blade colour).
+  The core's faces are kept wherever a see-through voxel covers them, so the core shows through.
+- `"emissiveLight": {"enabled", "radiusScale", "maxRadius", "castShadows"}` controls the LIGHT a glowing material
+  (`emissive` or `emissiveStrength`) generates, never its glow. Each lit 1 m cube of it becomes one point light of
+  reach up to 15 m (face-touching cubes of the same colour merge into one area light), and every light within reach
+  of a pixel traces its own shadow. `enabled: false` = glows, no light, no light budget slot; `radiusScale` (default 1)
+  and `maxRadius` (metres, 0 = none) shorten the reach; `castShadows: false` skips that light's shadow trace (cheaper,
+  and the light passes through walls). Bad values warn and keep the default. `GET /api/debug/light_stats` reports
+  `no_shadow_point` / `no_shadow_point_uploaded`.
 
 ## Props and timed paths (`"props"`, `move_along_path`)
 
@@ -948,12 +962,21 @@ not restarted per metre), no voxels and no collision. They are lit and shadowed 
   the surface; `depthBias` (metres, default 0.004) lifts it off along `normal` so it does not z-fight.
 - `uv.scale` > 1 repeats the image; `offset` picks the part shown. `spin` turns it about the normal (a wall decal's
   image is upright at 0; a floor decal's top points to -Z).
-- **Alpha-masked only:** texels whose alpha is under the shared cutout threshold are not drawn (give the PNG an alpha
-  channel); there is no soft alpha blend. One-sided: seen from the normal side.
+- **Hard or soft edges:** with an opaque material, texels whose alpha is under the shared cutout threshold are not
+  drawn (give the PNG an alpha channel). Give the material `"alpha": 0.01` in materials.json for a **soft** decal: it
+  blends over the surface with the texture's alpha as coverage and is lit like the surface. No multiply/overlay
+  modes yet. One-sided: seen from the normal side.
 - A load or reload of the definition REPLACES every decal (decals added at runtime included). Bad entries fail
   validation naming the field and index; an unknown material is refused with the reason.
 - Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the
   editor and standalone `--test` builds alike.
+
+## Damage types (`"damageTypes"`)
+
+A game can declare its own damage types beside the built-in tabletop list, so `"Energy"` stays Energy in strikes,
+resistances and readback: `"damageTypes": ["Energy", {"id": "Ion", "label": "Ion", "aliases": ["EMP"]}]`.
+Weapon parts and strikes report `typeSource` (`builtin` / `project` / `unregistered`); aliases resolve to their id,
+also in a target's `combat.resistances`. Details: `docs/WeaponProperties.md`.
 
 ## Items, containers and fixtures (`"items"`, `"containers"`, `"fixtures"`)
 
@@ -1281,7 +1304,14 @@ What is kept: the skeleton (every joint of the deform armature, names and parent
 `voxel_size`, default 0.05 m, and each voxel follows the joint that skins the closest point of the surface most --
 voxel characters are rigidly skinned, a voxel belongs to one bone); every named clip (rename with `clips`; merge the
 clips of more files with the same skeleton with `animations`); root motion (root travel is stripped from the clip and
-recorded as the clip's speed, so the engine moves the character); material colours and base-colour textures.
+recorded as the clip's speed, so the engine moves the character); material colours and base-colour textures; and each
+material's `pbrMetallicRoughness` metallic/roughness factors, per voxel (the `.anim` Box line's optional
+`roughness metallic` after its colour), so metal armour stays reflective. The result's `materials` lists every source
+material with the roughness/metallic kept and its source. Limits: a `metallicRoughnessTexture` is not sampled (its
+factor alone is used, reported), and a material reading exactly 1/1 with no texture is treated as unspecified (the
+glTF reader cannot tell an omitted factor from an explicit 1) and keeps the engine default. `GET /api/entity/<id>`
+reports a character's `surfaces` (roughness, metallic, source rig|appearance, part count). The response shows in direct
+sunlight (the character shader's metallic term darkens diffuse and strengthens the sun highlight), not in shade.
 
 The scale is never guessed: give `target_height` (metres) or `scale`. A z-up export needs `rotate_x: -90`. Nothing is
 written unless the conversion, a height check and the `.anim` lint pass; `dry_run` reports bones, clips, root motion and
@@ -1385,7 +1415,7 @@ animation, so the packaged build matches what runs from `build/Debug/`.
 | `list_scenes` | List all scenes in the manifest |
 | `get_active_scene` | Get the currently active scene |
 | `transition_scene` | Switch to a different scene |
-| `add_scene` / `remove_scene` | Modify scenes at runtime |
+| `add_scene` / `remove_scene` | Modify scenes at runtime. On a single-world game the first `add_scene` turns its loaded world into scene `main` (its own DB and `game.json` definition; `main_world` if the new scene is called `main`), active, so `transition_scene` unloads it like any scene and `transition_scene "main"` comes back to it. The manifest is not written to disk unless you `save_scene_manifest`. |
 | `save_scene_manifest` | Persist the manifest to disk |
 
 ## RPG Authoring Keys (shipped games, 2026-09-08 — from the Ravenmere build)
@@ -1409,7 +1439,7 @@ executes only the subset noted.
 | `show_victory` / `show_credits` / `show_game_over` | both hosts | The end screens `resources/ui/victory_screen.json` / `credits_screen.json` / `game_over_screen.json` on the UISystem (`show_game_over` is the fail twin of `show_victory`). In the editor they draw in the game view so an ending can be checked before packaging: `get_screen_state` reports `screen` `victory` / `credits` / `game_over`, the `game_screen_shown` event fires (triggers can react to it), Credits opens the credits screen, Main Menu / Back returns to play (the editor has no main menu), Quit quits. Optional `title` replaces `{{title}}` (default: the project folder name). |
 | `set_ambient_emitter` `{id, active}` (alias `set_ambient_emitter_active`) | both hosts | Turns one `ambient_emitters` entry on/off - e.g. start a level's ambience from a `play_video` `on_complete`. |
 | (any unknown type) | both hosts | Fails with `unknown action type 'x' - did you mean 'y'?` naming the closest real action. |
-| `play_sound` `{event | file, channel?, volume?, position?}` | both hosts (`Core::HostActions`) | Plays a named `resources/sounds/sounds.json` event, or a sound file (`"file": "voices/line_01.wav"`, looked up in the project's `resources/sounds` first, then the engine's; `channel` Master/SFX/Music/Voice/Ambience). Supply `{x,y,z}` for spatial playback or omit `position` for 2D. A missing file emits `trigger_action_failed`. |
+| `play_sound` `{event | file, channel?, volume?, position?}` | both hosts (`Core::HostActions`) | Plays a named `resources/sounds/sounds.json` event, or a sound file (`"file": "voices/line_01.wav"`, looked up in the project's `resources/sounds` first, then the engine's; `channel` sfx (default) / voice / music / ambience / master, case-insensitive; an unknown one fails naming these). A failed cue action inside a `move_along_path` is listed under `list_paths` `cue_failures`. Supply `{x,y,z}` for spatial playback or omit `position` for 2D. A missing file emits `trigger_action_failed`. |
 | `spawn_effect` `{effect, position, scale?, duration?}` | both hosts (`Core::HostActions`) | A one-shot voxel particle burst at a world position: `explosion` (spray + hot flash light), `smoke` (slow grey rising cubes), `flash` (a blink of white light), `spark`/`sparks`, and the spell presets `fireball` `magic_missile` `eldritch_blast` `shield` `heal`. `scale` (default 1) multiplies speed, size and light radius, and the particle count by scale^2; `duration` (seconds) sets the particles' lifetime. An unknown effect, bad position or non-positive scale/duration spawns nothing and emits `trigger_action_failed` with the known list. |
 | `set_fixture_enabled` `{id, enabled}` | both hosts | Turns a game.json fixture on or off (an off fixture shows no prompt and cannot be used). An unknown id or a non-boolean `enabled` emits `trigger_action_failed`. |
 | `lock_door` / `unlock_door` `{door, key_item_id?}` | both hosts (`Core::HostActions`) | Locks or unlocks a door by its game.json `id` (the runtime placed-object id also works). `lock_door` may set the key item; without one the door keeps its key. The state is saved with the door, and `door_locked` / `door_unlocked` `{door, placed_object_id, key_item_id}` events fire on a change (also from the `set_door_lock` API/MCP tool, which takes `door_id`), so a later trigger can react. An unknown door emits `trigger_action_failed`. |
@@ -1431,8 +1461,16 @@ executes only the subset noted.
 | `play_player_animation` `{clip}` | both hosts (`Core::HostActions`) | Holds a case-insensitively resolved player clip in `Preview` for a scripted pose. It cancels click-to-move and clears retained velocity/input first; later player locomotion may take ownership normally. |
 | `spawn_npc` `{name|id, position, anim_file?, appearance?, yaw?, maxHealth?, health?, invulnerable?, interactable?, faction?}` | both hosts (`Core::HostActions`) | The health / interactable / faction fields mean what they do on a game.json NPC; a wrongly typed field (or `maxHealth` <= 0) is refused before anything is created. `yaw` is degrees (0 = identity rotation). Creates an idle runtime NPC through `NPCManager` for story entrances and short-lived staging. Names must be unique and position must contain numeric `x/y/z`; `anim_file` defaults to `humanoid.anim`. Appearance uses the normal declarative character schema, and subsequent delayed `play_npc_animation` / `remove_npc` actions can stage and clean up the character. |
 | `remove_npc` `{name|id}` | both hosts (`Core::HostActions`) | Removes an authored NPC through `NPCManager`, including its entity-registry entry and associated runtime state. Prefer a delayed removal after a readable exit gesture instead of making a story character disappear in the same trigger tick. |
+| `set_npc_active` `{npc, active, position?, yaw?}` | both hosts (`Core::HostActions`) | `false` takes the NPC fully out of the world (body, collision, AI, prompt, targeting) and keeps its authored definition + health, position and facing; `true` brings the SAME identity back, at `position`/`yaw` if given, else where it left. An NPC can start out with `"active": false` in `game.json`. `list_npcs` lists `inactive` names; events `npc_deactivated` / `npc_activated`. Idempotent; an unknown NPC fails naming it. Scene-local (re-entering the scene re-applies the authored state; not in `save_player` yet). |
+| `camera_shake` `{intensity 0-1, duration, frequency?, rumble? {low, high}}` | both hosts (`Core::PlayerFeedback`) | A decaying, deterministic shake of the RENDER camera (up to 0.15 m / 1.5 deg at intensity 1); picking, aiming and `GET /api/camera` position stay unshaken; overlapping shakes add, capped at 1. `rumble` is recorded and reported only: the engine has no gamepad output. Readback: `GET /api/camera` -> `feedback`. Events `player_feedback_started` / `player_feedback_ended`. |
+| `attach_effect` `{effect, to: "player" \| NPC name \| entity id, offset?, duration, scale?, interval?}` | both hosts (`Core::PlayerFeedback`) | Re-emits a `spawn_effect` preset at the actor's CURRENT position every `interval` (default 0.12 s) for `duration`, each repeat carrying its share of the preset's particles, so it follows the actor. Ends early with reason `target gone`. |
+| `clear_region` / `fill_region` `{from, to, material? (fill), replace? (fill), units? "cube" \| "voxel"}` | both hosts (`Core::HostActions::regionEdit`) | Authored destruction / repair on the world: the same world-core edit as the API's fill/clear (collision follows; NPC navigation over the box is refreshed). Kept by `save_world` like any world edit. Event `region_edited {type, changed, trigger}`. Bad input (missing box, unknown material, over 67 M voxels) fails before touching the world. |
+| `set_hud_visible` `{visible, keep? [HUD screen ids]}` | both hosts (`Core::HostActions::setHudVisible`) | `false` hides the whole gameplay HUD (every non-modal HUD screen: health, compass, objectives, hotbar...) and world labels until `true`; `keep` lists screens that stay (default `["hud_subtitle"]`, captions). Modal windows (dialogue, tutorial/narrative cards, death) still show; menus are untouched. Restoring is exact: nothing is saved, each panel's `visibleWhen` decides again next frame. Event `hud_visibility {visible}`; `get_screen_state` reports `hud_hidden` / `hud_keep`. |
+| `set_npc_pinned` `{npc, pinned}` | both hosts (`Core::HostActions::setNpcPinned`) | Holds an NPC where it is: no gravity, no ground snap; its clip still plays (a cinematic stunt actor over empty space). `false` gives gravity back. An NPC can also be authored / spawned with `"pinned": true`; `list_npcs` reports `pinned`. Event `npc_pinned {npc, pinned, position}`. `driveMode: "animated"` is NOT pinned - it is an animation-driven capsule with gravity. |
 | `show_subtitle` `{text, speaker?, duration?}` / `clear_subtitle` | both hosts (`Core::SubtitleQueue`) | A timed, non-interactive caption over the game (the `hud_subtitle` UISystem module): it never takes input, never pauses the game and never blocks later cues, so it can run on `move_along_path` cues in step with `play_sound` voice lines. `duration` in seconds; without one it is `min(8, 2 + 0.06 x characters)`. A new line replaces the current one; it is hidden while the dialogue box is open. Fires `subtitle_finished {text, speaker, replaced}`; `GET /api/subtitle` reports the current line. Empty text, a non-positive duration or a non-string speaker is a reported failure. Use `start_dialogue` instead when the player must read and advance the line. |
-| `show_narrative` `{title, text, button?, after?}` | standalone executor | Shows the blocking data-driven narrative card from a trigger or dialogue action. `text` may be a string or paragraph array; acknowledgement uses the button, Enter, or Space. `after` is `resume` (default), `victory`, `credits`, or `main_menu`. |
+| `show_narrative` `{title, text, button?, after?, id?}` / `show_tutorial` `{id, title?, text, button?}` | both hosts (`Core::HostActions::narrativeCard`) | Shows the blocking data-driven narrative card (`resources/ui/narrative_screen.json`) from a trigger or dialogue action; it holds the player's controls until acknowledged. `text` may be a string or paragraph array; acknowledgement uses the button, Enter, or Space. `after` is `resume` (default), `victory`, `credits`, or `main_menu` (the editor has no main menu, so there it resumes). `show_tutorial` is the same card with a required `id`, button `Got it` and `after` `resume`. Events: `narrative_shown` / `tutorial_shown` when shown, `narrative_closed {id, title, kind}` when acknowledged, plus `tutorial_closed {id, title}` for a tutorial -- chain the next beat on these. A missing title and text, a bad `after` or a tutorial without an `id` is a reported failure. |
+| `show_party_selection` `{id, title?, members?, allowCancel?, cancel?, setLeader?}` | both hosts (`Core::HostActions::partySelectionCard`) | Shows a blocking party roster (`resources/ui/party_select_screen.json`) to choose one member from. `members` lists entity ids (default: the whole party; each must be a member; at most 8). A row button or keys 1-8 confirm; the Cancel button cancels unless `allowCancel` is false. `setLeader: true` also makes the choice the party leader. Events: `party_selection_shown {id, options}`, then `party_selection_confirmed {id, member, name, index}` or `party_selection_cancelled {id}` -- chain the next beat on these. A missing `id`, an empty party or a non-member is a reported failure. |
+| `show_menu` / `hide_menu` `{name}` | both hosts (`Core::HostActions::menuAction`) | Shows or hides a project menu already registered on the UISystem (project menu files, `create_menu`), e.g. a custom tutorial screen. Emits `menu_shown` / `menu_hidden {name}`. An unknown name is a reported failure naming the menu. |
 | `player.inventory` `[{"item": "torch", "count": 2}]` | editor | What the player carries when the game loads (and on every reload). Without it a game's player starts with an empty inventory; the editor's material palette fills the inventory only when no game with a player is loaded. |
 | `lose.auto_game_over` (top level, default `true`) | standalone | Player death ends the encounter and shows game-over. Set `false` to script your own `player_died` trigger. A dead player never takes a turn. |
 | `combat_victory` `{reason}` | standalone event | Now also fires when the last hostile ESCAPES (`reason: "enemies_escaped"`): an enemy with `combat_ai.flee_below_hp` that has fled two turns and is ≥45 ft from its foe leaves the encounter instead of kiting forever. |

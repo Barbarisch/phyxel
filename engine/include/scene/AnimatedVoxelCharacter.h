@@ -344,13 +344,25 @@ namespace Scene {
         /// Pin the OFF-hand (the arm chain that does not end in the grip bone) to a world point
         /// — the held item's second grip — with the plan's 2-bone arm chain. Eases in/out over
         /// 0.15 s; the target is refreshed every frame by the item's follow code.
-        void setOffHandTarget(const glm::vec3& worldPoint);
+        /// `tolerance` (m): how far the hand may miss and still count as holding (readback only).
+        void setOffHandTarget(const glm::vec3& worldPoint, float tolerance = 0.05f);
+        float offHandTolerance() const { return m_offHandTolerance; }
+        /// "ok" (the hand is within tolerance), "off" (pinned but missing), "inactive" (no pin).
+        const char* offHandContact() const {
+            return !m_offHandActive ? "inactive" : (m_offHandError <= m_offHandTolerance ? "ok" : "off");
+        }
         void clearOffHandTarget();
         bool  offHandPinActive() const { return m_offHandActive; }
+        glm::vec3 offHandTarget() const { return m_offHandTarget; }
         /// World distance hand → target after the solve (readback / grip-distance check).
         float offHandError() const { return m_offHandError; }
         /// Resolved off-hand chain ids {upper, mid, hand}; -1 when the plan has no second arm.
         std::array<int, 3> offHandChain() const { return m_offHandChain; }
+        /// H2: the rig's off-hand bone name (the hand of offHandChain), "" when the rig has none.
+        std::string offHandBoneName() const {
+            const int h = m_offHandChain[2];
+            return (h >= 0 && h < (int)skeleton.bones.size()) ? skeleton.bones[h].name : std::string();
+        }
 
         // ---- A4 seated solve (docs/AnimationSystemV3Plan.md §4 A4) -------------------------
         /// Seat affordances in WORLD space for the seat the character sits on: backrest lean and
@@ -549,7 +561,18 @@ namespace Scene {
         /// over several frames): without it the character fell ~0.5 s before the floor existed and landed on
         /// whatever was below (feedback 2026-12-16: an authored NPC 1.35 m under its floor). Gravity is not
         /// changed; it only starts once there is ground to stand on.
+        /// A pinned body (a cinematic actor, NPC "pinned": true / set_npc_pinned) has no gravity and no ground snap
+        /// until unpinned. Its own flag: the spawn ground hold also freezes the body, and its release cleared a pin set
+        /// while it ran, so a teleported pinned actor fell (EndarSpire2 2026-12-28). Pinning ends any hold.
+        void setPinned(bool pinned) {
+            m_pinned = pinned;
+            m_groundHoldLeft = 0.0f;
+            m_kinFrozen = pinned;
+            m_kinVelocity = glm::vec3(0.0f);
+        }
+        bool isPinned() const { return m_pinned; }
         void holdUntilGround(float timeoutSec = 5.0f) {
+            if (m_pinned) return;   // a pinned actor stays where it is put
             m_groundHoldLeft = timeoutSec;
             m_kinFrozen = true;
             m_kinVelocity = glm::vec3(0.0f);
@@ -699,6 +722,7 @@ namespace Scene {
             float attackRate      = 1.0f;         ///< playback-rate multiplier for attacks
             float chainWindowFrac = 0.35f;        ///< tail fraction of a swing accepting the next link
             float blockHoldFrac   = 0.5f;         ///< freeze the guard clip at this fraction while held
+            bool itemClip = false;                ///< the held item named its attack clip: it beats the Attack mapping
         };
         void setMoveset(MeleeMoveset ms) { m_moveset = std::move(ms); m_chainIdx = 0; }
         const MeleeMoveset& getMoveset() const { return m_moveset; }
@@ -1297,6 +1321,7 @@ namespace Scene {
 
         bool m_kinFrozen = false;             // suppresses gravity + ground snap (anim editor use)
         float m_groundHoldLeft = 0.0f;        // holdUntilGround: seconds left; > 0 = frozen until ground
+        bool  m_pinned = false;               // setPinned: frozen until unpinned (never released by the ground hold)
         float m_playbackSpeed      = 1.0f;   // animation time multiplier (editor slow-mo)
         // A0 #5: external-velocity (behaviour-driven) movement scales playback to
         // bodySpeed / clip.Speed so stance feet stay planted; 1.0 on every other path.
@@ -1334,6 +1359,7 @@ namespace Scene {
         bool  m_offHandActive = false;
         float m_offHandBlend  = 0.0f;
         float m_offHandError  = 0.0f;
+        float m_offHandTolerance = 0.05f;
         void resolveOffHandChain();                             // in adoptBodyPlan
         void applyOffHandPin(float deltaTime);                  // after global transforms
         void resolvePoseMasks();                                // from the plan, in adoptBodyPlan

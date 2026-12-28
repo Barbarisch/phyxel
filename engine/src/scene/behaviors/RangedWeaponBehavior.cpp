@@ -1,3 +1,4 @@
+#include "core/CombatSystem.h"
 #include "scene/behaviors/RangedWeaponBehavior.h"
 
 #include "ai/TacticalSpace.h"
@@ -50,6 +51,10 @@ void RangedWeaponBehavior::update(float dt, NPCContext& ctx) {
     auto* npc = dynamic_cast<NPCEntity*>(ctx.self);
     auto* character = npc ? npc->getAnimatedCharacter() : nullptr;
     if (character && character->isIncapacitated()) return;
+    if (ctx.combatSystem && ctx.combatSystem->isActionBlocked(ctx.selfId)) {   // a condition (W4)
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return;
+    }
 
     if (!m_publishedFaction) {
         m_publishedFaction = true;

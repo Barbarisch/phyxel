@@ -1,10 +1,14 @@
 #include <gtest/gtest.h>
 
 #include "core/HostActions.h"
+#include "core/Party.h"
 #include "core/ObjectiveTracker.h"
 #include "core/NPCManager.h"
+#include "core/GameDefinitionLoader.h"
 #include "core/SoundRegistry.h"
 #include "ui/DialogueSystem.h"
+#include "ui/UISystem.h"
+#include "ui/UIWidget.h"
 
 using namespace Phyxel;
 using namespace Phyxel::Core;
@@ -354,6 +358,8 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     EXPECT_FALSE(HostActions::playNpcAnimation({{"name", "Trooper"}, {"clip", "attack"}}, &npcs, &err));
     EXPECT_NE(err.find("has no clip 'attack'"), std::string::npos) << err;
     EXPECT_FALSE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err));
+    ASSERT_NE(npc->getHealthComponent(), nullptr);
+    EXPECT_TRUE(npc->getHealthComponent()->isAlive()) << "a refused set_npc_dead changes nothing";
 
     ch->setAnimationMapping("Attack", "Spider_Armature|Attack");
     ch->setAnimationMapping("Death", "Spider_Armature|die");
@@ -366,6 +372,9 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     err.clear();
     EXPECT_TRUE(HostActions::setNpcDead({{"name", "Trooper"}}, &npcs, &err)) << err;
     EXPECT_EQ(ch->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|die");
+    // Feedback 2026-12-27: dead logically as well as visually.
+    EXPECT_FALSE(npc->getHealthComponent()->isAlive());
+    EXPECT_EQ(npc->getHealthComponent()->getHealth(), 0.0f);
 
     // A mapping to a clip the rig lacks is refused and names the mapped clip.
     auto* other = npcs.spawnNPC("Ghost", "resources/animated_characters/character_spider.anim", {4.0f, 16.0f, 0.0f},
@@ -374,4 +383,264 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     other->getAnimatedCharacter()->setAnimationMapping("Death", "no_such_clip");
     EXPECT_FALSE(HostActions::setNpcDead({{"name", "Ghost"}}, &npcs, &err));
     EXPECT_NE(err.find("no_such_clip"), std::string::npos) << err;
+}
+
+// EndarSpire2 2026-12-27: party membership as shared trigger / dialogue actions.
+TEST(HostActionsTest, PartyActionsAddRemoveAndHandOverTheLead) {
+    Party party;
+    std::string err, evt;
+    nlohmann::json data;
+    ASSERT_TRUE(HostActions::partyAction({{"type", "add_party_member"}, {"entity_id", "Trask Ulgo"}, {"level", 2}},
+                                         &party, 1, &evt, &data, &err)) << err;
+    EXPECT_EQ(evt, "party_joined");
+    ASSERT_TRUE(party.hasMember("npc_Trask Ulgo")) << "a bare NPC name resolves to its entity id";
+    EXPECT_EQ(party.getMember("npc_Trask Ulgo")->name, "Trask Ulgo");
+    EXPECT_EQ(party.getLeaderId(), "npc_Trask Ulgo") << "the first member leads";
+    ASSERT_TRUE(HostActions::partyAction({{"type", "join_party"}, {"entity_id", "npc_Bastila"}}, &party, 3, &evt, &data, &err));
+    EXPECT_EQ(party.getMember("npc_Bastila")->characterLevel, 3);
+    ASSERT_TRUE(HostActions::partyAction({{"type", "set_party_leader"}, {"entity_id", "Bastila"}}, &party, 1, &evt, &data, &err));
+    EXPECT_EQ(evt, "party_leader_changed");
+    EXPECT_EQ(party.getLeaderId(), "npc_Bastila");
+    ASSERT_TRUE(HostActions::partyAction({{"type", "remove_party_member"}, {"entity_id", "Bastila"}}, &party, 1, &evt, &data, &err));
+    EXPECT_EQ(evt, "party_left");
+    EXPECT_EQ(party.getLeaderId(), "npc_Trask Ulgo") << "a removed leader hands over";
+    EXPECT_FALSE(HostActions::partyAction({{"type", "set_party_leader"}, {"entity_id", "Nobody"}}, &party, 1, &evt, &data, &err));
+    EXPECT_NE(err.find("not in the party"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partyAction({{"type", "add_party_member"}}, &party, 1, &evt, &data, &err));
+    EXPECT_EQ(party.size(), 1);
+}
+
+// EndarSpire2 2026-12-27: a story sequence opens a tutorial card or a project menu declaratively, in both hosts.
+TEST(HostActionsTest, TutorialCardIsANormalizedNarrativeCard) {
+    using Phyxel::Core::HostActions::narrativeCard;
+    nlohmann::json card; std::string err;
+    ASSERT_TRUE(narrativeCard({{"type", "show_tutorial"}, {"id", 2}, {"text", "Press Space to jump."}}, &card, &err)) << err;
+    EXPECT_EQ(card["kind"], "tutorial");
+    EXPECT_EQ(card["id"], "2");
+    EXPECT_EQ(card["after"], "resume");
+    EXPECT_EQ(card["button"], "Got it");
+    ASSERT_TRUE(card["text"].is_array());
+    EXPECT_EQ(card["text"][0], "Press Space to jump.");
+
+    ASSERT_TRUE(narrativeCard({{"type", "show_narrative"}, {"title", "Act II"}, {"text", {"a", "b"}}, {"after", "credits"}}, &card, &err));
+    EXPECT_EQ(card["kind"], "narrative");
+    EXPECT_EQ(card["after"], "credits");
+    EXPECT_EQ(card["text"].size(), 2u);
+
+    EXPECT_FALSE(narrativeCard({{"type", "show_tutorial"}, {"text", "no id"}}, &card, &err));
+    EXPECT_NE(err.find("id"), std::string::npos) << err;
+    EXPECT_FALSE(narrativeCard({{"type", "show_narrative"}, {"text", "x"}, {"after", "nowhere"}}, &card, &err));
+    EXPECT_NE(err.find("nowhere"), std::string::npos) << err;
+    EXPECT_FALSE(narrativeCard({{"type", "show_narrative"}}, &card, &err));
+    EXPECT_FALSE(narrativeCard({{"type", "show_narrative"}, {"text", {1, 2}}}, &card, &err));
+}
+
+TEST(HostActionsTest, MenuActionsShowAndHideARegisteredMenuAndRefuseAnUnknownOne) {
+    using Phyxel::Core::HostActions::menuAction;
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    ui.addScreen("tutorial_jump", std::make_unique<Phyxel::UI::UIPanel>());
+    ui.hideScreen("tutorial_jump");
+    std::string err, evt; nlohmann::json data;
+    ASSERT_TRUE(menuAction({{"type", "show_menu"}, {"name", "tutorial_jump"}}, &ui, &evt, &data, &err)) << err;
+    EXPECT_TRUE(ui.isScreenVisible("tutorial_jump"));
+    EXPECT_EQ(evt, "menu_shown");
+    EXPECT_EQ(data["name"], "tutorial_jump");
+    ASSERT_TRUE(menuAction({{"type", "hide_menu"}, {"name", "tutorial_jump"}}, &ui, &evt, &data, &err)) << err;
+    EXPECT_FALSE(ui.isScreenVisible("tutorial_jump"));
+    EXPECT_EQ(evt, "menu_hidden");
+
+    EXPECT_FALSE(menuAction({{"type", "show_menu"}, {"name", "__probe_tutorial_menu"}}, &ui, &evt, &data, &err));
+    EXPECT_NE(err.find("__probe_tutorial_menu"), std::string::npos) << err;
+    EXPECT_FALSE(menuAction({{"type", "show_menu"}}, &ui, &evt, &data, &err));
+    EXPECT_FALSE(menuAction({{"type", "show_menu"}, {"name", "x"}}, nullptr, &evt, &data, &err));
+}
+
+TEST(HostActionsTest, SetNpcActiveTakesTheSameNpcOutAndBringsItBackWithItsState) {
+    // EndarSpire2 2026-12-27: a cutscene proxy must leave the world and later return as the same identity.
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Proxy", "resources/animated_characters/character_spider.anim", {1.0f, 16.0f, 2.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    npc->setAuthoredDefinition(R"({"name":"Proxy","animFile":"resources/animated_characters/character_spider.anim"})");
+    ASSERT_NE(npc->getHealthComponent(), nullptr);
+    npc->getHealthComponent()->setHealth(37.0f);
+
+    nlohmann::json spawned;
+    auto spawn = [&](const nlohmann::json& def, std::string*) {
+        spawned = def;
+        auto* n = npcs.spawnNPC(def["name"].get<std::string>(), def.value("animFile", std::string()),
+                                {def["position"]["x"].get<float>(), def["position"]["y"].get<float>(),
+                                 def["position"]["z"].get<float>()}, NPCBehaviorType::Idle);
+        return n != nullptr;
+    };
+    std::string err, ev;
+    nlohmann::json data;
+
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", false}}, &npcs, spawn, &ev, &data, &err)) << err;
+    EXPECT_EQ(ev, "npc_deactivated");
+    EXPECT_EQ(npcs.getNPC("Proxy"), nullptr);
+    EXPECT_TRUE(npcs.isInactive("Proxy"));
+    // Idempotent, and an unknown NPC is refused with its name.
+    EXPECT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", false}}, &npcs, spawn, &ev, &data, &err));
+    EXPECT_FALSE(HostActions::setNpcActive({{"npc", "Nobody"}, {"active", true}}, &npcs, spawn, &ev, &data, &err));
+    EXPECT_NE(err.find("Nobody"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setNpcActive({{"npc", "Proxy"}}, &npcs, spawn, &ev, &data, &err));   // no 'active'
+
+    // Back, relocated: the authored definition is what is spawned, at the new place, with the old health.
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", true}, {"position", {{"x", 5}, {"y", 16}, {"z", 6}}}},
+                                          &npcs, spawn, &ev, &data, &err)) << err;
+    EXPECT_EQ(ev, "npc_activated");
+    EXPECT_EQ(spawned.value("animFile", std::string()), "resources/animated_characters/character_spider.anim");
+    EXPECT_FLOAT_EQ(spawned["position"]["x"].get<float>(), 5.0f);
+    EXPECT_FALSE(spawned.contains("active"));
+    ASSERT_NE(npcs.getNPC("Proxy"), nullptr);
+    EXPECT_FALSE(npcs.isInactive("Proxy"));
+    EXPECT_FLOAT_EQ(npcs.getNPC("Proxy")->getHealthComponent()->getHealth(), 37.0f);
+
+    // Out and back with no position/yaw: it returns where it left, FACING the way it faced.
+    npcs.getNPC("Proxy")->setRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", false}}, &npcs, spawn, &ev, &data, &err)) << err;
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", true}}, &npcs, spawn, &ev, &data, &err)) << err;
+    EXPECT_NEAR(spawned["yaw"].get<float>(), 90.0f, 0.01f);
+    EXPECT_FLOAT_EQ(spawned["position"]["x"].get<float>(), 5.0f);
+}
+
+TEST(HostActionsTest, ValidationRefusesUnknownActionTypesAndABareAction) {
+    using GDL = GameDefinitionLoader;
+    EXPECT_NE(GDL::unknownActionTypes({{"type", "set_npc_activ"}, {"npc", "x"}, {"active", false}}).find("single action"),
+              std::string::npos);
+    const nlohmann::json ok = {{"triggers", {{{"when", {{"event", "game_started"}}},
+                                              {"then", {{{"type", "set_npc_active"}, {"npc", "a"}, {"active", false}}}}}}}};
+    EXPECT_EQ(GDL::unknownActionTypes(ok), "");
+    nlohmann::json bad = ok;
+    bad["triggers"][0]["then"][0]["on_complete"] = {{{"type", "make_coffee"}}};
+    bad["triggers"][0]["then"][0]["type"] = "walk_npc_to";
+    const std::string why = GDL::unknownActionTypes(bad);
+    EXPECT_NE(why.find("make_coffee"), std::string::npos) << why;
+    EXPECT_NE(why.find("triggers[0].then[0].on_complete[0]"), std::string::npos) << why;
+    const nlohmann::json scenes = {{"scenes", {{{"id", "s"}, {"definition", {{"triggers", bad["triggers"]}}}}}}};
+    EXPECT_NE(GDL::unknownActionTypes(scenes).find("scenes[0].definition.triggers[0]"), std::string::npos);
+}
+
+TEST(HostActionsTest, RegionEditRefusesBadInputBeforeTouchingTheWorld) {
+    std::string err;
+    size_t changed = 0;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", {{"x", 0}, {"y", 0}, {"z", 0}}}}, nullptr,
+                                         &changed, &err));
+    EXPECT_NE(err.find("'from' and 'to'"), std::string::npos) << err;
+    const nlohmann::json box = {{"x", 0}, {"y", 0}, {"z", 0}};
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "fill_region"}, {"from", box}, {"to", box}}, nullptr, &changed, &err));
+    EXPECT_NE(err.find("material"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "fill_region"}, {"from", box}, {"to", box}, {"material", "NoSuchStone"}},
+                                         nullptr, &changed, &err));
+    EXPECT_NE(err.find("NoSuchStone"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", box}, {"to", {{"x", 500}, {"y", 500}, {"z", 500}}}},
+                                         nullptr, &changed, &err));
+    EXPECT_NE(err.find("limit"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", box}, {"to", box}}, nullptr, &changed, &err));
+    EXPECT_NE(err.find("no voxel world"), std::string::npos) << err;
+}
+
+TEST(HostActionsTest, SetNpcPinnedHoldsAnNpcWithoutGravityAndRefusesBadInput) {
+    // EndarSpire2 2026-12-27: a cinematic actor over empty space fell 1000 m; pinned = no gravity / ground snap.
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Stunt", "resources/animated_characters/character_spider.anim", {1.0f, 40.0f, 2.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    auto* body = npc->getAnimatedCharacter();
+    ASSERT_NE(body, nullptr);
+    std::string err;
+    nlohmann::json data;
+    ASSERT_TRUE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", true}}, &npcs, &data, &err)) << err;
+    EXPECT_TRUE(body->isKinematicFrozen());
+    EXPECT_EQ(data["npc"], "Stunt");
+    EXPECT_EQ(data["pinned"], true);
+    const float y0 = npc->getPosition().y;
+    for (int i = 0; i < 60; ++i) npcs.update(1.0f / 60.0f);
+    EXPECT_NEAR(npc->getPosition().y, y0, 1e-3f) << "a pinned NPC over nothing does not fall";
+    ASSERT_TRUE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", false}}, &npcs, &data, &err)) << err;
+    EXPECT_FALSE(body->isKinematicFrozen());
+
+    EXPECT_FALSE(HostActions::setNpcPinned({{"pinned", true}}, &npcs, &data, &err));
+    EXPECT_FALSE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", "yes"}}, &npcs, &data, &err));
+    EXPECT_FALSE(HostActions::setNpcPinned({{"npc", "Nobody"}, {"pinned", true}}, &npcs, &data, &err));
+    EXPECT_NE(err.find("Nobody"), std::string::npos) << err;
+}
+
+// show_party_selection (EndarSpire2 2026-12-27): one validation for both hosts, the screen's tokens, and the result.
+TEST(HostActionsTest, PartySelectionCardListsTheChosenMembersAndRefusesBadInput) {
+    using namespace Phyxel::Core;
+    Party party;
+    std::string err;
+    nlohmann::json card;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"type", "show_party_selection"}, {"id", "p"}}, &party, &card, &err));
+    EXPECT_NE(err.find("no members"), std::string::npos) << err;
+
+    party.addMember("npc_Trask", "Trask", 1);
+    party.addMember("npc_Ilsa", "Ilsa", 1);
+    party.addMember("npc_Bo", "", 1);
+    EXPECT_FALSE(HostActions::partySelectionCard({{"type", "show_party_selection"}}, &party, &card, &err));
+    EXPECT_NE(err.find("\"id\""), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"members", {"npc_Nobody"}}}, &party, &card, &err));
+    EXPECT_NE(err.find("'npc_Nobody' is not in the party"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"allowCancel", "no"}}, &party, &card, &err));
+
+    ASSERT_TRUE(HostActions::partySelectionCard({{"id", "scout"}}, &party, &card, &err)) << err;
+    ASSERT_EQ(card["options"].size(), 3u);
+    EXPECT_EQ(card["options"][2]["name"], "npc_Bo");   // a member without a name shows its id
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.0").value(), "1.  Trask");
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.3").value(), "");   // unused row: not built
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.cancel").value(), "Cancel");
+    EXPECT_FALSE(HostActions::partySelectionToken(card, "narrative.title").has_value());
+
+    ASSERT_TRUE(HostActions::partySelectionCard({{"id", "scout"}, {"members", {"npc_Ilsa"}}, {"allowCancel", false}},
+                                                &party, &card, &err)) << err;
+    ASSERT_EQ(card["options"].size(), 1u);
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.cancel").value(), "");   // no Cancel button
+    nlohmann::json data;
+    EXPECT_FALSE(HostActions::partySelectionResult(card, 1, &data));   // key 2 with one row: ignored
+    ASSERT_TRUE(HostActions::partySelectionResult(card, 0, &data));
+    EXPECT_EQ(data["member"], "npc_Ilsa");
+    EXPECT_EQ(data["id"], "scout");
+
+    for (int i = 0; i < 6; ++i) party.addMember("npc_X" + std::to_string(i), "X", 1);   // 9 members
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}}, &party, &card, &err));
+    EXPECT_NE(err.find("at most 8"), std::string::npos) << err;
+}
+
+// EndarSpire2 2026-12-28: an actor pinned while its spawn ground hold still ran was unpinned when the hold ended, so a
+// teleport between shots let it fall to y=-55. The pin is its own state: it ends the hold and outlives teleports.
+TEST(HostActionsTest, APinSetDuringTheSpawnGroundHoldSurvivesTheHoldAndATeleport) {
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Stunt", "resources/animated_characters/character_spider.anim", {1.0f, 40.0f, 2.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    auto* body = npc->getAnimatedCharacter();
+    ASSERT_NE(body, nullptr);
+    body->holdUntilGround(0.5f);   // the loader's spawn hold, still running when the trigger pins the actor
+    std::string err;
+    nlohmann::json data;
+    ASSERT_TRUE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", true}}, &npcs, &data, &err)) << err;
+    ASSERT_TRUE(HostActions::setNpcPosition({{"npc", "Stunt"}, {"position", {{"x", 17.2}, {"y", 30.8}, {"z", 16.1}}}},
+                                            &npcs, &err)) << err;
+    body->holdUntilGround();   // a later hold request does not unpin it either
+    for (int i = 0; i < 120; ++i) npcs.update(1.0f / 60.0f);   // 2 s: well past the 0.5 s hold
+    EXPECT_TRUE(body->isPinned());
+    EXPECT_NEAR(npc->getPosition().y, 30.8f, 1e-3f) << "the pinned actor stays at its shot position";
+    EXPECT_NEAR(npc->getPosition().x, 17.2f, 1e-3f);
 }

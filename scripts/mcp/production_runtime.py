@@ -144,21 +144,44 @@ def _closed_doors(base):
 
 
 def rv_perf(base):
-    """L4: the game meets its FPS budget. Reads the engine's real frame rate from
-    /api/debug/engine_timing (computed as 1000/cpuFrameTime) and compares to the
-    milestone's `target` min-FPS (default 30 = a playable floor). Read-only."""
-    t = _get(base, "/api/debug/engine_timing")
-    fps = (t or {}).get("fps")
-    if fps is None:
-        return _V("L2", False, "runtime: /api/debug/engine_timing has no fps field")
-    # `target` on the perf_target milestone overrides the default floor.
-    target = rv_perf.target or 30.0
-    if fps >= target:
-        return _V("L4", True, f"runtime: {fps:.0f} FPS >= {target:.0f} target")
-    return _V("L2", False, f"runtime: {fps:.0f} FPS < {target:.0f} target (perf budget not met)")
+    """L4: the game meets its FPS budget over a SETTLED window, not one frame.
+
+    EndarSpire2 (2026-12-25): a single read right after load said 58 FPS and completed the
+    milestone; the same scene settled at 28. So: wait `settle_s` (default 5 s) for streaming,
+    lights and shadows to settle, then read /api/debug/engine_timing `samples` times over
+    `window_s` (default 12 over 3 s). Passes when the MEDIAN meets `target` (default 30) and
+    reports min/median/max + the window. Read-only. FPS on a GPU shared with another program
+    is not a measurement: the result says so, so a reader can void it."""
+    target = float(rv_perf.target or 30.0)
+    settle_s = float(rv_perf.settle_s if rv_perf.settle_s is not None else 5.0)
+    window_s = float(rv_perf.window_s if rv_perf.window_s is not None else 3.0)
+    n = max(3, int(rv_perf.samples or 12))
+    rv_perf.sleep(settle_s)
+    fps = []
+    for i in range(n):
+        t = _get(base, "/api/debug/engine_timing")
+        f = (t or {}).get("fps")
+        if isinstance(f, (int, float)) and f > 0:
+            fps.append(float(f))
+        if i + 1 < n:
+            rv_perf.sleep(window_s / (n - 1))
+    if len(fps) < max(3, n // 2):
+        return _V("L2", False, f"runtime: only {len(fps)}/{n} timing samples had an fps field")
+    srt = sorted(fps)
+    med = srt[len(srt) // 2] if len(srt) % 2 else 0.5 * (srt[len(srt) // 2 - 1] + srt[len(srt) // 2])
+    stats = (f"median {med:.0f} / min {srt[0]:.0f} / max {srt[-1]:.0f} FPS over {len(fps)} samples, "
+             f"{window_s:.1f} s window after {settle_s:.1f} s settle; target {target:.0f}; "
+             f"void if another program shared the GPU")
+    if med >= target:
+        return _V("L4", True, f"runtime: {stats}")
+    return _V("L2", False, f"runtime: perf budget not met ({stats})")
 
 
 rv_perf.target = None  # set per-call in run() from the milestone's `target`, if any
+rv_perf.settle_s = None  # milestone overrides (settle_s / window_s / samples), set in run()
+rv_perf.window_s = None
+rv_perf.samples = None
+rv_perf.sleep = time.sleep  # tests replace this
 
 
 def rv_player(base):
@@ -403,6 +426,9 @@ def run(project_dir, base_url, milestone=None) -> dict:
             continue
         if name == "perf_target":
             rv_perf.target = ms[name].get("target")  # min-FPS override, if the milestone sets one
+            rv_perf.settle_s = ms[name].get("settle_s")
+            rv_perf.window_s = ms[name].get("window_s")
+            rv_perf.samples = ms[name].get("samples")
         v = fn(base_url)
         v["milestone"] = name
         results.append(v)

@@ -470,7 +470,7 @@ void main() {
         vec3 tint = vTint;
         float m = max(tint.r, max(tint.g, max(tint.b, 0.001)));
         tint = (m > 0.05) ? tint / m : vec3(1.0);  // hue only; fall back to white if unknown
-        outColor = vec4(albedo * ubo.emissiveMultiplier * tint, ((flags & (1u << 30)) != 0u) ? 0.15 : 1.0);
+        outColor = vec4(albedo * ubo.emissiveMultiplier * phxEmissiveBrightnessOf(textureIndex) * tint, ((flags & (1u << 30)) != 0u) ? 0.15 : 1.0);
         return;
     }
 
@@ -650,7 +650,7 @@ void main() {
                 }
                 dbgMarchCount += 1.0;
                 float vis = 1.0;
-                bool softLocal = fx.lights.x > 0.5;
+                bool softLocal = fx.lights.x > 0.5 && PL(i, extentAndPad).x >= 0.0;   // negative extent = a no-shadow light (PointLight::castsShadows): plain path, which returns 1
                 if (!kSkipMarch && !kCountOnly && !kContribOnly) {
                     if (softLocal) {
                         float body = PL(i, extentAndPad).x;

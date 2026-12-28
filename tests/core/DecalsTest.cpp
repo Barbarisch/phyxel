@@ -215,3 +215,24 @@ TEST(Decals, ProjectDecalsAreCheckedAgainstTheDeferredStructures) {
     EXPECT_NE(applied["warnings"].dump().find("buried"), std::string::npos) << applied.dump();
     EXPECT_NE(applied["warnings"].dump().find("inside solid geometry"), std::string::npos) << applied.dump();
 }
+
+// Feedback EndarSpire2 2026-12-27: a decal of a see-through material (Glass, alpha 0.02) must carry the material
+// alpha on its face, like every other kinematic face, so it is drawn soft in the see-through pass. Decal faces
+// never set these bits, so every decal was alpha-masked whatever its material.
+TEST(Decals, ASeeThroughMaterialMakesASoftDecalFace) {
+    ensureMaterials();
+    KinematicVoxelManager kvm;
+    std::string err;
+    DecalDef soft;
+    ASSERT_TRUE(parseDecal({{"id", "soft"}, {"material", "Glass"}, {"position", {{"x", 0}, {"y", 0}, {"z", 0}}}}, soft, err)) << err;
+    ASSERT_TRUE(addDecal(kvm, soft, err)) << err;
+    DecalDef hard;
+    ASSERT_TRUE(parseDecal({{"id", "hard"}, {"material", "Stone"}, {"position", {{"x", 5}, {"y", 0}, {"z", 0}}}}, hard, err)) << err;
+    ASSERT_TRUE(addDecal(kvm, hard, err)) << err;
+    for (const auto& [id, obj] : kvm.getObjects()) {
+        ASSERT_EQ(obj.faces.size(), 1u);
+        const uint32_t alpha4 = obj.faces[0].faceId >> KINEMATIC_FACE_ALPHA_SHIFT;
+        if (id.find("soft") != std::string::npos) EXPECT_NE(alpha4, 0u) << id;
+        else                                      EXPECT_EQ(alpha4, 0u) << id;
+    }
+}

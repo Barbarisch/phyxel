@@ -27,6 +27,7 @@ struct RagdollPart {
     std::string name;
     float roughness = 0.5f;
     float metallic = 0.0f;
+    bool ownSurface = false;   // roughness/metallic authored on the box: an appearance recolor keeps them
     glm::vec3 offset = glm::vec3(0.0f);
     bool active = true;
     // Direct-transform path used by AnimatedVoxelCharacter bones.
@@ -129,6 +130,9 @@ public:
     }
     float getRenderAlpha() const { return m_renderAlpha; }
     bool isTranslucent() const { return m_renderAlpha < 0.999f; }
+    /// game.json NPC "castShadows": false keeps this character out of the shadow pass (it is still drawn).
+    void setCastsShadow(bool c) { m_castsShadow = c; }
+    bool castsShadow() const { return m_castsShadow; }
 
     void setFaction(Faction f) { faction = f; }
     Faction getFaction() const { return faction; }
@@ -271,6 +275,7 @@ protected:
     mutable std::unordered_map<int, LodLevel> m_lodCache;   ///< level -> decimated parts
     mutable uint32_t m_partsVersion = 1;   ///< see partsVersion() (bumped from const rebuild)
     glm::vec3 m_renderTint{1.0f};          ///< see setRenderTint
+    bool      m_castsShadow = true;          ///< see setCastsShadow
     float     m_renderAlpha = 1.0f;        ///< see setRenderAlpha
 };
 

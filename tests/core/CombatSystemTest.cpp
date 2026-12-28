@@ -718,3 +718,29 @@ TEST(CombatSystemTest, FacingDrivesTheDefaultSwingAndIsReported) {
     registry.unregisterEntity("ahead");
     registry.unregisterEntity("behind");
 }
+
+// A swing's hand can stay near the chest (EndarSpire2's g2a1 sword clip, feedback 2026-12-24): the hand sphere
+// misses a target the item's authored reach covers from the body. The body test lands it; without it, a miss.
+TEST(CombatSystemTest, TheItemsReachFromTheBodyLandsWhenTheHandStaysBack) {
+    for (const bool withBody : {false, true}) {
+        CombatSystem combat;
+        EntityRegistry registry;
+        auto attacker = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+        auto target = std::make_unique<TestEntity>(glm::vec3(0, 0, 1.1f), 20.0f);
+        registry.registerEntity(attacker.get(), "attacker", "test");
+        registry.registerEntity(target.get(), "target", "test");
+
+        CombatSystem::AttackParams p;
+        p.attackerId = "attacker";
+        p.attackerEntity = attacker.get();
+        p.attackerPos = glm::vec3(-0.24f, 1.05f, 0.02f);   // the hand at the hit frame, beside the chest
+        p.attackerForward = glm::vec3(0, 0, 1);
+        p.damage = 2.0f;
+        p.reach = 1.08f;                                   // 0.6 x the sword's 1.8 m, from the hand
+        p.coneAngleDeg = 150.0f;
+        if (withBody) { p.bodyOrigin = glm::vec3(0, 1.0f, 0); p.bodyReach = 1.8f; }
+
+        const auto events = combat.performAttack(p, registry);
+        EXPECT_EQ(events.size(), withBody ? 1u : 0u) << (withBody ? "body reach" : "hand only");
+    }
+}

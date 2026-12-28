@@ -1,6 +1,8 @@
 #include "core/Decals.h"
 #include "core/GameApiService.h"
 #include "core/AmbientEmitters.h"
+#include "core/AmbientVfx.h"
+#include "core/Localization.h"
 #include "core/ObjectiveTracker.h"
 #include "core/PerfApi.h"
 #include "core/QualitySettings.h"
@@ -66,6 +68,7 @@
 #include "input/InputManager.h"
 #include "ui/GameScreen.h"
 #include "ui/UISystem.h"
+#include "ui/UiWidgetsApi.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/NPCEntity.h"
 #include "scene/behaviors/CombatBehavior.h"
@@ -244,7 +247,8 @@ void GameApiService::registerCommands() {
         r = {{"success", true},
              {"paths", pathMotion ? pathMotion->status() : json::array()},
              {"seated", pathMotion ? pathMotion->seatedStatus() : json::array()},
-             {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()}};
+             {"props", kinematicVoxelManager ? listProps(*kinematicVoxelManager) : json::array()},
+             {"cue_failures", triggers ? triggers->actionFailuresFrom("path:") : json::array()}};
     });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (same command as the editor)
         const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
@@ -587,6 +591,15 @@ void GameApiService::registerCommands() {
             AmbientEmitters* em = ambientEmittersProvider ? ambientEmittersProvider() : nullptr;
             if (!em) { r = {{"error", "ambient emitters not available"}}; return; }
             r = em->api(action, cmd.params);
+        });
+    }
+    // game.json "ambient_vfx": the same actions as the editor's /api/rpg/ambient_vfx[/set_active|/reset].
+    for (const char* act : {"ambient_vfx", "ambient_vfx/set_active", "ambient_vfx/reset"}) {
+        const std::string action = act;
+        reg.on(action, [this, action](const APICommand& cmd, json& r) {
+            AmbientVfx* av = ambientVfxProvider ? ambientVfxProvider() : nullptr;
+            if (!av) { r = {{"error", "ambient vfx not available"}}; return; }
+            r = av->api(action, cmd.params);
         });
     }
     reg.on("loot_containers", [this](const APICommand&, json& r) {
@@ -1177,6 +1190,18 @@ void GameApiService::registerCommands() {
         r = {{"success", true}, {"sheet", playerSheet->toJson()}};
     });
 
+    // POST /api/inventory/use {item?} - use an item as the UseItem key does (core/ItemUse.h; as the editor).
+    reg.on("inventory_use", [this](const APICommand& cmd, json& r) {
+        if (!useItemProvider) { r = {{"error", "item use not available"}}; return; }
+        r = useItemProvider(cmd.params.value("item", std::string()));
+    });
+
+    // POST /api/inventory/socket {slot, socket, upgrade} — weapon upgrade sockets (as the editor; W5).
+    reg.on("inventory_socket", [this](const APICommand& cmd, json& r) {
+        if (!inventory) { r = {{"error", "inventory not available"}}; return; }
+        r = WeaponProfile::socketReply(*inventory, cmd.params);
+    });
+
     // GET/POST /api/rpg/inventory — the player's inventory (loot/persistence).
     reg.on("inventory", [this](const APICommand&, json& r) {
         if (!inventory) { r = {{"error", "inventory not available"}}; return; }
@@ -1617,9 +1642,20 @@ void GameApiService::registerCommands() {
              {"screen", screenStateStr(screen->getState())}};
     });
 
+    reg.on("localization", [this](const APICommand& cmd, json& r) {
+        r = Localization::instance().handleCommand(cmd.params);
+        auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+        r["missing_glyphs"] = ui ? UI::missingGlyphsJson(*ui) : json::array();
+    });
+    reg.on("ui_widgets", [this](const APICommand& cmd, json& r) {
+        auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+        if (!ui) { r = {{"error", "UISystem not available"}}; return; }
+        r = UI::uiWidgetsJson(*ui, cmd.params.value("interactive_only", false));
+    });
     reg.on("ui_click", [this](const APICommand& cmd, json& r) {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { r = {{"error", "UISystem not available"}}; return; }
+        if (auto byId = UI::uiClickByIdJson(*ui, cmd.params); !byId.is_null()) { r = byId; return; }
         float x = cmd.params.value("x", 0.0f), y = cmd.params.value("y", 0.0f);
         bool consumed = ui->injectClick(glm::vec2(x, y));  // click a menu/HUD button
         r = {{"success", true}, {"consumed", consumed}, {"x", x}, {"y", y}};
@@ -1807,6 +1843,8 @@ void GameApiService::registerCommands() {
              {"character_pipeline_stats",       psj(prof->getPipelineStats(Phyxel::GpuProfiler::STATS_SLOT_CHARACTER))},
              {"character_draw_calls_main",   renderCoordinator->getCharacterRenderStats().drawCallsMain},
              {"character_draw_calls_shadow", renderCoordinator->getCharacterRenderStats().drawCallsShadow},
+             {"character_shadow_skipped",    renderCoordinator->getCharacterRenderStats().shadowSkipped},
+             {"render_settings",             renderCoordinator->renderSettingsJson()},
              {"shadow_chunks_drawn",     fs.shadowChunksDrawn},
              {"shadow_instances_drawn",  fs.shadowInstancesDrawn},
              {"visible_chunks",          fs.visibleChunkCount},

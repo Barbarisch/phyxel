@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include "core/DebrisRuntime.h"
 #include <nlohmann/json.hpp>
 
@@ -47,6 +48,7 @@ class Inventory;
 class LootContainerManager;
 class WorldFixtures;
 class AmbientEmitters;
+class AmbientVfx;
 
 // Engine-side base for standalone game hosts. Scaffolded games subclass THIS
 // instead of GameCallbacks, so shell behavior lives in the engine and fixes
@@ -195,6 +197,12 @@ protected:
     /// binding, the edge detection and the visibility flag cannot drift between games.
     void updateJournalToggle(Input::InputManager& input);
     bool journalOpen() const { return journalOpen_; }
+    /// Use an inventory item as the player ("" = the selected slot): core/ItemUse.h, the same rules as the editor.
+    /// Fires item_used / item_use_refused on the trigger system. Backs POST /api/inventory/use.
+    nlohmann::json usePlayerItem(const std::string& itemId);
+    /// The UseItem action's rising edge (U by default) uses the selected item. Call once per frame from onUpdate
+    /// while gameplay input is live, beside updateJournalToggle.
+    void updateUseItem(Input::InputManager& input);
     void setJournalOpen(bool open) { journalOpen_ = open; }
 
     void startTestApi(EngineRuntime& engine, int port, const std::string& name);
@@ -233,6 +241,7 @@ protected:
     virtual LootContainerManager* apiLootContainers() { return nullptr; }
     virtual WorldFixtures* apiWorldFixtures() { return nullptr; }
     virtual AmbientEmitters* apiAmbientEmitters() { return nullptr; }   ///< game.json "ambient_emitters"
+    virtual AmbientVfx*      apiAmbientVfx()      { return nullptr; }   ///< game.json "ambient_vfx"
     virtual void                  apiSaveProfile() {}
     virtual UI::DialogueSystem*   apiDialogueSystem() { return nullptr; }  // dialogue_state (G-47)
     virtual InteractionManager*   apiInteractionManager() { return nullptr; }  // start_dialogue (G-182)
@@ -258,6 +267,8 @@ private:
     std::unique_ptr<VoxFoundWorld> vfw_;   // D3-core (adopted from voxFoundPreInit)
     bool journalOpen_ = false;        // G-168 quest journal window
     bool journalKeyDown_ = false;     // for rising-edge detection
+    bool useItemKeyDown_ = false;     // UseItem rising edge
+    std::map<std::string, double> itemUseCooldowns_;   // core/ItemUse.h cooldown clock
     GameplayCameraController cameraController_;
     InteriorCameraPolicy interiorCameraPolicy_;
     nlohmann::json rootCameraDefinition_ = nlohmann::json::object();

@@ -1,10 +1,14 @@
 #include "core/CombatSystem.h"
+#include "core/DamageTypeRegistry.h"
 #include <algorithm>
 #include "core/EntityRegistry.h"
 #include "core/SoundRegistry.h"
 #include "core/HealthComponent.h"
+#include "core/ItemRegistry.h"
+#include "core/WeaponRequirements.h"
 #include "scene/Entity.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "scene/NPCEntity.h"
 #include "utils/Logger.h"
 
 #include <glm/gtc/constants.hpp>
@@ -13,6 +17,162 @@
 
 namespace Phyxel {
 namespace Core {
+
+StrikeContext CombatSystem::strikeContextFor(const Scene::Entity* attacker, const Scene::Entity& target,
+                                             bool twoHanded, DamageResistances& resistances) {
+    StrikeContext c;
+    c.mode = "realtime";
+    c.twoHanded = twoHanded;
+    if (attacker) c.wielderAlignment = attacker->combatTraits().alignment;
+    const auto& t = target.combatTraits();
+    c.targetTags = t.tags;
+    c.targetSpecies = t.species;
+    c.targetFaction = target.faction();
+    c.targetAC = 10;
+    if (t.armorClass >= 0) c.targetAC = t.armorClass;
+    else if (const auto* npc = dynamic_cast<const Scene::NPCEntity*>(&target))
+        if (const auto* sheet = npc->getCharacterSheet()) c.targetAC = sheet->armorClass;
+    nlohmann::json custom = nlohmann::json::object();
+    auto sort = [&](const std::vector<std::string>& names, void (DamageResistances::*add)(DamageType), const char* mode) {
+        for (const auto& n : names) {
+            try { (resistances.*add)(damageTypeFromString(n.c_str())); }
+            catch (...) { custom[DamageTypeRegistry::instance().canonical(n)] = mode; }
+        }
+    };
+    sort(t.resistant, &DamageResistances::addResistance, "resistant");
+    sort(t.vulnerable, &DamageResistances::addVulnerability, "vulnerable");
+    sort(t.immune, &DamageResistances::addImmunity, "immune");
+    c.targetResistances = &resistances;
+    c.customResistances = custom;
+    nlohmann::json saves = nlohmann::json::object();
+    for (const auto& [ability, bonus] : t.saves) saves[ability] = bonus;
+    c.targetSaves = saves;
+    return c;
+}
+
+nlohmann::json CombatSystem::conditionsJson(const std::string& entityId) const {
+    nlohmann::json out = nlohmann::json::array();
+    if (const auto* list = m_conditions.getInstances(entityId))
+        for (const auto& ci : *list) out.push_back(ci.toJson());
+    return out;
+}
+
+void CombatSystem::decorateStrikeContext(StrikeContext& ctx, const std::string& attackerId,
+                                         const std::string& targetId) const {
+    for (Condition c : m_conditions.getConditions(targetId)) ctx.targetConditions.push_back(conditionName(c));
+    if (!attackerId.empty()) {
+        if (m_conditions.attackerHasAdvantageOn(attackerId, targetId, AttackContext::Melee)) ctx.advantage = true;
+        if (m_conditions.attackerHasDisadvantageOn(attackerId, targetId, AttackContext::Melee)) ctx.disadvantage = true;
+    }
+}
+
+nlohmann::json CombatSystem::applyOnHit(const StrikeResult& strike, const std::string& attackerId,
+                                        const std::string& targetId, const std::string& itemId) {
+    nlohmann::json applied = nlohmann::json::array();
+    if (!strike.hit || targetId.empty()) return applied;
+    for (const auto& h : strike.onHit) {
+        if (!h.triggered || h.condition.empty()) continue;
+        Condition type;
+        try { type = conditionFromString(h.condition.c_str()); }
+        catch (...) { continue; }   // the profile parser already refused unknown conditions
+        ConditionInstance inst;
+        inst.type = type;
+        inst.durationRemaining = h.seconds;
+        inst.sourceEntityId = attackerId;
+        inst.description = itemId.empty() ? std::string("on-hit") : "on-hit: " + itemId;
+        m_conditions.applyCondition(targetId, inst);
+        nlohmann::json e = {{"condition", conditionName(type)}, {"seconds", h.seconds}, {"targetId", targetId},
+                            {"sourceId", attackerId}, {"item", itemId}};
+        LOG_INFO("Combat", "'{}' is {} ({}s) from {}'s {}", targetId, conditionName(type), h.seconds,
+                 attackerId, itemId.empty() ? std::string("hit") : itemId);
+        if (m_onCondition) m_onCondition(e);
+        applied.push_back(std::move(e));
+    }
+    return applied;
+}
+
+float CombatSystem::tickWielderRegeneration(Scene::Entity* wielder, const WeaponProfile& weapon, float dt) {
+    if (!wielder || weapon.wielderHealthPerSecond <= 0.0f || dt <= 0.0f) return 0.0f;
+    auto* hc = wielder->getHealthComponent();
+    if (!hc || !hc->isAlive() || hc->getHealth() >= hc->getMaxHealth()) return 0.0f;
+    return hc->heal(weapon.wielderHealthPerSecond * dt);
+}
+
+std::vector<std::string> CombatSystem::applyRequirementPenalty(StrikeContext& ctx, const WeaponProfile& weapon,
+                                                             const Scene::Entity* wielder) {
+    if (weapon.requiresMode != "penalty") return {};
+    const auto rq = checkWeaponRequirements(weapon, wielder, characterSheetOf(wielder));
+    if (rq.penalty) ctx.disadvantage = true;
+    return rq.penalty ? rq.unmet : std::vector<std::string>{};
+}
+
+std::vector<std::string> CombatSystem::socketsFor(const Scene::Entity* wielder, const std::string& itemId) const {
+    if (m_socketsProvider) return m_socketsProvider(wielder, itemId);
+    return wielder ? wielder->combatTraits().weaponUpgrades : std::vector<std::string>{};
+}
+
+WeaponProfile CombatSystem::weaponFor(const Scene::Entity* wielder, const std::string& itemId) const {
+    const ItemDefinition* def = itemId.empty() ? nullptr : ItemRegistry::instance().getItem(itemId);
+    if (!def || !def->weapon.is_object()) return WeaponProfile{};
+    WeaponProfile p = WeaponProfile::parse(def->weapon);
+    const auto ups = socketsFor(wielder, itemId);
+    return (p.sockets.empty() && ups.empty()) ? p : p.withUpgrades(ups);
+}
+
+float CombatSystem::tickItemRegeneration(Scene::Entity* wielder, const std::string& itemId, float dt) {
+    if (!wielder || itemId.empty()) return 0.0f;
+    std::string key = itemId;   // a socketed upgrade can add regeneration: the sockets are part of the key
+    for (const auto& s : socketsFor(wielder, itemId)) key += "|" + s;
+    auto it = m_regenRateByItem.find(key);
+    if (it == m_regenRateByItem.end()) {
+        const float rate = weaponFor(wielder, itemId).wielderHealthPerSecond;
+        it = m_regenRateByItem.emplace(key, rate).first;
+    }
+    if (it->second <= 0.0f) return 0.0f;
+    WeaponProfile p;
+    p.wielderHealthPerSecond = it->second;
+    return tickWielderRegeneration(wielder, p, dt);
+}
+
+nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::string& itemId,
+                                            const Scene::Entity* attacker, const std::string& attackerId,
+                                            Scene::Entity* target, const std::string& targetId,
+                                            int attackBonus, int targetAC) {
+    if (itemId.empty() || !target) return nullptr;
+    const ItemDefinition* def = ItemRegistry::instance().getItem(itemId);
+    if (!def || !def->weapon.is_object()) return nullptr;
+    const WeaponProfile weapon = combat ? combat->weaponFor(attacker, itemId) : WeaponProfile::parse(def->weapon);
+    if (!weapon.isWeapon()) return nullptr;
+    DamageResistances resistances;
+    StrikeContext ctx = strikeContextFor(attacker, *target, false, resistances);
+    ctx.mode = "turn";
+    ctx.attackerAttackBonus = attackBonus;
+    if (target->combatTraits().armorClass < 0) ctx.targetAC = targetAC;
+    if (combat) combat->decorateStrikeContext(ctx, attackerId, targetId);
+    const auto penalty = applyRequirementPenalty(ctx, weapon, attacker);
+    const StrikeResult strike = WeaponStrike::resolve(weapon, ctx);
+    nlohmann::json sj = strike.toJson();
+    if (!penalty.empty()) sj["requirementPenalty"] = penalty;
+    sj["item"] = itemId;
+    sj["targetId"] = targetId;
+    if (!strike.hit) return sj;
+    DamageType type = DamageType::Physical;
+    for (const auto& part : strike.parts) {
+        if (!part.knownType) continue;
+        try { type = damageTypeFromString(part.type.c_str()); } catch (...) {}
+        break;
+    }
+    float dealt = 0.0f;
+    if (combat) dealt = combat->applyDamage(target, targetId, float(strike.total), attackerId, type).actualDamage;
+    else if (auto* hc = target->getHealthComponent()) {
+        const float before = hc->getHealth();
+        hc->takeDamage(float(strike.total));
+        dealt = before - hc->getHealth();
+    }
+    sj["dealt"] = dealt;
+    if (combat) sj["conditionsApplied"] = combat->applyOnHit(strike, attackerId, targetId, itemId);
+    return sj;
+}
 
 std::vector<DamageEvent> CombatSystem::performAttack(
     const AttackParams& params,
@@ -48,45 +208,44 @@ std::vector<DamageEvent> CombatSystem::performAttack(
         if (!canDamage(entity, entityId)) continue;
 
         // Check if target is within the attack cone
-        glm::vec3 toTarget = entity->getPosition() - params.attackerPos;
-        float dist = glm::length(toTarget);
-        if (dist < 0.001f) continue; // On top of attacker — skip
-
-        glm::vec3 dirToTarget = toTarget / dist;
-        float dot = glm::dot(
-            glm::normalize(glm::vec3(params.attackerForward.x, 0.0f, params.attackerForward.z)),
-            glm::normalize(glm::vec3(dirToTarget.x, 0.0f, dirToTarget.z))
-        );
-
-        if (dot < coneThreshold) continue; // Outside cone
-
-        // Bone AABB refinement: if target is an animated character,
-        // check if the attack sphere actually overlaps any bone AABB
+        // Reach is tested from an origin with a radius: the swinging hand (attackerPos, reach) and, when given,
+        // the attacker's body with the item's authored reach (bodyOrigin, bodyReach). Either qualifies the hit. A
+        // hand-only test missed a target 1.1 m ahead when the clip's hand stayed near the chest (EndarSpire2's
+        // g2a1 sword swing, feedback 2026-12-24): the authored reach is how far the weapon reaches, whatever pose.
         std::string hitBoneName;
-        if (auto* animChar = dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity)) {
-            auto boneAABBs = animChar->getBoneAABBs();
-            bool boneHit = false;
-            for (const auto& bone : boneAABBs) {
-                // Sphere-AABB overlap: closest point on AABB to sphere center
-                glm::vec3 bmin = bone.center - bone.halfExtents;
-                glm::vec3 bmax = bone.center + bone.halfExtents;
-                glm::vec3 closest = glm::clamp(params.attackerPos, bmin, bmax);
-                float d2 = glm::dot(closest - params.attackerPos, closest - params.attackerPos);
-                if (d2 <= params.reach * params.reach) {
-                    boneHit = true;
-                    hitBoneName = bone.boneName;
-                    break;
+        glm::vec3 dirToTarget(0.0f, 0.0f, 1.0f);
+        auto reachesFrom = [&](const glm::vec3& origin, float reach) -> bool {
+            glm::vec3 toTarget = entity->getPosition() - origin;
+            float dist = glm::length(toTarget);
+            if (dist < 0.001f) return false; // On top of the origin
+            glm::vec3 dir = toTarget / dist;
+            float dot = glm::dot(
+                glm::normalize(glm::vec3(params.attackerForward.x, 0.0f, params.attackerForward.z)),
+                glm::normalize(glm::vec3(dir.x, 0.0f, dir.z)));
+            if (dot < coneThreshold) return false; // Outside cone
+            // Animated targets: the sphere must overlap a bone box. Others: a standing column from the feet up.
+            if (auto* animChar = dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity)) {
+                for (const auto& bone : animChar->getBoneAABBs()) {
+                    glm::vec3 closest = glm::clamp(origin, bone.center - bone.halfExtents, bone.center + bone.halfExtents);
+                    if (glm::dot(closest - origin, closest - origin) <= reach * reach) {
+                        hitBoneName = bone.boneName;
+                        dirToTarget = dir;
+                        return true;
+                    }
                 }
+                return false;
             }
-            if (!boneHit) continue; // Attack didn't reach any bone
-        } else {
-            // No bones: the target is a standing column from its feet up kBodyColumnHeight.
             const glm::vec3 feet = entity->getPosition();
             glm::vec3 closest = feet;
-            closest.y = std::clamp(params.attackerPos.y, feet.y, feet.y + kBodyColumnHeight);
-            const glm::vec3 d = closest - params.attackerPos;
-            if (glm::dot(d, d) > params.reach * params.reach) continue;   // out of reach
-        }
+            closest.y = std::clamp(origin.y, feet.y, feet.y + kBodyColumnHeight);
+            const glm::vec3 d = closest - origin;
+            if (glm::dot(d, d) > reach * reach) return false;   // out of reach
+            dirToTarget = dir;
+            return true;
+        };
+        const bool handHit = reachesFrom(params.attackerPos, params.reach);
+        const bool bodyHit = !handHit && params.bodyReach > 0.0f && reachesFrom(params.bodyOrigin, params.bodyReach);
+        if (!handHit && !bodyHit) continue;
 
         // Skip targets with no usable health component (the cone/bone tests
         // above already qualified the hit; applyDamage re-checks defensively).
@@ -106,10 +265,46 @@ std::vector<DamageEvent> CombatSystem::performAttack(
             clash = animTarget->getAnimationState() == Scene::AnimatedCharacterState::Attack;
         }
 
+        // A weapon profile resolves the strike against THIS target (docs/WeaponProperties.md): a miss deals
+        // nothing (and sets no i-frames); a hit applies the resolved, already-resisted total.
+        float amount = params.damage;
+        DamageType type = params.damageType;
+        nlohmann::json strikeJson;
+        StrikeResult strike;
+        if (params.weapon) {
+            DamageResistances resistances;
+            StrikeContext ctx = strikeContextFor(attacker, *entity, params.twoHanded, resistances);
+            ctx.offHand = params.hand == "off";
+            ctx.twoWeaponFighting = attacker && attacker->combatTraits().twoWeaponFighting;
+            decorateStrikeContext(ctx, params.attackerId, entityId);
+            const auto penalty = applyRequirementPenalty(ctx, *params.weapon, attacker);
+            strike = WeaponStrike::resolve(*params.weapon, ctx);
+            strikeJson = strike.toJson();
+            if (!penalty.empty()) strikeJson["requirementPenalty"] = penalty;
+            strikeJson["targetId"] = entityId;
+            strikeJson["hand"] = params.hand;
+            if (!strike.hit) {
+                if (params.strikeLog) params.strikeLog->push_back(strikeJson);
+                continue;
+            }
+            amount = float(strike.total) * params.damageScale;
+            for (const auto& part : strike.parts) {      // the event is keyed by the first 5e-typed part
+                if (!part.knownType) continue;
+                try { type = damageTypeFromString(part.type.c_str()); } catch (...) {}
+                break;
+            }
+        }
+
         // Deal damage through the single damage entry point.
-        DamageEvent event = applyDamage(entity, entityId, params.damage,
-                                        params.attackerId, params.damageType,
+        DamageEvent event = applyDamage(entity, entityId, amount,
+                                        params.attackerId, type,
                                         knockback, hitBoneName, clash);
+        if (params.weapon) {
+            strikeJson["conditionsApplied"] = applyOnHit(strike, params.attackerId, entityId, params.weaponItemId);
+            if (params.strikeLog) params.strikeLog->push_back(strikeJson);
+        }
+        event.strike = std::move(strikeJson);
+        event.hand = params.hand;
         events.push_back(event);
     }
 
@@ -211,6 +406,7 @@ bool CombatSystem::canDamage(const Scene::Entity* target,
 }
 
 void CombatSystem::update(float dt) {
+    m_conditions.update(dt);
     auto it = m_invulnTimers.begin();
     while (it != m_invulnTimers.end()) {
         it->second -= dt;

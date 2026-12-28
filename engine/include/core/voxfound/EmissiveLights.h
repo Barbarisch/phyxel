@@ -36,6 +36,10 @@ struct EmissiveLight {
     glm::vec3 lobeCenterOffset[4]{};
     glm::vec3 lobeHalfExtent[4]{};
     float baseIntensity = 0.0f;
+    /// From the emitting materials' "emissiveLight" block: false only when EVERY constituent opts out.
+    bool castShadows = true;
+    float radiusScale = 1.0f;   ///< of the brightest constituent
+    float maxRadius = 0.0f;     ///< tightest cap of any constituent (0 = none)
     struct Flicker {
         bool enabled = false;
         uint32_t seed = 0;
@@ -63,7 +67,13 @@ float circuitFlickerFactor(const EmissiveLight::Flicker& flicker, double timeSec
 struct EmitterMaterial {
     float t = 0.0f;
     glm::vec3 hue{1.0f};
+    bool castShadows = true;
+    float radiusScale = 1.0f;
+    float maxRadius = 0.0f;
 };
+
+/// The material radius controls applied to a light whose base radius is already set.
+void applyEmissiveRadiusControls(EmissiveLight& l);
 
 /// The emitter table of a palette, from MaterialRegistry (index 0 = air).
 std::vector<EmitterMaterial> emitterMaterials(const std::vector<std::string>& palette);

@@ -15,6 +15,7 @@ namespace Core {
 
 class EngineRuntime;
 class AmbientEmitters;
+class AmbientVfx;
 class NPCManager;
 class NpcHeldItems;
 class CharacterHeldItem;
@@ -134,9 +135,11 @@ public:
     std::function<nlohmann::json(float, float, const std::string&)> pointerClickProvider;   // x, y, "left"|"right"
     CharacterSheet*       playerSheet = nullptr;   // progression: /api/rpg/sheet command
     Inventory*            inventory = nullptr;     // loot: /api/rpg/inventory command
+    std::function<nlohmann::json(const std::string&)> useItemProvider;   // POST /api/inventory/use (core/ItemUse.h)
     LootContainerManager* lootContainers = nullptr; // authored persistent containers
     WorldFixtures* worldFixtures = nullptr;         // game.json "fixtures" (WorldFixtures::api)
     std::function<AmbientEmitters*()> ambientEmittersProvider;   // game.json "ambient_emitters"
+    std::function<AmbientVfx*()> ambientVfxProvider;             // game.json "ambient_vfx"
     std::function<void()> saveProfileProvider;      // explicit persistence proof hook
     ObjectiveTracker*     objectiveTracker = nullptr; // /api/game/objectives parity with editor host
     DoorManager*          doorManager = nullptr;      // authored door observability/control

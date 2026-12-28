@@ -92,6 +92,14 @@ public:
     /// pre-2026-08-07 behavior; also the manual-override escape hatch). The
     /// set must outlive the frame's draw recording.
     void setVisibleSet(const std::unordered_set<std::string>* visible) { m_visibleSet = visible; }
+
+    /// See-through faces (material alpha < 0.99; KINEMATIC_FACE_ALPHA_SHIFT) are discarded by the opaque pass and drawn
+    /// here, inside the weighted-blended OIT pass, through transparent_voxel.frag. Built lazily against `oitPass`
+    /// (rebuilt when the pass changes). Only objects holding a see-through face are drawn.
+    void renderOit(VkCommandBuffer cmd, VkRenderPass oitPass,
+                   const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects, VkDescriptorSet uboSet);
+    uint32_t lastOitObjects() const { return m_lastOit; }
+    size_t transparentObjectCount() const { return m_transparentObjects.size(); }
     uint32_t lastDrawnCount()  const { return m_lastDrawn; }
     uint32_t lastCulledCount() const { return m_lastCulled; }
 private:
@@ -100,6 +108,7 @@ private:
     void     recordDraws(VkCommandBuffer cmd,
                          const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects,
                          VkDescriptorSet uboSet, VkPipeline pipeline);
+    bool     ensureOitPipeline(VkRenderPass oitPass);
     void     createInstanceBuffer();
     uint32_t findMemoryType(uint32_t typeBits, VkMemoryPropertyFlags props) const;
 
@@ -108,6 +117,10 @@ private:
     VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
     VkPipeline       m_pipeline       = VK_NULL_HANDLE;
     VkPipeline       m_reflectionPipeline = VK_NULL_HANDLE;  // BACK_BIT variant for the mirror reflection pass
+    VkPipeline       m_oitPipeline    = VK_NULL_HANDLE;      // see-through faces, OIT pass (no cull, no depth write)
+    VkRenderPass     m_oitPass        = VK_NULL_HANDLE;      // the pass m_oitPipeline was built against
+    std::unordered_set<std::string> m_transparentObjects;    // objects with >= 1 see-through face (rebuildBuffer)
+    uint32_t         m_lastOit        = 0;
 
     VkBuffer       m_instanceBuffer       = VK_NULL_HANDLE;
     VkDeviceMemory m_instanceBufferMemory = VK_NULL_HANDLE;

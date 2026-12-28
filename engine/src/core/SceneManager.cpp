@@ -1,4 +1,5 @@
 #include "core/SceneManager.h"
+#include "core/voxfound/BootConfig.h"
 
 #include <string>
 #include "core/GameDefinitionLoader.h"
@@ -97,6 +98,28 @@ bool SceneManager::transitionTo(const std::string& sceneId) {
     return true;
 }
 
+nlohmann::json SceneManager::sceneWorldWithContentBox(const nlohmann::json& definition) {
+    nlohmann::json w = (definition.is_object() && definition.contains("world") && definition["world"].is_object())
+                           ? definition["world"] : nlohmann::json();
+    // A scene's region also covers its authored content (structures, player, NPCs) - as a single-world boot does. A
+    // world scene {type:"Empty"} with one template structure booted only the default box around the origin and its
+    // first transition showed nothing (skytest 2026-12-27). A streaming world follows the camera instead.
+    if (w.is_object() && w.value("streaming", false)) return w;
+    int lo[3], hi[3];
+    if (!VoxFound::authoredContentChunkBox(definition, lo, hi)) return w;
+    if (!w.is_object()) w = nlohmann::json::object();
+    w["_content_box"] = {{"from", {lo[0], lo[1], lo[2]}}, {"to", {hi[0], hi[1], hi[2]}}};
+    return w;
+}
+
+bool SceneManager::adoptLoadedScene(const std::string& sceneId) {
+    if (isTransitioning() || !manifest_.findScene(sceneId)) return false;
+    activeSceneId_ = sceneId;
+    state_ = SceneState::Ready;
+    LOG_INFO("SceneManager", "Adopted the loaded world as scene '{}'", sceneId);
+    return true;
+}
+
 bool SceneManager::loadStartScene() {
     if (manifest_.startScene.empty()) {
         LOG_ERROR("SceneManager", "No startScene defined in manifest");
@@ -166,6 +189,7 @@ void SceneManager::update(float /*deltaTime*/) {
                 }
                 LOG_ERROR("SceneManager", "Failed to load scene '{}': {}",
                           targetSceneId_, lastResult_.error);
+                if (callbacks_.onTransitionFailed) callbacks_.onTransitionFailed(lastResult_);
             }
 
             targetSceneId_.clear();
@@ -375,8 +399,7 @@ void SceneManager::executeLoad() {
                 if (ws) subsystems_->placedObjectManager->loadFromDb(ws->getDb());
             }
             if (callbacks_.switchedWorldLoad)   // D3-scenes: the arriving region (the scene's world, or its DB)
-                callbacks_.switchedWorldLoad(scene->definition.contains("world") ? scene->definition["world"]
-                                                                                 : nlohmann::json());
+                callbacks_.switchedWorldLoad(sceneWorldWithContentBox(scene->definition));
         }
         if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();   // WaterCore 47: the new world's records
     }
@@ -387,6 +410,10 @@ void SceneManager::executeLoad() {
     if (!defToLoad.contains("player") && !manifest_.playerDefaults.is_null()) {
         defToLoad["player"] = manifest_.playerDefaults;
     }
+
+    // The respawn point, from the definition as authored (with playerDefaults) - before re-entry moves the start.
+    glm::vec3 authoredSpawn(0.0f);
+    const bool authoredSpawnSet = authoredSpawnPoint(defToLoad, authoredSpawn);
 
     // 2b. Re-entry: the player spawns where they LEFT (G-170). The loader places the player from
     // def["player"]["position"], so the recorded position goes in there.
@@ -401,6 +428,8 @@ void SceneManager::executeLoad() {
         lastResult_.error = "GameDefinitionLoader failed: " + result.error;
         return;
     }
+    lastResult_.playerSpawnPointSet = authoredSpawnSet;
+    lastResult_.playerSpawnPoint = authoredSpawn;
 
     // 4. Re-entry: the player was spawned at the recorded position by the loader (2b). The
     // camera rig follows the player; setting the camera here used to be the ONLY restore.
@@ -488,6 +517,22 @@ bool SceneManager::removeScene(const std::string& sceneId) {
     if (it == manifest_.scenes.end()) return false;
     manifest_.scenes.erase(it);
     reentryStates_.erase(sceneId);
+    return true;
+}
+
+bool SceneManager::authoredSpawnPoint(const nlohmann::json& def, glm::vec3& out) {
+    if (!def.contains("player") || !def["player"].is_object()) return false;
+    const auto& p = def["player"];
+    glm::vec3 v(16.0f, 20.0f, 16.0f);   // GameDefinitionLoader::loadPlayer's default start
+    auto read = [](const nlohmann::json& o, glm::vec3& into) {
+        if (o.is_object()) into = {o.value("x", into.x), o.value("y", into.y), o.value("z", into.z)};
+        else if (o.is_array() && o.size() == 3 && o[0].is_number() && o[1].is_number() && o[2].is_number())
+            into = {o[0].get<float>(), o[1].get<float>(), o[2].get<float>()};
+    };
+    if (p.contains("position")) read(p["position"], v);
+    for (const char* k : {"spawnPoint", "spawn_point"})
+        if (p.contains(k) && p[k].is_object()) read(p[k], v);
+    out = v;
     return true;
 }
 

@@ -1,6 +1,8 @@
 #include "core/NpcHeldItems.h"
+#include "core/CharacterHeldItem.h"
 
 #include "core/EquipmentSystem.h"
+#include "core/HeldHands.h"
 #include "core/ItemDefinition.h"
 #include "core/ItemEffectSystem.h"
 #include "core/MeleeAnimMapper.h"
@@ -44,12 +46,14 @@ std::string NpcHeldItems::desiredItem(const Scene::NPCEntity& npc) {
     return id;
 }
 
-glm::mat4 NpcHeldItems::gripTransform(const glm::vec3& pos, const glm::quat& rot, const ItemDefinition& def) {
+glm::mat4 NpcHeldItems::gripTransform(const glm::vec3& pos, const glm::quat& rot, const ItemDefinition& def,
+                                      bool offHand) {
     const auto& h = def.held;
+    const glm::vec3 e = offHand ? h.offEulerDeg() : h.gripEulerDeg;
     glm::mat4 t = glm::translate(glm::mat4(1.0f), pos) * glm::mat4_cast(rot);
-    t = glm::rotate(t, glm::radians(h.gripEulerDeg.x), glm::vec3(1, 0, 0));
-    t = glm::rotate(t, glm::radians(h.gripEulerDeg.y), glm::vec3(0, 1, 0));
-    t = glm::rotate(t, glm::radians(h.gripEulerDeg.z), glm::vec3(0, 0, 1));
+    t = glm::rotate(t, glm::radians(e.x), glm::vec3(1, 0, 0));
+    t = glm::rotate(t, glm::radians(e.y), glm::vec3(0, 1, 0));
+    t = glm::rotate(t, glm::radians(e.z), glm::vec3(0, 0, 1));
     const float s = h.scale > 0.0f ? h.scale : 1.0f;
     return glm::scale(t, glm::vec3(s));
 }
@@ -57,6 +61,26 @@ glm::mat4 NpcHeldItems::gripTransform(const glm::vec3& pos, const glm::quat& rot
 std::string NpcHeldItems::heldItem(const std::string& npcName) const {
     auto it = m_held.find(npcName);
     return it == m_held.end() ? std::string() : it->second.itemId;
+}
+
+std::string NpcHeldItems::heldOffItem(const std::string& npcName) const {
+    auto it = m_off.find(npcName);
+    return (it == m_off.end() || !it->second) ? std::string() : it->second->heldItem();
+}
+
+std::string NpcHeldItems::offHandBone(const std::string& npcName) const {
+    auto it = m_off.find(npcName);
+    return (it == m_off.end() || !it->second) ? std::string() : it->second->boneName();
+}
+
+std::string NpcHeldItems::offHandRefusal(const std::string& npcName) const {
+    auto it = m_offRefused.find(npcName);
+    return it == m_offRefused.end() ? std::string() : it->second;
+}
+
+std::string NpcHeldItems::heldOffMeshId(const std::string& npcName) const {
+    auto it = m_off.find(npcName);
+    return (it == m_off.end() || !it->second) ? std::string() : it->second->meshId();
 }
 
 std::string NpcHeldItems::heldMeshId(const std::string& npcName) const {
@@ -103,6 +127,7 @@ void NpcHeldItems::drop(const std::string& npcName, Held& held, Scene::NPCEntity
     if (held.effects && m_effects) m_effects->unregisterInstance(effectInstanceId(npcName));
     if (npc && npc->getAnimatedCharacter()) npc->getAnimatedCharacter()->clearOffHandTarget();
     held.effects = false;
+    held.secondGrip.reset();
     if (!held.kinId.empty() && m_kin) m_kin->remove(held.kinId);
     held.kinId.clear();
     if (held.anchorId >= 0 && npc && npc->getAnimatedCharacter())
@@ -137,6 +162,13 @@ void NpcHeldItems::update(NPCManager& npcs) {
                 std::vector<KinematicVoxel> voxels;
                 if (tmpl) voxels = ItemPropManager::voxelsFromTemplate(*tmpl);
                 if (!voxels.empty()) {
+                    {
+                        auto& melee = MeleeAnimMapper::instance();
+                        if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                        const std::string grip =
+                            melee.resolveGripFactors(def, npc.getEquipment().getItem(EquipSlot::OffHand)).grip;
+                        held.secondGrip = HeldHands::secondGripPoint(*def, grip, voxels);
+                    }
                     held.kinId = m_kin->add("npcheld_" + name, std::move(voxels));
                     m_kin->setPushesDebris(held.kinId, true);   // a swung weapon shoves debris (3b)
                     held.anchorId = character->attachToBone(def->held.gripBone, glm::vec3(0.02f),
@@ -179,15 +211,48 @@ void NpcHeldItems::update(NPCManager& npcs) {
                 const glm::mat4 t = gripTransform(pos, rot, *def);
                 m_kin->setTransform(held.kinId, t);
                 // A3 off-hand pin: a two-handed item's second grip holds the other hand.
-                const std::string& grip = character->compositionFactors().grip;
-                if (def->held.hasSecondGrip && (grip == "2h_heavy" || grip == "2h_light" || grip == "staff"))
-                    character->setOffHandTarget(glm::vec3(t * glm::vec4(def->held.secondGrip, 1.0f)));
+                if (held.secondGrip)
+                    character->setOffHandTarget(glm::vec3(t * glm::vec4(*held.secondGrip, 1.0f)),
+                                                def->held.contactTolerance());
                 else
                     character->clearOffHandTarget();
             } else {
                 drop(name, held, &npc);
             }
         }
+
+        // H2: the off hand. An equipped off-hand item is drawn on the rig's other hand unless the
+        // main-hand item uses both hands (or the off item does); the reason is kept for readback.
+        std::string offWant, refusal;
+        if (character) {
+            if (const ItemDefinition* eq = npc.getEquipment().getItem(EquipSlot::OffHand)) {
+                const ItemDefinition* off = ItemRegistry::instance().getItem(eq->id);
+                if (!off) {
+                    refusal = "'" + eq->id + "' is not a registered item";
+                } else {
+                    auto& melee = MeleeAnimMapper::instance();
+                    if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                    const ItemDefinition* main =
+                        held.itemId.empty() ? nullptr : ItemRegistry::instance().getItem(held.itemId);
+                    const std::string mainGrip = main ? melee.resolveGripFactors(main, nullptr).grip : std::string();
+                    refusal = HeldHands::offHandRefusal(main, mainGrip, *off,
+                                                        melee.resolveGripFactors(off, nullptr).grip);
+                    if (refusal.empty()) offWant = off->id;
+                }
+            }
+        }
+        auto& oh = m_off[name];
+        if (!oh) {
+            oh = std::make_unique<CharacterHeldItem>("npcoff_" + name, m_kin, m_resolve, m_effects);
+            oh->setOffHand(true);
+        }
+        if (oh->character() != character) oh->abandon();   // a reloaded body: the old one may be gone
+        oh->setCharacter(character);
+        oh->setItem(offWant);
+        oh->update();
+        if (refusal != m_offRefused[name] && !refusal.empty())
+            LOG_WARN("NpcHeldItems", "'{}' off hand: {}", name, refusal);
+        m_offRefused[name] = refusal;
     });
 
     // NPCs that no longer exist take their items (and lights) with them.
@@ -196,11 +261,20 @@ void NpcHeldItems::update(NPCManager& npcs) {
         drop(it->first, it->second, nullptr);
         it = m_held.erase(it);
     }
+    for (auto it = m_off.begin(); it != m_off.end();) {
+        if (seen.count(it->first)) { ++it; continue; }
+        if (it->second) it->second->abandon();
+        m_offRefused.erase(it->first);
+        it = m_off.erase(it);
+    }
 }
 
 void NpcHeldItems::clear() {
     for (auto& [name, held] : m_held) drop(name, held, nullptr);
     m_held.clear();
+    for (auto& [name, off] : m_off) if (off) off->abandon();
+    m_off.clear();
+    m_offRefused.clear();
 }
 
 } // namespace Core

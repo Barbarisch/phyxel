@@ -32,6 +32,8 @@
 #include "core/ObjectTemplateManager.h"
 #include "core/RuntimeEntityStore.h"
 #include "core/AudioSystem.h"
+#include "core/GameSettings.h"
+#include "ui/MenuDefinition.h"
 #include "core/SoundRegistry.h"
 #include "core/AmbienceDirector.h"
 #include "core/ChopManager.h"
@@ -58,6 +60,7 @@
 #include "core/JobSystem.h"
 #include "core/MainThreadJobs.h"
 #include "core/Inventory.h"
+#include "core/ItemUse.h"
 #include "core/LootContainerManager.h"
 #include "core/WorldFixtures.h"
 #include "core/AmbientEmitters.h"
@@ -95,10 +98,13 @@
 #include "core/ItemPropManager.h"
 #include "core/ItemEffectSystem.h"
 #include "core/NpcHeldItems.h"
+#include "core/CharacterHeldItem.h"
+#include "core/HeldHands.h"
 #include "core/RangedWeaponSystem.h"
 #include "core/PathMotion.h"
 #include "core/NpcMoveOrders.h"
 #include "core/Subtitles.h"
+#include "core/PlayerFeedback.h"
 #include "core/VideoPlayback.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
@@ -182,6 +188,10 @@ public:
     
     // Pause control
     void togglePause();
+    /// What the last Escape (Pause action) did: "paused", "resumed", "ended_dialogue", "skipped_video".
+    void noteEscape(const char* outcome) { m_lastEscapeOutcome = outcome; m_lastEscapeTime = std::chrono::steady_clock::now(); }
+    std::string m_lastEscapeOutcome;
+    std::chrono::steady_clock::time_point m_lastEscapeTime{};
     /// A video holds the keyboard: true when one plays (the key is consumed); skips it when it is skippable.
     bool videoTakesKey();
     bool isPaused() const { return gamePaused; }
@@ -552,6 +562,8 @@ private:
     Core::CombatDirector    m_combatDirector;
     Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
     Core::NpcMoveOrders     m_npcMoves;         // walk_npc_to (core/NpcMoveOrders.h): finite NPC move orders
+    bool resolveActorPosition(const std::string& id, glm::vec3& out) const;   // "player" | entity id
+    Core::PlayerFeedback    m_playerFeedback;   // camera_shake / attach_effect (core/PlayerFeedback.h)
     Core::SubtitleQueue     m_subtitles;        // show_subtitle (core/Subtitles.h): timed non-interactive captions
     Core::VideoPlayback     m_video;            // play_video (core/VideoPlayback.h): full-screen pre-rendered movies
     int                     m_videoStream = -1; // its soundtrack's AudioSystem stream
@@ -618,8 +630,20 @@ private:
     std::unique_ptr<Core::ItemPropManager> itemPropManager;
     std::unique_ptr<Core::ItemEffectSystem> itemEffectSystem;
     std::string m_heldItemId;            // item currently shown in the player's hand
+    bool m_ambientVfxBound = false;      // game.json "ambient_vfx" bound to the renderer (once)
+    std::string m_refusedHoldItem;       // selected but its weapon `requires` refuses this player (reported once)
     std::string m_heldKinId;             // kinematic group id of the held visual
     int         m_heldAnchorId = -1;     // invisible grip-bone attachment id
+    std::optional<glm::vec3> m_heldSecondGrip;   // H1: the other hand's grip point (template frame); none = one hand
+    // H2 (docs/HandAttachments.md): the player's off-hand item (an inventory item id, "" = none),
+    // its drawn holder, why it is not drawn ("" = it is), and the item whose grip factors are applied.
+    std::string m_playerOffHandItem;
+    std::unique_ptr<Core::CharacterHeldItem> m_playerOffHand;
+    std::string m_playerOffRefused;
+    std::string m_playerOffApplied;
+    Core::HeldHands::StrikeAlternator m_playerStrikeHands;   // H3: alternates main/off-hand swings
+    std::string playerOffHandRefusal() const;   // the H2 rule for the player, now
+    nlohmann::json playerHandsJson() const;     // readback: {main:{item,bone}, off:{item,equipped,bone,refused?}}
     bool        m_heldComboInit = false; // attack combo initialized for the boot-state hand
     void updateHeldItem();               // per-frame: sync held visual with selected hotbar slot
     void dropHeldItem();                 // drop one of the selected item as a world prop
@@ -684,6 +708,9 @@ private:
     void releaseAuthoredCamera();
     // game.json "camera" (mode + rig knobs) and the rig it was last applied to (see the Camera Sync block).
     nlohmann::json m_gameCameraDefinition = nlohmann::json::object();
+    /// set_camera control_scheme: wins over game.json camera.controlScheme until the next definition load
+    /// (EndarSpire2 2026-12-26: the per-frame game.json re-apply undid the API's scheme one frame later).
+    std::string m_controlSchemeOverride;
     const Graphics::CameraRig* m_configuredGameRig = nullptr;
     bool m_pendingResume = false;        // pause overlay Resume, applied after the UI input pass
     void queueWorldOverlayLabels();      // bubbles + interact prompt as UISystem world labels
@@ -745,6 +772,18 @@ private:
     struct PendingGameScreen { std::string name, title, trigger; };
     std::optional<PendingGameScreen> m_pendingGameScreen;   // a button's swap, applied at the start of the next frame
     bool m_pendingGameScreenClose = false;
+    // The blocking story / tutorial card a show_narrative / show_tutorial action put up (HostActions::narrativeCard):
+    // drawn by the standalone's own "narrative" screen; Enter / Space / its button acknowledge it.
+    nlohmann::json m_narrativeCard;
+    bool m_pendingNarrativeClose = false;
+    // The party-selection screen a show_party_selection action put up (HostActions::partySelectionCard). The pick runs on
+    // the next frame (never inside the widget callback): -2 = none pending, -1 = cancelled, >= 0 = the chosen row.
+    nlohmann::json m_partySelectCard;
+    int m_pendingPartyPick = -2;
+    bool m_partySelectKeyHeld = false;
+    void closePartySelection(int pick);
+    bool m_narrativeKeyHeld = false;
+    void closeNarrativeCard();
     float m_playtimeSeconds = 0.0f;  // unpaused gameplay time ({{playtime}} in menus)
 
     // Performance overlay
@@ -847,6 +886,17 @@ private:
     /// (Re)load game.json "containers": drops the previous containers and their interaction fixtures first, so a
     /// reload never doubles them. Returns how many were registered.
     int loadContainers(const nlohmann::json& gameDef);
+    int loadWorldCollections(const nlohmann::json& def);   // lights, emitters, VFX, fixtures, containers, camera
+    bool m_sceneInventorySeeded = false;
+    Core::GameSettings m_menuSettings;      // a menu scene's settings widgets (<project>/settings.json)
+    bool m_menuSettingsLoaded = false;
+    void bindMenuSettings(UI::MenuActions& acts);
+    std::string m_pendingMainMenuScene;   // pause menu "Main Menu" -> this menu scene, next frame   // a multi-scene session applied its first world scene's inventory
+    void seedPlayerInventory(const nlohmann::json& player);
+    nlohmann::json usePlayerItem(const std::string& itemId);   // core/ItemUse.h: UseItem key + use_item API
+    Core::ItemUseCooldowns m_itemUseCooldowns;
+    bool m_useItemKeyDown = false;
+    void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();
     void registerProfilingCommands();

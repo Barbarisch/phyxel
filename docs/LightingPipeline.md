@@ -839,6 +839,7 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 
 ## 9. Change log (append a line per lighting/shadow change; the fingerprint line is written by `tools/lighting_doc_check.py --update`)
 
+- 2026-12-26 - **no-shadow point lights (`occupancy.glsl` `phxLightVisibility` / `phxAreaLightVisibility`).** A point light with `PointLight::castsShadows = false` uploads a NEGATIVE `extentAndPad.x`; both visibility functions return 1 for it before any march, in every receiver (one include). Only emissive-voxel lights set it, from a material's `"emissiveLight": {"castShadows": false}`; the same block adds `enabled`, `radiusScale`, `maxRadius` for the light a glow material generates (not its glow). Every existing light keeps a positive extent, so lighting is unchanged unless a project opts in. Census: `/api/debug/light_stats` `no_shadow_point[_uploaded]`.
 - 2026-12-22 - **post: metered exposure calibrated** - reference form (factor x authored exposure, first reading snaps), key 0.12, 1x to 1.5x, fitted to metered Look Lab and Ravenmere readings; runtime `autoKey`/`autoMin`/`autoMax` on `/api/debug/tonemap`. Still default OFF.
 - 2026-12-22 - **post: P1 reshaped to the reference engine (JC Voxel 8500a96)** on the owner's direction: five levels, brightest-of-four extract with ceiling 0.5 and gain 3, half-and-half upsample, sideways streak, intensity 0.08; meter patches 0.4 / 0.15; exposure key 0.5 within 1x to 5x authored, speed 3; dither half a step, one value per pixel, eight-frame cycle. Still default off.
 - 2026-12-22 - **post: bloom rebuilt as a pyramid, metered exposure, tone-map dither (LookQualityPlan P1); all default OFF.**
@@ -1128,13 +1129,21 @@ before the tone map); full moon 0.0094 > first quarter 0.0053 > new moon 0.0043.
 - 2026-12-26 P7 weather (cover map, wet/puddle/snow surfaces, rain), default off; P5 sky reflection scaled by sky access; P2: fracture bodies asleep in the solver are no longer marked as movers, translucent characters lower history trust by their opacity.
 - 2026-12-26 P3b tiled light lists (CPU-binned 64 x 36 screen tiles, voxel.frag only), default off. P6 edit refresh exercised by an edit; `ambient_model_check` run with the far cascade off and on (A1, A2, A4 pass both ways; A3 cannot be judged, its micro-roof rig does not build on the 1/8 m world). `tools/lighting_lab.py` honours `PHYXEL_API_URL`.
 - 2026-12-26 — Weather system: fog density and the wet/snow/rain amounts come from `Core::WeatherSystem` once set (presets, transitions, ground state integrated from the sky); overcast dims the key light; wind follows the weather; `weather_rain.frag` gains falling snow, wind lean and a steep-view fade. Default: no weather, nothing drawn.
-
-<!-- lighting-model-fingerprint: 3eeb4af076af2d2c -->
 - 2026-12-26 — Tier defaults ON (LookQualityPlan 7a cost table); volumetric clouds (P8); overcast sky deck, grey haze and precipitation haze; fog on water and glass (`phxFogForward`); 64 extra point lights behind the tile lists and dim-light sampling; 36-direction ambient; reactive alpha on grass and leaf cards; rain streaks straight under wind (space shear, 8 shells); `reflect.roughness_max` 0.4 -> 0.6 (our materials are authored rougher than the reference's); `fog.density` stand-in 0.03 -> 0.01. Smoke check on the Look Lab (stills looked at, engine log 0 errors); cost of the new parts in LookQualityPlan 7a.
 - 2026-12-27 — Sharpening after the temporal resolve (`taa.sharpen`, `taa.sharpen_moving`); the tone-map pass gains binding 5 (the scene target, for its reactive alpha).
 - 2026-12-27 — Tiled lights are moonshot only (3.9 ms in the town's interior stair, more than they save); `lights.extra_max` sets how many lamps past 32 they may use.
 - 2026-12-27 — The far ambient cascade is moonshot only (tier 30 was 6.65 ms at the Lab overview against a 5 ms share); rain streaks fade in from 1.5 to 5 m.
 - 2026-12-27 — Motion blur and depth of field in the tone-map pass (default off); binding 2 of that pass is now the scene depth; storm cloud cover reaches 100% from overcast 0.8.
+- 2026-12-26 — **See-through kinematic faces + `emissiveBrightness`** (feedback EndarSpire2 2026-12-25, energy blades). No
+  change to the lighting model. Kinematic objects (held items, doors, props) now carry a material's alpha (face word bits
+  28-31, 1/16 steps): `voxel.frag` discards those faces (flags & 2, as static glass) and `transparent_voxel.frag` draws them in
+  the OIT pass through a kinematic OIT pipeline. `transparent_voxel.frag` now multiplies the per-voxel tint (`vTint`, location
+  8 -- tinted glass drew untinted) and draws an EMISSIVE see-through face self-lit (albedo x emissiveMultiplier, no sun or
+  ambient), like `voxel.frag`'s emissive path. Both emissive paths scale by the material's `emissiveBrightness` (AtlasUV
+  props[1].z, default 1 = unchanged). BladeLab: a white `glow` core in a red shell (alpha 0.32, brightness 0.05) shows the core
+  (250,249,248) inside a red rim (172,98,76); the opaque-shell control is solid red (201,93,76). Look not yet signed off.
+
+<!-- lighting-model-fingerprint: 1f1e115ccf1797f2 -->
 
 ## Related
 

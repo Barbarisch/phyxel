@@ -67,6 +67,8 @@ nlohmann::json GameSettings::toJson() const {
     j["audio"]["master_volume"] = masterVolume;
     j["audio"]["music_volume"]  = musicVolume;
     j["audio"]["sfx_volume"]    = sfxVolume;
+    j["audio"]["voice_volume"]  = voiceVolume;
+    j["audio"]["ambience_volume"] = ambienceVolume;
 
     // Controls
     j["controls"]["mouse_sensitivity"] = mouseSensitivity;
@@ -107,6 +109,8 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
         s.masterVolume = a.value("master_volume", s.masterVolume);
         s.musicVolume  = a.value("music_volume",  s.musicVolume);
         s.sfxVolume    = a.value("sfx_volume",    s.sfxVolume);
+        s.voiceVolume  = a.value("voice_volume",  s.voiceVolume);
+        s.ambienceVolume = a.value("ambience_volume", s.ambienceVolume);
     }
 
     // Controls
@@ -226,6 +230,7 @@ std::vector<Keybinding> GameSettings::defaultKeybindings() {
         // the action - it existed only to collide. A creative game that wants it binds it.
         {"Attack",         GLFW_KEY_F,       0},
         {"Interact",       GLFW_KEY_E,       0},
+        {"UseItem",        GLFW_KEY_U,       0},   // use the selected item: drink a potion (core/ItemUse.h)
         {"ToggleCharacter",GLFW_KEY_C,       0},   // character sheet (Ravenmere G-133)
         // MMO (World of Warcraft) defaults, read by Input::MmoScheme. Q/E strafe there;
         // hosts running that scheme move Interact off E (GameShell::applyMmoBindings).

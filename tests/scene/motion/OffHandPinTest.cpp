@@ -82,6 +82,7 @@ TEST(OffHandPin, ReachableTargetIsHitWithinOneMicrocube) {
     std::printf("[OffHandPin] reachable: error %.4f u (active %d)\n", ch->offHandError(), (int)ch->offHandPinActive());
     EXPECT_TRUE(ch->offHandPinActive());
     EXPECT_LT(ch->offHandError(), 0.111f) << "grip-distance check: one microcube";
+    EXPECT_STREQ(ch->offHandContact(), ch->offHandError() <= 0.05f ? "ok" : "off");
 }
 
 TEST(OffHandPin, UnreachableTargetReportsItsErrorHonestly) {
@@ -91,6 +92,11 @@ TEST(OffHandPin, UnreachableTargetReportsItsErrorHonestly) {
     for (int i = 0; i < 30; ++i) { ch->setOffHandTarget(target); ch->update(kDt); }
     std::printf("[OffHandPin] unreachable: error %.3f u\n", ch->offHandError());
     EXPECT_GT(ch->offHandError(), 1.0f) << "the solver clamps at full reach and the readback says so";
+    EXPECT_STREQ(ch->offHandContact(), "off") << "pinned but missing: not a hold, whatever chain_resolved says";
+    ch->setOffHandTarget(target, 5.0f);
+    EXPECT_STREQ(ch->offHandContact(), "ok") << "inside the item's authored tolerance";
+    ch->clearOffHandTarget();
+    EXPECT_STREQ(ch->offHandContact(), "inactive");
 }
 
 TEST(OffHandPin, ClearingTheTargetReturnsTheHandToTheBasePose_Control) {

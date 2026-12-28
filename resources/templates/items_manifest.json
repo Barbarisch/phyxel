@@ -135,7 +135,7 @@
     ]
   },
   "energy_blade_blue": {
-    "cells": 682,
+    "cells": 1014,
     "dims_units": [
       0.0864,
       1.3951,
@@ -150,7 +150,7 @@
     ]
   },
   "energy_blade_red": {
-    "cells": 682,
+    "cells": 1014,
     "dims_units": [
       0.0864,
       1.3951,

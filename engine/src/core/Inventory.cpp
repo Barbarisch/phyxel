@@ -1,5 +1,6 @@
 #include "core/Inventory.h"
 #include "core/ItemRegistry.h"
+#include "core/WeaponProfile.h"
 #include <algorithm>
 
 #include "core/Uuid.h"
@@ -228,12 +229,77 @@ void Inventory::fromJson(const nlohmann::json& j) {
                     stack.durability = slotJ.value("durability", -1);
                 }
                 stack.instanceUuid = slotJ.value("uuid", "");
+                if (slotJ.contains("sockets") && slotJ["sockets"].is_array())
+                    for (const auto& s : slotJ["sockets"]) stack.sockets.push_back(s.is_string() ? s.get<std::string>() : "");
                 // Lazy backfill: a unique item saved before instance uuids existed gets one on load.
                 if (stack.instanceUuid.empty() && stack.isUnique()) stack.instanceUuid = Uuid::generate();
                 m_slots[idx] = stack;
             }
         }
     }
+}
+
+// ---- Weapon upgrade sockets (W5, docs/WeaponProperties.md) -------------------------------------------------
+
+nlohmann::json Inventory::setSocket(int slot, int socket, const std::string& upgradeItemId) {
+    using nlohmann::json;
+    if (slot < 0 || slot >= size() || !m_slots[slot]) return {{"error", "slot " + std::to_string(slot) + " is empty"}};
+    ItemStack weapon = *m_slots[slot];
+    const ItemDefinition* def = ItemRegistry::instance().getItem(weapon.itemId);
+    if (!def || !def->weapon.is_object())
+        return {{"error", "'" + weapon.itemId + "' in slot " + std::to_string(slot) + " has no weapon block"}};
+    const WeaponProfile prof = WeaponProfile::parse(def->weapon);
+    if (socket < 0 || socket >= static_cast<int>(prof.sockets.size()))
+        return {{"error", "'" + weapon.itemId + "' has " + std::to_string(prof.sockets.size()) + " socket(s); no socket " +
+                          std::to_string(socket)}, {"sockets", prof.sockets}};
+    const std::string type = prof.sockets[socket];
+    if (!upgradeItemId.empty()) {
+        if (std::string why = WeaponProfile::upgradeFits(upgradeItemId, type); !why.empty())
+            return {{"error", why}, {"socket", socket}, {"type", type}};
+        if (!m_creative && countItem(upgradeItemId) < 1)
+            return {{"error", "the inventory holds no '" + upgradeItemId + "'"}};
+    }
+    weapon.sockets.resize(prof.sockets.size());
+    const std::string previous = weapon.sockets[socket];
+    if (previous == upgradeItemId) return {{"success", true}, {"unchanged", true}, {"slot", slot}, {"sockets", weapon.sockets}};
+
+    // A socketed weapon is an individual: split it off its stack, take the upgrade, return the one it replaces.
+    // Any failure restores the inventory exactly.
+    const std::vector<std::optional<ItemStack>> before = m_slots;
+    auto undo = [&](const std::string& why) { m_slots = before; return json{{"error", why}}; };
+    int target = slot;
+    if (weapon.count > 1) {
+        ItemStack rest = *m_slots[slot];
+        rest.count -= 1;
+        m_slots[slot] = rest;
+        weapon.count = 1;
+        target = -1;
+        for (int i = 0; i < size(); ++i) if (!m_slots[i]) { target = i; break; }
+        if (target < 0) return undo("no free slot to split one '" + weapon.itemId + "' off its stack");
+    }
+    weapon.maxStack = 1;
+    if (weapon.instanceUuid.empty()) weapon.instanceUuid = Uuid::generate();
+    weapon.sockets[socket] = upgradeItemId;
+    while (!weapon.sockets.empty() && weapon.sockets.back().empty()) weapon.sockets.pop_back();
+    m_slots[target] = weapon;
+    if (!upgradeItemId.empty() && !m_creative && removeItem(upgradeItemId, 1) != 1)
+        return undo("could not take '" + upgradeItemId + "' from the inventory");
+    if (!previous.empty() && !m_creative && addItem(previous, 1) != 0)
+        return undo("no room to return '" + previous + "'");
+    json r = {{"success", true}, {"slot", target}, {"socket", socket}, {"type", type},
+              {"upgrade", upgradeItemId}, {"sockets", weapon.sockets}};
+    if (!previous.empty()) r["returned"] = previous;
+    return r;
+}
+
+std::vector<std::string> Inventory::socketsOf(const std::string& itemId) const {
+    if (itemId.empty()) return {};
+    if (m_selectedSlot >= 0 && m_selectedSlot < size() && m_slots[m_selectedSlot] &&
+        m_slots[m_selectedSlot]->itemId == itemId)
+        return m_slots[m_selectedSlot]->sockets;
+    for (const auto& s : m_slots)
+        if (s && s->itemId == itemId && !s->sockets.empty()) return s->sockets;
+    return {};
 }
 
 } // namespace Core

@@ -326,7 +326,9 @@ def _all_tools() -> list[Tool]:
                 "Phyxel game-dev procedures (world, characters, assets, mechanics, playtest, "
                 "package, production loop) - the same guides Claude Code loads as skills, served "
                 "to any agent. No topic: list topics + when to use each. With topic: the guide. "
-                "Read 'phyxel-playtest' before driving the engine."),
+                "Read 'phyxel-playtest' before driving the engine. Reference topics serve engine docs "
+                "a game needs: hud (full HUD schema + the default HUD as an example), localization, "
+                "ambient-vfx, weapons, hands."),
             inputSchema={"type": "object", "properties": {
                 "topic": {"type": "string", "description": "Guide name, e.g. phyxel-world or world"}
             }, "required": []}
@@ -793,8 +795,21 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="ambient_vfx",
+            description="Authored persistent environmental effects from game.json \"ambient_vfx\" (docs/AmbientVfx.md): presets flame, embers, smoke, mist, steam, dust; each {id, preset, position [x,y,z], direction, scale, rate, lifetime, color, intensity, area (spawn half-extent m), seed, active, cull_distance (m, default 40), light (true | false | {color, intensity, radius, flicker})}. action=list (default) reports each emitter's definition and live state: in_range, emitted, budget_skipped, light_id, drawn, and blend: \"glow\" (flame, embers: additive, emissive) or \"veil\" (smoke, mist, steam, dust: lit by sun + sky and alpha-blended, so they darken what is behind them; their color is an albedo and intensity is unused). set_active {id, active} switches one (trigger action set_ambient_vfx does the same). reset restarts every emitter's sequence from its seed. All ambient emitters together keep <= 3000 live particles.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "set_active", "reset"], "default": "list"},
+                    "id": {"type": "string", "description": "set_active: the emitter id"},
+                    "active": {"type": "boolean", "description": "set_active: on or off"}
+                },
+                "required": []
+            }
+        ),
+        Tool(
             name="decals",
-            description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). Alpha-MASKED only (texels under the cutout threshold are not drawn). A game.json load/reload replaces every decal.",
+            description="Render-only decals (core/Decals.h): one textured quad with continuous UVs and no collision - scorch, dirt, damage, signage. op=list | add | remove. add takes the game.json decal shape: id, material (its +Z face texture is the image), position {x,y,z} on the surface, normal {x,y,z} (default +Y), size {w,h} metres, spin degrees, uv {offset:[u,v], scale:[su,sv]}, tint \"#rrggbb\", depthBias metres (default 0.004). An opaque material is alpha-masked (texels under the cutout threshold are not drawn); a see-through material (materials.json alpha < 1, e.g. 0.01) gives a soft decal blended by the texture alpha. A game.json load/reload replaces every decal.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -1278,11 +1293,13 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="transition_scene",
-            description="Transition to a different scene. Unloads the current scene (saving dirty chunks, clearing entities/NPCs) and loads the target scene. Player health/inventory/story persist across transitions.",
+            description="Transition to a different scene. Unloads the current scene (saving dirty chunks, clearing entities/NPCs) and loads the target scene. Player health/inventory/story persist across transitions. By default WAITS until the load finishes and returns the real outcome: success only when the target scene is active, otherwise the loader's error (a failed load leaves the previous scene active and emits scene_transition_failed). get_active_scene / get_screen_state also carry last_transition {from,to,success,error,ms}.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "scene_id": {"type": "string", "description": "ID of the scene to transition to"}
+                    "scene_id": {"type": "string", "description": "ID of the scene to transition to"},
+                    "wait": {"type": "boolean", "description": "Wait for the load to finish and report its real outcome (default true)"},
+                    "timeout": {"type": "number", "description": "Seconds to wait when wait is true (default 300)"}
                 },
                 "required": ["scene_id"]
             }
@@ -1388,7 +1405,17 @@ def _all_tools() -> list[Tool]:
                     "text": {"type": "string", "description": "New text for labels or buttons"},
                     "color": {
                         "type": "array", "items": {"type": "number"},
-                        "description": "RGBA background color [r, g, b, a] in 0..1 range",
+                        "description": "RGBA [r, g, b, a] in 0..1: the BACKGROUND of a button or panel; the text of a label; the tint of an image",
+                        "minItems": 4, "maxItems": 4
+                    },
+                    "color_hover": {
+                        "type": "array", "items": {"type": "number"},
+                        "description": "RGBA hover background of a button",
+                        "minItems": 4, "maxItems": 4
+                    },
+                    "text_color": {
+                        "type": "array", "items": {"type": "number"},
+                        "description": "RGBA caption/text colour of a button or label",
                         "minItems": 4, "maxItems": 4
                     }
                 },
@@ -1897,7 +1924,8 @@ def _all_tools() -> list[Tool]:
                     "faction": {"type": "string", "description": "Combat faction tag. Combat NPCs only target entities of a DIFFERENT faction; empty = hostile to everyone (including each other). Always set a shared faction when spawning a group."},
                     "monsterId": {"type": "string", "description": "resources/monsters stat-block id (e.g. 'goblin') — links this NPC to its D&D stats for turn-based combat."},
                     "role": {"type": "string", "description": "Role tag used for seeded appearance (e.g. guard, merchant)"},
-                    "driveMode": {"type": "string", "description": "'animated' (kinematic, default) or 'physics'", "enum": ["animated", "physics"]}
+                    "driveMode": {"type": "string", "description": "'animated' (default: an animation-driven capsule that still has GRAVITY and stands on the ground) or 'physics'. For a body held in place use pinned.", "enum": ["animated", "physics"]},
+                    "pinned": {"type": "boolean", "description": "Hold the NPC where it spawns: no gravity, no ground snap; its clip still plays (cinematic actors). set_npc_pinned toggles it later."}
                 },
                 "required": ["name"]
             }
@@ -2517,8 +2545,41 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="get_pause_state",
-            description="Get the current pause state of the game.",
+            description=("Get the current pause state of the game. `last_escape` says what the last Escape press "
+                         "did: paused / resumed / ended_dialogue (Escape ends a live dialogue INSTEAD of pausing) / "
+                         "skipped_video."),
             inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
+            name="localization",
+            description=("Project localization (docs/Localization.md). With no arguments: the current locale, default and "
+                         "fallback, every catalog (<project>/resources/locale/<id>.json) with its key count and the keys "
+                         "it lacks against the default, \"@key\" strings drawn this session that resolved nowhere, and "
+                         "codepoints the font lacks. With `locale`: switch the game's language live. \"pseudo\" pads every "
+                         "catalog string to 135% (brackets + ~) to check layouts against long translations through the real UI."),
+            inputSchema={"type": "object", "properties": {
+                "locale": {"type": "string", "description": "Locale id to switch to (a catalog file stem, or \"pseudo\")"}}}
+        ),
+        Tool(
+            name="ui_widgets",
+            description=("List the UISystem widgets drawn on screen right now (pause overlay, inventory/loot windows, "
+                         "menus, HUD, custom screens): screen, id, type, text, enabled and the pixel rect ui_click "
+                         "takes. Use it to find what can be clicked, then ui_click by id."),
+            inputSchema={"type": "object", "properties": {
+                "interactive_only": {"type": "boolean", "description": "Only buttons/sliders/checkboxes/dropdowns/text inputs (default false)"}}}
+        ),
+        Tool(
+            name="ui_click",
+            description=("Click a UISystem widget the way a player's mouse would: by `id` (its centre, from "
+                         "ui_widgets; optional `screen` narrows it) or at pixel `x`,`y`. Returns consumed:true when a "
+                         "handler ran; an unknown id lists the visible interactive ids. With `value` (and an id): set a "
+                         "slider (its value), checkbox (0/1) or dropdown (option index) as a player would - its setting "
+                         "applies and saves; ui_widgets reads each one's value back."),
+            inputSchema={"type": "object", "properties": {
+                "id": {"type": "string"}, "screen": {"type": "string"},
+                "index": {"type": "integer", "description": "Nth drawn widget with this id (repeater rows such as inventory slots share one id; ui_widgets gives each its index). Default 0"},
+                "x": {"type": "number"}, "y": {"type": "number"},
+                "value": {"type": "number", "description": "Set a slider / checkbox (0|1) / dropdown (index) instead of clicking"}}}
         ),
         Tool(
             name="get_player_health",
@@ -2542,7 +2603,7 @@ def _all_tools() -> list[Tool]:
                         "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
                         "Actions (the same in the editor and standalone games unless noted): "
                         "objectives - complete_objective {id}, fail_objective {id}; "
-                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); "
+                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); show_party_selection {id, title?, members? (entity ids, default the whole party, max 8), allowCancel?, cancel?, setLeader?} (a blocking party roster in both hosts; a row or keys 1-8 confirm; events party_selection_confirmed {id, member, name, index} / party_selection_cancelled {id}); "
                         "story - set_story_variable {name, value}; "
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
@@ -2550,7 +2611,7 @@ def _all_tools() -> list[Tool]:
                         "video - play_video {file (resources/videos/*.mpg, made by convert_video), skippable?=true, "
                         "volume?, on_complete?: [actions], id?} (full-screen, holds the controls; Space/Enter/click/ESC "
                         "skip; events video_started / video_finished {skipped}), stop_video; "
-                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
+                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_pinned {npc, pinned} (no gravity / ground snap - a cinematic actor; NPCs may also author pinned: true), set_npc_position (alias move_npc; teleports), "
                         "set_npc_behavior, play_npc_animation, look_npc (head-only turn), equip_npc_item, unequip_npc_item, set_npc_dead, "
                         "start_combat; "
                         "player - set_player_position, seat_player, play_player_animation; "
@@ -2559,7 +2620,7 @@ def _all_tools() -> list[Tool]:
                         "world - open_door / close_door / toggle_door / lock_door / unlock_door {door}, "
                         "set_fixture_enabled, set_ambient_emitter {id, active}, move_along_path (riders: seat / lead / clip), stop_path, "
                         "take_seat {name, prop, seat} / leave_seat {name, position?} (props' seats; held until leave), "
-                        "spawn_effect {effect, position, scale?, duration?}, play_sound {event | file, channel?, volume?, position?}. "
+                        "spawn_effect {effect, position, scale?, duration?}, set_hud_visible {visible, keep? [hud screen ids] (default keeps captions; modals still show)}, clear_region {from, to, units? cube|voxel} / fill_region {from, to, material, replace?, units?} (authored destruction/repair; collision + NPC nav follow; event region_edited), camera_shake {intensity 0-1, duration, frequency?, rumble? {low, high} (recorded only - no gamepad output)}, attach_effect {effect, to: player|npc|entity id, offset?, duration, scale?, interval?} (follows the actor), play_sound {event | file, channel? (sfx|voice|music|ambience|master, case-insensitive), volume?, position?}. "
                         "Any action may carry delay (seconds). A failed action is reported in fire_trigger's "
                         "'failed' list and as a trigger_action_failed event. Field details: "
                         "docs/GameCreationGuide.md. 'once' defaults true. Triggers can also be authored in "
@@ -2704,12 +2765,12 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="save_player",
-            description="Save the player's state (camera, health, spawn point, inventory) to the world database.",
+            description="Checkpoint save to the world database: player transform, camera, health, spawn point, inventory, containers, fixtures, story state (typed variables), objectives and the active scene id.",
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
             name="load_player",
-            description="Load the player's saved state from the world database.",
+            description="Load the checkpoint saved by save_player (same fields). The reply lists restored and not_restored fields with reasons; a save made in another scene than the active one is applied to the active scene and reported under not_restored.scene.",
             inputSchema={"type": "object", "properties": {}}
         ),
         Tool(
@@ -3453,6 +3514,16 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="use_item",
+            description=("Use an item from the player's inventory exactly as the UseItem key (default U) does: drink a "
+                         "potion etc. The item's items.json \"use\" block says what it does: {\"heal\": 20, "
+                         "\"consume\": 1, \"cooldown\": 1.0, \"event\": \"...\"}. Omit item to use the selected "
+                         "slot. Returns healed/consumed/remaining/health, or the refusal reason (no use block, full "
+                         "health, cooldown, none left, dead). Fires item_used / item_use_refused events."),
+            inputSchema={"type": "object", "properties": {
+                "item": {"type": "string", "description": "Item id; omit = the selected inventory slot"}}}
+        ),
+        Tool(
             name="select_hotbar_slot",
             description="Set the currently selected hotbar slot (0-8). This determines which material is used when placing voxels.",
             inputSchema={
@@ -3461,6 +3532,26 @@ def _all_tools() -> list[Tool]:
                     "slot": {"type": "integer", "description": "Hotbar slot index (0-8)"}
                 },
                 "required": ["slot"]
+            }
+        ),
+        Tool(
+            name="socket_weapon",
+            description=("Put a weapon upgrade into a socket of the weapon in an inventory slot, or take it out "
+                         "(upgrade \"\"). docs/WeaponProperties.md W5: a weapon's \"weapon\" block lists sockets "
+                         "([{\"type\":\"lens\"}]); an upgrade item has \"upgrade\": {\"socket\": \"lens\", ...the weapon "
+                         "vocabulary: damage parts, attackBonus, damageBonus, bonuses, critical, onHit, regeneration, properties}. "
+                         "Socketing takes the upgrade from the inventory and returns any it replaces; a socket of the wrong "
+                         "type, a non-upgrade item or one the inventory lacks is refused with the reason. The reply carries "
+                         "the weapon's resolved profile (\"weapon\", with \"socketed\"). NPCs get upgrades from "
+                         "combat.weaponUpgrades in game.json."),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "slot": {"type": "integer", "description": "Inventory slot holding the weapon"},
+                    "socket": {"type": "integer", "description": "Socket index in the weapon block's sockets"},
+                    "upgrade": {"type": "string", "description": "Upgrade item id, or \"\" to unsocket"}
+                },
+                "required": ["slot", "socket", "upgrade"]
             }
         ),
         Tool(
@@ -3693,9 +3784,21 @@ def _all_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "entityId": {"type": "string", "description": "Entity ID of the NPC"},
-                    "itemId": {"type": "string", "description": "Item ID to equip (e.g. 'iron_sword')"}
+                    "itemId": {"type": "string", "description": "Item ID to equip (e.g. 'iron_sword')"},
+                    "hand": {"type": "string", "enum": ["main", "off"],
+                             "description": "'off' puts a one-hand item in the OFF hand (drawn on the rig's other hand; refused with the reason while the main item uses both hands - read get_equipment -> hands.off). Default: the item's own slot."}
                 },
                 "required": ["entityId", "itemId"]
+            }
+        ),
+        Tool(
+            name="equip_offhand",
+            description="Put an item from the PLAYER's inventory in the player's off hand (docs/HandAttachments.md H2). It is drawn on the rig's other hand unless the main-hand item uses both hands, the off item needs both hands, or the only one carried is in the main hand - then it stays equipped and the reason comes back. item \"\" empties the off hand; omit item to read both hands.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string", "description": "Item id in the player's inventory, or \"\" to empty the off hand"}
+                }
             }
         ),
         Tool(
@@ -3725,7 +3828,12 @@ def _all_tools() -> list[Tool]:
                         }
                     },
                     "coneAngle": {"type": "number", "description": "Attack cone angle in degrees (default 90)"},
-                    "knockback": {"type": "number", "description": "Knockback force (default 2.0)"}
+                    "knockback": {"type": "number", "description": "Knockback force (default 2.0)"},
+                    "item": {"type": "string", "description": "Strike with this item's weapon block (default: the player's held item)."},
+                    "hand": {"type": "string", "enum": ["main", "off"],
+                             "description": "\"off\" strikes with the item drawn in the attacker's off hand (dual wield, "
+                                            "docs/HandAttachments.md H3); refused with the reason when none is drawn. "
+                                            "Every hit reports its hand."}
                 },
                 "required": ["attackerId"]
             }
@@ -4261,14 +4369,14 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="get_terrain_height",
-            description="Query the surface Y coordinate at a given (x, z) world position. Returns the highest voxel Y and the spawn Y (surface + 1). Useful for placing entities on terrain.",
+            description="Query the terrain top at a world (x, z) in metres (fractional values read the 1/8 m voxel column that contains them). Returns top_y (exact top of the highest solid voxel, metres), top_voxel, column_voxel, spawn_y (= top_y) and surface_y (the whole metre holding that voxel). Useful for placing entities on terrain.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "x": {"type": "integer", "description": "World X coordinate"},
-                    "z": {"type": "integer", "description": "World Z coordinate"},
-                    "max_y": {"type": "integer", "description": "Maximum Y to search (default: 255 — terrain above 255 reads as missing; pass a larger value on Mountains worlds)"},
-                    "min_y": {"type": "integer", "description": "Minimum Y to search (default: 0)"},
+                    "x": {"type": "number", "description": "World X in metres (fractional OK)"},
+                    "z": {"type": "number", "description": "World Z in metres (fractional OK)"},
+                    "max_y": {"type": "number", "description": "Highest Y to search, metres (default 255; pass more on Mountains worlds)"},
+                    "min_y": {"type": "number", "description": "Lowest Y to search, metres (default 0)"},
                 },
                 "required": ["x", "z"]
             }
@@ -5296,11 +5404,76 @@ _NO_PROJECT_TOOLS = {
 }
 
 
+# open_project in flight: tools that need a project wait for it instead of racing the switch
+# (a call sent in parallel with open_project used to see "no project" - EndarSpire2 2026-12-22).
+_project_open_count = 0
+_project_open_idle: asyncio.Event | None = None
+
+
+def _open_idle_event() -> asyncio.Event:
+    global _project_open_idle
+    if _project_open_idle is None:
+        _project_open_idle = asyncio.Event()
+        _project_open_idle.set()
+    return _project_open_idle
+
+
+async def _open_project_guarded(path: str) -> dict:
+    global _project_open_count
+    ev = _open_idle_event()
+    _project_open_count += 1
+    ev.clear()
+    try:
+        return await api_post("/api/projects/open", {"path": path})
+    finally:
+        _project_open_count -= 1
+        if _project_open_count == 0:
+            ev.set()
+
+
+async def _wait_for_project_open(timeout_s: float = 130.0) -> bool:
+    """True when no open_project is in flight (waiting up to timeout_s for one to finish)."""
+    ev = _open_idle_event()
+    if ev.is_set():
+        return True
+    try:
+        await asyncio.wait_for(ev.wait(), timeout_s)
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
+def _is_no_project_error(err: str) -> bool:
+    """True only for the engine's own answer that no project is open (not timeouts/transients)."""
+    return "no project loaded" in err.lower()
+
+
 async def _check_project_loaded() -> dict | None:
     """Check if a game project is loaded. Returns None if OK, or an error dict."""
+    if not await _wait_for_project_open():
+        return {"error": "open_project is still running after 130 s; retry when it returns."}
     try:
         result = await api_get("/api/project/info")
-        if "error" in result:
+        err = str(result.get("error", "")) if isinstance(result, dict) else ""
+        if err and not _is_no_project_error(err):
+            # project_info runs on the game loop; a busy frame (cinematic, load, long dialogue
+            # step) times it out. That is not "no project": retry once, then let the tool run
+            # and report its own error instead of a false "No game project is loaded".
+            await asyncio.sleep(0.5)
+            result = await api_get("/api/project/info")
+            err = str(result.get("error", "")) if isinstance(result, dict) else ""
+            if err and not _is_no_project_error(err):
+                return None
+        if err:
+            # Confirm before refusing: /api/engine/status (answered off the game loop) names the project the
+            # engine holds. EndarSpire2 2026-12-27: tools were refused in a multi-scene world whose project
+            # engine_identity matched.
+            try:
+                es = await api_get("/api/engine/status")
+                if isinstance(es, dict) and es.get("loaded_project"):
+                    return None
+            except Exception:
+                pass
             return {
                 "error": "No game project is loaded.",
                 "hint": (
@@ -5625,6 +5798,13 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             return await api_post("/api/decals/remove", {"id": args.get("id", "")})
         return {"success": False, "error": "op must be list, add or remove"}
 
+    elif name == "ambient_vfx":
+        action = args.get("action", "list")
+        if action == "list":
+            return await api_post("/api/rpg/ambient_vfx", {})
+        body = {k: args[k] for k in ("id", "active") if k in args}
+        return await api_post(f"/api/rpg/ambient_vfx/{action}", body)
+
     elif name == "ambient_emitters":
         action = args.get("action", "list")
         if action == "list":
@@ -5823,9 +6003,35 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_get("/api/scene/active")
 
     elif name == "transition_scene":
-        return await api_post("/api/scene/transition", {
-            "scene_id": args["scene_id"]
-        })
+        target = args["scene_id"]
+        started = await api_post("/api/scene/transition", {"scene_id": target})
+        if not isinstance(started, dict) or not started.get("success") or not args.get("wait", True):
+            return started
+        # The transition is asynchronous and a failed load used to leave the old scene active behind a "success"
+        # (EndarSpire2 2026-12-27). Wait for it to settle and report what actually happened. While the target loads,
+        # the game loop is busy and status requests expire: keep polling.
+        import time, asyncio as _aio
+        deadline = time.monotonic() + float(args.get("timeout", 300))
+        last = None
+        while time.monotonic() < deadline:
+            await _aio.sleep(1.0)
+            st = await api_get("/api/scene/active")
+            if not isinstance(st, dict) or st.get("expired") or "error" in st and "id" not in st:
+                continue
+            last = st
+            if st.get("transitioning"):
+                continue
+            lt = st.get("last_transition") or {}
+            if lt.get("to") == target:
+                ok = bool(lt.get("success")) and st.get("id") == target
+                out = {"success": ok, "scene_id": target, "active_scene": st.get("id"), "load_ms": lt.get("ms")}
+                if not ok:
+                    out["error"] = lt.get("error") or "the transition ended without activating the target scene"
+                return out
+            if st.get("id") == target:
+                return {"success": True, "scene_id": target, "active_scene": target}
+        return {"success": False, "scene_id": target, "error": "timed out waiting for the transition to finish",
+                "active_scene": (last or {}).get("id")}
 
     elif name == "add_scene":
         return await api_post("/api/scene/add", args)
@@ -6103,6 +6309,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- NPC Management ---
     elif name == "spawn_npc":
         body: dict[str, Any] = {"name": args["name"]}
+        if "pinned" in args:
+            body["pinned"] = args["pinned"]
         if "race" in args:
             body["race"] = args["race"]
         if "appearance" in args:
@@ -6291,6 +6499,20 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "get_pause_state":
         return await api_get("/api/game/pause")
+
+    elif name == "localization":
+        if args.get("locale"):
+            return await api_post("/api/localization", {"locale": args["locale"]})
+        return await api_get("/api/localization")
+
+    elif name == "ui_widgets":
+        return await api_get("/api/ui/widgets", {"interactive_only": "1"} if args.get("interactive_only") else None)
+
+    elif name == "ui_click":
+        body = {k: args[k] for k in ("id", "screen", "index", "x", "y", "value") if k in args}
+        if "id" not in body and not ("x" in body and "y" in body):
+            return {"error": "ui_click needs 'id' (see ui_widgets) or both 'x' and 'y'"}
+        return await api_post("/api/ui/click", body)
 
     elif name == "get_player_health":
         return await api_get("/api/game/health")
@@ -6515,7 +6737,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return result
 
     elif name == "open_project":
-        return await api_post("/api/projects/open", {"path": args["path"]})
+        # Calls that need a project wait for this to return (see _open_project_guarded), so a
+        # successful reply means the project answers queries.
+        return await _open_project_guarded(args["path"])
 
     # --- Async Job System ---
 
@@ -6557,6 +6781,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     elif name == "take_item":
         body = {"material": args["material"], "count": args.get("count", 1)}
         return await api_post("/api/inventory/take", body)
+
+    elif name == "socket_weapon":
+        return await api_post("/api/inventory/socket", {"slot": args["slot"], "socket": args["socket"], "upgrade": args.get("upgrade", "")})
+    elif name == "use_item":
+        return await api_post("/api/inventory/use", {k: args[k] for k in ("item",) if k in args})
 
     elif name == "select_hotbar_slot":
         return await api_post("/api/inventory/select", {"slot": args["slot"]})
@@ -6639,7 +6868,15 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "equip_item":
         entity_id = args["entityId"]
-        return await api_post(f"/api/entity/{entity_id}/equip", {"itemId": args["itemId"]})
+        body = {"itemId": args["itemId"]}
+        if args.get("hand"):
+            body["hand"] = args["hand"]
+        return await api_post(f"/api/entity/{entity_id}/equip", body)
+
+    elif name == "equip_offhand":
+        if "item" in args:
+            return await api_post("/api/inventory/offhand", {"item": args["item"]})
+        return await api_get("/api/inventory/offhand")
 
     elif name == "unequip_item":
         entity_id = args["entityId"]
@@ -6653,6 +6890,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
             body["coneAngle"] = args["coneAngle"]
         if "knockback" in args:
             body["knockback"] = args["knockback"]
+        for key in ("item", "hand"):
+            if key in args:
+                body[key] = args[key]
         return await api_post("/api/combat/attack", body)
 
     # --- Lighting ---
@@ -7678,10 +7918,17 @@ async def _launch_asset_editor(args: dict) -> dict:
     await _kill_process_on_port(port)
 
     exe_path = PROJECT_ROOT / "build" / "editor" / config / "phyxel.exe"
+    promoted = _promoted_binary()
+    if EXPECTED_PROJECT and promoted is not None and "config" not in args:
+        # Game sessions run the PROMOTED engine, as launch_engine does: an asset editor started from the build
+        # output locked phyxel.exe and broke the engine's next link (2026-12-27).
+        exe_path = promoted
     if not exe_path.exists():
         exe_path = PROJECT_ROOT / "build" / "game" / config / "phyxel.exe"
     if not exe_path.exists():
         return {"error": "Engine executable not found. Build the project first."}
+    if exe_path.parent.parent == PROJECT_ROOT / "build" / "editor":
+        exe_path = _shadow_copy(exe_path)   # never lock the build output
 
     editor_flag = "--interaction-editor" if interaction_editor else "--asset-editor"
     cmd = [str(exe_path), editor_flag, str(abs_path), "--port", str(port)]
@@ -8956,6 +9203,15 @@ async def _check_engine_running() -> dict:
         if not err:
             info["project_loaded"] = True
             info["project_dir"] = project.get("project_dir", "")
+            if "world_booted" in project:
+                info["world_booted"] = bool(project.get("world_booted"))
+                info["boot_phase"] = project.get("boot_phase")
+                if project.get("boot_phase") == "failed":
+                    info["world_error"] = project.get("world_error", "world boot failed")
+                    info["project_warning"] = (
+                        "The project is open but its WORLD DID NOT LOAD: "
+                        f"{info['world_error']}. Nothing authored is placed; fix game.json "
+                        "(validate_game_definition names the cause) and restart the engine.")
         elif _looks_like_busy(err):
             # Engine alive, game loop not answering -> state genuinely unknown.
             info["project_loaded"] = None
@@ -8966,6 +9222,21 @@ async def _check_engine_running() -> dict:
                 "world generation, chunk remesh or load is in progress. It does NOT mean no "
                 f"project is loaded. Wait for the job to finish and re-check. (detail: {err})"
             )
+            # A game-definition load reports its progress through /api/status (LoadProgress.h): name it.
+            try:
+                st = await api_get("/api/status")
+                load = st.get("load") if isinstance(st, dict) else None
+                if isinstance(load, dict) and load.get("active"):
+                    info["load_progress"] = load
+                    info["project_warning"] = (
+                        f"The engine is LOADING the game definition '{load.get('definition')}': phase "
+                        f"{load.get('phase')} {load.get('done')}/{load.get('total')}, now on "
+                        f"'{load.get('item')}' ({load.get('item_ms', 0) / 1000:.1f} s on it, "
+                        f"{load.get('elapsed_ms', 0) / 1000:.0f} s in all). The game loop answers when it "
+                        "finishes; re-check. An item whose seconds keep rising without the count moving is "
+                        "the stall to report.")
+            except Exception:
+                pass
         else:
             info["project_loaded"] = False
             info["project_warning"] = (
@@ -9048,9 +9319,38 @@ async def _package_game(args: dict) -> dict:
 # Entry Point
 # ============================================================================
 
+def _private_transport_stdin():
+    """Windows: read the client's stdin pipe through a PRIVATE duplicate and point fd 0 and the process
+    STD_INPUT_HANDLE at NUL.
+
+    The transport keeps a synchronous ReadFile pending on the stdin pipe for the whole session. On Windows any
+    other thread that then queries that handle -- every C runtime a newly loaded native module brings up does
+    (GetFileType on the std handles) -- blocks until the client writes again. A tool that lazily imports numpy /
+    trimesh / scipy (meshy_import) therefore hung forever under a plain anonymous-pipe client (a Python
+    subprocess.Popen batch driver), while Claude Code's overlapped pipes hid it (feedback 2026-12-22
+    EndarSpire2). Returns None when nothing was changed (non-Windows, or the swap failed)."""
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import ctypes
+        import io
+        import msvcrt
+        import anyio
+        private_fd = os.dup(0)
+        nul_fd = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(nul_fd, 0)
+        os.close(nul_fd)
+        ctypes.windll.kernel32.SetStdHandle(-10, msvcrt.get_osfhandle(0))   # STD_INPUT_HANDLE -> NUL
+        raw = io.open(private_fd, "rb", buffering=0, closefd=True)
+        return anyio.wrap_file(io.TextIOWrapper(io.BufferedReader(raw), encoding="utf-8", errors="replace"))
+    except Exception as e:  # keep the old behaviour rather than fail to start
+        logger.warning(f"stdin isolation skipped: {e}")
+        return None
+
+
 async def main():
     logger.info(f"Starting Phyxel MCP server (engine API: {ENGINE_API_URL})")
-    async with stdio_server() as (read_stream, write_stream):
+    async with stdio_server(stdin=_private_transport_stdin()) as (read_stream, write_stream):
         init_options = server.create_initialization_options()
         await server.run(read_stream, write_stream, init_options)
 

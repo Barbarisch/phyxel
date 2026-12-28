@@ -704,6 +704,9 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                         prim_colors = [sample_texture(tex_img, uv[0], uv[1]) for uv in uvs]
                     else:
                         prim_colors = [material_color(gltf, prim.material)] * num_vertices
+                    surf = material_surface(gltf, prim.material)
+                    if surf is not None:   # carried as colour[3:5] into the voxel's Box line
+                        prim_colors = [list(c[:3]) + [surf[0], surf[1]] if c is not None else None for c in prim_colors]
                     all_positions.extend(positions)
                     all_joints.extend(joints)
                     all_weights.extend(weights)
@@ -837,6 +840,9 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
             s = b['scl']
             f.write(f"Bone {bone_map[b['name']]} {safe_name} {b['parent']} {p[0]} {p[1]} {p[2]} {r[0]} {r[1]} {r[2]} {r[3]} {s[0]} {s[1]} {s[2]}\n")
         
+        # The material contract (import_character reports it): each source material's kept roughness/metallic.
+        import json as _json
+        print("MATERIAL_SURFACES " + _json.dumps({str(k): v for k, v in sorted(MATERIAL_SURFACES.items())}))
         # Write Model Data (Voxel Shapes)
         f.write("MODEL\n")
         f.write(f"BoxCount {len(voxel_shapes)}\n")
@@ -845,7 +851,9 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
             size = shape["size"]
             center = shape["center"]
             col = shape.get("color")
-            if col is not None:
+            if col is not None and len(col) >= 5:   # colour + the source material's roughness/metallic
+                f.write(f"Box {bid} {size[0]} {size[1]} {size[2]} {center[0]} {center[1]} {center[2]} {col[0]} {col[1]} {col[2]} {col[3]} {col[4]}\n")
+            elif col is not None:
                 f.write(f"Box {bid} {size[0]} {size[1]} {size[2]} {center[0]} {center[1]} {center[2]} {col[0]} {col[1]} {col[2]}\n")
             else:
                 f.write(f"Box {bid} {size[0]} {size[1]} {size[2]} {center[0]} {center[1]} {center[2]}\n")
@@ -1089,6 +1097,41 @@ def material_color(gltf, material_index):
     return [round(_linear_to_srgb(bcf[0]), 4),
             round(_linear_to_srgb(bcf[1]), 4),
             round(_linear_to_srgb(bcf[2]), 4)]
+
+
+MATERIAL_SURFACES = {}   # material index -> {"name", "roughness", "metallic", "source"} (the import report)
+
+
+def material_surface(gltf, material_index):
+    """(roughness, metallic) from a glTF material's pbrMetallicRoughness factors, or None (engine default).
+    The reader cannot tell an omitted factor from an explicit one (both read 1.0), so exactly 1/1 with no
+    metallic-roughness texture is treated as unspecified - otherwise every un-authored model turns into dark
+    rough metal. A metallicRoughnessTexture is not sampled: its factor alone is used (reported)."""
+    if material_index is None:
+        return None
+    try:
+        mat = gltf.materials[material_index]
+    except (IndexError, TypeError):
+        return None
+    pbr = getattr(mat, "pbrMetallicRoughness", None)
+    if pbr is None:
+        return None
+    m = getattr(pbr, "metallicFactor", None)
+    r = getattr(pbr, "roughnessFactor", None)
+    m = 1.0 if m is None else float(m)
+    r = 1.0 if r is None else float(r)
+    tex = getattr(pbr, "metallicRoughnessTexture", None)
+    name = getattr(mat, "name", None) or f"material_{material_index}"
+    if tex is None and m == 1.0 and r == 1.0:
+        MATERIAL_SURFACES[material_index] = {"name": name, "roughness": None, "metallic": None,
+                                             "source": "unspecified (glTF default 1/1) - engine default kept"}
+        return None
+    r = round(min(max(r, 0.0), 1.0), 4)
+    m = round(min(max(m, 0.0), 1.0), 4)
+    MATERIAL_SURFACES[material_index] = {
+        "name": name, "roughness": r, "metallic": m,
+        "source": "factors (metallicRoughnessTexture not sampled)" if tex is not None else "factors"}
+    return (r, m)
 
 
 def _buffer_blob(gltf, buffer_index):

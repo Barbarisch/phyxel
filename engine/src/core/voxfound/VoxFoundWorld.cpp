@@ -3,6 +3,7 @@
 #endif
 // docs/VoxelFoundationPlan.md step 7 D3-core -- moved verbatim from editor/src/Application.cpp (the switched world).
 #include "core/voxfound/VoxFoundWorld.h"
+#include "core/voxfound/IslandCheck.h"
 #include "core/voxfound/Heightfield.h"
 #include "core/voxfound/EmissiveLights.h"
 #include "core/voxfound/MaterialFaceFlags.h"
@@ -1894,7 +1895,8 @@ nlohmann::json VoxFoundWorld::voxFoundPaintCells(const std::string& label,
         return ms;
     };
     nlohmann::json paintMs = nlohmann::json::object();
-    const bool pending = voxFoundHistory.begin(label, lo, hi, read);
+    // A definition load's placements are not recorded for undo (bulk_load; feedback 2026-12-26 skytest).
+    const bool pending = !voxFoundBulkLoad && voxFoundHistory.begin(label, lo, hi, read);
     paintMs["undo_begin"] = stepMs();
     std::string err;
     // A big paint's chunks are re-meshed on CPU worker threads (RegionEdit::applyImpl); the device rows path was
@@ -1967,6 +1969,49 @@ nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& par
             }
         }
     }
+    // SolidTiledTerrain T1: a placed field is written as a FIELD -- its interior as whole 8^3 blocks, the surface
+    // band per voxel, one rebuild per touched chunk -- not as a cell list (a solid field over skytest's area is
+    // ~600 M cells). Equal, voxel for voxel, to the cell writer (HeightfieldField.EqualsTheCellWriter).
+    if (!dry) {
+        HeightfieldField field;
+        if (std::string fe = heightfieldField(spec, [this](const std::string& n, std::string* err) {
+                                                  return voxFoundMaterial(n, err); }, field); !fe.empty())
+            return {{"success", false}, {"world", "voxfound"}, {"error", fe}};
+        glm::ivec3 lo, hi;
+        nlohmann::json r = {{"world", "voxfound"}, {"samples", {spec.w, spec.d}}, {"cell", spec.cell},
+                            {"cells", heightfieldCellCount(spec)}, {"voxels_changed", 0}, {"success", true}};
+        if (!heightfieldVoxelBox(spec, lo, hi)) return r;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto read = [this](glm::ivec3 p) { return voxFoundEdit.voxelAt(p); };
+        const bool pending = !voxFoundBulkLoad && voxFoundHistory.begin("heightfield", lo, hi, read);
+        std::string err;
+        RegionEdit::Stats st = voxFoundEdit.applyField(lo, hi, field.voxel, field.block, nullptr, &err);
+        voxFoundOccBump(st.rebuilt);
+        voxFoundLodMark(st);
+        const bool recorded = pending && voxFoundHistory.commit(read);
+        if (voxFoundBuilder)
+            for (size_t i : st.rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(i));
+        voxFoundAssemble(voxFoundLeafTex, &st.changed);
+        r["voxels_changed"] = st.voxelsChanged;
+        r["blocks_filled"] = st.blocksFilled;
+        r["chunks_rebuilt"] = st.rebuilt.size();
+        r["undo"] = recorded ? "recorded" : (pending ? "no_change" : "not_recorded");
+        r["wall_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!err.empty()) { r["error"] = err; r["success"] = false; }
+        const std::string key = params.value("ledger_key", std::string());
+        if (!key.empty() && r["success"].get<bool>()) {
+            std::string sig;
+            for (const auto& src : spec.sources) sig += voxFoundFileSig(src) + ";";
+            voxFoundDefLedger[key] = {{"kind", "heightfield"}, {"def", def}, {"base_dirs", params["base_dirs"]},
+                                      {"sources", spec.sources}, {"sig", sig}, {"cells", heightfieldCellCount(spec)},
+                                      {"box", {lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}}};
+        }
+        return r;
+    }
+    if (heightfieldCellCount(spec) > kHeightfieldMaxCells)
+        return {{"success", false}, {"world", "voxfound"},
+                {"error", "heightfield dry run: " + std::to_string(heightfieldCellCount(spec)) +
+                          " cells is over the 33,554,432-cell list limit"}};
     constexpr size_t kBatch = size_t(4) << 20;   // cells per paint call: bounds memory on a large field
     std::vector<std::pair<glm::ivec3, uint8_t>> batch;
     size_t changed = 0, clipped = 0, emitted = 0;
@@ -2272,6 +2317,11 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
         }
     }
     if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
+        if (voxFoundIslandRecording && params.value("island_record_dry", false)) {   // already placed: still checked
+            const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
+            voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
+            for (const auto& [p, m] : cells) voxFoundIslandCells.emplace_back(p, m, owner);
+        }
         voxFoundDryCells = std::move(cells);
         return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},
                 {"template", path.empty() ? legacyPath : path}, {"origin", {origin.x, origin.y, origin.z}},
@@ -2309,6 +2359,11 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
                           {"microcubes", csm.microcubes}, {"tints_dropped", csm.tintsDropped},
                           {"other_lines", csm.otherLines}, {"rescued", csm.rescued}, {"voxels", t.cells}};
     r["template_cells"] = local.size();
+    if (voxFoundIslandRecording && r["success"].get<bool>()) {   // island check input (IslandCheck.h)
+        const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
+        voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
+        for (const auto& [p, m] : cells) voxFoundIslandCells.emplace_back(p, m, owner);
+    }
     if (!cells.empty()) {   // the painted box, so a viewer can frame the template (feedback 2026-12-18, inspect_template)
         glm::ivec3 lo = cells.front().first, hi = lo;
         for (const auto& c : cells) { lo = glm::min(lo, c.first); hi = glm::max(hi, c.first); }
@@ -2730,7 +2785,9 @@ void VoxFoundWorld::voxFoundBoot() {
         glm::ivec3 clo, chi;
         const auto& cb = v["content_box"];
         if (cb.contains("from") && cb.contains("to") && readCoord(cb["from"], clo) && readCoord(cb["to"], chi)) {
-            const bool hadBox = fromDb;
+            // widen an authored / generated region; replace only the meaningless camera box of an EMPTY DB-only world
+            // (a scene's {type:"Empty"} region gains its content - skytest 2026-12-27 - and never shrinks)
+            const bool hadBox = fromDb || v.contains("region") || v.value("source", std::string()) != "world_db";
             lo = hadBox ? glm::min(lo, clo) : clo;
             hi = hadBox ? glm::max(hi, chi) : chi;
         }
@@ -2744,6 +2801,10 @@ void VoxFoundWorld::voxFoundBoot() {
     if (fromToday || fromDb) {
         req["source"] = fromDb ? "world_db" : "today";
         req["max_chunks"] = v.value("max_chunks", 4096);   // F7.28: a fixed world is converted whole
+    } else if (w.value("type", std::string()) == "Empty") {
+        // skytest 2026-12-26: the 256 cap bounds TERRAIN generation; an Empty world generates nothing (its chunks are
+        // air until authored content lands), so a large authored interior region is not refused for it.
+        req["max_chunks"] = v.value("max_chunks", 4096);
     }
     Core::APICommand c;
     nlohmann::json r = nlohmann::json::object(), on = nlohmann::json::object(), st = nlohmann::json::object();   // F7.27: never null
@@ -4136,6 +4197,45 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         }
         return true;
     }
+    if (action == "bulk_load") {   // a game definition's placements: not undoable (the history is cleared)
+        const bool on = p.value("on", false);
+        if (on && !voxFoundBulkLoad) voxFoundHistory.clear();
+        voxFoundBulkLoad = on;
+        response = {{"success", true}, {"bulk_load", voxFoundBulkLoad}};
+        return true;
+    }
+    if (action == "island_record") {   // start (clears) / stop recording placed templates' cells
+        voxFoundIslandRecording = p.value("on", false);
+        if (voxFoundIslandRecording) { voxFoundIslandOwners.clear(); voxFoundIslandCells.clear(); }
+        response = {{"success", true}, {"recording", voxFoundIslandRecording}};
+        return true;
+    }
+    if (action == "island_check") {   // report disconnected / unsupported pieces of the recorded templates
+        std::vector<Core::VoxFound::IslandOwner> owners;
+        for (const auto& [l, a] : voxFoundIslandOwners) owners.push_back({l, a});
+        std::vector<Core::VoxFound::IslandCell> cells;
+        cells.reserve(voxFoundIslandCells.size());
+        for (const auto& [pp, m, o] : voxFoundIslandCells) cells.push_back({pp, m, o});
+        Core::VoxFound::IslandQuery q;
+        // Support = a COLLIDING cell: a lamp hanging in a bush's leaves is still floating (plants are passable).
+        const std::vector<uint8_t> collides = Core::VoxFound::collidesTable(voxFoundPalette);
+        q.solid = [this, &collides](const glm::ivec3& v) {
+            const uint8_t m = voxFoundEdit.voxelAt(v);
+            return m != 0 && (m >= collides.size() || collides[m]);
+        };
+        q.floorY = voxFoundEdit.voxelLo().y;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto rep = Core::VoxFound::findIslands(std::move(cells), owners, q);
+        response = Core::VoxFound::islandReportJson(
+            rep, owners, Core::VoxFound::kVoxelsPerM,
+            [this](uint8_t m) { return m < voxFoundPalette.size() ? voxFoundPalette[m] : std::string("?"); },
+            size_t(std::max(1, p.value("min_cells", 1))), size_t(std::max(0, p.value("max_listed", 50))));
+        response["templates_recorded"] = owners.size();
+        response["check_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        response["success"] = true;
+        if (p.value("clear", true)) { voxFoundIslandOwners.clear(); voxFoundIslandCells.clear(); voxFoundIslandRecording = false; }
+        return true;
+    }
     if (action == "paint_heightfield") {
         try {
             response = voxFoundPaintHeightfield(p);
@@ -4204,6 +4304,11 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         voxFoundDefLedger[p["ledger_key"].get<std::string>()] = {
             {"kind", "fill"}, {"material", material}, {"lo", {fillLo.x, fillLo.y, fillLo.z}},
             {"hi", {fillHi.x, fillHi.y, fillHi.z}}, {"hollow", p.value("hollow", false)}};
+    if (changed && npcManager && (action == "fill_region" || action == "clear_region")) {
+        auto fd = [](int c) { return c >= 0 ? c / 8 : -((-c + 7) / 8); };   // voxel -> cube, floor
+        npcManager->onRegionChanged(glm::ivec3(fd(fillLo.x), fd(fillLo.y), fd(fillLo.z)),
+                                    glm::ivec3(fd(fillHi.x), fd(fillHi.y), fd(fillHi.z)));
+    }
     if (changed && npcManager && action != "fill_region" && action != "clear_region") {
         auto fd = [](int c) { return c >= 0 ? c / 8 : -((-c + 7) / 8); };
         npcManager->onVoxelChanged(vu ? glm::ivec3(fd(at.x), fd(at.y), fd(at.z)) : at);
@@ -6449,7 +6554,12 @@ void VoxFoundWorld::sceneSave() {
 }
 
 void VoxFoundWorld::sceneLoad(const nlohmann::json& world) {
-    voxFoundBootConfig = defaultBootConfig(world);
+    nlohmann::json w = world;
+    nlohmann::json box;
+    if (w.is_object() && w.contains("_content_box")) { box = w["_content_box"]; w.erase("_content_box"); }
+    if (w.is_object() && w.empty()) w = nlohmann::json();   // a DB-only scene stays DB-only
+    voxFoundBootConfig = defaultBootConfig(w);
+    if (!box.is_null()) voxFoundBootConfig["voxfound"]["content_box"] = box;   // its authored content, as a single world
     voxFoundBootPending = false;
     try {
         voxFoundBoot();

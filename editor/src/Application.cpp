@@ -57,6 +57,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/SpellDefinition.h"
 #include "core/SpellAnimMapper.h"
 #include "core/MeleeAnimMapper.h"
+#include "core/HeldHands.h"
 #include "core/RpgItem.h"
 #include "core/DamageSystem.h"
 #include "core/DamageStage.h"
@@ -147,6 +148,9 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "core/ProjectInfo.h"
 #include "core/LauncherState.h"
 #include "core/ItemRegistry.h"
+#include "core/AmbientVfx.h"
+#include "core/Localization.h"
+#include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
 #include "core/SpawnGrounding.h"
 #include "core/Uuid.h"
@@ -156,6 +160,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #include "physics/VoxelRigidBody.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
+#include "ui/UiWidgetsApi.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <imgui_impl_vulkan.h>
@@ -301,6 +306,26 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
 
         LOG_INFO("Application", "Project mode: worlds={}, game={}", engineConfig.worldsDir, engineConfig.gameDefinitionFile);
         vfw->preInit((projPath / "game.json").string());   // F7.16 / D2: the boot mode + today's-world switch
+    }
+
+    // --asset-editor on a project's own template (no --project): resolve the owning project from the path, so the
+    // project's materials.json (merged over the engine's) and its textures/templates are used. Without this every
+    // project material rendered as the magenta missing-material fallback (EndarSpire2, feedback 2026-12-24). Only the
+    // asset lookup is redirected: no worlds directory, game.json or project mode.
+    if (m_assetEditorMode && projectDir_.empty() && !m_assetEditorFile.empty()) {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path file = fs::weakly_canonical(fs::absolute(m_assetEditorFile, ec), ec);
+        for (fs::path dir = file.parent_path(); !dir.empty() && dir != dir.parent_path(); dir = dir.parent_path()) {
+            if (dir.filename() != "resources") continue;
+            const fs::path proj = dir.parent_path();
+            if (fs::is_regular_file(proj / "game.json", ec) || fs::is_directory(proj / ".phyxel", ec)) {
+                engineConfig.projectDir = proj.string();
+                LOG_INFO("Application", "Asset editor: template belongs to project '{}' (its resources are used)",
+                         proj.string());
+            }
+            break;
+        }
     }
 
     // Enable editor multi-viewport (pop-out OS windows for docked panels)
@@ -854,6 +879,23 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
             return;
         }
+        if (type == "set_locale") {
+            // {"type":"set_locale","locale":"de"} - switch the game's language (docs/Localization.md)
+            std::string err;
+            if (!Core::Localization::instance().setLocale(a.value("locale", std::string()), &err))
+                triggerSystem->reportActionFailure(type, tid, err);
+            return;
+        }
+        if (type == "set_ambient_vfx" || type == "set_ambient_vfx_active") {
+            // {"type":"set_ambient_vfx","id":"campfire","active":false} (standalone parity; docs/AmbientVfx.md)
+            const std::string vid = a.value("id", std::string());
+            auto* av = runtime ? runtime->getAmbientVfx() : nullptr;
+            if (!a.contains("active") || !a["active"].is_boolean())
+                triggerSystem->reportActionFailure(type, tid, "set_ambient_vfx needs a boolean 'active'");
+            else if (!av || !av->setActive(vid, a["active"].get<bool>()))
+                triggerSystem->reportActionFailure(type, tid, "no ambient vfx '" + vid + "'");
+            return;
+        }
         if (type == "set_fixture_enabled") {
             // {"type":"set_fixture_enabled","id":"bridge_terminal","enabled":true} (standalone parity)
             const std::string fid = a.value("id", std::string());
@@ -901,6 +943,40 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // menu), Quit -> quit.
             showEditorGameScreen(type == "show_victory" ? "victory" : type == "show_credits" ? "credits" : "game_over",
                                  a.value("title", std::string()), tid);
+        } else if (type == "set_hud_visible") {
+            // Shared with the standalone shell (Core::HostActions::setHudVisible) - EndarSpire2 2026-12-27.
+            std::string err;
+            if (Core::HostActions::setHudVisible(a, renderCoordinator ? renderCoordinator->getUISystem() : nullptr, &err)) {
+                const nlohmann::json d = {{"visible", a["visible"].get<bool>()}};
+                if (gameEventLog) gameEventLog->emit("hud_visibility", d);
+                triggerSystem->onEvent("hud_visibility", d);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "clear_region" || type == "fill_region") {
+            // Shared with the standalone shell (Core::HostActions::regionEdit) - skytest 2026-12-27.
+            std::string err;
+            size_t changed = 0;
+            if (Core::HostActions::regionEdit(a, vfw.get(), &changed, &err)) {
+                const nlohmann::json d = {{"type", type}, {"changed", changed}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit("region_edited", d);
+                triggerSystem->onEvent("region_edited", d);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (Core::PlayerFeedback::isFeedbackAction(type)) {
+            // Shared with the standalone shell (core/PlayerFeedback.h) - EndarSpire2 2026-12-27.
+            std::string err;
+            Core::PlayerFeedback::Events evs;
+            if (m_playerFeedback.start(a, [this](const std::string& id, glm::vec3& out) { return resolveActorPosition(id, out); },
+                                       &evs, &err)) {
+                for (auto& [n, d] : evs) { if (gameEventLog) gameEventLog->emit(n, d); triggerSystem->onEvent(n, d); }
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "spawn_effect") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-17: a transient story effect.
             std::string err;
@@ -974,16 +1050,106 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
-        } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {
+        } else if (type == "show_narrative" || type == "show_tutorial") {
+            // A blocking story / tutorial card (EndarSpire2 2026-12-27), validated by the code the standalone uses and
+            // drawn by the same data-driven "narrative" screen. Enter / Space / its button close it.
+            std::string err;
+            nlohmann::json card;
+            if (!Core::HostActions::narrativeCard(a, &card, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                m_narrativeCard = card;
+                m_narrativeCard["trigger"] = tid;
+                m_narrativeKeyHeld = true;   // the key that started this frame must be released first
+                showEditorGameScreen("narrative", card.value("title", std::string()), tid);
+                setGameLookEngaged(false);   // the pointer must be free to press the button
+                const nlohmann::json shown = {{"id", card["id"]}, {"title", card.value("title", std::string())},
+                                              {"kind", card["kind"]}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
+                triggerSystem->onEvent(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
+            }
+        } else if (type == "show_party_selection") {
+            // A blocking party roster to choose from (EndarSpire2 2026-12-27), validated by the code the standalone uses
+            // and drawn by the data-driven "party_select" screen. A row (or keys 1-8) confirms, Cancel cancels.
+            std::string err;
+            nlohmann::json card;
+            if (!Core::HostActions::partySelectionCard(a, &m_rpgParty, &card, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                m_partySelectCard = card;
+                m_partySelectCard["trigger"] = tid;
+                m_partySelectKeyHeld = true;
+                showEditorGameScreen("party_select", card.value("title", std::string()), tid);
+                setGameLookEngaged(false);
+                const nlohmann::json shown = {{"id", card["id"]}, {"options", card["options"]}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit("party_selection_shown", shown);
+                triggerSystem->onEvent("party_selection_shown", shown);
+            }
+        } else if (type == "show_menu" || type == "hide_menu") {
+            // A project menu opened / closed by a story beat (EndarSpire2 2026-12-27), shared with the standalone.
+            std::string err, evt;
+            nlohmann::json data;
+            if (!Core::HostActions::menuAction(a, renderCoordinator ? renderCoordinator->getUISystem() : nullptr,
+                                               &evt, &data, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                if (gameEventLog) gameEventLog->emit(evt, data);
+                triggerSystem->onEvent(evt, data);
+            }
+        } else if (Core::HostActions::isPartyAction(type)) {
+            // Party membership (EndarSpire2 2026-12-27), shared with the standalone shell.
+            std::string err, evt;
+            nlohmann::json data;
+            if (!Core::HostActions::partyAction(a, &m_rpgParty, 1, &evt, &data, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                if (gameEventLog) gameEventLog->emit(evt, data);
+                triggerSystem->onEvent(evt, data);
+            }
+        } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat" ||
+                   type == "play_camera_track") {
             // Timed routes and seats (core/PathMotion.h), shared with the standalone shell.
             std::string err;
-            const bool ok = type == "move_along_path" ? m_paths.start(a, &err)
+            nlohmann::json track;
+            const bool ok = type == "play_camera_track"
+                    ? (Core::cameraTrackToPath(a, &track, &err) && m_paths.start(track, &err))
+                : type == "move_along_path" ? m_paths.start(a, &err)
                 : type == "take_seat"                 ? m_paths.takeSeat(a, &err)
                 : type == "leave_seat"                ? m_paths.leaveSeat(a, &err)
                 : (m_paths.stop(a.value("id", a.value("path", std::string())))
                        ? true
                        : (err = "stop_path: no running path '" + a.value("id", a.value("path", std::string())) + "'", false));
             if (!ok) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "set_npc_pinned") {
+            std::string err;
+            nlohmann::json data;
+            if (Core::HostActions::setNpcPinned(a, npcManager.get(), &data, &err)) {
+                if (gameEventLog) gameEventLog->emit("npc_pinned", data);
+                triggerSystem->onEvent("npc_pinned", data);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "set_npc_active") {
+            std::string err, ev;
+            nlohmann::json data;
+            auto subsystems = buildGameSubsystems();
+            auto spawnOne = [&subsystems](const nlohmann::json& def, std::string* why) {
+                const auto r = Core::GameDefinitionLoader::load({{"npcs", nlohmann::json::array({def})}}, subsystems);
+                if (!r.success && why) *why = r.error;
+                return r.success;
+            };
+            if (Core::HostActions::setNpcActive(a, npcManager.get(), spawnOne, &ev, &data, &err)) {
+                if (gameEventLog) gameEventLog->emit(ev, data);
+                triggerSystem->onEvent(ev, data);
+            } else {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
@@ -1063,7 +1229,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active"};
+            const std::vector<std::string>& kKnown = Core::HostActions::knownActionTypes();
             const std::string err = Core::HostActions::unknownActionError(type, kKnown);
             LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
             triggerSystem->reportActionFailure(type, tid, err);
@@ -1180,7 +1346,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     });
 
     apiServer->setEntityDetailHandler([this](const std::string& id) -> nlohmann::json {
-        return entityRegistry->entityToJson(id);
+        nlohmann::json j = entityRegistry->entityToJson(id);
+        // Live conditions (on-hit Stunned, ... docs/WeaponProperties.md W4) and whether they block its actions.
+        if (combatSystem && j.is_object() && !j.contains("error")) {
+            j["conditions"] = combatSystem->conditionsJson(id);
+            j["actionBlocked"] = combatSystem->isActionBlocked(id);
+        }
+        return j;
     });
 
     apiServer->setCameraHandler([this]() -> nlohmann::json {
@@ -1207,6 +1379,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             cam["rig"] = gameplayRigOverride_;   // a set_camera {mode:"overhead"...} override ("" = the game's own)
             cam["owner_fade_distance"] = camera->ownerFadeDistance();
             cam["owner_hide_distance"] = camera->ownerHideDistance();
+            cam["fov"] = camera->getZoom();   // degrees (perspective); play_camera_track keyframes drive it
+            cam["feedback"] = m_playerFeedback.state();   // camera_shake / attach_effect readback (render-only shake)
             if (renderCoordinator) {   // the player's own draw this frame (packaged games: /api/state)
                 cam["camera_owner_alpha"] = renderCoordinator->cameraOwnerAlpha();
                 cam["camera_owner_hidden"] = renderCoordinator->cameraOwnerHidden();
@@ -1806,6 +1980,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             if (!em) return json{{"error", "ambient emitters not available"}};
             return em->api(action, params);
         }
+        // ---- Ambient VFX (game.json "ambient_vfx"; AmbientVfx::api, the same in the standalone) ----
+        if (action == "ambient_vfx" || action.rfind("ambient_vfx/", 0) == 0) {
+            auto* av = runtime ? runtime->getAmbientVfx() : nullptr;
+            if (!av) return json{{"error", "ambient vfx not available"}};
+            return av->api(action, params);
+        }
         // ---- World fixtures (game.json "fixtures"; WorldFixtures::api, the same in the standalone) ----
         if (action == "fixtures" || action.rfind("fixtures/", 0) == 0) {
             if (!worldFixtures) return json{{"error", "fixtures not available"}};
@@ -2141,6 +2321,23 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // The effective weapon mechanics every combat path resolves from (docs/WeaponProperties.md).
             const Core::WeaponProfile wp = Core::WeaponProfile::forItem(*def);
             if (wp.isWeapon() || def->weapon.is_object()) j["weapon_profile"] = wp.toJson();
+            // H1 (docs/HandAttachments.md): how many hands the item is held with, and why.
+            {
+                auto& melee = Core::MeleeAnimMapper::instance();
+                if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                const std::string grip = melee.resolveGripFactors(def, nullptr).grip;
+                const int hands = Core::HeldHands::handsFor(*def, grip);
+                j["hands"] = {{"count", hands}, {"grip_class", grip},
+                              {"source", (def->held.hands == 1 || def->held.hands == 2) ? "held.hands"
+                                         : Core::HeldHands::weaponBlockHas(*def, "TwoHanded") ? "weapon.properties TwoHanded"
+                                         : Core::HeldHands::isTwoHandedGrip(grip) ? "grip class" : "default"},
+                              {"second_grip", def->held.hasSecondGrip ? "authored"
+                                              : hands == 2 ? "auto (from the template when held)" : "none"},
+                              {"contact_tolerance", def->held.contactTolerance()}};
+                if (def->held.hasSecondGrip)
+                    j["hands"]["second_grip_point"] = {def->held.secondGrip.x, def->held.secondGrip.y,
+                                                       def->held.secondGrip.z};
+            }
             return j;
         }
         return nlohmann::json{{"error", "Item not found"}, {"id", id}};
@@ -2156,12 +2353,25 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         for (const auto& [slot, itemId] : equipped) {
             slots[Core::equipSlotToString(slot)] = itemId;
         }
-        return nlohmann::json{
+        nlohmann::json out{
             {"entityId", entityId},
             {"equipment", slots},
             {"totalDamage", npc->getEquipment().getTotalDamage()},
             {"totalReach", npc->getEquipment().getTotalReach()}
         };
+        // H2: what each hand actually draws (docs/HandAttachments.md).
+        if (m_npcHeldItems) {
+            const std::string& n = npc->getName();
+            const std::string mainItem = m_npcHeldItems->heldItem(n);
+            const auto* mainDef = mainItem.empty() ? nullptr : Core::ItemRegistry::instance().getItem(mainItem);
+            nlohmann::json off{{"item", m_npcHeldItems->heldOffItem(n)}, {"bone", m_npcHeldItems->offHandBone(n)}};
+            const std::string refused = m_npcHeldItems->offHandRefusal(n);
+            if (!refused.empty()) off["refused"] = refused;
+            if (const auto* eq = npc->getEquipment().getItem(Core::EquipSlot::OffHand)) off["equipped"] = eq->id;
+            out["hands"] = {{"main", {{"item", mainItem}, {"bone", mainDef ? mainDef->held.gripBone : std::string()}}},
+                            {"off", off}};
+        }
+        return out;
     });
 
     apiServer->setMenuListHandler([this]() -> nlohmann::json {
@@ -2505,6 +2715,15 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // damage to the player already flows into the HUD/respawn store and fires
     // its death->respawn callback. No separate decrement here (that was the old
     // dual-store bug â€” see docs/TurnBasedCombat.md S2).
+    // On-hit conditions (docs/WeaponProperties.md W4) reach scripts, triggers and harnesses as an event.
+    // W5: the player's weapon upgrades live on its inventory stack; everyone else's in combat.weaponUpgrades.
+    combatSystem->setSocketsProvider([this](const Scene::Entity* wielder, const std::string& itemId) {
+        if (wielder && wielder == animatedCharacter && inventory) return inventory->socketsOf(itemId);
+        return wielder ? wielder->combatTraits().weaponUpgrades : std::vector<std::string>{};
+    });
+    combatSystem->setOnCondition([this](const nlohmann::json& e) {
+        if (gameEventLog) gameEventLog->emit("condition_applied", e);
+    });
     combatSystem->setOnDamage([this](const Core::DamageEvent& ev) {
         if (!entityRegistry) return;
         Scene::Entity* tgt = entityRegistry->getEntity(ev.targetId);
@@ -2906,7 +3125,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 if (!scene.menuLayout.is_null()) {
                     m_menuEditorPanel->loadFromJson(scene.menuLayout);
                 }
-                m_showMenuEditor = true;
+                // The Menu Editor is an editor TOOL panel: it no longer pops open over the game view on every menu
+                // scene (EndarSpire2 2026-12-26: it covered the player-view menu in every capture). View > Menu
+                // Editor opens it, already loaded with this scene's layout.
 
                 // Live preview via the UISystem (custom-Vulkan, no ImGui). Menu
                 // button actions drive scene transitions / quit.
@@ -2938,11 +3159,17 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                         }
                         return std::nullopt;
                     };
+                    bindMenuSettings(acts);   // an Options panel's sliders / toggles / dropdowns (settings.json)
                     UI::loadMenuInto(*ui, scene.menuLayout, acts);
                     m_showGameMenuPreview = true;
                 }
             };
 
+            cb.onTransitionFailed = [this](const Core::SceneTransitionResult& r) {
+                const nlohmann::json d = {{"from", r.fromScene}, {"to", r.toScene}, {"error", r.error}};
+                if (gameEventLog) gameEventLog->emit("scene_transition_failed", d);
+                if (triggerSystem) triggerSystem->onEvent("scene_transition_failed", d);
+            };
             cb.onSceneReady = [this](const std::string& /*sceneId*/) {
                 // onSceneReady fires for EVERY scene type â€” including menu scenes,
                 // immediately after onMenuSceneLoaded showed the preview. Only hide
@@ -2961,16 +3188,34 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 // 58.6: a world scene gets its water settings as a single-world game does (its own "water" block, else the
                 // defaults) - before, a multi-scene game never set them and its water never stepped
                 if (active) applyWorldWater(active->definition, "scene");
+                // Parity with a single-scene load: the scene's lights, ambient emitters / VFX, fixtures, containers
+                // and camera block (ownerHideDistance...). (The scene's "items" are applied by the loader itself.)
+                if (active) loadWorldCollections(active->definition);
+                // The respawn point is this world scene's (player.spawnPoint, else its player start), as a single-world
+                // load sets it. It stayed the shell default, so a death respawned outside the level (EndarSpire2 2026-12-27).
+                if (active && smgr->getLastTransitionResult().playerSpawnPointSet) {
+                    respawnSystem.setSpawnPoint(smgr->getLastTransitionResult().playerSpawnPoint);
+                    playerProfile.spawnPoint = smgr->getLastTransitionResult().playerSpawnPoint;
+                }
+                // The first world scene of a session applies its authored player.inventory (an empty array too),
+                // as a single-scene load does. Later scenes keep what the player carries.
+                if (active && !m_sceneInventorySeeded && active->definition.contains("player") &&
+                    active->definition["player"].is_object() && active->definition["player"].contains("inventory")) {
+                    seedPlayerInventory(active->definition["player"]);
+                }
+                if (active) m_sceneInventorySeeded = true;
             };
 
             // A2i (WaterCore 47): the water core across scenes - the leaving scene's live water into its chunks and records before they
             // are saved, then the next scene's records restored (nothing of the last scene's water stays)
             cb.beforeWorldSave = [this]() { waterWorldLeaving(); debrisSceneLeaving(); };
             cb.onWorldStorageChanged = [this]() { waterWorldChanged("scene", true); debrisSceneEntered(); };
-            if (vfw && vfw->voxFoundMultiScene) {   // D3-scenes: the switched world across scenes
-                cb.switchedWorldSave = [this]() { vfwBind(); vfw->sceneSave(); };
-                cb.switchedWorldLoad = [this](const nlohmann::json& w) { vfwBind(); vfw->sceneLoad(w); };
-            }
+            // D3-scenes: the switched world across scenes. Decided at call time: a single-world game that gains scenes
+            // at runtime (add_scene) turns multi-scene mode on later (skytest 2026-12-27).
+            cb.switchedWorldSave = [this]() { if (vfw && vfw->voxFoundMultiScene) { vfwBind(); vfw->sceneSave(); } };
+            cb.switchedWorldLoad = [this](const nlohmann::json& w) {
+                if (vfw && vfw->voxFoundMultiScene) { vfwBind(); vfw->sceneLoad(w); }
+            };
 
             // Unload cleanup. The SceneManager only INVOKES these callbacks â€” if the
             // host doesn't provide them, nothing clears on transition and player
@@ -2985,6 +3230,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 if (!npcManager) return;
                 for (const auto& name : npcManager->getAllNPCNames())
                     npcManager->removeNPC(name);
+                npcManager->clearInactive();   // deactivated NPCs are scene-local too
             };
             cb.endDialogue = [this]() {
                 if (dialogueSystem && dialogueSystem->isActive())
@@ -3442,6 +3688,10 @@ void Application::run() {
         {   const double ms = deltaTime * 1000.0;   // 39.3 item 6: the worst frame between engine_timing reads
             double cur = m_frameMsMax.load(std::memory_order_relaxed);
             while (ms > cur && !m_frameMsMax.compare_exchange_weak(cur, ms, std::memory_order_relaxed)) {} }
+        // Clamp the simulated step as the packaged game does (EngineRuntime kMaxFrameDelta): a stall -- a 108 s
+        // structures load -- must not be replayed in one frame. skytest 2026-12-27: a 75 s move_along_path started
+        // by game_started finished in the first frame after the load. The worst-frame readout above stays raw.
+        deltaTime = std::min(deltaTime, 0.25f);
         
         // Reset mouse delta before polling new events
         if (inputManager) {
@@ -3481,6 +3731,21 @@ void Application::run() {
 
         // Process deferred project open (set by File > Open Project menu)
         // An end screen's button (the swap cannot run inside the widget callback that pressed it).
+        if (m_editorGameScreen == "narrative" && inputManager) {
+            const bool down = inputManager->isKeyPressed(GLFW_KEY_ENTER) || inputManager->isKeyPressed(GLFW_KEY_KP_ENTER) ||
+                              inputManager->isKeyPressed(GLFW_KEY_SPACE);
+            if (down && !m_narrativeKeyHeld) m_pendingNarrativeClose = true;
+            m_narrativeKeyHeld = down;
+        }
+        if (m_pendingNarrativeClose) { m_pendingNarrativeClose = false; closeNarrativeCard(); }
+        if (m_editorGameScreen == "party_select" && inputManager) {
+            int key = -1;
+            for (int i = 0; i < Core::HostActions::kPartySelectionMax; ++i)
+                if (inputManager->isKeyPressed(GLFW_KEY_1 + i)) key = i;
+            if (key >= 0 && !m_partySelectKeyHeld) m_pendingPartyPick = key;
+            m_partySelectKeyHeld = key >= 0;
+        }
+        if (m_pendingPartyPick != -2) { const int p = m_pendingPartyPick; m_pendingPartyPick = -2; closePartySelection(p); }
         if (m_pendingGameScreenClose) { m_pendingGameScreenClose = false; m_pendingGameScreen.reset(); closeEditorGameScreen(); }
         if (m_pendingGameScreen) {
             const PendingGameScreen p = *m_pendingGameScreen;
@@ -3540,6 +3805,11 @@ void Application::run() {
                                                                static_cast<float>(vp.y));
             uiConsumedInput = renderCoordinator->getUISystem()->handleInput(inputManager);
             if (m_pendingResume) { m_pendingResume = false; setPaused(false); }
+            if (!m_pendingMainMenuScene.empty()) {   // pause menu "Main Menu": out of the widget callback
+                const std::string id = std::move(m_pendingMainMenuScene);
+                m_pendingMainMenuScene.clear();
+                if (auto* sm = runtime ? runtime->getSceneManager() : nullptr) sm->transitionTo(id);
+            }
             queueWorldOverlayLabels();
         }
 
@@ -4275,6 +4545,8 @@ void Application::cleanup() {
     objectTemplateManager.reset();
     inputController.reset();
     
+    // H2: the off-hand holder must not detach from a character that is about to be destroyed.
+    if (m_playerOffHand) m_playerOffHand->abandon();
     // Clear entities BEFORE physics cleanup  --  they hold raw pointers to physics bodies
     entities.clear();
 
@@ -4440,6 +4712,10 @@ void Application::update(float deltaTime) {
         const bool booted = vfw->voxFoundBootReport.value("booted", false);
         setBootPhase(booted ? BootPhase::Ready : BootPhase::Failed,
                      booted ? 1.0f : m_bootProgress.load(std::memory_order_acquire));
+        if (!booted)
+            LOG_ERROR("Application", "WORLD DID NOT LOAD: {} -- the project is open but its world is empty. "
+                      "project_info / engine_running report world_booted:false.",
+                      vfw->voxFoundBootReport.value("build_error", std::string("boot failed")));
     }
 
     // Skip simulation when paused (API commands and jobs still process)
@@ -4926,6 +5202,13 @@ void Application::update(float deltaTime) {
     // Update respawn system (handles death timer and auto-respawn)
     respawnSystem.update(deltaTime);
 
+    // UseItem (default U): use the selected inventory item, e.g. drink a potion (core/ItemUse.h).
+    if (inputManager && !gamePaused) {
+        const bool down = inputManager->isActionPressed("UseItem");
+        if (down && !m_useItemKeyDown) usePlayerItem("");
+        m_useItemKeyDown = down;
+    }
+
     // Advance music playlist (plays next track when current finishes)
     musicPlaylist.update(audioSystem);
 
@@ -5035,6 +5318,9 @@ void Application::update(float deltaTime) {
     // Update combat system (invulnerability timers)
     if (combatSystem) {
         combatSystem->update(deltaTime);
+        // The held weapon's regeneration (docs/WeaponProperties.md W4), only while it is in the hand.
+        if (animatedCharacter && !m_heldItemId.empty())
+            combatSystem->tickItemRegeneration(animatedCharacter, m_heldItemId, deltaTime);
     }
     if (m_rangedWeapons) m_rangedWeapons->update(deltaTime);   // travelling shots (RangedWeaponHost)
 
@@ -5266,6 +5552,18 @@ void Application::update(float deltaTime) {
         m_paths.tick(deltaTime);   // timed routes move their targets before triggers read positions
         m_npcMoves.tick(deltaTime, npcManager.get());   // walk_npc_to arrivals / failures (after the NPCs moved)
         m_subtitles.tick(deltaTime);
+        {
+            Core::PlayerFeedback::Events evs;
+            m_playerFeedback.tick(deltaTime,
+                                  [this](const std::string& id, glm::vec3& out) { return resolveActorPosition(id, out); },
+                                  renderCoordinator ? renderCoordinator->getVfxSystem() : nullptr, &evs);
+            for (auto& [n, d] : evs) { if (gameEventLog) gameEventLog->emit(n, d); if (triggerSystem) triggerSystem->onEvent(n, d); }
+            if (camera) {
+                glm::vec3 sp; float sy, spt;
+                m_playerFeedback.shake(&sp, &sy, &spt);
+                camera->setShake(sp, sy, spt);
+            }
+        }
         m_video.tick(deltaTime);   // decodes to its own clock; ends -> video_finished + on_complete
 
         // Advance triggers (timers, region checks) and execute any fired actions
@@ -5395,7 +5693,9 @@ void Application::update(float deltaTime) {
                     }
                     // game.json camera.controlScheme (fps / tank / ...) as the standalone uses it; "tank" when unset.
                     {
-                        const std::string wantScheme = m_gameCameraDefinition.value("controlScheme", std::string("tank"));
+                        const std::string wantScheme = !m_controlSchemeOverride.empty()
+                            ? m_controlSchemeOverride
+                            : m_gameCameraDefinition.value("controlScheme", std::string("tank"));
                         if (!cameraCtl_.scheme() || cameraCtl_.schemeName() != wantScheme)
                             if (!cameraCtl_.setSchemeByName(wantScheme) && !cameraCtl_.scheme())
                                 cameraCtl_.setSchemeByName("tank");
@@ -5414,6 +5714,11 @@ void Application::update(float deltaTime) {
                     // rig) and wall collision against the world -- the same two calls the standalone shell makes, so
                     // the editor's game view frames like the shipped game.
                     if (auto* rig = cameraCtl_.rig(); rig && rig != m_configuredGameRig) {
+                        // Eye height from THIS character's controller height, as the standalone does (GameShell):
+                        // the fixed 0.5 m put a first-person view at ankle height (skytest, feedback 2026-12-25).
+                        // An authored camera.eyeHeight still wins (applied just below).
+                        if (animatedCharacter)
+                            rig->eyeHeight = animatedCharacter->getControllerHalfHeight() * 1.8f;
                         const std::string authoredMode = m_gameCameraDefinition.value("mode", "");
                         if (!authoredMode.empty() && Core::GameShell::cameraRigMatchesMode(*rig, authoredMode))
                             Core::GameShell::applyCameraRigDefinition(*rig, m_gameCameraDefinition);
@@ -5441,7 +5746,7 @@ void Application::update(float deltaTime) {
                         m_gameLookButtonsDown = down;
                         cameraCtl_.setLookEngaged(m_gameLookEngaged);
                     }
-                    if (!m_video.active())   // a full-screen video holds the controls
+                    if (!m_video.active() && m_editorGameScreen != "narrative")   // a video or a story card holds the controls
                         cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
                                           *camera, /*advanceCharacter=*/false);
                 }
@@ -5742,6 +6047,13 @@ void Application::update(float deltaTime) {
             amb->update(deltaTime, cameraPos);
         if (auto* em = runtime ? runtime->getAmbientEmitters() : nullptr)   // game.json "ambient_emitters"
             em->update(deltaTime, cameraPos);
+        if (auto* av = runtime ? runtime->getAmbientVfx() : nullptr) {     // game.json "ambient_vfx"
+            if (!m_ambientVfxBound && renderCoordinator) {
+                av->bindRenderer(renderCoordinator->getVfxSystem(), &renderCoordinator->getLightManager());
+                m_ambientVfxBound = true;
+            }
+            av->update(deltaTime, cameraPos);
+        }
     }
     lastCameraPos = cameraPos;
 
@@ -5974,8 +6286,19 @@ void Application::setPaused(bool paused) {
             UI::MenuActions a;
             // Resume runs from inside the UISystem's input pass: defer the unload to the next frame.
             a.onResume   = [this]() { m_pendingResume = true; };
-            a.onSettings = [this]() { toggleGameMenu("settings"); };
+            // Settings: the editor has no settings screen wired (its controls live in the packaged game, which
+            // shows settings_screen.json): the button is disabled instead of doing nothing (EndarSpire2 2026-12-27).
             a.onQuit     = [this]() { quit(); };
+            // Main Menu: the manifest's start scene when it is a menu scene (a multi-scene game); else disabled.
+            {
+                auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+                const Core::SceneDefinition* start =
+                    sm && sm->hasManifest() ? sm->findScene(sm->getManifest().startScene) : nullptr;
+                if (start && start->sceneType == Core::SceneType::Menu) {
+                    const std::string id = start->id;
+                    a.onMainMenu = [this, id]() { m_pendingResume = true; m_pendingMainMenuScene = id; };
+                }
+            }
             UI::loadPauseMenuInto(*ui, a);
         } else {
             UI::unloadPauseMenuFrom(*ui);
@@ -7240,14 +7563,33 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         // resolves attacks itself (d20 vs AC via AttackResolver), so the
         // animation hit frame must NOT also deal cone damage. (See S4.)
         if (m_combatDirector.isTurnBased()) return;
+        if (combatSystem->isActionBlocked("player")) {   // stunned by an on-hit condition (W4): the blow never lands
+            if (gameEventLog) gameEventLog->emit("player_action_blocked", {{"conditions", combatSystem->conditionsJson("player")}});
+            return;
+        }
         float damage = 2.0f, reach = 1.6f;  // unarmed fists
-        if (!m_heldItemId.empty()) {
-            if (const auto* def = Core::ItemRegistry::instance().getItem(m_heldItemId)) {
+        // H3 (docs/HandAttachments.md): a drawn off-hand item that can strike takes every other swing.
+        const auto* offDef = m_playerOffApplied.empty() ? nullptr
+                                                        : Core::ItemRegistry::instance().getItem(m_playerOffApplied);
+        const std::string hand = m_playerStrikeHands.next(offDef && Core::HeldHands::canStrike(*offDef));
+        const std::string strikeItem = hand == "off" ? m_playerOffApplied : m_heldItemId;
+        // An item with a "weapon" block resolves through WeaponStrike (dice, crits, typed/conditional parts, to-hit
+        // against the target's combat traits; docs/WeaponProperties.md). Without one, its flat damage as before.
+        Core::WeaponProfile weapon;
+        bool useWeapon = false;
+        if (!strikeItem.empty()) {
+            if (const auto* def = Core::ItemRegistry::instance().getItem(strikeItem)) {
                 if (def->damage > 0.0f) damage = def->damage;
                 if (def->reach > 0.0f)  reach  = def->reach;
+                if (def->weapon.is_object()) {
+                    weapon = combatSystem ? combatSystem->weaponFor(animatedCharacter, strikeItem)   // + sockets (W5)
+                                          : Core::WeaponProfile::parse(def->weapon);
+                    useWeapon = weapon.isWeapon();
+                }
             }
         }
-        if (animatedCharacter->isCurrentAttackHeavy()) damage *= 1.6f;
+        const bool heavy = animatedCharacter->isCurrentAttackHeavy();
+        if (heavy) damage *= 1.6f;
 
         const float yaw = animatedCharacter->getYaw();
         Core::CombatSystem::AttackParams p;
@@ -7260,14 +7602,34 @@ Scene::AnimatedVoxelCharacter* Application::createAnimatedCharacter(const glm::v
         // Visual front is +Z at yaw 0 (see anim conventions).
         p.attackerForward = glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
         p.damage = damage;
-        p.reach = m_heldItemId.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
+        p.reach = strikeItem.empty() ? 1.0f : std::max(1.0f, reach * 0.6f);
+        // The item's authored reach also counts from the body (chest height), so a clip whose hand stays near
+        // the chest still lands what the weapon reaches (feedback 2026-12-24).
+        if (!strikeItem.empty()) {
+            p.bodyOrigin = animatedCharacter->getPosition() + glm::vec3(0.0f, 1.0f, 0.0f);
+            p.bodyReach = reach;
+        }
+        p.hand = hand;
         p.coneAngleDeg = 150.0f;  // origin is already at the hand â€” be lenient on angle
+        std::vector<nlohmann::json> strikes;
+        if (useWeapon) {
+            p.weapon = &weapon;
+            p.weaponItemId = strikeItem;
+            p.damageScale = heavy ? 1.6f : 1.0f;
+            p.strikeLog = &strikes;
+        }
 
         auto events = combatSystem->performAttack(p, *entityRegistry);
         for (const auto& ev : events) {
             LOG_INFO("Combat", "Player hit '{}' for {} damage{}",
                      ev.targetId, ev.actualDamage, ev.killed ? " (killed)" : "");
             if (gameEventLog) gameEventLog->emit("player_hit", ev.toJson());
+        }
+        for (const auto& s : strikes) {   // a rolled miss is an outcome too: harnesses see it, not silence
+            if (s.value("hit", true) || !gameEventLog) continue;
+            nlohmann::json miss = {{"attackerId", "player"}, {"targetId", s.value("targetId", std::string())},
+                                   {"hand", hand}, {"strike", s}};
+            gameEventLog->emit("player_miss", miss);
         }
     });
 
@@ -7644,6 +8006,7 @@ void Application::wirePathMotion() {
             m_authoredCamera.position = p.position;
             m_authoredCamera.yaw = p.yaw;
             m_authoredCamera.pitch = p.pitch;
+            m_authoredCamera.fov = p.fov;
             m_authoredCameraActive = true;
             return true;
         }
@@ -7707,6 +8070,17 @@ void Application::wirePathMotion() {
         if (triggerSystem) triggerSystem->onEvent(type, data);
         if (type == "path_failed") LOG_WARN("PathMotion", "{}", data.dump());
     });
+}
+
+bool Application::resolveActorPosition(const std::string& id, glm::vec3& out) const {
+    if (id == "player") {
+        if (!animatedCharacter) return false;
+        out = animatedCharacter->getPosition();
+        return true;
+    }
+    if (entityRegistry)
+        if (Scene::Entity* e = entityRegistry->getEntity(id)) { out = e->getPosition(); return true; }
+    return false;
 }
 
 Core::GameSubsystems Application::buildGameSubsystems() {
@@ -8002,6 +8376,7 @@ void Application::autoLoadGameDefinition() {
                 m_combatDirector.setMode(Core::combatModeFromString(modeStr));
             }
             setupGameHud(gameDef);
+            startMultiSceneSession(gameDef, manifest);
             // Ensure the scene state machine has live subsystem pointers before the
             // per-frame pump runs (it also refreshes, but transitionTo logs sooner).
             refreshSceneSubsystems();
@@ -8509,6 +8884,12 @@ static nlohmann::json handleSceneCommand(
             {"transition_style", SC::transitionStyleToString(s->transitionStyle)},
             {"transitioning", sm->isTransitioning()}
         };
+        {
+            const auto& r = sm->getLastTransitionResult();
+            if (!r.toScene.empty())
+                resp["last_transition"] = {{"from", r.fromScene}, {"to", r.toScene}, {"success", r.success},
+                                           {"error", r.error}, {"ms", r.transitionTimeMs}};
+        }
         if (!s->menuLayout.is_null()) resp["menu_layout"] = s->menuLayout;
         return resp;
     }
@@ -8558,6 +8939,18 @@ static nlohmann::json handleSceneCommand(
         def.sceneType     = parseSceneType(params.value("sceneType", "world"));
         def.transitionStyle = SC::transitionStyleFromString(params.value("transitionStyle", "loading_screen"));
         if (params.contains("menuLayout")) def.menuLayout = params["menuLayout"];
+        // EndarSpire2 2026-12-26: a menu scene whose layout the UISystem cannot build was accepted, then showed NOTHING.
+        if (def.sceneType == SC::SceneType::Menu) {
+            const auto& ml = def.menuLayout;
+            if (!ml.is_object() || !ml.contains("panels") || !ml["panels"].is_object() || ml["panels"].empty())
+                return {{"error", "menu scene '" + id + "': menuLayout needs a \"panels\" object of named panels "
+                                  "(each with \"children\": [{\"type\": \"button\"|\"label\"|..., \"id\", \"text\", "
+                                  "\"position\": [x, y], \"size\": [w, h]}] on a 1280x720 canvas) and optionally "
+                                  "\"start_panel\"; see samples/game_definitions/menu_demo.json"},
+                        {"got_keys", ml.is_object() ? [&] { json k = json::array();
+                                                            for (auto it = ml.begin(); it != ml.end(); ++it) k.push_back(it.key());
+                                                            return k; }() : json::array()}};
+        }
 
         // Remaining keys go into definition payload (world gen, structures, NPCs, etc.)
         def.definition = params;
@@ -10350,7 +10743,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                     {"parts_batched", renderCoordinator->getCharacterRenderStats().partsBatched},
                     {"draw_calls_main",   renderCoordinator->getCharacterRenderStats().drawCallsMain},
                     {"draw_calls_shadow", renderCoordinator->getCharacterRenderStats().drawCallsShadow},
+                    {"shadow_skipped", renderCoordinator->getCharacterRenderStats().shadowSkipped},
                     {"build_ms",      renderCoordinator->getCharacterRenderStats().buildMs},
+                    {"render_settings", renderCoordinator->renderSettingsJson()},
                 }},
                 // Kinematic-object culling (items/furniture/doors; 2026-08-07).
                 {"kinematic", {
@@ -10671,6 +11066,7 @@ void Application::updateHeldItem() {
 
     if (!animatedCharacter) {
         if (!m_heldItemId.empty()) teardown();
+        if (m_playerOffHand) m_playerOffHand->abandon();
         return;
     }
 
@@ -10681,6 +11077,23 @@ void Application::updateHeldItem() {
     const Core::ItemDefinition* def =
         itemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(itemId);
     if (!def || !def->holdable || def->templateFile.empty()) itemId.clear();
+    // A weapon whose `requires` refuses this wielder is not taken in hand (docs/WeaponProperties.md W4);
+    // the refusal is reported once per selection, with every unmet requirement named.
+    if (!itemId.empty()) {
+        const auto rq = Core::checkItemRequirements(itemId, animatedCharacter, nullptr);
+        if (rq.refuse) {
+            if (m_refusedHoldItem != itemId) {
+                m_refusedHoldItem = itemId;
+                std::string why;
+                for (const auto& u : rq.unmet) why += (why.empty() ? "" : "; ") + u;
+                LOG_WARN("Items", "Player cannot wield '{}': {}", itemId, why);
+                if (gameEventLog) gameEventLog->emit("player_equip_refused", {{"item", itemId}, {"unmet", rq.unmet}});
+            }
+            itemId.clear();
+        } else {
+            m_refusedHoldItem.clear();
+        }
+    }
 
     // Selection changed: rebuild the held visual. (First pass also runs so the
     // attack combo gets initialized for the boot-state hand.)
@@ -10691,6 +11104,12 @@ void Application::updateHeldItem() {
             const VoxelTemplate* tmpl = itemPropManager->resolveItemTemplate(def->templateFile);
             if (tmpl) {
                 auto voxels = Core::ItemPropManager::voxelsFromTemplate(*tmpl);
+                {
+                    auto& melee = Core::MeleeAnimMapper::instance();
+                    if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+                    m_heldSecondGrip = Core::HeldHands::secondGripPoint(
+                        *def, melee.resolveGripFactors(def, nullptr).grip, voxels);
+                }
                 m_heldKinId = kinematicVoxelManager->add("held_" + itemId, std::move(voxels));
                 kinematicVoxelManager->setPushesDebris(m_heldKinId, true);   // a swung weapon shoves debris (3b)
                 m_heldAnchorId = animatedCharacter->attachToBone(
@@ -10729,6 +11148,7 @@ void Application::updateHeldItem() {
         cms.attackRate      = ms.attackRate;
         cms.chainWindowFrac = ms.chainWindowFrac;
         cms.blockHoldFrac   = ms.blockHoldFrac;
+        cms.itemClip        = ms.itemClip;
         animatedCharacter->setMoveset(std::move(cms));
         // A3: the held item also sets the composition factors (grip class + load band), DERIVED
         // from the D&D weapon data â€” the carry layers and lean/cadence modifiers key on them.
@@ -10756,9 +11176,9 @@ void Application::updateHeldItem() {
             kinematicVoxelManager->setTransform(m_heldKinId, t);
             // A3: two-handed carry â€” pin the off-hand to the item's second grip (template frame
             // point through the same transform the voxels use). One frame behind the main hand.
-            const std::string& grip = animatedCharacter->compositionFactors().grip;
-            if (h.hasSecondGrip && (grip == "2h_heavy" || grip == "2h_light" || grip == "staff"))
-                animatedCharacter->setOffHandTarget(glm::vec3(t * glm::vec4(h.secondGrip, 1.0f)));
+            if (m_heldSecondGrip)
+                animatedCharacter->setOffHandTarget(glm::vec3(t * glm::vec4(*m_heldSecondGrip, 1.0f)),
+                                                    h.contactTolerance());
             else
                 animatedCharacter->clearOffHandTarget();
         } else {
@@ -10767,6 +11187,64 @@ void Application::updateHeldItem() {
             teardown();
         }
     }
+
+    // H2: the off hand. Drawn on the rig's other hand unless the rule refuses it (the reason is
+    // kept for readback); an item that left the inventory leaves the off hand.
+    if (!m_playerOffHandItem.empty() && !inventory->hasItem(m_playerOffHandItem)) m_playerOffHandItem.clear();
+    m_playerOffRefused = m_playerOffHandItem.empty() ? std::string() : playerOffHandRefusal();
+    if (!m_playerOffHand) {
+        m_playerOffHand = std::make_unique<Core::CharacterHeldItem>(
+            "held_player_off", kinematicVoxelManager.get(),
+            [this](const Core::ItemDefinition& d) { return itemPropManager->resolveItemTemplate(d.templateFile); },
+            itemEffectSystem.get());
+        m_playerOffHand->setOffHand(true);
+    }
+    if (m_playerOffHand->character() != animatedCharacter) m_playerOffHand->abandon();
+    m_playerOffHand->setCharacter(animatedCharacter);
+    m_playerOffHand->setItem(m_playerOffRefused.empty() ? m_playerOffHandItem : std::string());
+    m_playerOffHand->update();
+    // A shield in the off hand makes the carry 1h_shield (A3 grip factors), like an NPC's.
+    const std::string drawnOff = m_playerOffHand->heldItem();
+    if (drawnOff != m_playerOffApplied) {
+        m_playerOffApplied = drawnOff;
+        auto& melee = Core::MeleeAnimMapper::instance();
+        const Core::ItemDefinition* heldDef =
+            m_heldItemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(m_heldItemId);
+        const Core::ItemDefinition* offDef =
+            drawnOff.empty() ? nullptr : Core::ItemRegistry::instance().getItem(drawnOff);
+        const auto gf = melee.resolveGripFactors(heldDef, offDef);
+        auto factors = animatedCharacter->compositionFactors();
+        factors.grip = gf.grip;
+        factors.load = gf.load;
+        animatedCharacter->setCompositionFactors(factors);
+    }
+}
+
+std::string Application::playerOffHandRefusal() const {
+    if (m_playerOffHandItem.empty()) return {};
+    const Core::ItemDefinition* off = Core::ItemRegistry::instance().getItem(m_playerOffHandItem);
+    if (!off) return "'" + m_playerOffHandItem + "' is not a registered item";
+    if (off->equipSlot != Core::EquipSlot::MainHand && off->equipSlot != Core::EquipSlot::OffHand)
+        return "'" + off->id + "' is not a hand item";
+    if (inventory && inventory->countItem(off->id) < (m_heldItemId == off->id ? 2 : 1))
+        return "only one '" + off->id + "' is carried and it is in the main hand";
+    auto& melee = Core::MeleeAnimMapper::instance();
+    if (!melee.isLoaded()) melee.loadConfig("resources/rpg_items/anim/melee_anim_families.json");
+    const Core::ItemDefinition* main =
+        m_heldItemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(m_heldItemId);
+    return Core::HeldHands::offHandRefusal(main, main ? melee.resolveGripFactors(main, nullptr).grip : std::string(),
+                                           *off, melee.resolveGripFactors(off, nullptr).grip);
+}
+
+nlohmann::json Application::playerHandsJson() const {
+    const Core::ItemDefinition* main =
+        m_heldItemId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(m_heldItemId);
+    nlohmann::json off{{"equipped", m_playerOffHandItem},
+                       {"item", m_playerOffHand ? m_playerOffHand->heldItem() : std::string()},
+                       {"bone", m_playerOffHand ? m_playerOffHand->boneName() : std::string()}};
+    const std::string refused = playerOffHandRefusal();
+    if (!refused.empty()) off["refused"] = refused;
+    return {{"main", {{"item", m_heldItemId}, {"bone", main ? main->held.gripBone : std::string()}}}, {"off", off}};
 }
 
 // ============================================================================
@@ -10941,9 +11419,22 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
     // UI/HUD test hook: inject a synthetic left-click into the UISystem at a screen
     // coordinate (UI space = window resolution). Lets agents exercise interactive
     // HUD/menu widgets (e.g. the combat End Turn button) without a real mouse.
+    if (cmd.action == "localization") {
+        response = Core::Localization::instance().handleCommand(cmd.params);
+        response["missing_glyphs"] = renderCoordinator && renderCoordinator->getUISystem()
+            ? UI::missingGlyphsJson(*renderCoordinator->getUISystem()) : nlohmann::json::array();
+        return true;
+    }
+    if (cmd.action == "ui_widgets") {
+        auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+        if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
+        response = UI::uiWidgetsJson(*ui, cmd.params.value("interactive_only", false));
+        return true;
+    }
     if (cmd.action == "ui_click") {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
+        if (auto byId = UI::uiClickByIdJson(*ui, cmd.params); !byId.is_null()) { response = byId; return true; }
         float x = cmd.params.value("x", 0.0f);
         float y = cmd.params.value("y", 0.0f);
         bool consumed = ui->injectClick(glm::vec2(x, y));
@@ -11425,8 +11916,12 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                                       {"additive", L.additive}, {"weight", L.weight}});
             response["layers"] = layers;
             // A3 two-handed carry: is the off-hand pinned to the item's second grip, and how well.
+            const glm::vec3 oht = character->offHandTarget();
             response["off_hand"] = {{"active", character->offHandPinActive()},
+                                    {"target", {oht.x, oht.y, oht.z}},
                                     {"error_units", character->offHandError()},
+                                    {"tolerance", character->offHandTolerance()},
+                                    {"contact", character->offHandContact()},
                                     {"chain_resolved", character->offHandChain()[0] >= 0}};
             // A5 grounding readback (world units / degrees); zero when the solve did not run.
             const auto& gs = character->grounding();
@@ -13786,6 +14281,15 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                     {"paused", gamePaused}, {"transitioning", transitioning},
                     {"visible_menus", menus}, {"game_screen", m_editorGameScreen},
                     {"note", "editor-synthesized; a packaged shell exposes a richer GameScreen state"}};
+        if (auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr) {   // set_hud_visible
+            response["hud_hidden"] = ui->hudHidden();
+            response["hud_keep"] = ui->hudKeep();
+        }
+        if (sm && !sm->getLastTransitionResult().toScene.empty()) {
+            const auto& r = sm->getLastTransitionResult();
+            response["last_transition"] = {{"from", r.fromScene}, {"to", r.toScene}, {"success", r.success},
+                                           {"error", r.error}, {"ms", r.transitionTimeMs}};
+        }
         return true;
     }
 
@@ -17170,14 +17674,123 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     // game.json "items": the project's own item definitions (stack sizes, types...), registered before the
     // player's inventory and the containers are filled; replaced on every load / reload.
     Core::ItemRegistry::instance().applyProjectItems(gameDef.value("items", nlohmann::json()));
-    // A (re)loaded game starts with no authored camera beat and its world overlays shown.
-    releaseAuthoredCamera();
-    m_paths.clear();   // a (re)loaded game starts with no route running
-    m_npcMoves.clear();
     m_subtitles.reset();
     m_video.reset();
     m_worldOverlaysVisible = true;
+    seedPlayerInventory(gameDef.value("player", nlohmann::json()));
+    return loadWorldCollections(gameDef);
+}
+
+void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest) {
+    // A multi-scene game starts once: the root's own items and the player's starting inventory
+    // (playerDefaults.inventory) - the session part of loadContainers. The per-world collections load per
+    // world scene, in onSceneReady (loadWorldCollections), so the inventory carries across scenes.
+    if (rootDef.contains("items")) Core::ItemRegistry::instance().applyProjectItems(rootDef["items"]);
+    for (const auto& w : Core::GameDefinitionLoader::applyLocalization(rootDef))
+        LOG_WARN("Application", "localization: {}", w);
+    m_subtitles.reset();
+    m_video.reset();
+    m_worldOverlaysVisible = true;
+    // A game never keeps the editor's material palette as the player's inventory, playerDefaults or not
+    // (EndarSpire2 2026-12-27: no playerDefaults -> the 36 palette stacks stayed and take_all said "full").
+    seedPlayerInventory(manifest.playerDefaults.is_object() ? manifest.playerDefaults : nlohmann::json::object());
+    m_sceneInventorySeeded = false;   // the first world scene's own player.inventory, if it has one, applies
+}
+
+void Application::bindMenuSettings(UI::MenuActions& acts) {
+    // A menu scene's settings widgets ("setting": key on slider / checkbox / dropdown) read and apply the game's
+    // settings live and save <project>/settings.json on every change - the keys a packaged game's settings screen
+    // uses (tools/create_project.py fillSettingsActions). Feedback 2026-12-27 EndarSpire2.
+    const std::string file = (std::filesystem::path(projectDir_.empty() ? "." : projectDir_) / "settings.json").string();
+    if (!m_menuSettingsLoaded) {
+        Core::GameSettings::loadFromFile(file, m_menuSettings);
+        m_menuSettingsLoaded = true;
+    }
+    acts.onGetSetting = [this](const std::string& k) -> float {
+        const auto& s = m_menuSettings;
+        if (k == "masterVolume") return s.masterVolume;
+        if (k == "musicVolume") return s.musicVolume;
+        if (k == "sfxVolume") return s.sfxVolume;
+        if (k == "voiceVolume") return s.voiceVolume;
+        if (k == "ambienceVolume") return s.ambienceVolume;
+        if (k == "fov") return s.fov;
+        if (k == "mouseSensitivity") return s.mouseSensitivity;
+        if (k == "invertY") return s.invertY ? 1.0f : 0.0f;
+        if (k == "brightness") return s.brightness;
+        if (k == "fullscreen") return s.fullscreen ? 1.0f : 0.0f;
+        return 0.0f;
+    };
+    acts.onSetSetting = [this, file](const std::string& k, float v) {
+        auto& s = m_menuSettings;
+        bool known = true;
+        if (k == "masterVolume") s.masterVolume = v;
+        else if (k == "musicVolume") s.musicVolume = v;
+        else if (k == "sfxVolume") s.sfxVolume = v;
+        else if (k == "voiceVolume") s.voiceVolume = v;
+        else if (k == "ambienceVolume") s.ambienceVolume = v;
+        else if (k == "fov") { s.fov = v; if (camera) camera->setZoom(v); }
+        else if (k == "mouseSensitivity") { s.mouseSensitivity = v; if (camera) camera->setMouseSensitivity(v); }
+        else if (k == "invertY") { s.invertY = v > 0.5f; if (inputManager) inputManager->setInvertY(s.invertY); }
+        else if (k == "brightness") { s.brightness = v; if (renderCoordinator) renderCoordinator->setAmbientLightStrength(v); }
+        else if (k == "fullscreen") s.fullscreen = v > 0.5f;   // saved; the editor window is not switched
+        else known = false;
+        if (!known) { LOG_WARN("Application", "menu setting '{}' is not a known setting key (ignored)", k); return; }
+        if (audioSystem) {
+            audioSystem->setChannelVolume(Core::AudioChannel::Master, s.masterVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Music, s.musicVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::SFX, s.sfxVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Voice, s.voiceVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Ambience, s.ambienceVolume);
+        }
+        s.saveToFile(file);
+        if (gameEventLog) gameEventLog->emit("setting_changed", {{"key", k}, {"value", v}});
+    };
+}
+
+nlohmann::json Application::usePlayerItem(const std::string& itemId) {
+    if (!inventory) return {{"success", false}, {"error", "no player inventory"}};
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    nlohmann::json r = Core::useItem(*inventory, playerHealth, m_itemUseCooldowns, now, itemId);
+    if (gameEventLog) {
+        gameEventLog->emit(r.value("success", false) ? "item_used" : "item_use_refused", r);
+        if (r.value("success", false) && r.contains("event")) gameEventLog->emit(r["event"].get<std::string>(), r);
+    }
+    LOG_INFO("Application", "use item '{}': {}", r.value("item", itemId), r.value("success", false) ? "used" : r.value("error", "refused"));
+    return r;
+}
+
+void Application::seedPlayerInventory(const nlohmann::json& player) {
+    // A game with a player starts with the player's authored inventory ("player.inventory": [{"item","count"}]),
+    // empty when none is given. The bare editor seeds the inventory with every material as its build palette; a
+    // game kept those 36 full stacks as the player's real inventory, so nothing could be picked up or looted
+    // (feedback 2026-12-16: take_all -> "the player's inventory is full").
+    if (!inventory || !player.is_object()) return;
+    inventory->clear();
+    int given = 0, refused = 0;
+    const auto& inv = player.value("inventory", nlohmann::json::array());
+    for (const auto& e : inv.is_array() ? inv : nlohmann::json::array()) {
+        const std::string id = e.is_object() ? e.value("item", e.value("id", std::string())) : std::string();
+        const int count = e.is_object() ? e.value("count", 1) : 0;
+        if (id.empty() || count <= 0) { ++refused; continue; }
+        const int left = inventory->addItem(id, count);
+        given += count - left;
+        if (left > 0) ++refused;
+    }
+    LOG_INFO("Application", "Player inventory set from game.json: {} item(s){}", given,
+             refused ? " (" + std::to_string(refused) + " entr(ies) malformed or did not fit)" : std::string());
+}
+
+int Application::loadWorldCollections(const nlohmann::json& gameDef) {
+    // Everything a WORLD owns, loaded from one definition: a single-scene game.json, or the definition of the
+    // multi-scene world scene that just became ready (EndarSpire2 2026-12-26: a world scene loaded its
+    // geometry, doors and NPCs but none of its lights, ambient emitters, containers or camera block, because
+    // only the single-scene path ran this). Replaced, never doubled, on every load / scene change.
+    // A (re)loaded world starts with no authored camera beat and no route running.
+    releaseAuthoredCamera();
+    m_paths.clear();
+    m_npcMoves.clear();
     // game.json "camera": the gameplay rig is re-tuned from it (and re-wired for collision) on the next frame.
+    m_controlSchemeOverride.clear();
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
                                                                                           : nlohmann::json::object();
     m_configuredGameRig = nullptr;
@@ -17190,28 +17803,12 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
     // game.json "lights": authored scene lights, replaced (never doubled) on every load / reload.
     if (renderCoordinator) {
         std::string lightError;
+        // game.json "render": character shadow / cull / LOD distances (absent = the defaults).
+        for (const auto& w : renderCoordinator->applyRenderSettings(gameDef.value("render", nlohmann::json())))
+            LOG_WARN("Application", "render: {}", w);
         Graphics::SceneLights::apply(gameDef.value("lights", nlohmann::json::array()),
                                      renderCoordinator->getLightManager(), &lightError);
         if (!lightError.empty()) LOG_WARN("Application", "game.json lights: {}", lightError);
-    }
-    // A game with a player starts with the player's authored inventory ("player.inventory": [{"item","count"}]),
-    // empty when none is given. The bare editor seeds the inventory with every material as its build palette; a
-    // game kept those 36 full stacks as the player's real inventory, so nothing could be picked up or looted
-    // (feedback 2026-12-16: take_all -> "the player's inventory is full").
-    if (inventory && gameDef.contains("player") && gameDef["player"].is_object()) {
-        inventory->clear();
-        int given = 0, refused = 0;
-        const auto& inv = gameDef["player"].value("inventory", nlohmann::json::array());
-        for (const auto& e : inv.is_array() ? inv : nlohmann::json::array()) {
-            const std::string id = e.is_object() ? e.value("item", e.value("id", std::string())) : std::string();
-            const int count = e.is_object() ? e.value("count", 1) : 0;
-            if (id.empty() || count <= 0) { ++refused; continue; }
-            const int left = inventory->addItem(id, count);
-            given += count - left;
-            if (left > 0) ++refused;
-        }
-        LOG_INFO("Application", "Player inventory set from game.json: {} item(s){}", given,
-                 refused ? " (" + std::to_string(refused) + " entr(ies) malformed or did not fit)" : std::string());
     }
     if (worldFixtures && placedObjectManager)
         worldFixtures->load(gameDef.value("fixtures", nlohmann::json()), *placedObjectManager);
@@ -17219,6 +17816,11 @@ int Application::loadContainers(const nlohmann::json& gameDef) {
         const std::string err = em->load(gameDef.value("ambient_emitters", nlohmann::json()));
         if (!err.empty()) LOG_ERROR("Application", "game.json ambient_emitters not loaded: {}", err);
         else if (em->size()) LOG_INFO("Application", "Ambient emitters loaded: {}", em->size());
+    }
+    if (auto* av = runtime ? runtime->getAmbientVfx() : nullptr) {   // replaced, never doubled, on reload
+        const std::string err = av->load(gameDef.value("ambient_vfx", nlohmann::json()));
+        if (!err.empty()) LOG_ERROR("Application", "game.json ambient_vfx not loaded: {}", err);
+        else if (av->size()) LOG_INFO("Application", "Ambient VFX loaded: {}", av->size());
     }
     if (!lootContainers || !placedObjectManager) return 0;
     // A reload replaces the containers: drop the old ones' interaction fixtures (they hold no voxels) first.
@@ -17378,7 +17980,8 @@ void Application::registerDoorCommands() {
     });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
         r = {{"success", true}, {"paths", m_paths.status()}, {"seated", m_paths.seatedStatus()},
-             {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()}};
+             {"props", kinematicVoxelManager ? Core::listProps(*kinematicVoxelManager) : nlohmann::json::array()},
+             {"cue_failures", triggerSystem ? triggerSystem->actionFailuresFrom("path:") : nlohmann::json::array()}};
     });
     for (const char* op : {"list", "add", "remove"}) {   // core/Decals.h (shared with the standalone host)
         const std::string name = std::string(op) + (std::string(op) == "list" ? "_decals" : "_decal");
@@ -18656,6 +19259,8 @@ void Application::registerCameraCommands() {
             if (!cameraCtl_.setSchemeByName(scheme)) {
                 r = {{"error", "Unknown control scheme '" + scheme + "' (expected fps/tank)"}};
                 modeError = true;
+            } else {
+                m_controlSchemeOverride = cameraCtl_.schemeName();
             }
         }
         if (!modeError) r = {{"success", true}, {"rig", gameplayRigOverride_}, {"control_scheme", cameraCtl_.schemeName()}};
@@ -19118,6 +19723,46 @@ void Application::processAPICommands() {
                        cmd.action == "get_scene"      || cmd.action == "transition_scene" ||
                        cmd.action == "add_scene"      || cmd.action == "remove_scene"     ||
                        cmd.action == "update_scene"   || cmd.action == "save_scene_manifest") {
+                // add_scene on a single-world game: adopt its loaded world as a scene first (skytest 2026-12-27)
+                if (cmd.action == "add_scene" && runtime->getSceneManager() &&
+                    !runtime->getSceneManager()->hasManifest() && !cmd.params.value("id", std::string()).empty()) {
+                    auto* sm = runtime->getSceneManager();
+                    const std::string newId = cmd.params.value("id", std::string());
+                    Core::SceneManifest m;
+                    // A single-world game gaining its first scene (skytest 2026-12-27: the transition loaded the new scene ON TOP
+                    // of the old world - nothing unloaded, no structures, outliner renamed). The world already loaded becomes
+                    // scene "main" (its own DB and game.json definition) and is ADOPTED as active, so a transition unloads it
+                    // like any scene and transition_scene "main" comes back to it.
+                    std::string mainId = (newId == "main") ? "main_world" : "main";
+                    nlohmann::json mainDef = nlohmann::json::object();
+                    if (!projectDir_.empty()) {
+                        std::ifstream gf(projectDir_ + "/game.json");
+                        if (gf) {
+                            try { mainDef = nlohmann::json::parse(gf); } catch (...) { mainDef = nlohmann::json::object(); }
+                        }
+                    }
+                    Core::SceneDefinition mainScene;
+                    mainScene.id = mainId;
+                    mainScene.name = mainDef.value("name", std::string("Main world"));
+                    mainScene.sceneType = Core::SceneType::World;
+                    std::string dbPath;
+                    if (chunkManager) {
+                        if (auto* ws = chunkManager->m_streamingManager.getWorldStorage()) dbPath = ws->getDbPath();
+                    }
+                    mainScene.worldDatabase = dbPath.empty() ? std::string("default.db")
+                                                             : std::filesystem::path(dbPath).filename().string();
+                    for (const char* k : {"scenes", "startScene", "playerDefaults", "globalStory", "transitionStyle"}) mainDef.erase(k);
+                    mainScene.definition = mainDef;
+                    m.startScene = mainId;
+                    m.scenes.push_back(mainScene);
+                    if (!dbPath.empty()) sm->setWorldsDir(std::filesystem::path(dbPath).parent_path().string());
+                    else if (!projectDir_.empty()) sm->setWorldsDir(projectDir_ + "/worlds");
+                    sm->loadManifest(m);   // after setWorldsDir: loadManifest resolves the scenes' paths
+                    sm->adoptLoadedScene(mainId);
+                    if (vfw) vfw->voxFoundMultiScene = true;   // the switched world now saves / boots per scene
+                    LOG_INFO("Application", "Single-world game gained scenes: its world is scene '{}' ({})", mainId,
+                             mainScene.worldDatabase);
+                }
                 response = handleSceneCommand(cmd.action, cmd.params,
                                               runtime->getSceneManager(),
                                               projectDir_, engineConfig);
@@ -19189,8 +19834,103 @@ void Application::processAPICommands() {
                         playerProfile, objectiveTracker,
                         audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get()
                     };
+                    // save_player / load_player round-trip the player's transform and the camera mode too
+                    // (EndarSpire2 2026-12-26: only camera pose/health/inventory were saved, and the camera pose was
+                    // written to the Camera directly -- InputManager owns the free-cam pose and put it back).
+                    if (cmd.action == "save_player_state") {
+                        // Checkpoint: story state, objectives and the scene go in the same profile row.
+                        playerProfile.storyData = storyEngine ? storyEngine->saveState() : nlohmann::json();
+                        playerProfile.objectiveData = objectiveTracker.toJson();
+                        {
+                            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+                            playerProfile.sceneId = sm ? sm->getActiveSceneId() : std::string();
+                        }
+                        playerProfile.hasPlayerTransform = animatedCharacter != nullptr;
+                        if (animatedCharacter) {
+                            playerProfile.playerPosition = animatedCharacter->getPosition();
+                            playerProfile.playerYaw = animatedCharacter->getYaw();
+                        }
+                        playerProfile.cameraMode.clear();
+                        if (camera) {
+                            if (!gameplayRigOverride_.empty()) playerProfile.cameraMode = gameplayRigOverride_;
+                            else switch (camera->getMode()) {
+                                case Graphics::CameraMode::FirstPerson: playerProfile.cameraMode = "first_person"; break;
+                                case Graphics::CameraMode::ThirdPerson: playerProfile.cameraMode = "third_person"; break;
+                                case Graphics::CameraMode::Free:        playerProfile.cameraMode = "free"; break;
+                            }
+                        }
+                    }
                     response = handleGameStateCommand(cmd.action, cmd.params, gsCtx);
+                    if (cmd.action == "load_player_state" && response.value("loaded", false)) {
+                        nlohmann::json restored = nlohmann::json::array({"health", "spawn_point", "inventory",
+                                                                          "containers", "fixtures"});
+                        nlohmann::json notRestored = nlohmann::json::array();
+                        if (playerProfile.hasPlayerTransform && animatedCharacter) {
+                            animatedCharacter->setPosition(playerProfile.playerPosition);
+                            animatedCharacter->setFacingYaw(playerProfile.playerYaw);
+                            restored.push_back("player_transform");
+                        } else {
+                            notRestored.push_back({{"field", "player_transform"},
+                                                   {"reason", animatedCharacter ? "the save predates player transforms"
+                                                                                : "no player character"}});
+                        }
+                        if (!playerProfile.cameraMode.empty() && camera) {
+                            const std::string& m = playerProfile.cameraMode;
+                            gameplayRigOverride_.clear();
+                            if (m == "first_person") camera->setMode(Graphics::CameraMode::FirstPerson);
+                            else if (m == "third_person") camera->setMode(Graphics::CameraMode::ThirdPerson);
+                            else if (m == "free") camera->setMode(Graphics::CameraMode::Free);
+                            else if (Graphics::makeCameraRig(m)) {
+                                gameplayRigOverride_ = m;
+                                if (camera->getMode() == Graphics::CameraMode::Free)
+                                    camera->setMode(Graphics::CameraMode::ThirdPerson);
+                            }
+                            restored.push_back("camera_mode");
+                        } else {
+                            notRestored.push_back({{"field", "camera_mode"}, {"reason", "the save predates camera modes"}});
+                        }
+                        if (inputManager) {   // the owner of the free-cam pose (as set_camera)
+                            inputManager->setCameraPosition(playerProfile.cameraPosition);
+                            inputManager->setYawPitch(playerProfile.cameraYaw, playerProfile.cameraPitch);
+                        }
+                        restored.push_back("camera_pose");
+                        if (playerProfile.storyData.is_object() && storyEngine) {
+                            storyEngine->loadState(playerProfile.storyData);
+                            restored.push_back("story");
+                        } else {
+                            notRestored.push_back({{"field", "story"}, {"reason", storyEngine ? "the save predates story state"
+                                                                                              : "no story engine"}});
+                        }
+                        if (playerProfile.objectiveData.is_object()) {
+                            objectiveTracker.fromJson(playerProfile.objectiveData);
+                            restored.push_back("objectives");
+                        } else {
+                            notRestored.push_back({{"field", "objectives"}, {"reason", "the save predates objectives"}});
+                        }
+                        {
+                            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+                            const std::string active = sm ? sm->getActiveSceneId() : std::string();
+                            if (playerProfile.sceneId.empty())
+                                notRestored.push_back({{"field", "scene"}, {"reason", "the save predates scene identity"}});
+                            else if (playerProfile.sceneId == active)
+                                restored.push_back("scene");
+                            else
+                                notRestored.push_back({{"field", "scene"}, {"reason", "saved in scene '" + playerProfile.sceneId +
+                                    "' but the active scene is '" + active + "'; the rest was applied to the active scene"}});
+                            response["scene"] = playerProfile.sceneId;
+                        }
+                        for (const char* f : {"xp", "level", "currency", "action_bar", "equipped_main_hand"})
+                            notRestored.push_back({{"field", f}, {"reason", "not captured by save_player nor applied by load_player"}});
+                        response["restored"] = restored;
+                        response["not_restored"] = notRestored;
+                    }
                 }
+                // EndarSpire2 2026-12-26: an injected Escape "did nothing" because it ended a live dialogue (the
+                // documented ESC rule). Say what the last Escape press actually did.
+                if (cmd.action == "get_pause_state" && !m_lastEscapeOutcome.empty())
+                    response["last_escape"] = {{"did", m_lastEscapeOutcome},
+                                               {"seconds_ago", std::chrono::duration<double>(
+                                                   std::chrono::steady_clock::now() - m_lastEscapeTime).count()}};
 
             // Handle NavGrid/movement state queries (avoids nesting depth limit)
             } else if (handleNavGridQueryCommand(cmd, response, npcManager.get(), entityRegistry.get(), chunkManager)) {
@@ -19607,23 +20347,32 @@ void Application::processAPICommands() {
                 if (!chunkManager) {
                     response = {{"error", "ChunkManager not available"}};
                 } else {
-                    int qx = cmd.params.value("x", 0);
-                    int qz = cmd.params.value("z", 0);
-                    int maxY = cmd.params.value("max_y", 255);
-                    int minY = cmd.params.value("min_y", 0);
-
-                    int surfaceY = -1;
-                    for (int y = maxY; y >= minY; --y) {
-                        if (chunkManager->hasVoxelAt(glm::ivec3(qx, y, qz))) {
-                            surfaceY = y;
-                            break;
-                        }
-                    }
-                    if (surfaceY >= 0) {
-                        response = {{"x", qx}, {"z", qz}, {"surface_y", surfaceY}, {"spawn_y", surfaceY + 1}};
+                    // Metres, fractional allowed (skytest 2026-12-27): the query reads the 1/8 m voxel column that
+                    // contains (x, z) and reports the exact top of its highest solid voxel (top_y, metres) and that
+                    // voxel (top_voxel). surface_y keeps its old meaning (the whole metre holding that voxel).
+                    const double qx = cmd.params.value("x", 0.0), qz = cmd.params.value("z", 0.0);
+                    const double maxY = cmd.params.value("max_y", 255.0), minY = cmd.params.value("min_y", 0.0);
+                    const int vx = int(std::floor(qx * 8.0)), vz = int(std::floor(qz * 8.0));
+                    const int vyHi = int(std::floor(maxY * 8.0)) + 7, vyLo = int(std::floor(minY * 8.0));
+                    int topVoxel = std::numeric_limits<int>::min();
+                    if (vfw && vfw->voxFoundWorldReads) {
+                        for (int vy = vyHi; vy >= vyLo; --vy)
+                            if (vfw->voxFoundEdit.voxelAt({vx, vy, vz}) != 0) { topVoxel = vy; break; }
                     } else {
-                        response = {{"x", qx}, {"z", qz}, {"surface_y", nullptr}, {"spawn_y", nullptr},
-                                    {"message", "No terrain found"}};
+                        for (int y = int(std::floor(maxY)); y >= int(std::floor(minY)); --y)
+                            if (chunkManager->hasVoxelAt(glm::ivec3(int(std::floor(qx)), y, int(std::floor(qz))))) {
+                                topVoxel = y * 8 + 7;
+                                break;
+                            }
+                    }
+                    if (topVoxel != std::numeric_limits<int>::min()) {
+                        const double topY = (topVoxel + 1) / 8.0;
+                        const int surfaceY = int(std::floor(topVoxel / 8.0));
+                        response = {{"x", qx}, {"z", qz}, {"column_voxel", {vx, vz}}, {"surface_y", surfaceY},
+                                    {"top_voxel", topVoxel}, {"top_y", topY}, {"spawn_y", topY}};
+                    } else {
+                        response = {{"x", qx}, {"z", qz}, {"column_voxel", {vx, vz}}, {"surface_y", nullptr},
+                                    {"top_y", nullptr}, {"spawn_y", nullptr}, {"message", "No terrain found"}};
                     }
                 }
 
@@ -19890,8 +20639,16 @@ void Application::processAPICommands() {
                                 response = {{"error", "Item not found: " + itemId}};
                             } else {
                                 const std::string instUuid = cmd.params.value("instance_uuid", "");
-                                bool ok = npc->getEquipment().equip(*def, instUuid);
-                                if (ok) {
+                                // H2: "hand": "off" puts a one-hand item in the off hand.
+                                const bool offHand = cmd.params.value("hand", std::string()) == "off";
+                                bool ok = offHand ? npc->getEquipment().equipOffHand(*def)
+                                                  : npc->getEquipment().equip(*def, instUuid);
+                                if (ok && offHand) {
+                                    response = {{"success", true}, {"entityId", entityId}, {"itemId", itemId},
+                                                {"slot", "OffHand"},
+                                                {"note", "drawn on the next frame unless the main-hand item uses "
+                                                         "both hands; GET /api/entity/<id>/equipment -> hands.off"}};
+                                } else if (ok) {
                                     // The held visual is built by updateNpcHeldItems() from the
                                     // equipped MainHand item's real template (fine-voxel), the
                                     // same way as the player's hand â€” no placeholder box here.
@@ -19993,7 +20750,59 @@ void Application::processAPICommands() {
                         }
                         params.coneAngleDeg = cmd.params.value("coneAngle", 90.0f);
                         params.knockbackForce = cmd.params.value("knockback", 2.0f);
+                        // "item": strike with that item's weapon block (docs/WeaponProperties.md); the player's
+                        // held item is the default for the player. No block = the flat damage above.
+                        std::string itemId = cmd.params.value("item", std::string());
+                        if (itemId.empty() && entity == animatedCharacter) itemId = m_heldItemId;
+                        // "hand": "off" strikes with the item drawn in the off hand (H3, docs/HandAttachments.md).
+                        std::string handError;
+                        const std::string handParam = cmd.params.value("hand", std::string("main"));
+                        if (handParam != "main" && handParam != "off") {
+                            handError = "hand must be \"main\" or \"off\"";
+                        } else if (handParam == "off") {
+                            params.hand = "off";
+                            std::string offId;
+                            if (entity == animatedCharacter) offId = m_playerOffApplied;
+                            else if (npc && m_npcHeldItems) offId = m_npcHeldItems->heldOffItem(npc->getName());
+                            if (!cmd.params.contains("item")) itemId = offId;
+                            if (itemId.empty()) {
+                                handError = "no item is drawn in the off hand";
+                                if (npc && m_npcHeldItems && !m_npcHeldItems->offHandRefusal(npc->getName()).empty())
+                                    handError += ": " + m_npcHeldItems->offHandRefusal(npc->getName());
+                                else if (entity == animatedCharacter && !m_playerOffRefused.empty())
+                                    handError += ": " + m_playerOffRefused;
+                            } else if (const auto* od = Core::ItemRegistry::instance().getItem(itemId)) {
+                                if (!cmd.params.contains("damage") && od->damage > 0.0f) params.damage = od->damage;
+                                if (!cmd.params.contains("reach") && od->reach > 0.0f) params.reach = od->reach;
+                            }
+                        }
+                        Core::WeaponProfile weapon;
+                        std::vector<nlohmann::json> strikes;
+                        std::string weaponNote;
+                        if (!itemId.empty()) {
+                            const auto* def = Core::ItemRegistry::instance().getItem(itemId);
+                            if (!def) weaponNote = "no item '" + itemId + "'; flat damage used";
+                            else if (!def->weapon.is_object()) weaponNote = "item '" + itemId + "' has no weapon block; flat damage used";
+                            else {
+                                weapon = combatSystem->weaponFor(entity, itemId);   // + the wielder's sockets (W5)
+                                if (weapon.isWeapon()) {
+                                    params.weapon = &weapon;
+                                    params.weaponItemId = itemId;
+                                    const auto rq = Core::checkItemRequirements(itemId, entity, Core::characterSheetOf(entity));
+                                    if (!rq.met) weaponNote = std::string(rq.refuse ? "requirements unmet (this wielder would be refused the equip; resolved anyway for the API): "
+                                                                                    : "requirements unmet, strikes at disadvantage: ") + [&] {
+                                        std::string w; for (const auto& u : rq.unmet) w += (w.empty() ? "" : "; ") + u; return w; }();
+                                    params.twoHanded = cmd.params.value("twoHanded", false);
+                                    params.strikeLog = &strikes;
+                                    if (!npc && !cmd.params.contains("reach") && def->reach > 0.0f) params.reach = def->reach;
+                                } else weaponNote = "item '" + itemId + "' weapon block is invalid: " +
+                                                    (weapon.errors.empty() ? std::string("no damage") : weapon.errors.front());
+                            }
+                        }
 
+                        if (!handError.empty()) {
+                            response = {{"success", false}, {"attackerId", attackerId}, {"error", handError}};
+                        } else {
                         auto events = combatSystem->performAttack(params, *entityRegistry);
                         nlohmann::json hits = nlohmann::json::array();
                         for (const auto& e : events) {
@@ -20005,6 +20814,10 @@ void Application::processAPICommands() {
                         response = {{"success", true}, {"attackerId", attackerId},
                                     {"forward", {{"x", params.attackerForward.x}, {"y", params.attackerForward.y}, {"z", params.attackerForward.z}}},
                                     {"hitCount", events.size()}, {"hits", hits}};
+                        if (params.weapon) { response["item"] = itemId; response["strikes"] = strikes; }
+                        if (!weaponNote.empty()) response["weapon_note"] = weaponNote;
+                        response["hand"] = params.hand;
+                        }
                     }
                 }
 
@@ -20757,7 +21570,11 @@ void Application::processAPICommands() {
                             // the monster's real AC/attacks instead of the fallback.
                             if (cmd.params.contains("monsterId"))
                                 npc->setMonsterId(cmd.params.value("monsterId", std::string{}));
-                            response = {{"success", true}, {"name", name}, {"behavior", behaviorStr},
+                            // "pinned": true - no gravity / ground snap (a cinematic actor over empty space, EndarSpire2 2026-12-27)
+                            const bool pinned = cmd.params.value("pinned", false);
+                            if (pinned)
+                                if (auto* body = npc->getAnimatedCharacter()) body->setPinned(true);
+                            response = {{"success", true}, {"name", name}, {"behavior", behaviorStr}, {"pinned", pinned},
                                         {"procedural", procedural}, {"role", role}, {"driveMode", driveModeStr},
                                         {"position", {{"x", x}, {"y", y}, {"z", z}}}};
                             if (gameEventLog) {
@@ -20804,6 +21621,7 @@ void Application::processAPICommands() {
                                 {"interactionRadius", npc->getInteractionRadius()},
                                 {"interactable", npc->isInteractable()}
                             };
+                            if (auto* body = npc->getAnimatedCharacter()) entry["pinned"] = body->isPinned();
                             if (npc->getBehavior()) {
                                 entry["behavior"] = npc->getBehavior()->getBehaviorName();
                             }
@@ -20817,7 +21635,8 @@ void Application::processAPICommands() {
                             arr.push_back(entry);
                         }
                     }
-                    response = {{"success", true}, {"npcs", arr}, {"count", names.size()}, {"torchNight", npcManager->isTorchNight()}};
+                    response = {{"success", true}, {"npcs", arr}, {"count", names.size()}, {"torchNight", npcManager->isTorchNight()},
+                                {"inactive", npcManager->inactiveNames()}};   // set_npc_active false / authored "active": false
                 }
 
             } else if (cmd.action == "set_npc_behavior") {
@@ -21117,6 +21936,7 @@ void Application::processAPICommands() {
                                 m_combatDirector.setMode(Core::combatModeFromString(modeStr));
                             }
                             setupGameHud(cmd.params);
+                            startMultiSceneSession(cmd.params, manifest);
                             bool ok = sm->transitionTo(startId);
                             int sceneCount = static_cast<int>(manifest.scenes.size());
                             response = {
@@ -21203,9 +22023,19 @@ void Application::processAPICommands() {
 
             } else if (cmd.action == "validate_game_definition") {
                 auto [valid, err] = Core::GameDefinitionLoader::validate(cmd.params);
+                // Unknown trigger action types are refused HERE, not first at the moment the trigger fires (EndarSpire2
+                // 2026-12-27: an unsupported action validated as valid). A bare action is not a definition either.
+                if (valid) {
+                    std::string why = Core::GameDefinitionLoader::unknownActionTypes(cmd.params);
+                    if (why.empty()) why = Core::GameDefinitionLoader::badTriggerRegions(cmd.params);
+                    if (!why.empty()) { valid = false; err = why; }
+                }
                 response = {{"valid", valid}};
                 if (!err.empty()) response["error"] = err;
-                const auto weaponWarnings = Core::GameDefinitionLoader::weaponWarnings(cmd.params);
+                auto weaponWarnings = Core::GameDefinitionLoader::weaponWarnings(cmd.params);
+                for (auto& w : Core::Localization::auditDefinition(
+                         cmd.params, "resources", Core::AssetManager::instance().projectResourcesDir()))
+                    weaponWarnings.push_back(std::move(w));
                 if (!weaponWarnings.empty()) response["warnings"] = weaponWarnings;
 
             } else if (cmd.action == "create_game_npc") {
@@ -21278,6 +22108,16 @@ void Application::processAPICommands() {
                         response["exe_path"] = buildExe.string();
                     else if (fs::exists(rootExe))
                         response["exe_path"] = rootExe.string();
+                    // skytest 2026-12-26: a world that failed to boot (e.g. "region over 256 chunks") left a
+                    // project "loaded" over an empty void with nothing saying so. Report the world's own state.
+                    const BootPhase boot = m_bootPhase.load(std::memory_order_acquire);
+                    response["world_booted"] = boot == BootPhase::Ready;
+                    response["boot_phase"] = boot == BootPhase::Ready ? "ready"
+                                           : boot == BootPhase::Failed ? "failed" : "loading";
+                    if (boot == BootPhase::Failed && vfw) {
+                        const std::string e = vfw->voxFoundBootReport.value("build_error", std::string());
+                        response["world_error"] = e.empty() ? std::string("world boot failed (see phyxel.log)") : e;
+                    }
                 }
 
             } else if (cmd.action == "project_build") {
@@ -21428,6 +22268,31 @@ void Application::processAPICommands() {
                     }
                 }
 
+            } else if (cmd.action == "inventory_offhand") {
+                // H2: put an inventory item in the player's off hand ("item": "" empties it).
+                if (!inventory) {
+                    response = {{"error", "Inventory not available"}};
+                } else if (cmd.params.contains("item") && !cmd.params["item"].is_string()) {
+                    response = {{"error", "item must be an item id string (\"\" empties the off hand)"}};
+                } else if (cmd.params.contains("item")) {
+                    const std::string item = cmd.params["item"].get<std::string>();
+                    if (!item.empty() && !Core::ItemRegistry::instance().getItem(item)) {
+                        response = {{"error", "'" + item + "' is not a registered item"}};
+                    } else if (!item.empty() && !inventory->hasItem(item)) {
+                        response = {{"error", "'" + item + "' is not in the player's inventory"}};
+                    } else {
+                        m_playerOffHandItem = item;
+                        const std::string refused = playerOffHandRefusal();
+                        response = {{"success", true}, {"off_hand", item}, {"hands", playerHandsJson()}};
+                        if (!refused.empty()) response["note"] = "equipped but not drawn: " + refused;
+                    }
+                } else {
+                    response = {{"success", true}, {"hands", playerHandsJson()}};
+                }
+
+            } else if (cmd.action == "inventory_use") {
+                // POST /api/inventory/use {item?}: use an item as the UseItem key does ("" = the selected slot).
+                response = usePlayerItem(cmd.params.value("item", std::string()));
             } else if (cmd.action == "inventory_select") {
                 if (!inventory) {
                     response = {{"error", "Inventory not available"}};
@@ -21441,6 +22306,13 @@ void Application::processAPICommands() {
                         response = {{"error", "Invalid slot"}, {"slot", slot},
                                     {"valid_range", "0-" + std::to_string(inventory->size() - 1)}};
                     }
+                }
+
+            } else if (cmd.action == "inventory_socket") {
+                if (!inventory) {
+                    response = {{"error", "Inventory not available"}};
+                } else {
+                    response = Core::WeaponProfile::socketReply(*inventory, cmd.params);
                 }
 
             } else if (cmd.action == "inventory_set_slot") {
@@ -25340,6 +26212,47 @@ void Application::closeEditorGameScreen() {
     m_editorGameScreen.clear();
 }
 
+void Application::closeNarrativeCard() {
+    if (m_editorGameScreen != "narrative") return;
+    const nlohmann::json card = m_narrativeCard;
+    closeEditorGameScreen();
+    m_narrativeCard = nlohmann::json();
+    const std::string kind = card.value("kind", std::string("narrative"));
+    const nlohmann::json data = {{"id", card.value("id", std::string())}, {"title", card.value("title", std::string())},
+                                 {"kind", kind}, {"trigger", card.value("trigger", std::string())}};
+    LOG_INFO("TriggerSystem", "{} card '{}' acknowledged", kind, data["id"].get<std::string>());
+    if (gameEventLog) gameEventLog->emit("narrative_closed", data);
+    if (triggerSystem) triggerSystem->onEvent("narrative_closed", data);
+    if (kind == "tutorial") {
+        if (gameEventLog) gameEventLog->emit("tutorial_closed", data);
+        if (triggerSystem) triggerSystem->onEvent("tutorial_closed", data);
+    }
+    // The card's outcome: the editor has no main menu, so main_menu resumes play like resume.
+    const std::string after = card.value("after", std::string("resume"));
+    if (after == "victory" || after == "credits")
+        showEditorGameScreen(after, std::string(), card.value("trigger", std::string()));
+}
+
+void Application::closePartySelection(int pick) {
+    if (m_editorGameScreen != "party_select") return;
+    const nlohmann::json card = m_partySelectCard;
+    nlohmann::json data;
+    if (pick >= 0 && !Core::HostActions::partySelectionResult(card, pick, &data)) return;   // a key past the last row
+    if (pick < 0 && !card.value("allowCancel", true)) return;
+    closeEditorGameScreen();
+    m_partySelectCard = nlohmann::json();
+    const std::string evt = pick >= 0 ? "party_selection_confirmed" : "party_selection_cancelled";
+    if (pick < 0) data = {{"id", card.value("id", std::string())}};
+    data["trigger"] = card.value("trigger", std::string());
+    if (pick >= 0 && card.value("setLeader", false)) {
+        m_rpgParty.setLeader(data["member"].get<std::string>());
+        data["leader"] = true;
+    }
+    LOG_INFO("TriggerSystem", "{}: {}", evt, data.dump());
+    if (gameEventLog) gameEventLog->emit(evt, data);
+    if (triggerSystem) triggerSystem->onEvent(evt, data);
+}
+
 void Application::showEditorGameScreen(const std::string& name, const std::string& title, const std::string& trigger) {
     auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
     if (!ui) {
@@ -25351,11 +26264,30 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
     const std::string shown = !title.empty() ? title
                             : !projectDir_.empty() ? std::filesystem::path(projectDir_).filename().string()
                             : std::string("the game");
-    a.onResolveVariable = [shown](const std::string& t) -> std::optional<std::string> {
+    const nlohmann::json card = name == "narrative" ? m_narrativeCard
+                              : name == "party_select" ? m_partySelectCard : nlohmann::json::object();
+    a.onResolveVariable = [shown, card](const std::string& t) -> std::optional<std::string> {
         if (t == "title") return shown;
+        if (auto v = Core::HostActions::partySelectionToken(card, t)) return v;
         if (t == "tagline") return std::string();
+        if (t.rfind("narrative.", 0) == 0) {   // the card being shown (same tokens as the standalone)
+            const std::string k = t.substr(10);
+            if (k == "title")  return card.value("title", shown);
+            if (k == "button") return card.value("button", std::string("Continue"));
+            if (k == "text") {
+                std::string body;
+                if (card.contains("text") && card["text"].is_array())
+                    for (const auto& p : card["text"]) if (p.is_string()) body += (body.empty() ? "" : "\n\n") + p.get<std::string>();
+                return body;
+            }
+        }
         return std::nullopt;
     };
+    a.onContinue = [this]() { m_pendingNarrativeClose = true; };
+    if (name == "party_select") {
+        a.onSelectOption = [this](int i) { m_pendingPartyPick = i; };
+        if (card.value("allowCancel", true)) a.onBack = [this]() { m_pendingPartyPick = -1; };
+    }
     // Buttons run on the next frame's UI input; defer the screen swap out of the widget callback.
     a.onShowCredits = [this, title, trigger]() {
         m_pendingGameScreen = {"credits", title, trigger};

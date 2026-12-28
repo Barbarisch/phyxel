@@ -128,6 +128,10 @@ void main() {
     // bit 30 = a surface that is moving by itself this frame (temporal resolve: see voxel.frag's last
     // line). An object at rest is not marked: reprojection by the camera alone is exact for it.
     flags        = (((inFaceId & (1u << 27)) != 0u) ? 1u : 0u) | ((pc.motion.x > 0.5) ? (1u << 30) : 0u);
+    // bits 28-31: see-through coverage in sixteenths (KinematicVoxelManager.h). Set = the static faces'
+    // transparent bit (1) + 8-bit alpha (bits 2-9): voxel.frag discards the face, transparent_voxel.frag draws it.
+    uint alpha4 = (inFaceId >> 28u) & 0xFu;
+    if (alpha4 != 0u) flags |= 2u | ((alpha4 * 17u) << 2u);
     vChunkBaseAbs = vec3(0.0);  // varied remains disabled on this path
     vChunkBaseRel = vec3(0.0);
     textureIndex = inTextureIndex;

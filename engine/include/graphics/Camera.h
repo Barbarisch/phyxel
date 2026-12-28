@@ -41,6 +41,11 @@ public:
 
     // Returns the view matrix calculated using Euler Angles and the LookAt Matrix
     glm::mat4 getViewMatrix() const;
+private:
+    glm::vec3 shakePos{0.0f};
+    float shakeYaw = 0.0f, shakePitch = 0.0f;
+    glm::vec3 shakenFront() const;
+public:
 
     // Camera-relative rendering (docs/CameraRelativeRendering.md): rotation-only view with
     // the eye at the ORIGIN. All world translations handed to the GPU must then be
@@ -49,8 +54,14 @@ public:
     // catastrophically in world->clip; this keeps every GPU-side magnitude within render
     // distance where float is exact to sub-micron.
     glm::mat4 getRelativeViewMatrix() const {
-        return glm::lookAt(glm::vec3(0.0f), front, up);
+        return glm::lookAt(shakePos, shakenFront(), up);
     }
+    /// Render-only camera shake (Core::PlayerFeedback camera_shake): the VIEW matrices move; position, front,
+    /// picking, aiming and readback do not. Zero = no shake.
+    void setShake(const glm::vec3& posOffset, float yawDeg, float pitchDeg) {
+        shakePos = posOffset; shakeYaw = yawDeg; shakePitch = pitchDeg;
+    }
+    glm::vec3 shakeOffset() const { return shakePos; }
     // (worldPos - cameraPos) with the subtraction in double precision, truncated last.
     glm::vec3 relativeTo(const glm::dvec3& worldPos) const {
         return glm::vec3(worldPos - glm::dvec3(position));

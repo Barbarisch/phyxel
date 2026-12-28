@@ -122,6 +122,13 @@ public:
     /// incrementally over the cells' box (the bodies lab's bake: one call per baked body).
     Stats applyCells(const std::vector<std::pair<glm::ivec3, uint8_t>>& cells, FaceBuilderGpu* gpu = nullptr,
                      std::string* err = nullptr);
+    /// SolidTiledTerrain T1: a FIELD edit over [lo, hi] -- blockAt says, per 8^3 block, "all one material" (written
+    /// whole), "untouched" (kFieldKeep, skipped) or mixed (-1: per voxel via materialAt, kFieldKeep = leave it).
+    /// One rebuild per touched chunk however many blocks. A solid heightfield writes its interior as whole blocks.
+    static constexpr int kFieldKeep = 255;
+    Stats applyField(glm::ivec3 lo, glm::ivec3 hi, const std::function<uint8_t(glm::ivec3)>& materialAt,
+                     const std::function<int(glm::ivec3)>& blockAt, FaceBuilderGpu* gpu = nullptr,
+                     std::string* err = nullptr);
     /// F3.2b: the brush of size s (1, 2, 4, 8 voxels) whose cell holds world voxel `at` (brushCell). A size outside
     /// {1, 2, 4, 8} is refused: false and `err`.
     bool brush(glm::ivec3 at, int size, uint8_t material, Stats& st, FaceBuilderGpu* gpu = nullptr,
@@ -227,7 +234,12 @@ private:
                     const std::function<uint8_t(glm::ivec3)>* materialAt = nullptr,   // F5.5c: per voxel
                     // false for the 8^3 block whose min corner is this world voxel = no voxel of it is listed (the
                     // walk skips it); null = every block is walked
-                    const std::function<bool(glm::ivec3)>* blockListed = nullptr);
+                    const std::function<bool(glm::ivec3)>* blockListed = nullptr,
+                    // SolidTiledTerrain T1: for the 8^3 block whose min corner is this world voxel, a material
+                    // (>= 0) when the whole block takes it (written as one uniform entry), kFieldKeep when the
+                    // block is untouched (skipped), -1 when mixed (walked per voxel through materialAt, where
+                    // kFieldKeep = leave the voxel as it is)
+                    const std::function<int(glm::ivec3)>* blockAt = nullptr);
     std::vector<Chunk> m_chunks;
     glm::ivec3 m_lo{0}, m_hi{-1};
     bool m_generatorWrite = false;   // phase 4: applyImpl writes for the generator (no base snapshot, not `edited`)

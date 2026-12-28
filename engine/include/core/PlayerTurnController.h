@@ -8,6 +8,7 @@
 #include <vector>
 #include <functional>
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 namespace Phyxel {
 
@@ -172,6 +173,10 @@ public:
     void setReachFeet(float f)         { if (f > 0.0f) m_reachFeet = f; }
     void setAttackBonus(int b)         { m_attackBonus = b; }
     void setDamageDice(const std::string& d) { m_damageDice = d; }
+    /// The item the player wields: one with a "weapon" block resolves the attack through WeaponStrike
+    /// (docs/WeaponProperties.md) with attackBonus as the wielder's bonus; otherwise the damage dice above.
+    void setWeaponItemProvider(std::function<std::string()> p) { m_weaponItemProvider = std::move(p); }
+    const nlohmann::json& lastStrike() const { return m_lastStrike; }
     void setDamageType(DamageType t)   { m_damageType = t; }
     void setSpellAttackBonus(int b)    { m_spellAttackBonus = b; }
     void setSpellSaveDC(int dc)        { m_spellSaveDC = dc; }
@@ -230,6 +235,8 @@ private:
     float       m_reachFeet   = 5.0f;
     int         m_attackBonus = 5;
     std::string m_damageDice  = "1d6+3";
+    std::function<std::string()> m_weaponItemProvider;
+    nlohmann::json m_lastStrike;
     DamageType  m_damageType  = DamageType::Physical;
 
     // Spellcasting profile. FALLBACKS only — used when no SpellcasterComponent

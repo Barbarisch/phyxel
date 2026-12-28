@@ -10,6 +10,7 @@
 #include "core/CombatLog.h"
 #include "scene/Entity.h"
 #include "scene/NPCEntity.h"
+#include "scene/behaviors/CombatBehavior.h"
 #include "utils/Logger.h"
 
 #include <glm/glm.hpp>
@@ -833,6 +834,26 @@ void CombatAISystem::resolveEnemyAttack(Scene::Entity* enemyEntity) {
     if (!acFromStatBlock && targetHC && targetHC->getMaxHealth() > 0.0f) {
         float frac = targetHC->getHealth() / targetHC->getMaxHealth();
         targetAC = 8 + static_cast<int>(frac * 6.0f);
+    }
+
+    // The NPC's weapon block, when it has one (docs/WeaponProperties.md): tactics' weapon, else its
+    // combat behavior's weapon.
+    {
+        std::string itemId = tacticsFor(m_actingId).weaponItemId;
+        if (itemId.empty())
+            if (auto* npc = dynamic_cast<Scene::NPCEntity*>(enemyEntity))
+                if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) itemId = cb->getWeaponId();
+        nlohmann::json strike = CombatSystem::strikeWithItem(m_combat, itemId, enemyEntity, m_actingId, target,
+                                                             m_targetId, attackBonus, targetAC);
+        if (!strike.is_null()) {
+            const bool hit = strike.value("hit", false);
+            LOG_INFO("CombatAI", "NPC '{}' {} '{}' with {} ({} damage, d20 {} vs AC {}).", m_actingId,
+                     hit ? "hits" : "misses", m_targetId, itemId, strike.value("total", 0), strike.value("d20", 0),
+                     strike.value("targetAC", 0));
+            CombatLog::instance().add(m_actingId, "outcome", "attack_result",
+                std::string(hit ? "HIT" : "MISS") + " on " + m_targetId + " with " + itemId, strike);
+            return;
+        }
     }
 
     auto damageDice = DiceExpression::parse(damageDiceStr);

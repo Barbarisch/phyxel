@@ -82,6 +82,34 @@ public:
     glm::vec2 toLogical(glm::vec2 windowPx) const {
         return (windowPx - glm::vec2(placement_.x, placement_.y)) / std::max(1e-6f, placement_.scale);
     }
+    glm::vec2 toWindow(glm::vec2 logical) const {
+        return logical * placement_.scale + glm::vec2(placement_.x, placement_.y);
+    }
+
+    /// Every widget drawn in the most recent UI frame on a visible screen (GET /api/ui/widgets). Rect in the same
+    /// pixel space POST /api/ui/click {x, y} takes.
+    struct DrawnWidget {
+        std::string screen, id, type, text;
+        int index = 0;   ///< nth drawn widget with this id on this screen (repeater rows share one id)
+        bool interactive = false, enabled = true;
+        float x = 0, y = 0, w = 0, h = 0;
+        bool hasValue = false;   ///< slider value / checkbox 0|1 / dropdown index (settings readback)
+        float value = 0.0f;
+        std::string selected;    ///< dropdown: the selected option's text
+    };
+    std::vector<DrawnWidget> drawnWidgets();
+    /// Click the centre of the drawn widget with this id: the `index`-th drawn one (repeater rows share an id;
+    /// `screen` narrows it).
+    struct WidgetClick {
+        bool found = false, enabled = true, consumed = false;
+        std::string screen;
+        float x = 0, y = 0;
+    };
+    WidgetClick clickWidget(const std::string& id, const std::string& screen = "", int index = 0);
+    /// Set a drawn slider / checkbox / dropdown's value as a player would (its onChange runs). False + why if the
+    /// widget is missing, disabled or not a value widget. (Deterministic settings tests, feedback 2026-12-27.)
+    bool setWidgetValue(const std::string& id, float value, std::string& why, const std::string& screen = "");
+    void forEachDrawnWidget(const std::function<void(const std::string&, UIWidget&)>& fn);
 
     // ── Screen management ───────────────────────────────────────
 
@@ -215,6 +243,13 @@ public:
     /// G-182: while a modal overlay is up, world-anchored labels and nameplates are dropped
     /// (they would draw on top of the overlay). Set per frame by applyModalOverlays().
     void setWorldLabelsSuppressed(bool on) { worldLabelsSuppressed_ = on; }
+    /// set_hud_visible (EndarSpire2 2026-12-27): while hidden, every NON-modal HUD screen (the un-namespaced ones:
+    /// health, compass, objectives, hotbar...) and world labels are hidden each frame, except the screens in `keep`
+    /// (default: captions). Modal windows (dialogue, tutorial / narrative cards, death) still show. Showing it again
+    /// is exact: each screen's own visibleWhen decides again on the next frame - nothing is saved or restored.
+    void setHudHidden(bool hidden, std::vector<std::string> keep) { hudHidden_ = hidden; hudKeep_ = std::move(keep); }
+    bool hudHidden() const { return hudHidden_; }
+    const std::vector<std::string>& hudKeep() const { return hudKeep_; }
     bool worldLabelsSuppressed() const { return worldLabelsSuppressed_; }
     /// Drop the labels/nameplates already queued this frame (a modal came up after they were queued).
     void dropQueuedWorldLabels() { worldLabels_.clear(); nameplates_.clear(); worldMarkers_.clear(); }
@@ -308,6 +343,8 @@ private:
     };
     std::vector<WorldLabel> worldLabels_;
     bool worldLabelsSuppressed_ = false;   // G-182
+    bool hudHidden_ = false;               // set_hud_visible false
+    std::vector<std::string> hudKeep_;
     std::vector<Nameplate>  nameplates_;   // per-frame, drawn + cleared in render()
 };
 

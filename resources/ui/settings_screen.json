@@ -401,7 +401,7 @@
           "text": "Move Forward",
           "position": [
             160,
-            150
+            136
           ],
           "size": [
             240,
@@ -414,11 +414,11 @@
           "text": "{{keybind.MoveForward}}",
           "position": [
             410,
-            146
+            133
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -431,7 +431,7 @@
           "text": "Move Backward",
           "position": [
             160,
-            184
+            169
           ],
           "size": [
             240,
@@ -444,11 +444,11 @@
           "text": "{{keybind.MoveBackward}}",
           "position": [
             410,
-            180
+            166
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -461,7 +461,7 @@
           "text": "Move Left",
           "position": [
             160,
-            218
+            202
           ],
           "size": [
             240,
@@ -474,11 +474,11 @@
           "text": "{{keybind.MoveLeft}}",
           "position": [
             410,
-            214
+            199
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -491,7 +491,7 @@
           "text": "Move Right",
           "position": [
             160,
-            252
+            235
           ],
           "size": [
             240,
@@ -504,11 +504,11 @@
           "text": "{{keybind.MoveRight}}",
           "position": [
             410,
-            248
+            232
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -521,7 +521,7 @@
           "text": "Strafe Left",
           "position": [
             160,
-            286
+            268
           ],
           "size": [
             240,
@@ -534,11 +534,11 @@
           "text": "{{keybind.StrafeLeft}}",
           "position": [
             410,
-            282
+            265
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -551,7 +551,7 @@
           "text": "Strafe Right",
           "position": [
             160,
-            320
+            301
           ],
           "size": [
             240,
@@ -564,11 +564,11 @@
           "text": "{{keybind.StrafeRight}}",
           "position": [
             410,
-            316
+            298
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -581,7 +581,7 @@
           "text": "Jump",
           "position": [
             160,
-            354
+            334
           ],
           "size": [
             240,
@@ -594,11 +594,11 @@
           "text": "{{keybind.Jump}}",
           "position": [
             410,
-            350
+            331
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -611,7 +611,7 @@
           "text": "Sprint",
           "position": [
             160,
-            388
+            367
           ],
           "size": [
             240,
@@ -624,11 +624,11 @@
           "text": "{{keybind.Sprint}}",
           "position": [
             410,
-            384
+            364
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -641,7 +641,7 @@
           "text": "Crouch",
           "position": [
             160,
-            422
+            400
           ],
           "size": [
             240,
@@ -654,11 +654,11 @@
           "text": "{{keybind.Crouch}}",
           "position": [
             410,
-            418
+            397
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -671,7 +671,7 @@
           "text": "Autorun",
           "position": [
             160,
-            456
+            433
           ],
           "size": [
             240,
@@ -684,11 +684,11 @@
           "text": "{{keybind.ToggleAutorun}}",
           "position": [
             410,
-            452
+            430
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -701,7 +701,7 @@
           "text": "Walk / Run",
           "position": [
             160,
-            490
+            466
           ],
           "size": [
             240,
@@ -714,11 +714,11 @@
           "text": "{{keybind.ToggleWalk}}",
           "position": [
             410,
-            486
+            463
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -731,7 +731,7 @@
           "text": "Interact",
           "position": [
             160,
-            524
+            499
           ],
           "size": [
             240,
@@ -744,11 +744,11 @@
           "text": "{{keybind.Interact}}",
           "position": [
             410,
-            520
+            496
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -761,7 +761,7 @@
           "text": "Attack",
           "position": [
             160,
-            558
+            532
           ],
           "size": [
             240,
@@ -774,11 +774,11 @@
           "text": "{{keybind.Attack}}",
           "position": [
             410,
-            554
+            529
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -791,7 +791,7 @@
           "text": "Pause",
           "position": [
             160,
-            592
+            565
           ],
           "size": [
             240,
@@ -804,11 +804,11 @@
           "text": "{{keybind.TogglePause}}",
           "position": [
             410,
-            588
+            562
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -821,7 +821,7 @@
           "text": "Inventory",
           "position": [
             160,
-            626
+            598
           ],
           "size": [
             240,
@@ -834,11 +834,11 @@
           "text": "{{keybind.ToggleInventory}}",
           "position": [
             410,
-            622
+            595
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -850,8 +850,8 @@
           "id": "lbl_ToggleCharacter",
           "text": "Character",
           "position": [
-            700,
-            150
+            160,
+            631
           ],
           "size": [
             240,
@@ -863,12 +863,12 @@
           "id": "kb_ToggleCharacter",
           "text": "{{keybind.ToggleCharacter}}",
           "position": [
-            950,
-            146
+            410,
+            628
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -881,7 +881,7 @@
           "text": "Abilities Panel",
           "position": [
             700,
-            184
+            136
           ],
           "size": [
             240,
@@ -894,11 +894,11 @@
           "text": "{{keybind.ToggleAbilities}}",
           "position": [
             950,
-            180
+            133
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -911,7 +911,7 @@
           "text": "Action Bar 1",
           "position": [
             700,
-            218
+            169
           ],
           "size": [
             240,
@@ -924,11 +924,11 @@
           "text": "{{keybind.ActionSlot1}}",
           "position": [
             950,
-            214
+            166
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -941,7 +941,7 @@
           "text": "Action Bar 2",
           "position": [
             700,
-            252
+            202
           ],
           "size": [
             240,
@@ -954,11 +954,11 @@
           "text": "{{keybind.ActionSlot2}}",
           "position": [
             950,
-            248
+            199
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -971,7 +971,7 @@
           "text": "Action Bar 3",
           "position": [
             700,
-            286
+            235
           ],
           "size": [
             240,
@@ -984,11 +984,11 @@
           "text": "{{keybind.ActionSlot3}}",
           "position": [
             950,
-            282
+            232
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1001,7 +1001,7 @@
           "text": "Action Bar 4",
           "position": [
             700,
-            320
+            268
           ],
           "size": [
             240,
@@ -1014,11 +1014,11 @@
           "text": "{{keybind.ActionSlot4}}",
           "position": [
             950,
-            316
+            265
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1031,7 +1031,7 @@
           "text": "Action Bar 5",
           "position": [
             700,
-            354
+            301
           ],
           "size": [
             240,
@@ -1044,11 +1044,11 @@
           "text": "{{keybind.ActionSlot5}}",
           "position": [
             950,
-            350
+            298
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1061,7 +1061,7 @@
           "text": "Action Bar 6",
           "position": [
             700,
-            388
+            334
           ],
           "size": [
             240,
@@ -1074,11 +1074,11 @@
           "text": "{{keybind.ActionSlot6}}",
           "position": [
             950,
-            384
+            331
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1091,7 +1091,7 @@
           "text": "Action Bar 7",
           "position": [
             700,
-            422
+            367
           ],
           "size": [
             240,
@@ -1104,11 +1104,11 @@
           "text": "{{keybind.ActionSlot7}}",
           "position": [
             950,
-            418
+            364
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1121,7 +1121,7 @@
           "text": "Action Bar 8",
           "position": [
             700,
-            456
+            400
           ],
           "size": [
             240,
@@ -1134,11 +1134,11 @@
           "text": "{{keybind.ActionSlot8}}",
           "position": [
             950,
-            452
+            397
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1151,7 +1151,7 @@
           "text": "Action Bar 9",
           "position": [
             700,
-            490
+            433
           ],
           "size": [
             240,
@@ -1164,11 +1164,11 @@
           "text": "{{keybind.ActionSlot9}}",
           "position": [
             950,
-            486
+            430
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1181,7 +1181,7 @@
           "text": "Action Bar 10",
           "position": [
             700,
-            524
+            466
           ],
           "size": [
             240,
@@ -1194,11 +1194,11 @@
           "text": "{{keybind.ActionSlot10}}",
           "position": [
             950,
-            520
+            463
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1211,7 +1211,7 @@
           "text": "Action Bar 11",
           "position": [
             700,
-            558
+            499
           ],
           "size": [
             240,
@@ -1224,11 +1224,11 @@
           "text": "{{keybind.ActionSlot11}}",
           "position": [
             950,
-            554
+            496
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1241,7 +1241,7 @@
           "text": "Action Bar 12",
           "position": [
             700,
-            592
+            532
           ],
           "size": [
             240,
@@ -1254,11 +1254,11 @@
           "text": "{{keybind.ActionSlot12}}",
           "position": [
             950,
-            588
+            529
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",
@@ -1267,11 +1267,41 @@
         },
         {
           "type": "label",
+          "id": "lbl_UseItem",
+          "text": "Use Item",
+          "position": [
+            700,
+            565
+          ],
+          "size": [
+            240,
+            30
+          ]
+        },
+        {
+          "type": "button",
+          "id": "kb_UseItem",
+          "text": "{{keybind.UseItem}}",
+          "position": [
+            950,
+            562
+          ],
+          "size": [
+            210,
+            32
+          ],
+          "action": {
+            "type": "rebind",
+            "binding": "UseItem"
+          }
+        },
+        {
+          "type": "label",
           "id": "lbl_ToggleJournal",
           "text": "Journal",
           "position": [
             700,
-            626
+            598
           ],
           "size": [
             240,
@@ -1284,11 +1314,11 @@
           "text": "{{keybind.ToggleJournal}}",
           "position": [
             950,
-            622
+            595
           ],
           "size": [
             210,
-            34
+            32
           ],
           "action": {
             "type": "rebind",

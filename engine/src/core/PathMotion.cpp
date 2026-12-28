@@ -90,6 +90,31 @@ bool parsePathTarget(const nlohmann::json& j, PathTarget* out, std::string* erro
     return true;
 }
 
+bool cameraTrackToPath(const nlohmann::json& track, nlohmann::json* path, std::string* error) {
+    const std::string id = track.value("id", std::string("camera_track"));
+    const std::string where = "play_camera_track '" + id + "': ";
+    if (!track.contains("keyframes") || !track["keyframes"].is_array() || track["keyframes"].size() < 2)
+        return fail(error, where + "needs 'keyframes' with at least 2 entries");
+    const std::string interp = track.value("interpolation", std::string("cubic"));
+    if (interp != "cubic" && interp != "linear")
+        return fail(error, where + "'interpolation' must be \"cubic\" or \"linear\"");
+    nlohmann::json pts = nlohmann::json::array();
+    for (size_t i = 0; i < track["keyframes"].size(); ++i) {
+        const auto& k = track["keyframes"][i];
+        if (!k.is_object() || !k.contains("time") || !k["time"].is_number())
+            return fail(error, where + "keyframe " + std::to_string(i) + " needs 'time' (seconds)");
+        nlohmann::json q = {{"t", k["time"]}};
+        for (const char* f : {"position", "yaw", "pitch", "fov"})
+            if (k.contains(f)) q[f] = k[f];
+        pts.push_back(std::move(q));
+    }
+    *path = {{"type", "move_along_path"}, {"id", id}, {"target", "camera"}, {"points", pts},
+             {"smooth", interp == "cubic"}};
+    for (const char* f : {"on_complete", "cues"})
+        if (track.contains(f)) (*path)[f] = track[f];
+    return true;
+}
+
 bool parsePath(const nlohmann::json& a, PathDef* out, std::string* error) {
     PathDef p;
     p.id = a.value("id", a.value("path", std::string("path")));
@@ -114,6 +139,13 @@ bool parsePath(const nlohmann::json& a, PathDef* out, std::string* error) {
             pose.pitch = q["pitch"].get<float>();
         } else if (i > 0) {
             pose.pitch = p.points.back().pitch;
+        }
+        if (q.contains("fov")) {
+            if (!q["fov"].is_number() || q["fov"].get<float>() <= 0.0f || q["fov"].get<float>() >= 180.0f)
+                return fail(error, where + "point " + std::to_string(i) + ": 'fov' must be degrees in (0, 180)");
+            pose.fov = q["fov"].get<float>();
+        } else if (i > 0) {
+            pose.fov = p.points.back().fov;
         }
         if (q.contains("t")) {
             if (!q["t"].is_number()) return fail(error, where + "point " + std::to_string(i) + ": 't' must be seconds");
@@ -227,6 +259,15 @@ PathPose samplePath(const PathDef& p, float time) {
         out.position = glm::mix(p.points[i].position, p.points[i + 1].position, u);
         out.yaw = yaws[i] + (yaws[i + 1] - yaws[i]) * u;
         out.pitch = p.points[i].pitch + (p.points[i + 1].pitch - p.points[i].pitch) * u;
+    }
+    {   // field of view: eased like the rest when smooth, linear otherwise; unset (<= 0) at either end = keep
+        const float f0 = p.points[i].fov, f1 = p.points[i + 1].fov;
+        if (f0 > 0.0f && f1 > 0.0f) {
+            const float e = p.smooth ? u * u * (3.0f - 2.0f * u) : u;
+            out.fov = f0 + (f1 - f0) * e;
+        } else {
+            out.fov = f0;
+        }
     }
     if (p.faceMotion) {   // unauthored yaw: the direction of travel (held when standing still)
         const float eps = std::max(1e-3f, p.duration() * 1e-3f);

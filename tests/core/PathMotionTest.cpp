@@ -343,3 +343,33 @@ TEST(PathMotion, SeatsHoldTheirRidersAfterThePathAndCarryThemOnTheNextTrip) {
     EXPECT_EQ(r.m.seatedStatus().size(), 1u);
     clearPropSeats();
 }
+
+// EndarSpire2 2026-12-27: play_camera_track = a camera path with per-keyframe fov and cubic / linear interpolation.
+TEST(PathMotion, CameraTrackBecomesACameraPathWithFieldOfView) {
+    const nlohmann::json track = {
+        {"id", "intro"}, {"interpolation", "linear"},
+        {"keyframes", {{{"time", 0}, {"position", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"yaw", 0}, {"pitch", 0}, {"fov", 40}},
+                       {{"time", 2}, {"position", {{"x", 4}, {"y", 0}, {"z", 0}}}, {"yaw", 20}, {"pitch", 10}, {"fov", 80}}}}};
+    nlohmann::json path;
+    std::string err;
+    ASSERT_TRUE(cameraTrackToPath(track, &path, &err)) << err;
+    PathDef def;
+    ASSERT_TRUE(parsePath(path, &def, &err)) << err;
+    EXPECT_EQ(def.target.kind, "camera");
+    EXPECT_FALSE(def.smooth);
+    const PathPose mid = samplePath(def, 1.0f);
+    EXPECT_NEAR(mid.position.x, 2.0f, 1e-4f);
+    EXPECT_NEAR(mid.yaw, 10.0f, 1e-4f);
+    EXPECT_NEAR(mid.pitch, 5.0f, 1e-4f);
+    EXPECT_NEAR(mid.fov, 60.0f, 1e-4f);
+    EXPECT_NEAR(samplePath(def, 2.0f).fov, 80.0f, 1e-4f);
+
+    nlohmann::json bad = track;
+    bad["interpolation"] = "bezier";
+    EXPECT_FALSE(cameraTrackToPath(bad, &path, &err));
+    bad = track;
+    bad["keyframes"][1]["fov"] = 0;
+    ASSERT_TRUE(cameraTrackToPath(bad, &path, &err));
+    EXPECT_FALSE(parsePath(path, &def, &err)) << "a zero fov is refused";
+    EXPECT_NE(err.find("fov"), std::string::npos) << err;
+}

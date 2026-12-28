@@ -227,6 +227,25 @@ TEST_F(SceneManagerTest, LoadStartScene) {
     EXPECT_EQ(manager->getState(), SceneState::Loading);
 }
 
+TEST_F(SceneManagerTest, AFailedLoadReportsItsReasonThroughTheCallbackAndTheLastResult) {
+    // EndarSpire2 2026-12-27: an accepted transition whose load failed left the old scene up, silently.
+    manager->loadManifest(manifest);
+    SceneCallbacks cb;
+    int failures = 0;
+    SceneTransitionResult seen;
+    cb.onTransitionFailed = [&](const SceneTransitionResult& r) { ++failures; seen = r; };
+    manager->setCallbacks(cb);
+    ASSERT_TRUE(manager->transitionTo("level1"));   // no subsystems configured: the load must fail
+    for (int i = 0; i < 4 && manager->isTransitioning(); ++i) manager->update(0.016f);
+    EXPECT_FALSE(manager->isTransitioning());
+    EXPECT_EQ(failures, 1);
+    EXPECT_EQ(seen.toScene, "level1");
+    EXPECT_FALSE(seen.success);
+    EXPECT_FALSE(seen.error.empty());
+    EXPECT_FALSE(manager->getLastTransitionResult().success);
+    EXPECT_EQ(manager->getLastTransitionResult().error, seen.error);
+}
+
 TEST_F(SceneManagerTest, CannotTransitionWhileTransitioning) {
     manager->loadManifest(manifest);
     manager->transitionTo("level1");
@@ -275,4 +294,41 @@ TEST_F(SceneManagerTest, TransitionToSameSceneFails) {
     manager->transitionTo("level1");
     // Can't transition to level1 again while already transitioning
     EXPECT_FALSE(manager->transitionTo("level1"));
+}
+
+// skytest 2026-12-27: a single-world game that gains scenes at runtime. Its loaded world is adopted as an active scene
+// WITHOUT loading, so the next transition UNLOADS it (it used to load the new scene on top of the old world).
+TEST_F(SceneManagerTest, AnAdoptedLoadedWorldIsActiveAndTheNextTransitionUnloadsIt) {
+    manager->loadManifest(manifest);
+    EXPECT_FALSE(manager->adoptLoadedScene("nonexistent"));
+    ASSERT_TRUE(manager->adoptLoadedScene("level1"));
+    EXPECT_EQ(manager->getActiveSceneId(), "level1");
+    EXPECT_FALSE(manager->isTransitioning());
+    ASSERT_TRUE(manager->transitionTo("level2"));
+    EXPECT_EQ(manager->getState(), SceneState::Unloading) << "the adopted world is unloaded first, not loaded over";
+    EXPECT_FALSE(manager->adoptLoadedScene("level3")) << "never while a transition runs";
+}
+
+// skytest 2026-12-27: a world scene {type:"Empty"} with one template structure built only the default box and showed
+// nothing. Its switched-world load now carries the chunk box of its authored content; a streaming world does not.
+TEST(SceneWorldContentBox, ASceneWorldCarriesItsAuthoredContentBoxUnlessItStreams) {
+    json def = {{"world", {{"type", "Empty"}}},
+                {"player", {{"position", {{"x", 200.0}, {"y", 40.0}, {"z", -70.0}}}}},
+                {"structures", json::array({{{"type", "template"}, {"template", "x"},
+                                             {"position", {{"x", 300.0}, {"y", 35.0}, {"z", -10.0}}}}})}};
+    json w = SceneManager::sceneWorldWithContentBox(def);
+    ASSERT_TRUE(w.contains("_content_box")) << w.dump();
+    EXPECT_EQ(w["type"], "Empty");
+    EXPECT_EQ(w["_content_box"]["from"][0], 6) << w.dump();    // 200 m / 32 m
+    EXPECT_EQ(w["_content_box"]["to"][0], 9) << w.dump();      // (300 + 16) / 32
+    EXPECT_EQ(w["_content_box"]["from"][2], -3) << w.dump();   // -70 / 32 floors to -3
+
+    def["world"]["streaming"] = true;
+    EXPECT_FALSE(SceneManager::sceneWorldWithContentBox(def).contains("_content_box"));
+
+    json dbOnly = {{"player", {{"position", {{"x", 1.0}, {"y", 1.0}, {"z", 1.0}}}}}};
+    json d = SceneManager::sceneWorldWithContentBox(dbOnly);
+    EXPECT_TRUE(d.contains("_content_box")) << "a DB-only scene covers its content as a DB-only single world does";
+    EXPECT_FALSE(d.contains("type"));
+    EXPECT_TRUE(SceneManager::sceneWorldWithContentBox(json::object()).is_null()) << "nothing authored: unchanged";
 }

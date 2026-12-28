@@ -8,6 +8,11 @@
 #include "core/MeleeAnimMapper.h"
 #include "core/ItemRegistry.h"
 #include "core/RpgItem.h"
+#include "core/WeaponProfile.h"
+#include "core/HeldHands.h"
+#include "core/EquipmentSystem.h"
+
+#include <memory>
 #include "utils/Logger.h"
 
 #include <cmath>
@@ -62,6 +67,7 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
     ms.attackRate      = md.attackRate;
     ms.chainWindowFrac = md.chainWindowFrac;
     ms.blockHoldFrac   = md.blockHoldFrac;
+    ms.itemClip        = md.itemClip;
     character->setMoveset(std::move(ms));
     LOG_DEBUG("CombatAI", "{} moveset family '{}' (weapon '{}')",
               ctx.selfId, md.family, m_weaponId.empty() ? "(none)" : m_weaponId);
@@ -78,8 +84,42 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
     Scene::Entity*        self  = ctx.self;
     const std::string     selfId = ctx.selfId;
     const float dmg = m_attackDamage, reach = m_attackReach;
+    // The weapon's "weapon" block resolves each swing (docs/WeaponProperties.md); none = the flat damage as before.
+    std::shared_ptr<Core::WeaponProfile> weapon;
+    if (!m_weaponId.empty())
+        if (const auto* def = Core::ItemRegistry::instance().getItem(m_weaponId); def && def->weapon.is_object()) {
+            auto parsed = std::make_shared<Core::WeaponProfile>(Core::WeaponProfile::parse(def->weapon));
+            if (!parsed->sockets.empty() && self)   // W5: the NPC's authored combat.weaponUpgrades
+                *parsed = parsed->withUpgrades(self->combatTraits().weaponUpgrades);
+            if (parsed->isWeapon()) weapon = std::move(parsed);
+        }
     if (combat && reg && self) {
-        character->setOnHitFrame([combat, reg, character, self, selfId, dmg, reach]() {
+        const std::string weaponId = m_weaponId;
+        auto hands = std::make_shared<Core::HeldHands::StrikeAlternator>();
+        character->setOnHitFrame([combat, reg, character, self, selfId, dmg, reach, weapon, weaponId, hands]() {
+            if (combat->isActionBlocked(selfId)) return;   // stunned mid-swing: the blow never lands
+            // H3 (docs/HandAttachments.md): with a striking item the off hand may hold (the H2 rule), swings
+            // alternate main / off. Read every swing, so equipping or dropping the off item takes effect at once.
+            std::string offId;
+            if (auto* npc = dynamic_cast<NPCEntity*>(self))
+                if (const auto* off = npc->getEquipment().getItem(Core::EquipSlot::OffHand);
+                    off && Core::HeldHands::canStrike(*off)) {
+                    auto& mm = Core::MeleeAnimMapper::instance();
+                    const auto* mainDef = weaponId.empty() ? nullptr : Core::ItemRegistry::instance().getItem(weaponId);
+                    if (Core::HeldHands::offHandRefusal(mainDef, mainDef ? mm.resolveGripFactors(mainDef, nullptr).grip
+                                                                         : std::string(),
+                                                        *off, mm.resolveGripFactors(off, nullptr).grip).empty())
+                        offId = off->id;
+                }
+            const std::string hand = hands->next(!offId.empty());
+            Core::WeaponProfile offWeapon;
+            float swingDamage = dmg, swingReach = reach;
+            if (hand == "off")
+                if (const auto* od = Core::ItemRegistry::instance().getItem(offId)) {
+                    if (od->damage > 0.0f) swingDamage = od->damage;
+                    if (od->reach > 0.0f)  swingReach  = od->reach;
+                    if (od->weapon.is_object()) offWeapon = combat->weaponFor(self, offId);
+                }
             Core::CombatSystem::AttackParams p;
             p.attackerId     = selfId;
             p.attackerEntity = self;
@@ -87,15 +127,22 @@ void CombatBehavior::ensureWired(NPCContext& ctx, AnimatedVoxelCharacter* charac
             p.attackerPos    = character->getAttackOrigin();
             const float yaw  = character->getYaw();   // visual front is +Z at yaw 0
             p.attackerForward = glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw));
-            p.damage = dmg;
-            p.reach  = reach;
+            p.damage = swingDamage;
+            p.reach  = swingReach;
             p.coneAngleDeg = 150.0f;  // origin already at the hand
+            p.hand = hand;
+            if (hand == "off") {
+                if (offWeapon.isWeapon()) { p.weapon = &offWeapon; p.weaponItemId = offId; }
+            } else {
+                p.weapon = weapon.get();
+                if (weapon) p.weaponItemId = weaponId;
+            }
             auto events = combat->performAttack(p, *reg);
             for (const auto& ev : events) {
                 // Plain {} only — the logger prints printf specs literally and
                 // shifts args (5th instance of this bug in the codebase).
-                LOG_INFO("CombatAI", "{} hit {} for {} dmg{}",
-                         selfId, ev.targetId, ev.actualDamage, ev.killed ? " (killed)" : "");
+                LOG_INFO("CombatAI", "{} hit {} for {} dmg ({} hand){}",
+                         selfId, ev.targetId, ev.actualDamage, hand, ev.killed ? " (killed)" : "");
             }
         });
     }
@@ -164,6 +211,13 @@ void CombatBehavior::update(float dt, NPCContext& ctx) {
 
     // Dead or knocked out — stop fighting; the death/KO state owns the character.
     if (character && character->isIncapacitated()) return;
+    // Stunned / paralyzed / ... by a condition (an on-hit, docs/WeaponProperties.md W4): no moving, no attacking.
+    if (ctx.combatSystem && ctx.combatSystem->isActionBlocked(ctx.selfId)) {
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return;
+    }
+    // The equipped weapon's regeneration (docs/WeaponProperties.md W4), only while this behaviour wields it.
+    if (ctx.combatSystem && !m_weaponId.empty()) ctx.combatSystem->tickItemRegeneration(ctx.self, m_weaponId, dt);
 
     if (m_cooldownTimer > 0.0f) m_cooldownTimer -= dt;
 

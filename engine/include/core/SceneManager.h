@@ -22,6 +22,8 @@ enum class SceneState {
 /// Callbacks that the SceneManager uses to communicate with the host
 /// (Application or standalone game). These decouple the SceneManager
 /// from editor-specific state like the entity vector and player pointer.
+struct SceneTransitionResult;
+
 struct SceneCallbacks {
     /// Called during unload to clear all application-owned entities.
     /// Should clear entity vectors, null player pointers, etc.
@@ -62,6 +64,11 @@ struct SceneCallbacks {
     /// (the runtime drops injected input here so nothing is "held" across scenes).
     std::function<void()> onTransitionBegin;
 
+    /// Called when an accepted transition fails to load its target (the previous scene stays active). The result names
+    /// the scenes and the reason; hosts emit `scene_transition_failed` (EndarSpire2 2026-12-27: a transition API call
+    /// said success and the game silently stayed on the menu).
+    std::function<void(const SceneTransitionResult& result)> onTransitionFailed;
+
     /// Called when a Menu-type scene has been activated.
     /// The host uses this to build and show the menu UI from the scene's menuLayout.
     std::function<void(const SceneDefinition& scene)> onMenuSceneLoaded;
@@ -88,6 +95,10 @@ struct SceneTransitionResult {
     std::string fromScene;
     std::string toScene;
     float transitionTimeMs = 0.0f;
+    /// The loaded scene's respawn point: its player.spawnPoint, else where its player starts (as a single-world load
+    /// sets it). Hosts apply it to their RespawnSystem on scene-ready (feedback EndarSpire2 2026-12-27).
+    bool playerSpawnPointSet = false;
+    glm::vec3 playerSpawnPoint{0.0f};
 };
 
 // ============================================================================
@@ -141,6 +152,17 @@ public:
     /// Begin a transition to the named scene. Returns false if the scene ID
     /// is unknown or a transition is already in progress.
     bool transitionTo(const std::string& sceneId);
+
+    /// A single-world game that gains scenes at runtime (add_scene, skytest 2026-12-27): its already-loaded world is
+    /// recorded as a manifest scene and made ACTIVE without reloading it, so the next transition unloads it like any
+    /// scene (entities, NPCs, its region saved) instead of loading on top of it. False when a transition runs or the
+    /// scene is not in the manifest.
+    bool adoptLoadedScene(const std::string& sceneId);
+
+    /// The world JSON a scene's switched-world load receives: its "world" (or null for a DB-only scene) plus, unless it
+    /// streams, "_content_box" = the chunk box of its authored content, so the built region covers its structures /
+    /// player / NPCs (VoxFoundWorld::sceneLoad turns it into the boot's content_box).
+    static nlohmann::json sceneWorldWithContentBox(const nlohmann::json& definition);
 
     /// Load the manifest's start scene. Convenience for initial startup.
     bool loadStartScene();
@@ -206,6 +228,10 @@ public:
     /// with the recorded position when the state says the scene was visited; a first visit keeps
     /// the authored entry. Pure, so it is unit-tested without a world.
     static void applyReentryPosition(nlohmann::json& def, const SceneReentryState& rs);
+    /// A scene definition's respawn point: player.spawnPoint (or spawn_point), else player.position. Read from the
+    /// AUTHORED definition, so re-entering a scene (which moves the player's start to where they left) keeps the
+    /// level's respawn point. False when the definition has no player block.
+    static bool authoredSpawnPoint(const nlohmann::json& def, glm::vec3& out);
     /// Forget every scene's re-entry state (a NEW game must not resume old positions).
     void clearReentryStates() { reentryStates_.clear(); }
 

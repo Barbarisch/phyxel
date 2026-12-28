@@ -5,6 +5,7 @@
 #include "ui/UIWidget.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
+#include "core/HostActions.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
@@ -677,9 +678,37 @@ TEST(UILayoutTest, VisibleWhenAcceptsANegatedKey) {
     active = 1.0f;
     Phyxel::UI::applyHudBindings(panel.get(), ctx);
     EXPECT_FALSE(panel->visible) << "dialogue up -> hidden";
+    // The evaluator stays fail-closed on a key nobody provides, negated or not. (dialogue.active itself is now one
+    // of HudDataContext::windowStateKeys(), which every context starts with as "off" - checked below.)
+    auto combatGated = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"panel","id":"cmp","size":[100,40],"visibleWhen":"!combat.inCombat","children":[]})"));
     Phyxel::UI::HudDataContext none;
-    Phyxel::UI::applyHudBindings(panel.get(), none);
-    EXPECT_FALSE(panel->visible) << "no provider stays fail-closed even when negated";
+    Phyxel::UI::applyHudBindings(combatGated.get(), none);
+    EXPECT_FALSE(combatGated->visible) << "no provider stays fail-closed even when negated";
+}
+
+// 2026-12-26: the shipped HUD's window-priority gates name windows a host may not have ("inventory.open &&
+// !journal.visible" in a game with no journal). Those window/overlay keys start "off" in every context, so a
+// missing window reads "not open"; a host's provider replaces the default; a positive gate on one stays hidden.
+TEST(UILayoutTest, WindowStateKeysDefaultToOffAndAHostProviderWins) {
+    Phyxel::UI::HudDataContext ctx;
+    for (const auto& k : Phyxel::UI::HudDataContext::windowStateKeys()) {
+        ASSERT_TRUE(ctx.resolveFloat(k).has_value()) << k;
+        EXPECT_EQ(*ctx.resolveFloat(k), 0.0f) << k;
+    }
+    auto inv = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"panel","id":"inv","size":[100,40],
+        "visibleWhen":"inventory.open && !journal.visible && !player.dead","children":[]})"));
+    Phyxel::UI::applyHudBindings(inv.get(), ctx);
+    EXPECT_FALSE(inv->visible) << "inventory.open defaults off: hidden, as with no provider";
+    ctx.setFloat("inventory.open", [] { return 1.0f; });   // a host with an inventory but no journal/death screen
+    Phyxel::UI::applyHudBindings(inv.get(), ctx);
+    EXPECT_TRUE(inv->visible) << "no journal and no death screen in this game: the inventory still opens";
+    ctx.setFloat("journal.visible", [] { return 1.0f; });
+    Phyxel::UI::applyHudBindings(inv.get(), ctx);
+    EXPECT_FALSE(inv->visible) << "a real journal provider wins over the default";
+    ctx.clear();
+    EXPECT_TRUE(ctx.resolveFloat("journal.visible").has_value()) << "clear() keeps the defaults";
 }
 
 // G-117 (manual review 2026-09-16: "compass or mini map - directions to go east mean
@@ -1579,4 +1608,40 @@ TEST(MenuElementTools, ActOnTheMenuLoadedIntoTheUISystem) {
 
     UI::unloadMenuFrom(ui);
     EXPECT_FALSE(UI::menuLoaded(ui));
+}
+
+// set_hud_visible (EndarSpire2 2026-12-27): a cutscene hides the whole gameplay HUD and the world labels; captions
+// (the default keep) and modal windows stay; showing it again is exact because nothing is saved - each panel's own
+// visibility decides again.
+TEST(HudModalOverlay, HiddenHudHidesEveryNonModalHudPanelButKeepsCaptionsModalsAndMenus) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    auto card = std::make_unique<Phyxel::UI::UIPanel>(); card->modal = true; card->layer = 50;
+    ui.addScreen("hud_tutorial", std::move(card));
+    for (const char* n : {"hud_health", "hud_compass", "hud_objectives", "hud_subtitle"})
+        ui.addScreen(n, std::make_unique<Phyxel::UI::UIPanel>());
+    ui.addScreen("settings:main", std::make_unique<Phyxel::UI::UIPanel>());
+    auto showAll = [&] {
+        for (const char* n : {"hud_health", "hud_compass", "hud_objectives", "hud_subtitle", "settings:main"}) {
+            ui.showScreen(n);
+            ui.getScreen(n)->visible = true;   // what each panel's visibleWhen would say this frame
+        }
+    };
+    std::string err;
+    ASSERT_TRUE(Phyxel::Core::HostActions::setHudVisible({{"visible", false}}, &ui, &err)) << err;
+    showAll();
+    EXPECT_TRUE(Phyxel::UI::applyModalOverlays(ui));
+    for (const char* n : {"hud_health", "hud_compass", "hud_objectives"}) EXPECT_FALSE(ui.getScreen(n)->visible) << n;
+    EXPECT_TRUE(ui.getScreen("hud_subtitle")->visible) << "captions stay by default";
+    EXPECT_TRUE(ui.getScreen("settings:main")->visible);
+    EXPECT_TRUE(ui.worldLabelsSuppressed());
+
+    ASSERT_TRUE(Phyxel::Core::HostActions::setHudVisible({{"visible", true}}, &ui, &err)) << err;
+    showAll();
+    EXPECT_FALSE(Phyxel::UI::applyModalOverlays(ui));
+    for (const char* n : {"hud_health", "hud_compass", "hud_objectives", "hud_subtitle"}) EXPECT_TRUE(ui.getScreen(n)->visible) << n;
+    EXPECT_FALSE(ui.worldLabelsSuppressed());
+
+    EXPECT_FALSE(Phyxel::Core::HostActions::setHudVisible({{"visible", false}, {"keep", {"hud_nope"}}}, &ui, &err));
+    EXPECT_NE(err.find("hud_nope"), std::string::npos) << err;
+    EXPECT_FALSE(Phyxel::Core::HostActions::setHudVisible({{"visible", "no"}}, &ui, &err));
 }

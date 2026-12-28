@@ -590,14 +590,24 @@ void AtlasManager::updateUVSSBO(Vulkan::VulkanDevice* device) {
             int layer = idx & MaterialRegistry::LAYER_MASK;
             int gi = (cls == 1) ? c0 + layer : layer;
             if (gi >= 0 && (gi * kPropStride + 1) < static_cast<int>(props.size())) {
+                // Per-texture properties: two materials sharing a layer (textureOf) can only have one value. Say so
+                // instead of letting the last material written win silently.
+                const float ebNew = md ? md->emissiveBrightness : 1.0f;
+                const glm::vec4 prev = props[gi * kPropStride + 1];
+                if (prev.w > 0.5f && (std::abs(prev.z - ebNew) > 1e-4f ||
+                                      (prev.y > 0.5f) != (md && md->alphaFromMaterial)))
+                    LOG_WARN("AtlasManager", "Material '{}' shares texture layer {} with another material that sets a "
+                             "different emissiveBrightness or alphaSource; one value applies to both (give it its own "
+                             "textures instead of textureOf)", md ? md->name : std::string("?"), gi);
                 props[gi * kPropStride] = glm::vec4(metallic, roughness, emStr, emThr);
                 // brittleS1 drives fracture character; materials with no break block fall back
                 // to the same 2.5 the break model uses for them (DamageSystem::responseFor).
                 const float s1 = (md && md->breakProfile.hasProfile) ? md->breakProfile.brittleS1
                                                                      : 2.5f;
                 // .y: 1 = coverage is the material's alpha alone ("alphaSource": "material", transparent_voxel.frag).
+                // .z: emissiveBrightness; .w: 1 = slot written (for the sharing check above)
                 props[gi * kPropStride + 1] =
-                    glm::vec4(Core::crackStyleFor(s1), (md && md->alphaFromMaterial) ? 1.0f : 0.0f, 0.0f, 0.0f);
+                    glm::vec4(Core::crackStyleFor(s1), (md && md->alphaFromMaterial) ? 1.0f : 0.0f, ebNew, 1.0f);
             }
         }
     }

@@ -1,6 +1,7 @@
 #include "ui/UISystem.h"
 #include "ui/UILayoutLint.h"
 #include <algorithm>
+#include <map>
 #include <vector>
 #include "input/InputManager.h"
 #include "utils/Logger.h"
@@ -315,6 +316,119 @@ bool UISystem::handleInput(Input::InputManager* input) {
     return consumed;
 }
 
+namespace {
+const char* widgetTypeName(WidgetType t) {
+    switch (t) {
+        case WidgetType::Panel: return "panel";       case WidgetType::Label: return "label";
+        case WidgetType::Button: return "button";     case WidgetType::Slider: return "slider";
+        case WidgetType::Checkbox: return "checkbox"; case WidgetType::Dropdown: return "dropdown";
+        case WidgetType::Image: return "image";       case WidgetType::ProgressBar: return "progress_bar";
+        case WidgetType::Repeater: return "repeater"; case WidgetType::TextInput: return "text_input";
+        case WidgetType::Compass: return "compass";
+    }
+    return "widget";
+}
+bool interactive(WidgetType t) {
+    return t == WidgetType::Button || t == WidgetType::Slider || t == WidgetType::Checkbox ||
+           t == WidgetType::Dropdown || t == WidgetType::TextInput;
+}
+}  // namespace
+
+void UISystem::forEachDrawnWidget(const std::function<void(const std::string&, UIWidget&)>& fn) {
+    const uint64_t frame = UIWidget::s_drawFrame;
+    std::function<void(const std::string&, UIWidget&)> walk = [&](const std::string& screen, UIWidget& w) {
+        if (!w.visible || w.lastDrawFrame != frame) return;
+        fn(screen, w);
+        if (w.type() == WidgetType::Panel)
+            for (auto& c : static_cast<UIPanel&>(w).children) if (c) walk(screen, *c);
+        if (w.type() == WidgetType::Repeater)
+            for (auto& c : static_cast<UIRepeater&>(w).generated) if (c) walk(screen, *c);
+    };
+    for (auto& [name, entry] : screens_)
+        if (entry.visible && entry.panel) walk(name, *entry.panel);
+}
+
+std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
+    std::vector<DrawnWidget> out;
+    std::map<std::string, int> seen;
+    forEachDrawnWidget([&](const std::string& screen, UIWidget& w) {
+        DrawnWidget d;
+        d.screen = screen;
+        d.id = w.id;
+        d.index = seen[screen + "\n" + w.id]++;
+        d.type = widgetTypeName(w.type());
+        d.interactive = interactive(w.type());
+        d.enabled = w.enabled;
+        if (w.type() == WidgetType::Button) d.text = static_cast<UIButton&>(w).text;
+        if (w.type() == WidgetType::Slider) { d.hasValue = true; d.value = static_cast<UISlider&>(w).value; }
+        if (w.type() == WidgetType::Checkbox) { d.hasValue = true; d.value = static_cast<UICheckbox&>(w).checked ? 1.0f : 0.0f; }
+        if (w.type() == WidgetType::Dropdown) {
+            auto& dd = static_cast<UIDropdown&>(w);
+            d.hasValue = true;
+            d.value = static_cast<float>(dd.selectedIndex);
+            if (dd.selectedIndex >= 0 && dd.selectedIndex < static_cast<int>(dd.options.size()))
+                d.selected = dd.options[static_cast<size_t>(dd.selectedIndex)];
+        }
+        const float wdt = std::max(w.size.x, w.measureWidth(&font_, theme_));
+        const glm::vec2 lo = toWindow(w.lastDrawPos), hi = toWindow(w.lastDrawPos + glm::vec2(wdt, w.size.y));
+        d.x = lo.x; d.y = lo.y; d.w = hi.x - lo.x; d.h = hi.y - lo.y;
+        out.push_back(std::move(d));
+    });
+    return out;
+}
+
+bool UISystem::setWidgetValue(const std::string& id, float value, std::string& why, const std::string& screen) {
+    UIWidget* target = nullptr;
+    forEachDrawnWidget([&](const std::string& s, UIWidget& w) {
+        if (!target && w.id == id && (screen.empty() || s == screen)) target = &w;
+    });
+    if (!target) { why = "no drawn widget with id '" + id + "' on a visible screen"; return false; }
+    if (!target->enabled) { why = "the widget is disabled"; return false; }
+    switch (target->type()) {
+        case WidgetType::Slider: {
+            auto& s = static_cast<UISlider&>(*target);
+            s.value = std::clamp(value, std::min(s.minVal, s.maxVal), std::max(s.minVal, s.maxVal));
+            if (s.onChange) s.onChange(s.value);
+            return true;
+        }
+        case WidgetType::Checkbox: {
+            auto& c = static_cast<UICheckbox&>(*target);
+            c.checked = value > 0.5f;
+            if (c.onChange) c.onChange(c.checked);
+            return true;
+        }
+        case WidgetType::Dropdown: {
+            auto& d = static_cast<UIDropdown&>(*target);
+            const int i = static_cast<int>(value + 0.5f);
+            if (i < 0 || i >= static_cast<int>(d.options.size())) { why = "dropdown index out of range"; return false; }
+            d.selectedIndex = i;
+            if (d.onChange) d.onChange(i);
+            return true;
+        }
+        default: why = "not a slider, checkbox or dropdown"; return false;
+    }
+}
+
+UISystem::WidgetClick UISystem::clickWidget(const std::string& id, const std::string& screen, int index) {
+    WidgetClick r;
+    UIWidget* target = nullptr;
+    int n = 0;
+    forEachDrawnWidget([&](const std::string& s, UIWidget& w) {
+        if (target || w.id != id || (!screen.empty() && s != screen)) return;
+        if (n++ < index) return;
+        target = &w;
+        r.screen = s;
+    });
+    if (!target) return r;
+    r.found = true;
+    r.enabled = target->enabled;
+    const float wdt = std::max(target->size.x, target->measureWidth(&font_, theme_));
+    const glm::vec2 centre = toWindow(target->lastDrawPos + glm::vec2(wdt, target->size.y) * 0.5f);
+    r.x = centre.x; r.y = centre.y;
+    r.consumed = injectClick(centre);
+    return r;
+}
+
 bool UISystem::injectClick(glm::vec2 pos) {
     if (!initialized_) return false;
     pos = toLogical(pos);   // window px -> the logical canvas
@@ -472,8 +586,10 @@ void UISystem::render(VkCommandBuffer cmd) {
         worldMarkers_.clear();
         worldLabels_.clear();
         nameplates_.clear();
+        ++UIWidget::s_drawFrame;   // nothing drawn this frame: every widget's record goes stale
         return;
     }
+    ++UIWidget::s_drawFrame;   // widgets drawn below record this frame (GET /api/ui/widgets)
 
     renderer_.beginFrame();
 
@@ -506,6 +622,7 @@ void UISystem::render(VkCommandBuffer cmd) {
 
         // Per-screen appear-animation clock (see UITheme::screenElapsed).
         theme_.screenElapsed = std::chrono::duration<float>(now - entry.shownAt).count();
+        panel->noteDrawn(panelPos);
         panel->render(&renderer_, &font_, theme_, panelPos);
     }
     theme_.screenElapsed = 1.0e9f;   // world labels & any later draws render settled

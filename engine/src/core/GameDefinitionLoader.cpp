@@ -1,13 +1,23 @@
+#include "core/HostActions.h"
+#include <algorithm>
+#include <functional>
+#include <glm/gtc/quaternion.hpp>
+#include "core/ItemUse.h"
+#include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
 #include <unordered_map>
 #include "core/Decals.h"
 #include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
+#include "core/LoadProgress.h"
+#include <exception>
+#include "core/DamageTypeRegistry.h"
 #include "core/voxfound/Heightfield.h"
 #include <cctype>
 #include <set>
 #include <chrono>
 #include "core/PlayBounds.h"
+#include "core/AmbientVfx.h"
 #include "core/TransitionMarkers.h"
 #include <climits>
 #include "core/ChunkManager.h"
@@ -29,6 +39,8 @@
 #include "core/LocationRegistry.h"
 #include "core/MaterialRegistry.h"
 #include "core/ItemRegistry.h"
+#include "core/Localization.h"
+#include "core/AssetManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/DoorManager.h"
 #include "scene/NPCEntity.h"
@@ -54,6 +66,7 @@
 
 #include <unordered_set>
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <filesystem>
 
@@ -94,6 +107,7 @@ json GameDefinitionResult::toJson() const {
     if (weatherLoaded) j["weather"] = weather.toJson();
     j["play_bounds_authored"] = playBoundsAuthored;
     j["streaming"] = streaming;
+    if (!islandCheck.is_null()) j["island_check"] = islandCheck;
     return j;
 }
 
@@ -101,6 +115,7 @@ namespace {
 struct Deferred {
     bool has = false;
     json structures;
+    json islandCheck;   // game.json "island_check"
     json doors;
     json triggers;
     // Decals are placed at load (they need no world), but their "inside solid geometry" check cannot see structures
@@ -350,11 +365,50 @@ std::string GameDefinitionLoader::validateLights(const json& lights) {
 
 std::vector<std::string> GameDefinitionLoader::weaponWarnings(const json& definition) {
     std::vector<std::string> out;
+    // skytest 2026-12-26: a world.from/to bigger than the boot limit loaded as an empty void.
+    if (definition.is_object() && definition.contains("world") && definition["world"].is_object()) {
+        const auto& w = definition["world"];
+        auto c3 = [](const json& a, int out3[3]) {
+            if (!a.is_array() || a.size() != 3) return false;
+            for (int i = 0; i < 3; ++i) { if (!a[i].is_number()) return false; out3[i] = a[i].get<int>(); }
+            return true;
+        };
+        int f[3], t[3];
+        if (!w.value("streaming", false) && w.contains("from") && w.contains("to") && c3(w["from"], f) &&
+            c3(w["to"], t)) {
+            long long n = 1;
+            for (int i = 0; i < 3; ++i) n *= std::llabs(static_cast<long long>(t[i]) - f[i]) + 1;
+            const std::string type = normalizeWorldType(w.value("type", std::string("Perlin")));
+            const long long limit = type == "Empty" ? 4096 : 256;
+            if (n > limit)
+                out.push_back("world: from/to spans " + std::to_string(n) + " chunks; a generated '" + type +
+                              "' world boots at most " + std::to_string(limit) +
+                              " chunks (Empty worlds and worlds loaded from a saved world.db: 4096). Beyond that the "
+                              "world does not load (project_info world_booted:false). Shrink the region or use "
+                              "world.streaming.");
+        }
+    }
+    const DamageTypeRegistry::Scope damageTypes(definition);   // the candidate's own damageTypes
+    for (const auto& e : damageTypes.errors) out.push_back("damageTypes: " + e);
     if (!definition.is_object() || !definition.contains("items") || !definition["items"].is_array()) return out;
+    const bool declared = !DamageTypeRegistry::instance().empty();
     for (const auto& item : definition["items"]) {
         if (!item.is_object() || !item.contains("weapon")) continue;
-        for (const auto& w : WeaponProfile::parse(item["weapon"]).warnings)
+        const WeaponProfile wp = WeaponProfile::parse(item["weapon"]);
+        for (const auto& w : wp.warnings)
             out.push_back("item '" + item.value("id", std::string("?")) + "': " + w);
+        if (declared)   // a project that declares its types: a name outside them is probably a typo
+            for (const auto& part : wp.damage)
+                if (part.typeSource == "unregistered")
+                    out.push_back("item '" + item.value("id", std::string("?")) + "': damage type '" + part.type +
+                                  "' is neither built-in nor declared in damageTypes (kept verbatim)");
+    }
+    for (const auto& item : definition["items"]) {   // H1: a second grip on a one-handed item is never used
+        if (!item.is_object() || !item.contains("held") || !item["held"].is_object()) continue;
+        const auto& h = item["held"];
+        if (h.value("hands", 0) == 1 && h.contains("secondGrip"))
+            out.push_back("item '" + item.value("id", std::string("?")) +
+                          "': held.secondGrip is ignored because held.hands is 1");
     }
     return out;
 }
@@ -362,6 +416,21 @@ std::vector<std::string> GameDefinitionLoader::weaponWarnings(const json& defini
 std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definition) {
     if (!definition.is_object()) {
         return {false, "Game definition must be a JSON object"};
+    }
+    if (definition.contains("damageTypes") && !definition["damageTypes"].is_array())
+        return {false, "damageTypes must be an array of names or {\"id\", \"label\", \"aliases\"} objects"};
+    const DamageTypeRegistry::Scope damageTypes(definition);   // weapon blocks below parse against these
+
+    // "render" (RenderCoordinator::applyRenderSettings): a distance that is not a number >= 0 is refused; unknown
+    // keys are load-time warnings.
+    if (definition.contains("render")) {
+        if (!definition["render"].is_object()) return {false, "render must be an object"};
+        for (const char* k : {"characterShadowDistance", "characterCullDistance", "characterLod1Distance",
+                              "characterLod2Distance"}) {
+            const auto& r = definition["render"];
+            if (r.contains(k) && !(r[k].is_number() && r[k].get<float>() >= 0.0f))
+                return {false, std::string("render.") + k + " must be a number >= 0 metres (got " + r[k].dump() + ")"};
+        }
     }
 
     // Item weapon blocks: a bad value of an implemented key is an error (unknown keys are warnings, see
@@ -374,6 +443,49 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!wp.errors.empty())
                 return {false, "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) +
                                "'): " + wp.errors.front()};
+        }
+        // "use" blocks (core/ItemUse.h): a malformed value is refused with the reason.
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].is_object() || !items[i].contains("use")) continue;
+            std::vector<std::string> problems;
+            ItemUseDef::fromJson(items[i]["use"], &problems);
+            if (!items[i]["use"].is_object()) problems.push_back("use must be an object like {\"heal\": 20}");
+            if (!problems.empty())
+                return {false, "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) +
+                               "'): " + problems.front()};
+        }
+        // H1 hands keys (docs/HandAttachments.md): a malformed value is refused with the reason.
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (!items[i].is_object() || !items[i].contains("held") || !items[i]["held"].is_object()) continue;
+            const auto& h = items[i]["held"];
+            const std::string at = "items[" + std::to_string(i) + "] ('" + items[i].value("id", std::string("?")) + "'): ";
+            if (h.contains("hands") && !(h["hands"].is_number_integer() &&
+                                         (h["hands"].get<int>() == 1 || h["hands"].get<int>() == 2)))
+                return {false, at + "held.hands must be 1 or 2 (got " + h["hands"].dump() + ")"};
+            if (h.contains("secondGrip")) {
+                const auto& g = h["secondGrip"];
+                const bool ok = (g.is_string() && g.get<std::string>() == "auto") ||
+                                (g.is_array() && g.size() == 3 && g[0].is_number() && g[1].is_number() && g[2].is_number());
+                if (!ok) return {false, at + "held.secondGrip must be [x, y, z] (metres, template frame) or \"auto\" (got " +
+                                        g.dump() + ")"};
+            }
+            if (h.contains("secondGripDistance") &&
+                !(h["secondGripDistance"].is_number() && h["secondGripDistance"].get<double>() > 0.0))
+                return {false, at + "held.secondGripDistance must be a positive number of metres (got " +
+                                h["secondGripDistance"].dump() + ")"};
+            if (h.contains("secondGripTolerance") &&
+                !(h["secondGripTolerance"].is_number() && h["secondGripTolerance"].get<double>() > 0.0))
+                return {false, at + "held.secondGripTolerance must be a positive number of metres (got " +
+                                h["secondGripTolerance"].dump() + ")"};
+            // H2 off-hand grip keys.
+            if (h.contains("offGripBone") && !(h["offGripBone"].is_string() && !h["offGripBone"].get<std::string>().empty()))
+                return {false, at + "held.offGripBone must be a bone name (got " + h["offGripBone"].dump() + ")"};
+            for (const char* key : {"offGripOffset", "offGripEulerDeg"}) {
+                if (!h.contains(key)) continue;
+                const auto& v = h[key];
+                if (!(v.is_array() && v.size() == 3 && v[0].is_number() && v[1].is_number() && v[2].is_number()))
+                    return {false, at + "held." + key + " must be [x, y, z] (got " + v.dump() + ")"};
+            }
         }
     }
 
@@ -401,6 +513,9 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (!npc.contains("name") || !npc["name"].is_string()) {
                 return {false, "NPC at index " + std::to_string(i) + " missing 'name'"};
             }
+            if (npc.contains("offHand") && !(npc["offHand"].is_string() && !npc["offHand"].get<std::string>().empty()))
+                return {false, "NPC at index " + std::to_string(i) + " offHand must be an item id (got " +
+                               npc["offHand"].dump() + ")"};
             if (npc.contains("follow")) {
                 const std::string prefix = "NPC at index " + std::to_string(i) + " follow";
                 if (npc.value("behavior", std::string("idle")) != "follow")
@@ -452,6 +567,11 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         auto [ok, err] = PlayBounds::validate(definition["playBounds"]);
         if (!ok) return {false, err};
     }
+    if (definition.contains("island_check"))
+        if (std::string err = validateIslandCheck(definition["island_check"]); !err.empty()) return {false, err};
+    // Authored ambient VFX (docs/AmbientVfx.md): the same rules the load applies.
+    if (definition.contains("ambient_vfx"))
+        if (std::string err = AmbientVfx::validate(definition["ambient_vfx"]); !err.empty()) return {false, err};
 
     // Validate player
     if (definition.contains("player")) {
@@ -812,16 +932,33 @@ std::string templateNameOf(const json& s) {
     return name;
 }
 }
+/// A structure's name in island-check reports: its id, else template@position.
+static std::string islandLabel(const json& s, const std::string& name, float x, float y, float z) {
+    if (s.contains("id") && s["id"].is_string()) return s["id"].get<std::string>();
+    char b[64];
+    std::snprintf(b, sizeof(b), "@(%g, %g, %g)", x, y, z);
+    return name + b;
+}
 void GameDefinitionLoader::setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn) {
     s_switchedEditFn = std::move(fn);
 }
 void GameDefinitionLoader::setSwitchedReady(bool ready) { s_switchedReady = ready; }
+std::vector<std::string> GameDefinitionLoader::applyLocalization(const json& definition) {
+    // A multi-scene game's root game.json never reaches load() (its scenes do, without the block), so the hosts call
+    // this at the session start: a menu scene's "@key" text resolved nowhere (EndarSpire2 2026-12-27).
+    auto& L = Localization::instance();
+    const std::string projRes = AssetManager::instance().projectResourcesDir();
+    if (definition.contains("localization") || !L.configured() || L.projectResourcesDir() != projRes)
+        return L.configure(definition.value("localization", json::object()), "resources", projRes);
+    return {};
+}
 json GameDefinitionLoader::applyDeferred() {
     if (!s_deferred.has) return {{"deferred", false}};
     Deferred d = std::move(s_deferred);
     s_deferred = Deferred{};
+    struct ProgressEnd { ~ProgressEnd() { LoadProgress::instance().end(); } } progressEnd;   // load() left it open
     GameDefinitionResult r;
-    if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r);
+    if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r, d.islandCheck);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
     int decalsRemoved = 0;
@@ -876,7 +1013,30 @@ json GameDefinitionLoader::applyDeferred() {
             {"skipped_sections", r.skippedSections}};
 }
 
+// Where a load was when an exception unwound it (the progress guard closes the progress record on the way out).
+static nlohmann::json s_loadFailedAt;
+
 GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubsystems& subsystems) {
+    // A malformed value deep in a definition must fail THIS load with where it was, not end the process: a json
+    // type_error escaped the loader and the editor exited after minutes of structure placement, naming no field
+    // (skytest 2026-12-28).
+    try {
+        return loadImpl(definition, subsystems);
+    } catch (const std::exception& e) {
+        const nlohmann::json at = s_loadFailedAt.is_object() ? s_loadFailedAt : LoadProgress::instance().json();
+        s_loadFailedAt = nlohmann::json();
+        GameDefinitionResult result;
+        result.error = "loading '" + definition.value("name", std::string("Untitled Game")) + "' failed during " +
+                       at.value("phase", std::string("start")) +
+                       (at.value("item", std::string()).empty() ? std::string() : " (" + at.value("item", std::string()) + ")") +
+                       ": " + e.what();
+        LOG_ERROR("GameDefinitionLoader", result.error);
+        if (LoadProgress::instance().active()) LoadProgress::instance().end();
+        return result;
+    }
+}
+
+GameDefinitionResult GameDefinitionLoader::loadImpl(const json& definition, GameSubsystems& subsystems) {
     GameDefinitionResult result;
 
     // Validate first
@@ -888,6 +1048,16 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
 
     std::string gameName = definition.value("name", "Untitled Game");
     LOG_INFO("GameDefinitionLoader", "Loading game definition: " + gameName);
+    // Load progress for /api/status (LoadProgress.h): the loop is busy for the whole load, the API thread is not.
+    LoadProgress::instance().begin(gameName);
+    // Content deferred until the switched world boots keeps the load open (applyDeferred ends it).
+    struct ProgressEnd {
+        ~ProgressEnd() {
+            if (std::uncaught_exceptions() > 0) s_loadFailedAt = LoadProgress::instance().json();
+            if (s_deferred.has) LoadProgress::instance().phase("world boot (structures wait for it)");
+            else LoadProgress::instance().end();
+        }
+    } progressEnd;
 
     // game.json "items" (the project's own item definitions) register BEFORE the player and NPCs: an NPC's
     // authored weapon resolves through the registry at spawn. The hosts registered them after load() returned,
@@ -895,6 +1065,14 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     // replaces the same layer, so registering twice is harmless.
     // Only when the key is present: a multi-scene scene definition carries no "items" and must not clear them.
     if (definition.contains("items")) ItemRegistry::instance().applyProjectItems(definition["items"]);
+    // Project damage types (DamageTypeRegistry.h) before anything parses a weapon. Same presence rule as items.
+    if (definition.contains("damageTypes"))
+        for (const auto& e : DamageTypeRegistry::instance().load(definition["damageTypes"]))
+            LOG_WARN("GameDefinitionLoader", "damageTypes: {}", e);
+
+    // Localization catalogs (docs/Localization.md): <engine>/resources/locale + <project>/resources/locale and the
+    // definition's "localization" block. A scene definition carries no block and keeps the game's configuration.
+    for (const auto& w : applyLocalization(definition)) result.warnings.push_back("localization: " + w);
 
     // Navigation metadata is per definition/scene; never leak it across loads.
     if (subsystems.npcManager) {
@@ -932,10 +1110,11 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
         if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {   // D3c-1: placed once the world is up
             s_deferred.has = true;
             s_deferred.structures = definition["structures"];
+            s_deferred.islandCheck = definition.value("island_check", json());
             s_deferred.sub = subsystems;
             LOG_INFO("GameDefinitionLoader", "Structures deferred until the switched world is up");
         } else {
-            loadStructures(definition["structures"], subsystems, result);
+            loadStructures(definition["structures"], subsystems, result, definition.value("island_check", json()));
             if (!result.error.empty()) return result;
         }
     }
@@ -1388,11 +1567,62 @@ void GameDefinitionLoader::loadWorld(const json& worldDef, float bakeSeaLevelY, 
 // Structures
 // ============================================================================
 
-void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result) {
+std::string GameDefinitionLoader::validateIslandCheck(const json& v) {
+    if (v.is_null() || v.is_boolean()) return {};
+    if (!v.is_object()) return "island_check must be false, true or {min_cells, max_listed}";
+    for (auto it = v.begin(); it != v.end(); ++it) {
+        if (it.key() != "min_cells" && it.key() != "max_listed")
+            return "island_check: unknown key '" + it.key() + "' (known: min_cells, max_listed)";
+        if (!it.value().is_number_integer() || it.value().get<int>() < (it.key() == "min_cells" ? 1 : 0))
+            return "island_check." + it.key() + " must be an integer >= " + (it.key() == "min_cells" ? "1" : "0");
+    }
+    return {};
+}
+
+void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result,
+                                          const json& islandCfg) {
     if (!sub.chunkManager) {
         result.error = "ChunkManager not available for structure placement";
         return;
     }
+    // ISLAND CHECK (core/voxfound/IslandCheck.h, feedback 2026-12-22 skytest): every grid-8 template this load places
+    // (or finds already placed) records its cells; afterwards the pieces that touch nothing but air are reported.
+    // On by default; game.json "island_check": false turns it off. Never refuses anything.
+    const bool islandOn = ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn &&
+                          !(islandCfg.is_boolean() && !islandCfg.get<bool>()) &&
+                          validateIslandCheck(islandCfg).empty();
+    if (islandOn) { json ir; s_switchedEditFn("island_record", {{"on", true}}, ir); }
+    struct IslandRun {
+        bool on; const json& cfg; GameDefinitionResult& res;
+        ~IslandRun() {
+            if (!on) return;
+            json p = {{"min_cells", 1}, {"max_listed", 50}};
+            if (cfg.is_object()) for (auto it = cfg.begin(); it != cfg.end(); ++it) p[it.key()] = it.value();
+            json r;
+            if (!s_switchedEditFn("island_check", p, r) || !r.value("success", false)) return;
+            if (r.value("templates_recorded", 0) == 0) return;
+            res.islandCheck = r;
+            const int n = r.value("islands", 0);
+            LOG_INFO("GameDefinitionLoader", "Island check: {} template(s), {} cells, {} component(s), {} island(s), "
+                     "{} allowed ({} ms)", r.value("templates_recorded", 0), r.value("cells_checked", 0),
+                     r.value("components", 0), n, r.value("allowed_islands", 0), int(r.value("check_ms", 0.0)));
+            if (n > 0) {
+                std::string w = "Island check: " + std::to_string(n) + " template piece(s) touch nothing solid "
+                                "(floating). Largest: ";
+                for (const auto& i : r["listed"]) {
+                    if (i.value("allowed", false)) continue;
+                    w += std::to_string(i.value("cells", 0)) + " cells of " +
+                         (i["templates"].empty() ? std::string("?") : i["templates"][0].get<std::string>()) +
+                         ([&] { char b[64]; const json& g = i["gap_below_m"];
+                            if (g.is_number()) std::snprintf(b, sizeof(b), ", %.2f m above solid", g.get<float>()); else std::snprintf(b, sizeof(b), ", nothing solid below within 64 m"); return std::string(b); })() +
+                         ". Full list in island_check; allow_islands: true on a structure accepts its pieces.";
+                    break;
+                }
+                res.warnings.push_back(w);
+                LOG_WARN("GameDefinitionLoader", "{}", w);
+            }
+        }
+    } islandRun{islandOn, islandCfg, result};
 
     // The definition ledger (switched world): each entry's key is its JSON (plus its occurrence, for identical
     // entries). Entries the saved world holds that game.json no longer has are removed first; the rest that it already
@@ -1422,9 +1652,36 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         if (result.structuresRemoved == 0 && s_switchedEditFn("definition_ledger", json::object(), lr))
             for (const auto& k : lr.value("keys", json::array())) ledgerPresent.insert(k.get<std::string>());
     }
+    // Progress (LoadProgress.h): a deferred structures pass runs outside load(), so it opens its own record.
+    const bool ownProgress = !LoadProgress::instance().active();
+    if (ownProgress) {   // named after the load() that deferred them (it ended when it returned)
+        const json last = LoadProgress::instance().json();
+        LoadProgress::instance().begin(last.contains("last") ? last["last"].value("definition", std::string("?")) +
+                                                                   " (deferred structures)"
+                                                             : std::string("deferred structures"));
+    }
+    LoadProgress::instance().phase("structures", structures.size());
+    // Bulk load (feedback 2026-12-26 skytest): a definition's placements are not undoable edits. Recording each
+    // template's box for undo was 119 s of a 202 s, 203-template load. The history is cleared: an undo recorded
+    // before the load would write its old cells back over the loaded world.
+    const bool bulk = ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn;
+    if (bulk) { json br; s_switchedEditFn("bulk_load", {{"on", true}}, br); }
+    struct BulkEnd {
+        bool on, own;
+        ~BulkEnd() {
+            if (on) { json br; s_switchedEditFn("bulk_load", {{"on", false}}, br); }
+            if (own) LoadProgress::instance().end();
+        }
+    } bulkEnd{bulk, ownProgress};
     size_t structureIndex = 0;
     for (const auto& s : structures) {
         const std::string ledgerKey = structureIndex < ledgerKeys.size() ? ledgerKeys[structureIndex] : std::string();
+        {
+            std::string what = s.value("type", std::string("?"));
+            for (const char* k : {"id", "template", "name", "path", "heightfield"})
+                if (s.contains(k) && s[k].is_string()) { what += " " + s[k].get<std::string>(); break; }
+            LoadProgress::instance().item(what, structureIndex);
+        }
         ++structureIndex;
         std::string stype = s["type"].get<std::string>();
 
@@ -1475,8 +1732,9 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
 
             int64_t volume = (int64_t)(maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
             if (volume > (fillVoxels ? 100000 * 512 : 100000)) {
-                LOG_WARN("GameDefinitionLoader", "Skipping fill structure: volume " +
-                         std::to_string(volume) + " exceeds 100k limit");
+                result.structuresFailed++;   // a refused fill is a failure, never a silent skip
+                LOG_ERROR("GameDefinitionLoader", "Skipping fill #{}: volume {} cubes exceeds the 100,000-cube limit "
+                          "per fill; split it into several fills", structureIndex, volume);
                 continue;
             }
 
@@ -1572,6 +1830,20 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             // the switched command consumes quarter turns.
             if (ChunkStreamingManager::todayWorldDisabled() && isStatic && !ledgerKey.empty() &&
                 ledgerPresent.count(ledgerKey)) {   // the saved world already holds it (same entry, same template file)
+                if (islandOn) {   // not painted again, but its cells still count for the island check
+                    const int degrees = s.value("rotation", 0);
+                    json p = {{"name", templateName}, {"position", {{"x", x}, {"y", y}, {"z", z}}},
+                              {"rotation", (((degrees % 360) + 360) % 360) / 90}, {"snap", s.value("snap", true)},
+                              {"reuse_existing", true}, {"dry_run", true}, {"island_record_dry", true},
+                              {"island_label", islandLabel(s, templateName, x, y, z)},
+                              {"allow_islands", s.value("allow_islands", false)}};
+                    for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance"})
+                        if (s.contains(k)) p[k] = s[k];
+                    const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
+                    if (!resolvedPath.empty()) p["path"] = resolvedPath;
+                    json r;
+                    s_switchedEditFn("spawn_template", p, r);
+                }
                 result.structuresPlaced++;
                 result.structuresAlreadyPresent++;
                 registerStructureNavigation(s, sub);
@@ -1592,8 +1864,9 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 };
                 if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
                 // Grounding (core/voxfound/TemplateSnap.h, feedback 2026-12-21): passed through as authored.
-                for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance"})
+                for (const char* k : {"allow_floating", "strict_grounding", "grounding_tolerance", "allow_islands"})
                     if (s.contains(k)) p[k] = s[k];
+                p["island_label"] = islandLabel(s, templateName, x, y, z);
                 const std::string resolvedPath = resolveGrid8TemplatePath(s, sub);
                 if (!resolvedPath.empty()) p["path"] = resolvedPath;
                 const bool ok = s_switchedEditFn &&
@@ -1929,6 +2202,9 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
         // in the game definition, because nothing read that tag).
         if (playerDef.contains("faction"))
             entity->setFaction(playerDef["faction"].get<std::string>());
+        if (playerDef.contains("combat"))
+            for (const auto& w : applyCombatTraits(entity, playerDef["combat"]))
+                LOG_WARN("GameDefinitionLoader", "player: {}", w);
 
         // Apply appearance to animated characters
         if (type == "animated") {
@@ -2164,11 +2440,74 @@ bool GameDefinitionLoader::setNpcBehavior(Scene::NPCEntity* npc, const json& par
     return true;
 }
 
+std::vector<std::string> GameDefinitionLoader::applyCombatTraits(Scene::Entity* entity, const json& combat) {
+    std::vector<std::string> warnings;
+    if (!entity || combat.is_null()) return warnings;
+    if (!combat.is_object()) { warnings.push_back("'combat' must be an object"); return warnings; }
+    auto strs = [&](const json& v, const std::string& key, std::vector<std::string>& out) {
+        out.clear();
+        if (v.is_string()) { out.push_back(v.get<std::string>()); return; }
+        if (!v.is_array()) { warnings.push_back("combat." + key + " must be a string or an array of strings"); return; }
+        for (const auto& e : v) {
+            if (e.is_string()) out.push_back(e.get<std::string>());
+            else warnings.push_back("combat." + key + ": non-string entry skipped");
+        }
+    };
+    auto& t = entity->combatTraits();
+    for (auto it = combat.begin(); it != combat.end(); ++it) {
+        const std::string& k = it.key();
+        const json& v = it.value();
+        if (k == "tags") strs(v, k, t.tags);
+        else if (k == "species" && v.is_string()) t.species = v.get<std::string>();
+        else if (k == "alignment" && v.is_string()) t.alignment = v.get<std::string>();
+        else if (k == "armorClass" && v.is_number_integer()) t.armorClass = v.get<int>();
+        else if (k == "resistances" && v.is_object()) {
+            for (auto r = v.begin(); r != v.end(); ++r) {
+                if (r.key() == "resistant") strs(r.value(), "resistances.resistant", t.resistant);
+                else if (r.key() == "vulnerable") strs(r.value(), "resistances.vulnerable", t.vulnerable);
+                else if (r.key() == "immune") strs(r.value(), "resistances.immune", t.immune);
+                else warnings.push_back("combat.resistances." + r.key() + " is not resistant/vulnerable/immune - not applied");
+            }
+        } else if (k == "saves" && v.is_object()) {
+            t.saves.clear();
+            for (auto sv = v.begin(); sv != v.end(); ++sv) {
+                if (sv->is_number_integer()) t.saves.emplace_back(sv.key(), sv->get<int>());
+                else warnings.push_back("combat.saves." + sv.key() + " must be an integer");
+            }
+        } else if (k == "feats") strs(v, k, t.feats);
+        else if (k == "classes") strs(v, k, t.classes);
+        else if (k == "weaponUpgrades") strs(v, k, t.weaponUpgrades);
+        else if (k == "twoWeaponFighting" && v.is_boolean()) t.twoWeaponFighting = v.get<bool>();
+        else if (k == "abilities" && v.is_object()) {
+            t.abilities.clear();
+            for (auto a = v.begin(); a != v.end(); ++a) {
+                if (a->is_number_integer()) t.abilities.emplace_back(a.key(), a->get<int>());
+                else warnings.push_back("combat.abilities." + a.key() + " must be an integer");
+            }
+        } else {
+            warnings.push_back("combat." + k + " is unknown or has the wrong type (known: tags, species, alignment, "
+                               "armorClass, resistances, saves, feats, classes, abilities, weaponUpgrades, twoWeaponFighting) - not applied");
+        }
+    }
+    return warnings;
+}
+
 void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehaviorType behaviorType,
                                               const json& npcDef, GameSubsystems& sub) {
     if (!npc) return;
+    if (npcDef.contains("combat"))
+        for (const auto& w : applyCombatTraits(npc, npcDef["combat"]))
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': {}", npcDef.value("id", npcDef.value("name", std::string("?"))), w);
     const std::string faction = npcDef.value("faction", "");
     if (!faction.empty()) npc->setFaction(faction);
+    // "castShadows": false keeps a (distant, background) NPC out of the shadow pass; it is still drawn.
+    if (npcDef.is_object() && npcDef.contains("castShadows")) {
+        if (!npcDef["castShadows"].is_boolean())
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': castShadows must be true or false - ignored",
+                     npcDef.value("id", npcDef.value("name", std::string("?"))));
+        else if (auto* ch = npc->getAnimatedCharacter())
+            ch->setCastsShadow(npcDef["castShadows"].get<bool>());
+    }
     // An authored "weapon" on an NPC that is not a fighter (idle, patrol, scripted...) is held
     // in its main hand: NpcHeldItems draws the equipped item. Combat and ranged behaviors own
     // their weapon themselves. Feedback 2026-12-20: an idle boss with weapon: <project item>
@@ -2183,6 +2522,18 @@ void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehavior
             LOG_WARN("GameDefinitionLoader", "NPC '{}': weapon '{}' cannot be equipped (needs an equipSlot and a "
                      "weapon/tool/equippable type)", npc->getName(), weapon);
     }
+    // H2 (docs/HandAttachments.md): an authored off-hand item goes in the off hand, whatever the
+    // behavior. NpcHeldItems draws it on the rig's other hand, or refuses it (with the reason, in
+    // the equipment readback) when the main-hand item uses both hands.
+    if (npcDef.is_object() && npcDef.contains("offHand") && npcDef["offHand"].is_string()) {
+        const std::string offId = canonicalWeaponId(npcDef["offHand"].get<std::string>());
+        const ItemDefinition* def = offId.empty() ? nullptr : ItemRegistry::instance().getItem(offId);
+        if (!def)
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': offHand '{}' is not a registered item", npc->getName(), offId);
+        else if (!npc->getEquipment().equipOffHand(*def))
+            LOG_WARN("GameDefinitionLoader", "NPC '{}': offHand '{}' cannot go in the off hand (needs a MainHand or "
+                     "OffHand equipSlot and a weapon/tool/equippable type)", npc->getName(), offId);
+    }
     if (behaviorType == NPCBehaviorType::Combat) {
         if (auto* cb = dynamic_cast<Scene::CombatBehavior*>(npc->getBehavior())) {
             if (!faction.empty()) cb->setFaction(faction);
@@ -2193,8 +2544,19 @@ void GameDefinitionLoader::applyCombatLoadout(Scene::NPCEntity* npc, NPCBehavior
             // holding a sword. Aliasing in the loader means the moveset AND the
             // visible model resolve from the same id — two mapping layers that can
             // disagree is what produced that split in the first place.
-            if (npcDef.contains("weapon"))
-                cb->setWeapon(canonicalWeaponId(npcDef["weapon"].get<std::string>()));
+            if (npcDef.contains("weapon")) {
+                const std::string wid = canonicalWeaponId(npcDef["weapon"].get<std::string>());
+                // The weapon's `requires` (docs/WeaponProperties.md W4): a refused wielder fights unarmed.
+                const auto rq = checkItemRequirements(wid, npc, npc->getCharacterSheet());
+                if (rq.refuse) {
+                    std::string why;
+                    for (const auto& u : rq.unmet) why += (why.empty() ? "" : "; ") + u;
+                    LOG_WARN("GameDefinition", "NPC '{}' cannot wield '{}': {} - not equipped",
+                             npcDef.value("name", std::string("?")), wid, why);
+                } else {
+                    cb->setWeapon(wid);
+                }
+            }
             // TACTICAL: "intelligence" (3-18) drives reaction speed, cover
             // discipline, obedience and target choice; the chunk manager
             // gives it line-of-sight so it can find cover at all.
@@ -2259,6 +2621,18 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
     for (const auto& npcDef : npcsDef) {
         std::string name = npcDef["name"].get<std::string>();
 
+        // "active": false - authored out of the world until set_npc_active brings it in (a cutscene proxy's later
+        // physical self, EndarSpire2 2026-12-27). Its definition waits in the NPC manager's inactive store.
+        if (npcDef.contains("active") && npcDef["active"].is_boolean() && !npcDef["active"].get<bool>()) {
+            json state = {{"def", npcDef}};
+            if (npcDef.contains("position")) state["position"] = npcDef["position"];
+            if (npcDef.contains("yaw")) state["yaw"] = npcDef["yaw"];
+            sub.npcManager->removeNPC(name);
+            sub.npcManager->stashInactive(name, state);
+            LOG_INFO("GameDefinitionLoader", "NPC '{}' authored inactive (set_npc_active brings it in)", name);
+            continue;
+        }
+
         // G-171: cleared stays cleared. The entity id is "npc_" + name (the same id the death
         // event carries), so the ledger key is exact. An NPC authored with "respawns": true -
         // wildlife, a guard post - comes back regardless.
@@ -2311,8 +2685,16 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             continue;
         }
         result.npcsSpawned++;
+        // Authored facing, degrees about +Y (0 = +Z), the same as spawn_npc's "yaw". It was read by nothing - every
+        // game.json NPC faced +Z (found 2026-12-27 while building set_npc_active; EndarSpire2 authors 39 yaws).
+        if (npcDef.contains("yaw") && npcDef["yaw"].is_number())
+            npc->setRotation(glm::angleAxis(glm::radians(npcDef["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
         // Same as the player: hold until the (re)placed floor's collision exists.
-        if (auto* body = npc->getAnimatedCharacter()) body->holdUntilGround();
+        if (auto* body = npc->getAnimatedCharacter()) {
+            body->holdUntilGround();
+            // "pinned": true - a cinematic actor held at its authored pose (no gravity, no ground snap; EndarSpire2 2026-12-27)
+            if (npcDef.value("pinned", false)) body->setPinned(true);
+        }
 
         // Optional party formation slot for follow-mode NPCs:
         // "follow": {"target":"player", "distance":0.75,
@@ -2722,6 +3104,76 @@ void GameDefinitionLoader::loadStory(const json& storyDef, GameSubsystems& sub, 
 // ============================================================================
 // Export
 // ============================================================================
+
+std::string GameDefinitionLoader::badTriggerRegions(const json& definition) {
+    auto scan = [](const json& def, const std::string& path) -> std::string {
+        if (!def.is_object() || !def.contains("triggers") || !def["triggers"].is_array()) return {};
+        const auto& ts = def["triggers"];
+        for (size_t i = 0; i < ts.size(); ++i) {
+            const auto& t = ts[i];
+            if (!t.is_object() || !t.contains("when") || !t["when"].is_object()) continue;
+            const auto& w = t["when"];
+            if (w.value("event", std::string()) != "entity_reached_region") continue;
+            std::string why;
+            if (!w.contains("region")) why = "missing 'region'";
+            else if (!TriggerSystem::normalizeRegion(w["region"], nullptr, &why)) {}
+            else continue;
+            return path + "triggers[" + std::to_string(i) + "] ('" + t.value("id", std::string()) + "').when.region: " + why;
+        }
+        return {};
+    };
+    std::string r = scan(definition, "");
+    if (!r.empty()) return r;
+    if (definition.contains("scenes") && definition["scenes"].is_array())
+        for (size_t i = 0; i < definition["scenes"].size(); ++i) {
+            const auto& s = definition["scenes"][i];
+            if (!s.is_object() || !s.contains("definition")) continue;
+            r = scan(s["definition"], "scenes[" + std::to_string(i) + "] ('" + s.value("id", std::string()) + "').definition.");
+            if (!r.empty()) return r;
+        }
+    return {};
+}
+
+std::string GameDefinitionLoader::unknownActionTypes(const json& definition) {
+    if (!definition.is_object()) return {};
+    if (definition.contains("type") && definition["type"].is_string() && !definition.contains("world") &&
+        !definition.contains("scenes") && !definition.contains("npcs") && !definition.contains("triggers"))
+        return "this is a single action ('" + definition["type"].get<std::string>() +
+               "'), not a game definition: put it in a trigger, {\"triggers\": [{\"when\": {...}, \"then\": [action]}]}";
+    const auto& known = HostActions::knownActionTypes();
+    std::string found;
+    std::function<void(const json&, const std::string&)> walkActions = [&](const json& list, const std::string& path) {
+        if (!found.empty() || !list.is_array()) return;
+        for (size_t i = 0; i < list.size() && found.empty(); ++i) {
+            const auto& a = list[i];
+            if (!a.is_object()) continue;
+            const std::string p = path + "[" + std::to_string(i) + "]";
+            const std::string t = a.value("type", std::string());
+            if (!t.empty() && std::find(known.begin(), known.end(), t) == known.end()) {
+                found = p + ": " + HostActions::unknownActionError(t, known);
+                return;
+            }
+            for (const char* k : {"on_complete", "on_arrive", "on_fail", "then"})
+                if (a.contains(k)) walkActions(a[k], p + "." + k);
+        }
+    };
+    auto walkTriggers = [&](const json& def, const std::string& path) {
+        if (!def.is_object() || !def.contains("triggers") || !def["triggers"].is_array()) return;
+        const auto& ts = def["triggers"];
+        for (size_t i = 0; i < ts.size() && found.empty(); ++i)
+            if (ts[i].is_object())
+                for (const char* k : {"then", "actions"})
+                    if (ts[i].contains(k)) walkActions(ts[i][k], path + "triggers[" + std::to_string(i) + "]." + k);
+    };
+    walkTriggers(definition, "");
+    if (definition.contains("scenes") && definition["scenes"].is_array())
+        for (size_t i = 0; i < definition["scenes"].size() && found.empty(); ++i) {
+            const auto& sc = definition["scenes"][i];
+            if (sc.is_object() && sc.contains("definition"))
+                walkTriggers(sc["definition"], "scenes[" + std::to_string(i) + "].definition.");
+        }
+    return found;
+}
 
 json GameDefinitionLoader::exportDefinition(const GameSubsystems& subsystems) {
     json def;

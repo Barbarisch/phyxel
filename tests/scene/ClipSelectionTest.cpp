@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 #include "scene/AnimatedVoxelCharacter.h"
+#include "core/ItemDefinition.h"
+#include "core/MeleeAnimMapper.h"
 
 #include <memory>
 
@@ -144,4 +146,38 @@ TEST(ClipSelection, WolfPlanDefaultsFillTheVocabulary) {
     // (which the wolf rig simply doesn't have — the FSM's missing-clip
     // handling covers that, same as pre-refactor).
     EXPECT_EQ(ch->clipForState(AnimatedCharacterState::Jump, false), "jump");
+}
+
+// EndarSpire2 2026-12-22: a held weapon's attackAnimation must drive real attacks, over the character's generic
+// Attack mapping (which used to win, so every weapon played "attack").
+TEST(ClipSelection, AHeldItemsAttackAnimationBeatsTheAttackMapping) {
+    auto ch = makeHumanoid();
+    ch->setAnimationMapping("Attack", "idle");          // the project's generic Attack mapping
+    Phyxel::Core::ItemDefinition pistol;
+    pistol.id = "test_pistol";
+    pistol.attackAnimation = "walk";                    // a clip the humanoid has
+    const auto def = Phyxel::Core::MeleeAnimMapper::instance().resolveMovesetDef(&pistol);
+    ASSERT_TRUE(def.itemClip);
+    ASSERT_EQ(def.lightChain, std::vector<std::string>({"walk"}));
+    AnimatedVoxelCharacter::MeleeMoveset ms;
+    ms.lightChain = def.lightChain; ms.heavy = def.heavy; ms.itemClip = def.itemClip;
+    ch->setMoveset(ms);
+    ch->lightAttack();
+    for (int i = 0; i < 3 && ch->getAnimationState() != AnimatedCharacterState::Attack; ++i) ch->update(0.016f);
+    ASSERT_EQ(ch->getAnimationState(), AnimatedCharacterState::Attack);
+    EXPECT_EQ(ch->clipForState(AnimatedCharacterState::Attack, false), "walk");
+
+    // An item clip the rig lacks falls back to the mapping instead of playing nothing.
+    Phyxel::Core::ItemDefinition odd;
+    odd.id = "test_odd";
+    odd.attackAnimation = "no_such_clip_here";
+    const auto d2 = Phyxel::Core::MeleeAnimMapper::instance().resolveMovesetDef(&odd);
+    AnimatedVoxelCharacter::MeleeMoveset m2;
+    m2.lightChain = d2.lightChain; m2.heavy = d2.heavy; m2.itemClip = d2.itemClip;
+    auto ch2 = makeHumanoid();
+    ch2->setAnimationMapping("Attack", "idle");
+    ch2->setMoveset(m2);
+    ch2->lightAttack();
+    for (int i = 0; i < 3 && ch2->getAnimationState() != AnimatedCharacterState::Attack; ++i) ch2->update(0.016f);
+    EXPECT_EQ(ch2->clipForState(AnimatedCharacterState::Attack, false), "idle");
 }

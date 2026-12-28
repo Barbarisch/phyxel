@@ -175,6 +175,22 @@ TEST(SpawnGateTest, TheSameBuriedSpawnResolvesWhenTheSearchReachesOpenAir) {
 // Resolution granularity: escaping a thin wall must be a SMALL step, not a leap
 // through it into the next room. A cube-sized search step would overshoot.
 // ---------------------------------------------------------------------------
+TEST(SpawnGateTest, FeetAVoxelBelowTheFloorAreLiftedOntoItWithoutMovingSideways) {
+    // EndarSpire2 2026-12-27: authored feet at 32.25 on a floor whose top is 32.375 were moved 0.33 m diagonally
+    // (x and z) by the sideways search; at runtime the same x/z stood fine once grounded.
+    BoxWorld w;
+    w.ground(32.375f, 200.0f);
+    w.add({64.0f, 32.0f, 91.0f}, {64.6f, 34.0f, 91.6f});   // a nearby crate, so a sideways move would be possible
+    const glm::vec3 sunk(65.33979f, 32.250033f, 92.945412f);
+    const SpawnResult r = resolveSpawn(w.fn(), sunk);
+    ASSERT_EQ(r.outcome, SpawnOutcome::Relocated) << r.reason;
+    EXPECT_FLOAT_EQ(r.position.x, sunk.x);
+    EXPECT_FLOAT_EQ(r.position.z, sunk.z);
+    EXPECT_GE(r.position.y, 32.375f);
+    EXPECT_LT(r.position.y, 32.375f + 0.13f);
+    EXPECT_TRUE(r.supported);
+}
+
 TEST(SpawnGateTest, EscapingAThinWallIsAShortStepNotALeapThroughIt) {
     const auto w = thinWallWorld();
     const glm::vec3 inWall(5.1f, 16.0f, 5.0f);

@@ -21,6 +21,10 @@ std::vector<EmitterMaterial> emitterMaterials(const std::vector<std::string>& pa
         // negative control (as PHYXEL_FLORA_PASSABLE_STUB): PHYXEL_FLORA_GLOW_STUB=1 restores the per-block rule (the red)
         static const bool kGlowStub = std::getenv("PHYXEL_FLORA_GLOW_STUB") != nullptr;
         if (md->floraGlow && !kGlowStub) continue;
+        if (!md->emitsLight) continue;   // "emissiveLight": {"enabled": false} -- glows, generates no light
+        em[i].castShadows = md->lightCastsShadows;
+        em[i].radiusScale = md->lightRadiusScale;
+        em[i].maxRadius = md->lightMaxRadius;
         const float scale15 = md->emissive ? 15.0f : glm::clamp(md->emissiveStrength * 4.0f, 2.0f, 10.0f);
         em[i].t = scale15 / 15.0f;
         em[i].hue = glm::max(md->physics.colorTint, glm::vec3(0.0f));
@@ -64,17 +68,28 @@ float circuitFlickerFactor(const EmissiveLight::Flicker& f, double timeSeconds, 
     return 1.0f - glm::clamp(f.amplitude, 0.0f, 1.0f) * glm::clamp(outage, 0.0f, 1.0f);
 }
 
+void applyEmissiveRadiusControls(EmissiveLight& l) {
+    l.radius *= std::max(0.0f, l.radiusScale);
+    if (l.maxRadius > 0.0f) l.radius = std::min(l.radius, l.maxRadius);
+    l.radius = std::max(l.radius, 0.25f);
+}
+
 namespace {
 struct Accum {
     glm::vec3 weightedPos{0.0f}, weightedHue{0.0f}, bmin{1e30f}, bmax{-1e30f};
     float power = 0.0f, volume = 0.0f, maxT = 0.0f;
+    bool castShadows = false;
+    float radiusScale = 1.0f, maxRadius = 0.0f;
     void add(const glm::vec3& centre, const EmitterMaterial& e, float volumeCubes, float half) {
         const float p = e.t * volumeCubes;
         weightedPos += centre * p;
         weightedHue += e.hue * p;
         power += p;
         volume += volumeCubes;
+        if (e.t > maxT) radiusScale = e.radiusScale;
         maxT = std::max(maxT, e.t);
+        castShadows = castShadows || e.castShadows;
+        if (e.maxRadius > 0.0f) maxRadius = maxRadius > 0.0f ? std::min(maxRadius, e.maxRadius) : e.maxRadius;
         bmin = glm::min(bmin, centre - glm::vec3(half));
         bmax = glm::max(bmax, centre + glm::vec3(half));
     }
@@ -86,6 +101,10 @@ struct Accum {
         const float sizeScale =
             glm::clamp(1.0f + 0.25f * std::log(std::max(volume, 1e-6f)) / std::log(27.0f), 0.5f, 1.0f);
         l.radius = std::max(2.0f, 15.0f * maxT * sizeScale);
+        l.castShadows = castShadows;
+        l.radiusScale = radiusScale;
+        l.maxRadius = maxRadius;
+        applyEmissiveRadiusControls(l);
         const glm::vec3 far = glm::max(l.worldPos - bmin, bmax - l.worldPos);
         l.extent = glm::length(glm::max(far, glm::vec3(0.0f)));
         l.boundsMin = bmin;
@@ -135,7 +154,8 @@ std::vector<EmissiveLight> groupConnectedEmissiveLights(const std::vector<Emissi
     constexpr float kTouchEpsilon = 1.0e-4f;
     constexpr float kColorEpsilon = 1.0e-4f;
     auto compatible = [=](const EmissiveLight& a, const EmissiveLight& b) {
-        return std::abs(a.intensity - b.intensity) <= kColorEpsilon &&
+        return a.castShadows == b.castShadows && a.radiusScale == b.radiusScale && a.maxRadius == b.maxRadius &&
+               std::abs(a.intensity - b.intensity) <= kColorEpsilon &&
                glm::all(glm::lessThanEqual(glm::abs(a.color - b.color), glm::vec3(kColorEpsilon)));
     };
     auto touches = [=](const EmissiveLight& a, const EmissiveLight& b) {
@@ -202,6 +222,10 @@ std::vector<EmissiveLight> groupConnectedEmissiveLights(const std::vector<Emissi
         const float sizeScale = glm::clamp(
             1.0f + 0.25f * std::log(std::max(merged.volume, 1e-6f)) / std::log(27.0f), 0.5f, 1.0f);
         merged.radius = std::max(2.0f, 15.0f * merged.intensity * sizeScale);
+        merged.castShadows = lights[seed].castShadows;
+        merged.radiusScale = lights[seed].radiusScale;
+        merged.maxRadius = lights[seed].maxRadius;
+        applyEmissiveRadiusControls(merged);
         merged.areaHalfExtent = glm::max(merged.worldPos - merged.boundsMin,
                                          merged.boundsMax - merged.worldPos);
         out.push_back(merged);
@@ -234,6 +258,8 @@ std::vector<EmissiveLight> applyEmissiveCircuits(const std::vector<EmissiveLight
         glm::vec3 weightedPos(0.0f), weightedColor(0.0f);
         merged.boundsMin = glm::vec3(1.0e30f);
         merged.boundsMax = glm::vec3(-1.0e30f);
+        merged.castShadows = false;
+        merged.radiusScale = lights[members.front()].radiusScale;
         for (size_t i : members) {
             const auto& l = lights[i];
             const float w = std::max(l.power, 1.0e-6f);
@@ -242,6 +268,9 @@ std::vector<EmissiveLight> applyEmissiveCircuits(const std::vector<EmissiveLight
             merged.power += w;
             merged.volume += l.volume;
             merged.intensity = std::max(merged.intensity, l.intensity);
+            merged.castShadows = merged.castShadows || l.castShadows;
+            if (l.maxRadius > 0.0f)
+                merged.maxRadius = merged.maxRadius > 0.0f ? std::min(merged.maxRadius, l.maxRadius) : l.maxRadius;
         }
         merged.worldPos = weightedPos / merged.power;
         merged.color = weightedColor / merged.power;
@@ -262,6 +291,7 @@ std::vector<EmissiveLight> applyEmissiveCircuits(const std::vector<EmissiveLight
             float farthest = glm::length(center - merged.worldPos) + glm::length(half);
             merged.radius = std::max(merged.radius, farthest + 15.0f * merged.intensity);
         }
+        applyEmissiveRadiusControls(merged);
         out.push_back(std::move(merged));
     }
     for (size_t i = 0; i < lights.size(); ++i) if (!claimed[i]) out.push_back(lights[i]);

@@ -9,6 +9,7 @@
 #include "core/SoundRegistry.h"
 #include "core/AmbienceDirector.h"
 #include "core/AmbientEmitters.h"
+#include "core/AmbientVfx.h"
 #include <filesystem>
 #include "core/WorldGenerator.h"
 #include "ai/TTSService.h"
@@ -101,6 +102,7 @@ bool EngineRuntime::initialize(const EngineConfig& config) {
     // Authored positional emitters (game.json "ambient_emitters"): loaded by the host with the level, ticked with
     // the listener in both hosts (feedback 2026-12-18 EndarSpire2).
     ambientEmitters_ = std::make_unique<AmbientEmitters>();
+    ambientVfx_ = std::make_unique<AmbientVfx>();   // game.json "ambient_vfx" (docs/AmbientVfx.md); the host binds its renderer
     {
         auto chan = [](const std::string& c) { return c == "sfx" ? AudioChannel::SFX : AudioChannel::Ambience; };
         ambientEmitters_->setPlayer(
@@ -378,6 +380,7 @@ void EngineRuntime::endFrame() {
         // Biome soundscape follows the same listener.
         if (ambienceDirector_) ambienceDirector_->update(lastDeltaTime_, pos);
         if (ambientEmitters_) ambientEmitters_->update(lastDeltaTime_, pos);
+        if (ambientVfx_) ambientVfx_->update(lastDeltaTime_, pos);
     }
 
     ++frameCount_;
@@ -404,6 +407,7 @@ AudioSystem*                EngineRuntime::getAudioSystem()            const { r
 SoundRegistry*              EngineRuntime::getSoundRegistry()          const { return soundRegistry_.get(); }
 AmbienceDirector*           EngineRuntime::getAmbienceDirector()       const { return ambienceDirector_.get(); }
 AmbientEmitters*            EngineRuntime::getAmbientEmitters()        const { return ambientEmitters_.get(); }
+AmbientVfx*                 EngineRuntime::getAmbientVfx()             const { return ambientVfx_.get(); }
 AI::TTSService*             EngineRuntime::getTTSService()             const { return ttsService_.get(); }
 Input::InputManager*        EngineRuntime::getInputManager()           const { return inputManager_.get(); }
 UI::ImGuiRenderer*          EngineRuntime::getImGuiRenderer()          const { return imguiRenderer_.get(); }

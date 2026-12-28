@@ -205,6 +205,7 @@ def create_project(
     extra_includes.append('#include "core/PlayerTurnController.h"')
     extra_includes.append('#include "core/RealTimePlayerCombat.h"')
     extra_includes.append('#include "core/CombatSystem.h"')
+    extra_includes.append('#include "core/WeaponRequirements.h"')
     extra_includes.append('#include "core/RangedWeaponSystem.h"')
     extra_includes.append('#include "core/RangedWeaponHost.h"')
     extra_includes.append('#include "core/VfxSystem.h"')
@@ -219,6 +220,7 @@ def create_project(
     extra_includes.append('#include "core/PathMotion.h"')
     extra_includes.append('#include "core/NpcMoveOrders.h"')
     extra_includes.append('#include "core/Subtitles.h"')
+    extra_includes.append('#include "core/PlayerFeedback.h"')
     extra_includes.append('#include "ui/SubtitleHud.h"')
     extra_includes.append('#include "core/VideoPlayback.h"')
     extra_includes.append('#include "ui/VideoHud.h"')
@@ -237,6 +239,12 @@ def create_project(
     extra_members.append("    Phyxel::Core::CinematicTimeline cinematicTimeline_;  // KES-F02 data-driven waits + cancellable ownership")
     extra_members.append("    Phyxel::Core::PathMotion pathMotion_;  // move_along_path: timed camera / prop / actor routes (shared with the editor)")
     extra_members.append("    Phyxel::Core::NpcMoveOrders npcMoves_;  // walk_npc_to: finite NPC move orders (shared with the editor)")
+    extra_members.append("    Phyxel::Core::PlayerFeedback playerFeedback_;  // camera_shake / attach_effect (shared with the editor)")
+    extra_members.append("    bool resolveActorPosition_(const std::string& id, glm::vec3& out) const {")
+    extra_members.append("        if (id == \"player\") { if (!playerCharacter_) return false; out = playerCharacter_->getPosition(); return true; }")
+    extra_members.append("        if (entityRegistry_) if (auto* e = entityRegistry_->getEntity(id)) { out = e->getPosition(); return true; }")
+    extra_members.append("        return false;")
+    extra_members.append("    }")
     extra_members.append("    Phyxel::Core::SubtitleQueue subtitles_;  // show_subtitle: timed non-interactive captions (shared with the editor)")
     extra_members.append("    Phyxel::Core::VideoPlayback video_;  // play_video: full-screen pre-rendered movies (shared with the editor)")
     extra_members.append("    int videoStream_ = -1, videoStreamRate_ = 0;  // its soundtrack's AudioSystem stream")
@@ -272,6 +280,8 @@ def create_project(
     extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
     extra_includes.append('#include "core/WorldFixtures.h"')
     extra_includes.append('#include "core/AmbientEmitters.h"')
+    extra_includes.append('#include "core/AmbientVfx.h"')
+    extra_includes.append('#include "core/Localization.h"')
     extra_includes.append('#include "core/interactions/FixtureInteractionHandler.h"')
     extra_members.append("    Phyxel::Core::Inventory inventory_;  // player inventory (loot; persisted via PlayerProfile)")
     extra_members.append("    Phyxel::Core::LootContainerManager lootContainers_;  // authored persistent world containers")
@@ -380,6 +390,9 @@ def create_project(
     extra_members.append("    std::string pendingNarrativeOutcome_;  // trigger card acknowledgement: resume/victory/credits/main_menu")
     extra_members.append("    bool introShownThisRun_ = false;       // the intro shows once per run (New Game resets it)")
     extra_members.append("    bool narrativeKeyHeld_ = false;        // edge guard for Enter / Space on the card")
+    extra_members.append("    nlohmann::json partySelect_;           // the party-selection card shown (ScreenState::Narrative, screen party_select)")
+    extra_members.append("    int pendingPartyPick_ = -2;            // -2 none, -1 cancelled, >= 0 the chosen row (run next frame)")
+    extra_members.append("    bool partySelectKeyHeld_ = false;      // edge guard for keys 1-8 on the party selection")
     extra_members.append("    bool narrativePageHeld_ = false;       // edge guard for PageUp / PageDown on the card")
 
     # Menu scenes (sceneType:"menu") are built on the UISystem by loadMenuInto; the SceneManager drives the flow, so
@@ -499,6 +512,7 @@ def create_project(
         "    Phyxel::Core::LootContainerManager* apiLootContainers() override { return &lootContainers_; }",
         "    Phyxel::Core::WorldFixtures*        apiWorldFixtures() override  { return &worldFixtures_; }",
         "    Phyxel::Core::AmbientEmitters*      apiAmbientEmitters() override { return engine_ ? engine_->getAmbientEmitters() : nullptr; }",
+        "    Phyxel::Core::AmbientVfx*           apiAmbientVfx() override      { return engine_ ? engine_->getAmbientVfx() : nullptr; }",
         "    void apiSaveProfile() override { savePlayerProfile(); }",
         "    Phyxel::UI::DialogueSystem*         apiDialogueSystem() override { return dialogueSystem_.get(); }",
         "    Phyxel::Core::InteractionManager*   apiInteractionManager() override { return interactionManager_.get(); }",
@@ -515,11 +529,13 @@ def create_project(
         "",
         "private:",
         f"    bool loadGameDefinition(Phyxel::Core::EngineRuntime& engine);",
+        f"    void loadSceneWorldCollections(const nlohmann::json& def);  // a world scene's lights/emitters/VFX/fixtures/containers",
         f"    Phyxel::Scene::Entity* spawnEntity(const std::string& type, const glm::vec3& pos, const std::string& animFile);",
         f"    void updateCursorMode(Phyxel::Core::EngineRuntime& engine);",
         f"    void savePlayerProfile();   // camera+health -> active scene world DB",
         f"    bool loadPlayerProfile();   // world DB -> camera+health (boot / save points)",
         f"    void applyAudioSettings();  // settings_ volumes -> EngineRuntime AudioSystem",
+        f"    void fillSettingsActions(Phyxel::UI::MenuActions& a);  // settings widgets <-> settings_ (live)",
         f"    void grantXP(int xp, const char* why);  // awardXP + level-up log/event",
         f"    void faceToward(Phyxel::Scene::AnimatedVoxelCharacter* ch, const glm::vec3& at);",
         f"    void playCastVisual(const std::string& spellId, const glm::vec3& targetPos, std::function<void()> onRelease);",
@@ -1732,6 +1748,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // applyDamage, swings/battle cries from CombatBehavior — shipped
             // games sound like the editor (StandaloneParityGaps discipline).
             combatSystem_->setSoundRegistry(engine.getSoundRegistry());
+            // W5: the player's weapon upgrades live on its inventory stack; everyone else's in combat.weaponUpgrades.
+            combatSystem_->setSocketsProvider([this](const Phyxel::Scene::Entity* wielder, const std::string& itemId) {{
+                if (wielder && wielder == playerCharacter_) return inventory_.socketsOf(itemId);
+                return wielder ? wielder->combatTraits().weaponUpgrades : std::vector<std::string>{{}};
+            }});
             combatSystem_->setInvulnerabilityQuery([](const Phyxel::Scene::Entity* e) -> bool {{
                 if (const auto* a = dynamic_cast<const Phyxel::Scene::AnimatedVoxelCharacter*>(e))
                     return a->isDodgeInvulnerable();
@@ -1743,6 +1764,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // combatant leaves the initiative; when no enemy-side combatant
             // remains, combat ends and "combat_victory" fires (the player's
             // death fires "player_died" for game-over wiring instead).
+            // On-hit conditions (docs/WeaponProperties.md W4) reach triggers as an event.
+            combatSystem_->setOnCondition([this](const nlohmann::json& e) {{
+                triggers_.onEvent("condition_applied", e);
+            }});
             combatSystem_->setOnDamage([this](const Phyxel::Core::DamageEvent& ev) {{
                 if (!entityRegistry_) return;
                 Phyxel::Scene::Entity* tgt = entityRegistry_->getEntity(ev.targetId);
@@ -1879,10 +1904,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             playerTurn_.setEntityRegistry(entityRegistry_.get());
             playerTurn_.setBodyProvider(bodyProvider);
             playerTurn_.setCombatSystem(combatSystem_.get());
+            playerTurn_.setWeaponItemProvider([this] {{ return playerWeaponId_; }});
             realTimePlayerCombat_.setCombatDirector(&combatDirector_);
             realTimePlayerCombat_.setEntityRegistry(entityRegistry_.get());
             realTimePlayerCombat_.setBodyProvider(bodyProvider);
             realTimePlayerCombat_.setCombatSystem(combatSystem_.get());
+            realTimePlayerCombat_.setWeaponItemProvider([this] {{ return playerWeaponId_; }});
             partyCommands_.setParty(&rpgParty_);
             partyCommands_.setAiProvider([this](const std::string& actorId,
                     Phyxel::Core::PartyCommandController::AiPolicy policy)
@@ -2195,6 +2222,23 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         triggers_.reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
                     return;
                 }}
+                if (type == "set_locale") {{
+                    // {{"type":"set_locale","locale":"de"}} - switch the game's language (docs/Localization.md)
+                    std::string err;
+                    if (!Phyxel::Core::Localization::instance().setLocale(a.value("locale", std::string()), &err))
+                        triggers_.reportActionFailure(type, tid, err);
+                    return;
+                }}
+                if (type == "set_ambient_vfx" || type == "set_ambient_vfx_active") {{
+                    // {{"type":"set_ambient_vfx","id":"campfire","active":false}} (editor parity; docs/AmbientVfx.md)
+                    const std::string vid = a.value("id", std::string());
+                    auto* av = engine_ ? engine_->getAmbientVfx() : nullptr;
+                    if (!a.contains("active") || !a["active"].is_boolean())
+                        triggers_.reportActionFailure(type, tid, "set_ambient_vfx needs a boolean 'active'");
+                    else if (!av || !av->setActive(vid, a["active"].get<bool>()))
+                        triggers_.reportActionFailure(type, tid, "no ambient vfx '" + vid + "'");
+                    return;
+                }}
                 if (type == "set_fixture_enabled") {{
                     // {{"type":"set_fixture_enabled","id":"bridge_terminal","enabled":true}} (editor parity)
                     const std::string fid = a.value("id", std::string());
@@ -2223,19 +2267,26 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (combatDirector_.inCombat()) combatDirector_.endEncounter();
                     screen_.showGameOver();
                     if (engine_) updateCursorMode(*engine_);
-                }} else if (type == "show_narrative") {{
+                }} else if (type == "show_narrative" || type == "show_tutorial") {{
                     // Blocking story beat from a trigger/dialogue action:
                     // {{"type":"show_narrative","title":"...","text":["..."],
                     //  "button":"Continue","after":"victory"}}.
                     // `after` is resume|victory|credits|main_menu. The card owns
                     // input until its button, Enter, or Space acknowledges it.
-                    const std::string after = a.value("after", "resume");
-                    const bool validAfter = after == "resume" || after == "victory" ||
-                                            after == "credits" || after == "main_menu";
-                    if (!validAfter || !a.contains("text")) {{
-                        LOG_WARN("{class_name}", "show_narrative: invalid card/outcome (trigger '{{}}')", tid);
+                    // show_tutorial = the same card with an id and after "resume"; both validated by the code the
+                    // editor uses (core/HostActions.h narrativeCard). Acknowledging emits narrative_closed
+                    // (+ tutorial_closed for a tutorial).
+                    std::string err;
+                    nlohmann::json card;
+                    if (!Phyxel::Core::HostActions::narrativeCard(a, &card, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
                     }} else {{
-                        narrative_ = a;
+                        const std::string after = card.value("after", std::string("resume"));
+                        narrative_ = card;
+                        narrative_["trigger"] = tid;
+                        triggers_.onEvent(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown",
+                                          {{{{"id", card["id"]}}, {{"title", card.value("title", std::string())}}, {{"kind", card["kind"]}}}});
                         pendingRunScene_.clear();
                         pendingNarrativeOutcome_ = after;
                         narrativeKeyHeld_ = true;
@@ -2243,6 +2294,27 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         if (engine_) updateCursorMode(*engine_);
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
+                    }}
+                }} else if (type == "show_party_selection") {{
+                    // A blocking party roster to choose from, shared with the editor (core/HostActions.h
+                    // partySelectionCard). It is a Narrative-state screen ("party_select"): the world waits, the cursor is
+                    // free; a row (or keys 1-8) emits party_selection_confirmed, Cancel party_selection_cancelled.
+                    std::string err;
+                    nlohmann::json card;
+                    if (screen_.getState() == Phyxel::UI::ScreenState::Narrative) {{
+                        err = "show_party_selection: another card is open";
+                    }} else if (Phyxel::Core::HostActions::partySelectionCard(a, &rpgParty_, &card, &err)) {{
+                        partySelect_ = card;
+                        partySelect_["trigger"] = tid;
+                        partySelectKeyHeld_ = true;
+                        screen_.setState(Phyxel::UI::ScreenState::Narrative);
+                        if (engine_) updateCursorMode(*engine_);
+                        triggers_.onEvent("party_selection_shown", {{{{"id", card["id"]}}, {{"options", card["options"]}}, {{"trigger", tid}}}});
+                        err.clear();
+                    }}
+                    if (!err.empty()) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
                     }}
                 }} else if (type == "set_npc_behavior") {{
                     // Shared with the editor (GameDefinitionLoader::setNpcBehavior): a staged NPC turns hostile on cue,
@@ -2253,6 +2325,36 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         ? Phyxel::Core::GameDefinitionLoader::setNpcBehavior(npc, a, gameSubsystems_, &err)
                         : (err = "set_npc_behavior: no NPC '" + a.value("npc", a.value("name", std::string())) + "'", false);
                     if (!ok) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
+                }} else if (type == "set_hud_visible") {{
+                    // Shared with the editor (Core::HostActions::setHudVisible): cutscene HUD hide / exact restore.
+                    std::string err;
+                    if (Phyxel::Core::HostActions::setHudVisible(a, renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr, &err))
+                        triggers_.onEvent("hud_visibility", {{{{"visible", a["visible"].get<bool>()}}}});
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
+                }} else if (type == "clear_region" || type == "fill_region") {{
+                    // Shared with the editor (Core::HostActions::regionEdit): authored destruction / repair.
+                    std::string err;
+                    size_t changed = 0;
+                    if (Phyxel::Core::HostActions::regionEdit(a, voxFoundWorld(), &changed, &err))
+                        triggers_.onEvent("region_edited", {{{{"type", type}}, {{"changed", changed}}, {{"trigger", tid}}}});
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
+                }} else if (Phyxel::Core::PlayerFeedback::isFeedbackAction(type)) {{
+                    // Shared with the editor (core/PlayerFeedback.h): camera_shake / attach_effect.
+                    std::string err;
+                    Phyxel::Core::PlayerFeedback::Events evs;
+                    if (playerFeedback_.start(a, [this](const std::string& id, glm::vec3& out) {{ return resolveActorPosition_(id, out); }},
+                                              &evs, &err)) {{
+                        for (auto& [n, d] : evs) triggers_.onEvent(n, d);
+                    }} else {{
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
                     }}
@@ -2520,6 +2622,30 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }}
                         semanticPosePreviousSuspension_.erase(actorId);
                     }}
+                }} else if (type == "set_npc_pinned") {{
+                    std::string err;
+                    nlohmann::json data;
+                    if (Phyxel::Core::HostActions::setNpcPinned(a, npcManager_.get(), &data, &err))
+                        triggers_.onEvent("npc_pinned", data);
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
+                }} else if (type == "set_npc_active") {{
+                    std::string err, ev;
+                    nlohmann::json data;
+                    auto spawnOne = [this](const nlohmann::json& def, std::string* why) {{
+                        const auto r = Phyxel::Core::GameDefinitionLoader::load(
+                            {{{{"npcs", nlohmann::json::array({{def}})}}}}, gameSubsystems_);
+                        if (!r.success && why) *why = r.error;
+                        return r.success;
+                    }};
+                    if (Phyxel::Core::HostActions::setNpcActive(a, npcManager_.get(), spawnOne, &ev, &data, &err))
+                        triggers_.onEvent(ev, data);
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "play_player_animation" || type == "play_npc_animation" ||
                            type == "set_npc_dead" || type == "spawn_npc" || type == "remove_npc" ||
                            type == "look_npc" || type == "look_npc_at" || type == "turn_npc_head") {{
@@ -2540,18 +2666,31 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                                         : Phyxel::Core::HostActions::removeNpc(a, npcs, &err);
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                     else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
-                }} else if (type == "join_party") {{
-                    // Recruit a companion (usually from a dialogue node action):
-                    //   {{"type":"join_party","entity_id":"npc_Bram","name":"Bram"}}
-                    // The member persists in rpgParty_; on every world-scene load
-                    // the shell respawns absent members near the player, and
-                    // start_combat auto-enlists them on the player's side.
-                    const std::string eid  = a.value("entity_id", "");
-                    const std::string name = a.value("name", "");
-                    if (!eid.empty() && !name.empty()) {{
-                        rpgParty_.addMember(eid, name, playerSheet_.totalLevel() > 0 ? playerSheet_.totalLevel() : 1);
-                        LOG_INFO("{class_name}", "'{{}}' joined the party ({{}})", name, eid);
-                        triggers_.onEvent("party_joined", {{{{"id", eid}}, {{"name", name}}}});
+                }} else if (type == "show_menu" || type == "hide_menu") {{
+                    // A project menu opened / closed by a story beat, shared with the editor (HostActions::menuAction).
+                    std::string err, evt;
+                    nlohmann::json data;
+                    if (!Phyxel::Core::HostActions::menuAction(a, renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr,
+                                                               &evt, &data, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }} else {{
+                        triggers_.onEvent(evt, data);
+                    }}
+                }} else if (Phyxel::Core::HostActions::isPartyAction(type)) {{
+                    // Party membership, shared with the editor (core/HostActions.h partyAction):
+                    // add_party_member (alias join_party) / remove_party_member (leave_party) / set_party_leader.
+                    // Members persist in rpgParty_; on every world-scene load the shell respawns absent members
+                    // near the player, and start_combat auto-enlists them on the player's side.
+                    std::string err, evt;
+                    nlohmann::json data;
+                    if (!Phyxel::Core::HostActions::partyAction(a, &rpgParty_,
+                            playerSheet_.totalLevel() > 0 ? playerSheet_.totalLevel() : 1, &evt, &data, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }} else {{
+                        LOG_INFO("{class_name}", "{{}}: {{}}", evt, data.dump());
+                        triggers_.onEvent(evt, data);
                     }}
                 }} else if (type == "start_combat") {{
                     // Authored encounter, built by the code shared with the editor
@@ -2615,17 +2754,21 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         ? npcMoves_.start(a, npcManager_.get(), entityRegistry_.get(), &err)
                         : (npcMoves_.stop(key, npcManager_.get()) ? true : (err = "stop_npc_walk: no move order '" + key + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
-                }} else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat") {{
+                }} else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat" ||
+                           type == "play_camera_track") {{
                     // Timed routes and seats (core/PathMotion.h), shared with the editor.
                     std::string err;
+                    nlohmann::json track;
                     const std::string pid = a.value("id", a.value("path", std::string()));
-                    const bool ok = type == "move_along_path" ? pathMotion_.start(a, &err)
+                    const bool ok = type == "play_camera_track"
+                            ? (Phyxel::Core::cameraTrackToPath(a, &track, &err) && pathMotion_.start(track, &err))
+                        : type == "move_along_path" ? pathMotion_.start(a, &err)
                         : type == "take_seat"                 ? pathMotion_.takeSeat(a, &err)
                         : type == "leave_seat"                ? pathMotion_.leaveSeat(a, &err)
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);
@@ -2637,7 +2780,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                         std::string* err) -> bool {{
                 const nlohmann::json pos = {{{{"x", p.position.x}}, {{"y", p.position.y}}, {{"z", p.position.z}}}};
                 if (t.kind == "camera") {{
-                    setDetachedCamera(true, p.position, p.yaw, p.pitch, true, -1.0f, -1.0f);
+                    setDetachedCamera(true, p.position, p.yaw, p.pitch, true, p.fov, -1.0f);
                     return true;
                 }}
                 if (t.kind == "prop")
@@ -2746,6 +2889,40 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
             LOG_INFO("{class_name}", "Game initialized");
             return true;
+        }}
+
+        void {class_name}::loadSceneWorldCollections(const nlohmann::json& def) {{
+            // Everything a world owns, from a multi-scene WORLD scene's definition: replaced, never doubled,
+            // on every scene change (the root game.json path loads the same keys in loadGameDefinition).
+            if (renderCoordinator_) {{
+                for (const auto& w : renderCoordinator_->applyRenderSettings(def.value("render", nlohmann::json())))
+                    LOG_WARN("{class_name}", "render: {{}}", w);
+                std::string lightError;
+                Phyxel::Graphics::SceneLights::apply(def.value("lights", nlohmann::json::array()),
+                                                     renderCoordinator_->getLightManager(), &lightError);
+                if (!lightError.empty()) LOG_WARN("{class_name}", "scene lights: {{}}", lightError);
+            }}
+            if (placedObjects_) worldFixtures_.load(def.value("fixtures", nlohmann::json()), *placedObjects_);
+            if (auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr) {{
+                const std::string err = em->load(def.value("ambient_emitters", nlohmann::json()));
+                if (!err.empty()) LOG_ERROR("{class_name}", "scene ambient_emitters not loaded: {{}}", err);
+            }}
+            if (auto* av = engine_ ? engine_->getAmbientVfx() : nullptr) {{
+                if (renderCoordinator_)
+                    av->bindRenderer(renderCoordinator_->getVfxSystem(), &renderCoordinator_->getLightManager());
+                const std::string err = av->load(def.value("ambient_vfx", nlohmann::json()));
+                if (!err.empty()) LOG_ERROR("{class_name}", "scene ambient_vfx not loaded: {{}}", err);
+            }}
+            if (placedObjects_) {{
+                for (const auto& id : lootContainers_.containerIds())
+                    if (const auto* st = lootContainers_.get(id); st && !st->objectId.empty())
+                        placedObjects_->remove(st->objectId);
+                lootContainers_.clear();
+                if (def.contains("containers") && def["containers"].is_array()) {{
+                    const int loaded = lootContainers_.loadDefinitions(def["containers"], *placedObjects_);
+                    LOG_INFO("{class_name}", "Scene loaded {{}} of {{}} world container(s)", loaded, def["containers"].size());
+                }}
+            }}
         }}
 
         bool {class_name}::loadGameDefinition(Phyxel::Core::EngineRuntime& engine) {{
@@ -2889,6 +3066,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr) {{   // game.json "ambient_emitters" (editor parity)
                     const std::string err = em->load(gameDef.value("ambient_emitters", nlohmann::json()));
                     if (!err.empty()) LOG_ERROR("Game", "game.json ambient_emitters not loaded: {{}}", err);
+                }}
+                if (auto* av = engine_ ? engine_->getAmbientVfx() : nullptr) {{   // game.json "ambient_vfx" (editor parity)
+                    if (renderCoordinator_)
+                        av->bindRenderer(renderCoordinator_->getVfxSystem(), &renderCoordinator_->getLightManager());
+                    const std::string err = av->load(gameDef.value("ambient_vfx", nlohmann::json()));
+                    if (!err.empty()) LOG_ERROR("Game", "game.json ambient_vfx not loaded: {{}}", err);
                 }}
                 if (gameDef.contains("containers") && gameDef["containers"].is_array()) {{
                     const int loaded = lootContainers_.loadDefinitions(
@@ -3105,11 +3288,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         if (tj.contains("damage_dice") && tj["damage_dice"].is_string())
                             t.damageDice = tj["damage_dice"].get<std::string>();
                         if (tj.contains("weapon") && tj["weapon"].is_string()) {{
+                            // A project item with a "weapon" block resolves through WeaponStrike.
+                            if (const auto* pi = Phyxel::Core::ItemRegistry::instance().getItem(tj["weapon"].get<std::string>());
+                                pi && pi->weapon.is_object())
+                                t.weaponItemId = pi->id;
                             auto& items = Phyxel::Core::RpgItemRegistry::instance();
                             if (items.count() == 0) items.loadFromDirectory("resources/rpg_items");
                             const std::string wid = tj["weapon"].get<std::string>();
                             if (const auto* item = items.getItem(wid); item && item->hasWeaponDamage())
                                 t.damageDice = item->damageDice.toString();
+                            else if (!t.weaponItemId.empty()) {{}}
                             else
                                 LOG_WARN("{class_name}", "combat_ai['{{}}']: unknown weapon '{{}}' (resources/rpg_items)", it.key(), wid);
                         }}
@@ -3243,6 +3431,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     renderCoordinator_->setSkyBodies(Phyxel::Graphics::SkyBodies::fromJson(gameDef["sky"]));
                     LOG_INFO("{class_name}", "sky: {{}} bodies from game.json", renderCoordinator_->getSkyBodies().bodies.size());
                 }}
+                // game.json "render": character shadow / cull / LOD distances (as the editor).
+                if (renderCoordinator_)
+                    for (const auto& w : renderCoordinator_->applyRenderSettings(gameDef.value("render", nlohmann::json())))
+                        LOG_WARN("{class_name}", "render: {{}}", w);
                 // Authored scene lights (game.json "lights"), same helper as the editor.
                 if (gameDef.contains("lights") && renderCoordinator_) {{
                     std::string lightError;
@@ -3283,6 +3475,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             if (!npcManager_) return;
                             for (const auto& name : npcManager_->getAllNPCNames())
                                 npcManager_->removeNPC(name);
+                            npcManager_->clearInactive();
                         }};
                         cb.endDialogue = [this]() {{
                             if (dialogueSystem_ && dialogueSystem_->isActive())
@@ -3341,6 +3534,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                 // {{{{playtime}}}}/{{{{story.<var>}}}} literal on screen.
                                 // (game-dev feedback round 5 — UIShowcase.)
                                 if (menuTokenResolver_) acts.onResolveVariable = menuTokenResolver_;
+                                // Settings widgets in a menu scene (an Options panel): live, saved on every change.
+                                fillSettingsActions(acts);
+                                {{
+                                    auto set = acts.onSetSetting;
+                                    acts.onSetSetting = [this, set](const std::string& k, float v) {{
+                                        if (set) set(k, v);
+                                        settings_.saveToFile("settings.json");
+                                    }};
+                                    auto setText = acts.onSetSettingText;
+                                    acts.onSetSettingText = [this, setText](const std::string& k, const std::string& v) {{
+                                        if (setText) setText(k, v);
+                                        settings_.saveToFile("settings.json");
+                                    }};
+                                }}
                                 Phyxel::UI::loadMenuInto(*ui, scene.menuLayout, acts);
                                 menuSceneActive_ = true;
                                 if (engine_) updateCursorMode(*engine_);
@@ -3373,11 +3580,22 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                 }}
                             }}
                         }};
+                        cb.onTransitionFailed = [this](const Phyxel::Core::SceneTransitionResult& r) {{
+                            triggers_.onEvent("scene_transition_failed",
+                                              {{{{"from", r.fromScene}}, {{"to", r.toScene}}, {{"error", r.error}}}});
+                        }};
                         cb.onSceneReady = [this](const std::string& sceneId) {{
                             auto* smgr = engine_ ? engine_->getSceneManager() : nullptr;
                             const auto* active = smgr ? smgr->getActiveScene() : nullptr;
                             bool isMenu = active && active->sceneType == Phyxel::Core::SceneType::Menu;
                             if (isMenu) return;  // keep the menu visible
+                            // Parity with a single-scene game.json (editor: loadWorldCollections): the world
+                            // scene's lights, fixtures, ambient emitters / VFX and containers. Before, only the
+                            // ROOT definition's were loaded, so a world scene had none (EndarSpire2 2026-12-26).
+                            if (active) loadSceneWorldCollections(active->definition);
+                            // The respawn point is this world scene's (player.spawnPoint, else its player start).
+                            if (active && smgr->getLastTransitionResult().playerSpawnPointSet)
+                                spawnPoint_ = smgr->getLastTransitionResult().playerSpawnPoint;
                             // The NavGrid describes ONE world. It was built once at boot (on the
                             // menu scene's 3x3 title world: 96x96 cells, all walkable) and never
                             // again, so in the town the spawn was "not in grid" and every path
@@ -3499,6 +3717,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         voxFoundAttachScenes(cb, engine, renderCoordinator_.get());   // D3-scenes: each scene switched
                         sm->setCallbacks(cb);
 
+                        // The root's "localization" block: a menu scene's "@key" text (EndarSpire2 2026-12-27)
+                        for (const auto& w : Phyxel::Core::GameDefinitionLoader::applyLocalization(gameDef))
+                            LOG_WARN("{class_name}", "localization: {{}}", w);
                         sm->loadManifest(manifest);
                         // "globalStory": {{"world": {{"variables": {{...}}}}, "arcs": [...]}} — the
                         // manifest parsed this block but NOTHING consumed it, so every
@@ -3814,6 +4035,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (edge && barLive) fireActionSlot(i);
                 }}
                 updateJournalToggle(*input);   // G-168: L opens/closes the journal
+                updateUseItem(*input);         // UseItem (U): drink the selected potion (core/ItemUse.h)
                 const bool pDown = input->isActionPressed("ToggleAbilities");
                 const bool pEdge = pDown && !barKeyDown_[Phyxel::Core::ActionBar::SLOT_COUNT];
                 barKeyDown_[Phyxel::Core::ActionBar::SLOT_COUNT] = pDown;
@@ -4468,7 +4690,36 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // orbiting (the living title screen).
             // The narrative card continues on Enter / Space as well as its button (G-116).
             // Before the menu-scene return: the card is shown OVER the menu scene.
-            if (screen_.getState() == Phyxel::UI::ScreenState::Narrative) {{
+            if (pendingPartyPick_ != -2) {{
+                const int pick = pendingPartyPick_;
+                pendingPartyPick_ = -2;
+                const nlohmann::json card = partySelect_;
+                nlohmann::json data;
+                const bool ok = pick >= 0 ? Phyxel::Core::HostActions::partySelectionResult(card, pick, &data)
+                                          : card.value("allowCancel", true);
+                if (ok && card.is_object() && !card.empty()) {{
+                    if (pick < 0) data = {{{{"id", card.value("id", std::string())}}}};
+                    data["trigger"] = card.value("trigger", std::string());
+                    if (pick >= 0 && card.value("setLeader", false)) {{
+                        rpgParty_.setLeader(data["member"].get<std::string>());
+                        data["leader"] = true;
+                    }}
+                    partySelect_ = nlohmann::json();
+                    screen_.setState(Phyxel::UI::ScreenState::Playing);
+                    if (engine_) updateCursorMode(*engine_);
+                    const std::string evt = pick >= 0 ? "party_selection_confirmed" : "party_selection_cancelled";
+                    LOG_INFO("{class_name}", "{{}}: {{}}", evt, data.dump());
+                    triggers_.onEvent(evt, data);
+                }}
+            }}
+            if (screen_.getState() == Phyxel::UI::ScreenState::Narrative && partySelect_.is_object() && !partySelect_.empty()) {{
+                auto* in = engine.getInputManager();
+                int key = -1;
+                for (int i = 0; in && i < Phyxel::Core::HostActions::kPartySelectionMax; ++i)
+                    if (in->isKeyPressed(GLFW_KEY_1 + i)) key = i;
+                if (key >= 0 && !partySelectKeyHeld_) pendingPartyPick_ = key;
+                partySelectKeyHeld_ = key >= 0;
+            }} else if (screen_.getState() == Phyxel::UI::ScreenState::Narrative) {{
                 auto* in = engine.getInputManager();
                 const bool down = in && (in->isKeyPressed(GLFW_KEY_ENTER) || in->isKeyPressed(GLFW_KEY_KP_ENTER) || in->isKeyPressed(GLFW_KEY_SPACE));
                 if (down && !narrativeKeyHeld_) continueNarrative();
@@ -4589,7 +4840,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // delivery path. Advance it exactly once on each unpaused gameplay
             // frame; omitting this left the first damaged target invulnerable
             // forever in standalone real-time combat.
-            if (combatSystem_) combatSystem_->update(dt);
+            if (combatSystem_) {{
+                combatSystem_->update(dt);
+                // The equipped weapon's regeneration (docs/WeaponProperties.md W4).
+                if (playerCharacter_ && !playerWeaponId_.empty())
+                    combatSystem_->tickItemRegeneration(playerCharacter_, playerWeaponId_, dt);
+            }}
             combatAI_.tick(dt);
             if (playerCharacter_ && entityRegistry_) {{
                 const std::string pid = entityRegistry_->getEntityId(playerCharacter_);
@@ -4829,6 +5085,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             pathMotion_.tick(dt);
             npcMoves_.tick(dt, npcManager_.get());
             subtitles_.tick(dt);
+            {{
+                Phyxel::Core::PlayerFeedback::Events evs;
+                playerFeedback_.tick(dt, [this](const std::string& id, glm::vec3& out) {{ return resolveActorPosition_(id, out); }},
+                                     renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr, &evs);
+                for (auto& [n, d] : evs) triggers_.onEvent(n, d);
+                if (auto* cam = engine_ ? engine_->getCamera() : nullptr) {{
+                    glm::vec3 sp; float sy, spt;
+                    playerFeedback_.shake(&sp, &sy, &spt);
+                    cam->setShake(sp, sy, spt);
+                }}
+            }}
             video_.tick(dt);   // decodes to its own clock; ends -> video_finished + on_complete
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within
@@ -4949,7 +5216,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (renderCoordinator_) {{
                     if (auto* ui = renderCoordinator_->getUISystem()) {{
                         std::string want;
-                        if (state == Phyxel::UI::ScreenState::Narrative) want = "narrative";   // over a menu scene too (G-116)
+                        if (state == Phyxel::UI::ScreenState::Narrative)   // over a menu scene too (G-116)
+                            want = (partySelect_.is_object() && !partySelect_.empty()) ? "party_select" : "narrative";
                         else if (!menuSceneActive_) {{
                             switch (state) {{
                                 case Phyxel::UI::ScreenState::MainMenu: want = "mainmenu"; break;
@@ -4973,6 +5241,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     if (t == "title")   return std::string("{class_name}");
                                     if (t == "tagline") return std::string("{game_tagline}");
                                     if (t == "loading_target") return loadingSceneName_;
+                                    if (auto v = Phyxel::Core::HostActions::partySelectionToken(partySelect_, t)) return v;
                                     if (t.rfind("narrative.", 0) == 0) {{   // the card being shown (G-116)
                                         const std::string k = t.substr(10);
                                         if (k == "title")  return narrative_.value("title", std::string("{class_name}"));
@@ -5024,109 +5293,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     screen_.goBack();
                                     if (engine_) updateCursorMode(*engine_);
                                 }};
-                                // Settings widgets read/apply GameSettings (changes apply live;
-                                // saved on Back). Standard set: Graphics / Audio / Controls.
-                                a.onGetSetting = [this](const std::string& k) -> float {{
-                                    if (k == "fov")              return settings_.fov;
-                                    if (k == "masterVolume")     return settings_.masterVolume;
-                                    if (k == "musicVolume")      return settings_.musicVolume;
-                                    if (k == "sfxVolume")        return settings_.sfxVolume;
-                                    if (k == "mouseSensitivity") return settings_.mouseSensitivity;
-                                    if (k == "fullscreen")       return settings_.fullscreen ? 1.0f : 0.0f;
-                                    if (k == "vsync")            return static_cast<float>(settings_.vsync);
-                                    if (k == "resolution") {{
-                                        if (settings_.resolutionWidth <= 1280) return 0.0f;
-                                        if (settings_.resolutionWidth >= 1920) return 2.0f;
-                                        return 1.0f;
-                                    }}
-                                    if (k == "brightness") return renderCoordinator_ ? renderCoordinator_->getAmbientLightStrength() : settings_.brightness;
-                                    if (k == "invertY")    return settings_.invertY ? 1.0f : 0.0f;
-                                    if (k == "aiProvider") {{
-                                        if (settings_.aiProvider == "openai") return 1.0f;
-                                        if (settings_.aiProvider == "ollama") return 2.0f;
-                                        return 0.0f;  // anthropic
-                                    }}
-                                    return 0.0f;
-                                }};
-                                a.onSetSetting = [this](const std::string& k, float v) {{
-                                    auto* win = engine_ ? engine_->getWindowManager() : nullptr;
-                                    auto* cam = engine_ ? engine_->getCamera() : nullptr;
-                                    if (k == "fov")                   {{ settings_.fov = v; if (cam) cam->setZoom(v); }}
-                                    else if (k == "masterVolume")     {{ settings_.masterVolume = v; applyAudioSettings(); }}
-                                    else if (k == "musicVolume")      {{ settings_.musicVolume = v; applyAudioSettings(); }}
-                                    else if (k == "sfxVolume")        {{ settings_.sfxVolume = v; applyAudioSettings(); }}
-                                    else if (k == "mouseSensitivity") {{ settings_.mouseSensitivity = v; if (cam) cam->setMouseSensitivity(v); }}
-                                    else if (k == "fullscreen")       {{ settings_.fullscreen = (v > 0.5f); if (win) win->setFullscreen(settings_.fullscreen); }}
-                                    else if (k == "vsync") {{
-                                        int mode = static_cast<int>(v + 0.5f);
-                                        settings_.vsync = static_cast<Phyxel::Core::VSyncMode>(mode);
-                                        auto* dev = engine_ ? engine_->getVulkanDevice() : nullptr;
-                                        if (dev) {{
-                                            VkPresentModeKHR pm = VK_PRESENT_MODE_IMMEDIATE_KHR;
-                                            if (mode == 1) pm = VK_PRESENT_MODE_FIFO_KHR;
-                                            else if (mode == 2) pm = VK_PRESENT_MODE_MAILBOX_KHR;
-                                            dev->setPreferredPresentMode(pm);
-                                        }}
-                                    }}
-                                    else if (k == "resolution") {{
-                                        int idx = static_cast<int>(v + 0.5f);
-                                        int w = 1600, h = 900;
-                                        if (idx == 0) {{ w = 1280; h = 720; }}
-                                        else if (idx == 2) {{ w = 1920; h = 1080; }}
-                                        settings_.resolutionWidth = w; settings_.resolutionHeight = h;
-                                        if (win) win->setSize(w, h);
-                                    }}
-                                    else if (k == "brightness") {{ settings_.brightness = v; if (renderCoordinator_) renderCoordinator_->setAmbientLightStrength(v); }}
-                                    else if (k == "invertY")    {{ settings_.invertY = (v > 0.5f); auto* in = engine_ ? engine_->getInputManager() : nullptr; if (in) in->setInvertY(settings_.invertY); }}
-                                    else if (k == "aiProvider") {{
-                                        const char* provs[] = {{ "anthropic", "openai", "ollama" }};
-                                        int idx = static_cast<int>(v + 0.5f); if (idx < 0 || idx > 2) idx = 0;
-                                        settings_.aiProvider = provs[idx];
-                                        {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
-                                    }}
-                                }};
-                                // String settings: AI model + API key (free-text fields).
-                                a.onGetSettingText = [this](const std::string& k) -> std::string {{
-                                    if (k == "aiModel")  return settings_.aiModel;
-                                    if (k == "aiApiKey") return settings_.aiApiKey;
-                                    return std::string();
-                                }};
-                                a.onSetSettingText = [this](const std::string& k, const std::string& v) {{
-                                    if (k == "aiModel")       settings_.aiModel = v;
-                                    else if (k == "aiApiKey") settings_.aiApiKey = v;
-                                    {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
-                                }};
-                                // Keybinding rebind: a "kb_<Action>" key button starts UISystem key
-                                // capture; the captured key writes GameSettings + the live InputManager
-                                // action map and refreshes the row label. ESC restores the old binding.
-                                a.onRebindKey = [this](const std::string& action) {{
-                                    if (!renderCoordinator_) return;
-                                    auto* ui = renderCoordinator_->getUISystem();
-                                    auto* in = engine_ ? engine_->getInputManager() : nullptr;
-                                    if (!ui || !in) return;
-                                    auto setRowText = [ui, action](const std::string& s) {{
-                                        if (auto* p = ui->getScreen("settings:keybindings"))
-                                            if (auto* w = p->findChild("kb_" + action))
-                                                if (w->type() == Phyxel::UI::WidgetType::Button)
-                                                    static_cast<Phyxel::UI::UIButton*>(w)->text = s;
-                                    }};
-                                    auto bindingLabel = [this](const std::string& act) -> std::string {{
-                                        const auto* b = settings_.findBinding(act);
-                                        if (!b) return std::string("(unbound)");
-                                        std::string s = Phyxel::Core::keyToString(b->key);
-                                        if (b->modifiers) s = Phyxel::Core::modifiersToString(b->modifiers) + "+" + s;
-                                        return s;
-                                    }};
-                                    setRowText("< press a key >");
-                                    ui->beginKeyCapture(
-                                        [this, in, action, setRowText, bindingLabel](int key, int mods) {{
-                                            settings_.setBinding(action, key, mods);
-                                            in->bindAction(action, key, mods);
-                                            settings_.saveToFile("settings.json");
-                                            setRowText(bindingLabel(action));
-                                        }},
-                                        [action, setRowText, bindingLabel]() {{ setRowText(bindingLabel(action)); }});
-                                }};
+                                fillSettingsActions(a);   // the settings widgets (shared with menu scenes)
+                                if (want == "party_select") {{
+                                    a.onSelectOption = [this](int i) {{ pendingPartyPick_ = i; }};
+                                    a.onBack = partySelect_.value("allowCancel", true)
+                                        ? std::function<void()>([this]() {{ pendingPartyPick_ = -1; }}) : std::function<void()>();
+                                }}
                                 if (want == "pause") Phyxel::UI::loadPauseMenuInto(*ui, a);
                                 else                 Phyxel::UI::loadGameScreenInto(*ui, want, a);
                             }}
@@ -5481,12 +5653,126 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
         // ── Editor-parity persistence + audio (StandaloneParityGaps.md §1) ──────
 
+        // Settings widgets (slider / checkbox / dropdown / textinput / rebind carrying a "setting" key) read and
+        // apply GameSettings live: the built-in settings screen and every menu scene (feedback 2026-12-27).
+        void {class_name}::fillSettingsActions(Phyxel::UI::MenuActions& a) {{
+        // Settings widgets read/apply GameSettings (changes apply live;
+        // saved on Back). Standard set: Graphics / Audio / Controls.
+        a.onGetSetting = [this](const std::string& k) -> float {{
+            if (k == "fov")              return settings_.fov;
+            if (k == "masterVolume")     return settings_.masterVolume;
+            if (k == "musicVolume")      return settings_.musicVolume;
+            if (k == "sfxVolume")        return settings_.sfxVolume;
+            if (k == "voiceVolume")      return settings_.voiceVolume;
+            if (k == "ambienceVolume")   return settings_.ambienceVolume;
+            if (k == "mouseSensitivity") return settings_.mouseSensitivity;
+            if (k == "fullscreen")       return settings_.fullscreen ? 1.0f : 0.0f;
+            if (k == "vsync")            return static_cast<float>(settings_.vsync);
+            if (k == "resolution") {{
+                if (settings_.resolutionWidth <= 1280) return 0.0f;
+                if (settings_.resolutionWidth >= 1920) return 2.0f;
+                return 1.0f;
+            }}
+            if (k == "brightness") return renderCoordinator_ ? renderCoordinator_->getAmbientLightStrength() : settings_.brightness;
+            if (k == "invertY")    return settings_.invertY ? 1.0f : 0.0f;
+            if (k == "aiProvider") {{
+                if (settings_.aiProvider == "openai") return 1.0f;
+                if (settings_.aiProvider == "ollama") return 2.0f;
+                return 0.0f;  // anthropic
+            }}
+            return 0.0f;
+        }};
+        a.onSetSetting = [this](const std::string& k, float v) {{
+            auto* win = engine_ ? engine_->getWindowManager() : nullptr;
+            auto* cam = engine_ ? engine_->getCamera() : nullptr;
+            if (k == "fov")                   {{ settings_.fov = v; if (cam) cam->setZoom(v); }}
+            else if (k == "masterVolume")     {{ settings_.masterVolume = v; applyAudioSettings(); }}
+            else if (k == "musicVolume")      {{ settings_.musicVolume = v; applyAudioSettings(); }}
+            else if (k == "sfxVolume")        {{ settings_.sfxVolume = v; applyAudioSettings(); }}
+            else if (k == "voiceVolume")      {{ settings_.voiceVolume = v; applyAudioSettings(); }}
+            else if (k == "ambienceVolume")   {{ settings_.ambienceVolume = v; applyAudioSettings(); }}
+            else if (k == "mouseSensitivity") {{ settings_.mouseSensitivity = v; if (cam) cam->setMouseSensitivity(v); }}
+            else if (k == "fullscreen")       {{ settings_.fullscreen = (v > 0.5f); if (win) win->setFullscreen(settings_.fullscreen); }}
+            else if (k == "vsync") {{
+                int mode = static_cast<int>(v + 0.5f);
+                settings_.vsync = static_cast<Phyxel::Core::VSyncMode>(mode);
+                auto* dev = engine_ ? engine_->getVulkanDevice() : nullptr;
+                if (dev) {{
+                    VkPresentModeKHR pm = VK_PRESENT_MODE_IMMEDIATE_KHR;
+                    if (mode == 1) pm = VK_PRESENT_MODE_FIFO_KHR;
+                    else if (mode == 2) pm = VK_PRESENT_MODE_MAILBOX_KHR;
+                    dev->setPreferredPresentMode(pm);
+                }}
+            }}
+            else if (k == "resolution") {{
+                int idx = static_cast<int>(v + 0.5f);
+                int w = 1600, h = 900;
+                if (idx == 0) {{ w = 1280; h = 720; }}
+                else if (idx == 2) {{ w = 1920; h = 1080; }}
+                settings_.resolutionWidth = w; settings_.resolutionHeight = h;
+                if (win) win->setSize(w, h);
+            }}
+            else if (k == "brightness") {{ settings_.brightness = v; if (renderCoordinator_) renderCoordinator_->setAmbientLightStrength(v); }}
+            else if (k == "invertY")    {{ settings_.invertY = (v > 0.5f); auto* in = engine_ ? engine_->getInputManager() : nullptr; if (in) in->setInvertY(settings_.invertY); }}
+            else if (k == "aiProvider") {{
+                const char* provs[] = {{ "anthropic", "openai", "ollama" }};
+                int idx = static_cast<int>(v + 0.5f); if (idx < 0 || idx > 2) idx = 0;
+                settings_.aiProvider = provs[idx];
+                {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
+            }}
+        }};
+        // String settings: AI model + API key (free-text fields).
+        a.onGetSettingText = [this](const std::string& k) -> std::string {{
+            if (k == "aiModel")  return settings_.aiModel;
+            if (k == "aiApiKey") return settings_.aiApiKey;
+            return std::string();
+        }};
+        a.onSetSettingText = [this](const std::string& k, const std::string& v) {{
+            if (k == "aiModel")       settings_.aiModel = v;
+            else if (k == "aiApiKey") settings_.aiApiKey = v;
+            {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
+        }};
+        // Keybinding rebind: a "kb_<Action>" key button starts UISystem key
+        // capture; the captured key writes GameSettings + the live InputManager
+        // action map and refreshes the row label. ESC restores the old binding.
+        a.onRebindKey = [this](const std::string& action) {{
+            if (!renderCoordinator_) return;
+            auto* ui = renderCoordinator_->getUISystem();
+            auto* in = engine_ ? engine_->getInputManager() : nullptr;
+            if (!ui || !in) return;
+            auto setRowText = [ui, action](const std::string& s) {{
+                if (auto* p = ui->getScreen("settings:keybindings"))
+                    if (auto* w = p->findChild("kb_" + action))
+                        if (w->type() == Phyxel::UI::WidgetType::Button)
+                            static_cast<Phyxel::UI::UIButton*>(w)->text = s;
+            }};
+            auto bindingLabel = [this](const std::string& act) -> std::string {{
+                const auto* b = settings_.findBinding(act);
+                if (!b) return std::string("(unbound)");
+                std::string s = Phyxel::Core::keyToString(b->key);
+                if (b->modifiers) s = Phyxel::Core::modifiersToString(b->modifiers) + "+" + s;
+                return s;
+            }};
+            setRowText("< press a key >");
+            ui->beginKeyCapture(
+                [this, in, action, setRowText, bindingLabel](int key, int mods) {{
+                    settings_.setBinding(action, key, mods);
+                    in->bindAction(action, key, mods);
+                    settings_.saveToFile("settings.json");
+                    setRowText(bindingLabel(action));
+                }},
+                [action, setRowText, bindingLabel]() {{ setRowText(bindingLabel(action)); }});
+        }};
+        }}
+
         void {class_name}::applyAudioSettings() {{
             auto* audio = engine_ ? engine_->getAudioSystem() : nullptr;
             if (!audio) return;
             audio->setChannelVolume(Phyxel::Core::AudioChannel::Master, settings_.masterVolume);
             audio->setChannelVolume(Phyxel::Core::AudioChannel::Music,  settings_.musicVolume);
             audio->setChannelVolume(Phyxel::Core::AudioChannel::SFX,    settings_.sfxVolume);
+            audio->setChannelVolume(Phyxel::Core::AudioChannel::Voice,  settings_.voiceVolume);
+            audio->setChannelVolume(Phyxel::Core::AudioChannel::Ambience, settings_.ambienceVolume);
         }}
 
         // ── Facing (dialogue + combat juice) ────────────────────────────────────
@@ -6062,6 +6348,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (!item || (item->type != Phyxel::Core::ItemType::Weapon &&
                           item->equipSlot != Phyxel::Core::EquipSlot::MainHand))
                 return false;
+            // The weapon's `requires` (docs/WeaponProperties.md W4): refused with every unmet requirement named.
+            {{
+                const auto rq = Phyxel::Core::checkItemRequirements(itemId, playerCharacter_, &playerSheet_);
+                if (rq.refuse) {{
+                    std::string why;
+                    for (const auto& u : rq.unmet) why += (why.empty() ? "" : "; ") + u;
+                    LOG_WARN("{class_name}", "Player cannot wield '{{}}': {{}}", itemId, why);
+                    triggers_.onEvent("player_equip_refused", {{{{"item", itemId}}, {{"unmet", rq.unmet}}}});
+                    return false;
+                }}
+            }}
             playerWeaponId_ = itemId;
             if (playerHeldItem_) playerHeldItem_->setItem(playerWeaponId_);
             triggers_.onEvent("player_equipped_item", {{{{"item", itemId}}}});
@@ -6100,6 +6397,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 playerProfile_.level = playerSheet_.totalLevel();
             }}
             playerProfile_.inventoryData = inventory_.toJson();
+            playerProfile_.storyData = storyEngine_ ? storyEngine_->saveState() : nlohmann::json();
+            playerProfile_.objectiveData = objectiveTracker_.toJson();
+            {{
+                auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
+                playerProfile_.sceneId = sm ? sm->getActiveSceneId() : std::string();
+            }}
             playerProfile_.containerData = lootContainers_.toJson();
             playerProfile_.fixtureData = worldFixtures_.stateJson();
             playerProfile_.equippedMainHand = playerWeaponId_;
@@ -6130,6 +6433,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (!playerProfile_.containerData.is_null() && !playerProfile_.containerData.empty())
                 lootContainers_.fromJson(playerProfile_.containerData);
             worldFixtures_.applyState(playerProfile_.fixtureData);
+            if (storyEngine_ && playerProfile_.storyData.is_object()) storyEngine_->loadState(playerProfile_.storyData);
+            if (playerProfile_.objectiveData.is_object()) objectiveTracker_.fromJson(playerProfile_.objectiveData);
             if (!playerProfile_.equippedMainHand.empty() &&
                 inventory_.hasItem(playerProfile_.equippedMainHand))
                 playerWeaponId_ = playerProfile_.equippedMainHand;
@@ -6193,6 +6498,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (screen_.getState() != Phyxel::UI::ScreenState::Narrative) return;
             const std::string next = pendingRunScene_;
             const std::string outcome = pendingNarrativeOutcome_;
+            {{
+                const std::string kind = narrative_.value("kind", std::string("narrative"));
+                const nlohmann::json data = {{{{"id", narrative_.value("id", std::string())}},
+                                             {{"title", narrative_.value("title", std::string())}},
+                                             {{"kind", kind}}, {{"trigger", narrative_.value("trigger", std::string())}}}};
+                triggers_.onEvent("narrative_closed", data);
+                if (kind == "tutorial") triggers_.onEvent("tutorial_closed", data);
+            }}
             pendingRunScene_.clear();
             pendingNarrativeOutcome_.clear();
             if (!outcome.empty()) {{

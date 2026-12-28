@@ -17,6 +17,15 @@ public:
     glm::vec3 cameraPosition{50.0f, 50.0f, 50.0f};
     float cameraYaw = -135.0f;
     float cameraPitch = -30.0f;
+    /// Camera mode/rig at save ("first_person" | "third_person" | "free" | a gameplay rig name). Empty = not saved
+    /// (every save before 2026-12-26): a load leaves the current mode alone.
+    std::string cameraMode;
+
+    // Player character transform (feedback EndarSpire2 2026-12-26: save_player never stored it). Absent in older
+    // saves -> hasPlayerTransform false and a load does not move the player.
+    bool hasPlayerTransform = false;
+    glm::vec3 playerPosition{0.0f};
+    float playerYaw = 0.0f;   ///< radians, AnimatedVoxelCharacter::getYaw
 
     // Health state
     float health = 100.0f;
@@ -48,13 +57,23 @@ public:
     /// G-171: authored NPCs the player has killed, per scene, so a re-entered scene does not
     /// re-spawn them. Consulted by GameDefinitionLoader::loadNPCs through GameSubsystems.
     SlainLedger slain;
+    /// Checkpoint (EndarSpire2 2026-12-27): story state (StoryEngine::saveState: typed variables, factions,
+    /// characters, director), objectives (ObjectiveTracker::toJson) and the scene the save was made in.
+    /// Null / empty in saves written before them -- load reports them as not restored.
+    nlohmann::json storyData;
+    nlohmann::json objectiveData;
+    std::string sceneId;
 
     nlohmann::json toJson() const {
         return {
             {"camera", {
                 {"x", cameraPosition.x}, {"y", cameraPosition.y}, {"z", cameraPosition.z},
-                {"yaw", cameraYaw}, {"pitch", cameraPitch}
+                {"yaw", cameraYaw}, {"pitch", cameraPitch}, {"mode", cameraMode}
             }},
+            {"player", hasPlayerTransform
+                ? nlohmann::json{{"x", playerPosition.x}, {"y", playerPosition.y}, {"z", playerPosition.z},
+                                 {"yaw", playerYaw}}
+                : nlohmann::json(nullptr)},
             {"health", health},
             {"maxHealth", maxHealth},
             {"spawnPoint", {{"x", spawnPoint.x}, {"y", spawnPoint.y}, {"z", spawnPoint.z}}},
@@ -67,7 +86,10 @@ public:
             {"xp", xp},
             {"level", level},
             {"actionBar", actionBar.toJson()},
-            {"slainNpcs", slain.toJson()}
+            {"slainNpcs", slain.toJson()},
+            {"story", storyData},
+            {"objectives", objectiveData},
+            {"scene", sceneId}
         };
     }
 
@@ -77,6 +99,15 @@ public:
             cameraPosition = glm::vec3(c.value("x", 50.0f), c.value("y", 50.0f), c.value("z", 50.0f));
             cameraYaw = c.value("yaw", -135.0f);
             cameraPitch = c.value("pitch", -30.0f);
+            cameraMode = c.value("mode", std::string());
+        } else {
+            cameraMode.clear();
+        }
+        hasPlayerTransform = j.contains("player") && j["player"].is_object();
+        if (hasPlayerTransform) {
+            const auto& p = j["player"];
+            playerPosition = glm::vec3(p.value("x", 0.0f), p.value("y", 0.0f), p.value("z", 0.0f));
+            playerYaw = p.value("yaw", 0.0f);
         }
         health = j.value("health", 100.0f);
         maxHealth = j.value("maxHealth", 100.0f);
@@ -104,6 +135,9 @@ public:
         // Absent in every save written before G-171: nothing recorded, everyone spawns.
         if (j.contains("slainNpcs")) slain.fromJson(j["slainNpcs"]);
         else                         slain.clear();
+        storyData     = j.contains("story") ? j["story"] : nlohmann::json();
+        objectiveData = j.contains("objectives") ? j["objectives"] : nlohmann::json();
+        sceneId       = j.value("scene", std::string());
     }
 
     bool saveToDb(sqlite3* db, const std::string& playerId = "default") const {

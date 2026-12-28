@@ -107,6 +107,8 @@ void VfxRenderPipeline::cleanup() {
         vkFreeMemory(m_device, m_vertexBufferMemory, nullptr);
 
         vkDestroyPipeline(m_device, m_pipeline, nullptr);
+        if (m_veilPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_veilPipeline, nullptr);
+        m_veilPipeline = VK_NULL_HANDLE;
         vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
         vkDestroyDescriptorSetLayout(m_device, m_descriptorSetLayout, nullptr);
     }
@@ -357,37 +359,60 @@ void VfxRenderPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D swapC
         throw std::runtime_error("failed to create graphics pipeline!");
     }
 
+    // VEIL variant (docs/AmbientVfx.md M2): same shaders (vfx.frag outputs rgb*a, a = premultiplied), blended OVER
+    // the scene -- dst * (1 - a) + src -- so smoke can darken what is behind it. Still no depth write.
+    colorBlendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    colorBlendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    colorBlendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    colorBlendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_veilPipeline) != VK_SUCCESS) {
+        throw std::runtime_error("failed to create VFX veil pipeline!");
+    }
+
     vkDestroyShaderModule(m_device, vertShaderModule, nullptr);
     vkDestroyShaderModule(m_device, fragShaderModule, nullptr);
 }
 
-void VfxRenderPipeline::updateInstanceBuffer(const std::vector<VfxParticle>& particles, size_t activeCount) {
+void VfxRenderPipeline::updateInstanceBuffer(const std::vector<VfxParticle>& particles, size_t activeCount,
+                                             const glm::vec3& cameraPos, const glm::vec3& veilLight) {
+    m_lastGlow = m_lastVeil = 0;
     if (activeCount == 0) return;
-
+    // glow particles first (any order: additive), then veils sorted FAR to NEAR (alpha-over is order dependent)
+    std::vector<const VfxParticle*> veils;
     void* data;
     vkMapMemory(m_device, m_instanceBufferMemory, 0, m_instanceBufferSize, 0, &data);
-
     VfxInstanceData* instances = static_cast<VfxInstanceData*>(data);
     size_t copiedCount = 0;
-
     for (const auto& p : particles) {
-        if (p.active) {
-            instances[copiedCount].position = p.position;
-            instances[copiedCount].scale = p.scale;
-            instances[copiedCount].color = p.color;
-            copiedCount++;
-
-            if (copiedCount >= MAX_INSTANCES) break;
-        }
+        if (!p.active) continue;
+        if (p.veil) { veils.push_back(&p); continue; }
+        if (copiedCount >= MAX_INSTANCES) continue;
+        instances[copiedCount].position = p.position;
+        instances[copiedCount].scale = p.scale;
+        instances[copiedCount].color = p.color;
+        copiedCount++;
     }
-
+    m_lastGlow = static_cast<uint32_t>(copiedCount);
+    std::sort(veils.begin(), veils.end(), [&](const VfxParticle* x, const VfxParticle* y) {
+        const glm::vec3 dx = x->position - cameraPos, dy = y->position - cameraPos;
+        return glm::dot(dx, dx) > glm::dot(dy, dy);
+    });
+    for (const VfxParticle* q : veils) {
+        if (copiedCount >= MAX_INSTANCES) break;
+        instances[copiedCount].position = q->position;
+        instances[copiedCount].scale = q->scale;
+        instances[copiedCount].color = glm::vec4(glm::vec3(q->color) * veilLight, q->color.a);   // lit albedo
+        copiedCount++;
+        ++m_lastVeil;
+    }
     vkUnmapMemory(m_device, m_instanceBufferMemory);
 }
 
-void VfxRenderPipeline::render(VkCommandBuffer commandBuffer, const Camera& camera, const glm::mat4& projectionMatrix, const std::vector<VfxParticle>& particles, size_t activeCount) {
+void VfxRenderPipeline::render(VkCommandBuffer commandBuffer, const Camera& camera, const glm::mat4& projectionMatrix,
+                               const std::vector<VfxParticle>& particles, size_t activeCount, const glm::vec3& veilLight) {
     if (activeCount == 0) return;
 
-    updateInstanceBuffer(particles, activeCount);
+    updateInstanceBuffer(particles, activeCount, camera.getPosition(), veilLight);
 
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline);
 
@@ -405,13 +430,19 @@ void VfxRenderPipeline::render(VkCommandBuffer commandBuffer, const Camera& came
 
     vkCmdPushConstants(commandBuffer, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstants), &pushConstants);
 
-    // activeCount may exceed MAX_INSTANCES; clamp the draw to what we copied.
-    uint32_t instanceCount = static_cast<uint32_t>(std::min<size_t>(activeCount, MAX_INSTANCES));
-    vkCmdDraw(commandBuffer, static_cast<uint32_t>(CUBE_VERTICES.size()), instanceCount, 0, 0);
+    // the instance buffer holds [glow | veil], clamped to MAX_INSTANCES by updateInstanceBuffer
+    if (m_lastGlow > 0)
+        vkCmdDraw(commandBuffer, static_cast<uint32_t>(CUBE_VERTICES.size()), m_lastGlow, 0, 0);
+    if (m_lastVeil > 0 && m_veilPipeline != VK_NULL_HANDLE) {
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_veilPipeline);
+        vkCmdDraw(commandBuffer, static_cast<uint32_t>(CUBE_VERTICES.size()), m_lastVeil, 0, m_lastGlow);
+    }
 }
 
 void VfxRenderPipeline::recreatePipeline(VkRenderPass renderPass, VkExtent2D swapChainExtent) {
     vkDestroyPipeline(m_device, m_pipeline, nullptr);
+    if (m_veilPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_veilPipeline, nullptr);
+    m_veilPipeline = VK_NULL_HANDLE;
     createPipeline(renderPass, swapChainExtent);
 }
 

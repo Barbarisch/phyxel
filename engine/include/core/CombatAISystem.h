@@ -52,6 +52,9 @@ struct CombatTactics {
     /// historical unarmed 1d4 / +3 (Ravenmere gap G-45: Bram punched wolves for 1d4).
     std::string damageDice;
     int         attackBonus = -1;
+    /// A project item (items.json) with a "weapon" block: the attack resolves through WeaponStrike
+    /// (docs/WeaponProperties.md). Empty = the NPC's combat-behavior weapon, else the dice above.
+    std::string weaponItemId;
 };
 
 /// Drives enemy turns in D&D combat.

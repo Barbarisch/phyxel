@@ -121,3 +121,32 @@ TEST(SceneReentry, AnEntityThatWalksIntoARegionFromOutsideStillFiresOnEntry) {
     ts.update(0.016f, at);
     ASSERT_EQ(log.fired.size(), 1u);
 }
+
+// ---------------------------------------------------------------- the respawn point (EndarSpire2 2026-12-27)
+// A world scene's respawn point is its AUTHORED spawnPoint, else its authored player start -- never the shell
+// default, and never where a re-entering player was put back.
+
+TEST(SceneReentry, TheRespawnPointIsTheAuthoredSpawnPointElseThePlayerStart) {
+    glm::vec3 p;
+    json start = {{"player", {{"position", {{"x", 15.4}, {"y", 30.85}, {"z", 20.1}}}}}};
+    ASSERT_TRUE(SceneManager::authoredSpawnPoint(start, p));
+    EXPECT_FLOAT_EQ(p.x, 15.4f); EXPECT_FLOAT_EQ(p.y, 30.85f); EXPECT_FLOAT_EQ(p.z, 20.1f);
+
+    json authored = start;
+    authored["player"]["spawnPoint"] = {{"x", 1.0}, {"y", 2.0}, {"z", 3.0}};
+    ASSERT_TRUE(SceneManager::authoredSpawnPoint(authored, p));
+    EXPECT_FLOAT_EQ(p.x, 1.0f); EXPECT_FLOAT_EQ(p.z, 3.0f);
+
+    EXPECT_FALSE(SceneManager::authoredSpawnPoint(json::object(), p)) << "no player block: nothing to apply";
+}
+
+TEST(SceneReentry, ReentryDoesNotMoveTheRespawnPoint) {
+    json authored = {{"player", {{"position", {{"x", 5.0}, {"y", 20.0}, {"z", 5.0}}}}}};
+    json loaded = authored;
+    SceneManager::SceneReentryState rs;
+    rs.visited = true; rs.lastPlayerX = 42.5f; rs.lastPlayerY = 17.0f; rs.lastPlayerZ = -9.0f;
+    SceneManager::applyReentryPosition(loaded, rs);   // what the loader is given
+    glm::vec3 p;
+    ASSERT_TRUE(SceneManager::authoredSpawnPoint(authored, p));
+    EXPECT_FLOAT_EQ(p.x, 5.0f) << "the respawn point comes from the scene as authored";
+}

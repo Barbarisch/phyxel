@@ -1,6 +1,9 @@
 #include "core/DoorManager.h"
 #include "core/HostActions.h"
+#include "core/Party.h"
 #include "core/VfxSystem.h"
+#include "core/voxfound/VoxFoundWorld.h"
+#include "core/MaterialRegistry.h"
 
 #include "core/AssetManager.h"
 #include "core/AudioSystem.h"
@@ -14,6 +17,7 @@
 #include "scene/CharacterAppearance.h"
 #include "scene/NPCEntity.h"
 #include "ui/DialogueSystem.h"
+#include "ui/UISystem.h"
 
 #include <algorithm>
 #include <cctype>
@@ -97,13 +101,17 @@ bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* 
         std::error_code ec;
         if (path.empty() || !std::filesystem::is_regular_file(path, ec))
             return fail(error, "play_sound: sound file '" + file + "' not found");
-        const std::string ch = action.value("channel", std::string("SFX"));
+        // Channel names are case-insensitive (skytest 2026-12-27: "voice" was refused); a bad one names the valid set.
+        std::string ch = action.value("channel", std::string("sfx"));
+        for (auto& c : ch) c = char(std::tolower(static_cast<unsigned char>(c)));
         AudioChannel channel = AudioChannel::SFX;
-        if (ch == "Master") channel = AudioChannel::Master;
-        else if (ch == "Music") channel = AudioChannel::Music;
-        else if (ch == "Voice") channel = AudioChannel::Voice;
-        else if (ch == "Ambience") channel = AudioChannel::Ambience;
-        else if (ch != "SFX") return fail(error, "play_sound: unknown channel '" + ch + "'");
+        if (ch == "master") channel = AudioChannel::Master;
+        else if (ch == "music") channel = AudioChannel::Music;
+        else if (ch == "voice") channel = AudioChannel::Voice;
+        else if (ch == "ambience" || ch == "ambient") channel = AudioChannel::Ambience;
+        else if (ch != "sfx")
+            return fail(error, "play_sound: unknown channel '" + action.value("channel", std::string()) +
+                               "' (valid: sfx, voice, music, ambience, master)");
         if (position) audio->playSound3D(path, *position, channel, volume);
         else audio->playSound(path, channel, volume);
         return true;
@@ -386,11 +394,54 @@ bool spawnEffect(const nlohmann::json& action, VfxSystem* vfx, std::string* erro
     const float s = sj.get<float>();
     p.speed *= s; p.speedVar *= s; p.size *= s; p.sizeVar *= s; p.lightRadius *= s;
     p.count = std::clamp(int(float(p.count) * s * s), 1, 2000);
+    // count_scale (0, 1]: attach_effect re-emits a preset many times a second, so each repeat carries only its share
+    // of the preset's particles (core/PlayerFeedback.cpp) - a full burst every 0.12 s buried the actor in a cloud.
+    if (action.contains("count_scale") && action["count_scale"].is_number())
+        p.count = std::max(1, int(std::lround(float(p.count) * std::clamp(action["count_scale"].get<float>(), 0.0f, 1.0f))));
     if (!dj.is_null()) {
         const float k = dj.get<float>() / std::max(p.lifetime, 1e-3f);
         p.lifetime *= k; p.lifetimeVar *= k;
     }
     vfx->spawnBurst(pos, p);
+    return true;
+}
+
+bool isPartyAction(const std::string& t) {
+    return t == "add_party_member" || t == "join_party" || t == "remove_party_member" || t == "leave_party" ||
+           t == "set_party_leader";
+}
+
+bool partyAction(const nlohmann::json& action, Party* party, int defaultLevel, std::string* event,
+                 nlohmann::json* eventData, std::string* error) {
+    const std::string type = action.value("type", std::string());
+    if (!party) return fail(error, type + ": this host has no party");
+    std::string id = action.value("entity_id", action.value("id", action.value("npc", std::string())));
+    if (id.empty()) return fail(error, type + ": needs 'entity_id'");
+    if (id != "player" && id.rfind("npc_", 0) != 0 && !party->hasMember(id)) id = "npc_" + id;
+    if (type == "add_party_member" || type == "join_party") {
+        if (action.contains("level") && !action["level"].is_number_integer())
+            return fail(error, type + ": 'level' must be an integer");
+        const int level = action.value("level", defaultLevel > 0 ? defaultLevel : 1);
+        if (level < 1) return fail(error, type + ": 'level' must be >= 1");
+        std::string name = action.value("name", std::string());
+        if (name.empty()) name = id.rfind("npc_", 0) == 0 ? id.substr(4) : id;
+        const bool already = party->hasMember(id);
+        if (!already) party->addMember(id, name, level);
+        if (action.value("leader", false) || party->getLeaderId().empty()) party->setLeader(id);
+        *event = "party_joined";
+        *eventData = {{"id", id}, {"name", name}, {"already_member", already}, {"leader", party->getLeaderId()}};
+        return true;
+    }
+    if (!party->hasMember(id)) return fail(error, type + ": '" + id + "' is not in the party");
+    if (type == "set_party_leader") {
+        party->setLeader(id);
+        *event = "party_leader_changed";
+        *eventData = {{"id", id}};
+        return true;
+    }
+    party->removeMember(id);   // a removed leader hands over to the first remaining member
+    *event = "party_left";
+    *eventData = {{"id", id}, {"leader", party->getLeaderId()}};
     return true;
 }
 
@@ -418,6 +469,9 @@ bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* err
     b.npc->setBehaviorSuspended(true);
     stopMoving(*b.ch);
     b.ch->die(action.value("backward", false));
+    // Feedback 2026-12-27 (EndarSpire2): the casualty must be dead LOGICALLY too -- health 0, alive false, the death
+    // callback fired once -- so combat, targeting, saves and triggers agree with the clip.
+    if (auto* hc = b.npc->getHealthComponent(); hc && hc->isAlive()) hc->kill();
     return true;
 }
 
@@ -460,6 +514,169 @@ bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* erro
     if (!npcs) return fail(error, "remove_npc: no NPC manager");
     if (!npcs->removeNPC(name)) return fail(error, "remove_npc: no NPC named '" + name + "'");
     return true;
+}
+
+bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
+                  const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
+                  std::string* event, nlohmann::json* eventData, std::string* error) {
+    const std::string name = npcNameOf(action);
+    if (name.empty()) return fail(error, "set_npc_active: missing 'npc'");
+    if (!action.contains("active") || !action["active"].is_boolean())
+        return fail(error, "set_npc_active: 'active' must be true or false");
+    if (!npcs) return fail(error, "set_npc_active: no NPC manager");
+    const bool active = action["active"].get<bool>();
+    glm::vec3 pos(0.0f);
+    const bool hasPos = action.contains("position");
+    if (hasPos && !readPosition(action, "position", &pos))
+        return fail(error, "set_npc_active: 'position' needs numeric x, y, z");
+    if (action.contains("yaw") && !action["yaw"].is_number()) return fail(error, "set_npc_active: 'yaw' must be a number");
+    auto report = [&](const glm::vec3& at) {
+        if (event) *event = active ? "npc_activated" : "npc_deactivated";
+        if (eventData) *eventData = {{"npc", name}, {"active", active}, {"position", {{"x", at.x}, {"y", at.y}, {"z", at.z}}}};
+    };
+
+    Scene::NPCEntity* npc = npcs->getNPC(name);
+    if (!active) {
+        if (!npc) {
+            if (npcs->isInactive(name)) { report(glm::vec3(0.0f)); return true; }   // already out
+            return fail(error, "set_npc_active: no NPC named '" + name + "'");
+        }
+        nlohmann::json def = nlohmann::json::object();
+        if (!npc->authoredDefinition().empty()) {
+            try { def = nlohmann::json::parse(npc->authoredDefinition()); } catch (...) { def = nlohmann::json::object(); }
+        }
+        def["name"] = name;
+        const glm::vec3 at = npc->getPosition();
+        const glm::quat q = npc->getRotation();   // setRotation's yaw (getFacing is the motion heading)
+        nlohmann::json state = {{"def", def},
+                                {"position", {{"x", at.x}, {"y", at.y}, {"z", at.z}}},
+                                {"yaw", glm::degrees(2.0f * std::atan2(q.y, q.w))}};
+        if (auto* hc = npc->getHealthComponent()) state["health"] = hc->getHealth();
+        npcs->stashInactive(name, state);
+        npcs->removeNPC(name);
+        report(at);
+        return true;
+    }
+
+    // Activate.
+    if (npc) {   // already in the world: optionally move it
+        if (hasPos) npc->setPosition(pos);
+        if (action.contains("yaw"))
+            npc->setRotation(glm::angleAxis(glm::radians(action["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
+        report(npc->getPosition());
+        return true;
+    }
+    const nlohmann::json* st = npcs->inactiveState(name);
+    if (!st) return fail(error, "set_npc_active: no NPC named '" + name + "' (active or deactivated)");
+    if (!spawn) return fail(error, "set_npc_active: this host cannot spawn NPCs");
+    nlohmann::json def = st->value("def", nlohmann::json::object());
+    def["name"] = name;
+    def.erase("active");
+    if (hasPos) def["position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
+    else if (st->contains("position")) def["position"] = (*st)["position"];
+    if (action.contains("yaw")) def["yaw"] = action["yaw"];
+    else if (st->contains("yaw")) def["yaw"] = (*st)["yaw"];
+    const nlohmann::json health = st->value("health", nlohmann::json());
+    std::string why;
+    if (!spawn(def, &why) || !npcs->getNPC(name))
+        return fail(error, "set_npc_active: could not bring '" + name + "' back" + (why.empty() ? "" : ": " + why));
+    npcs->dropInactive(name);
+    Scene::NPCEntity* back = npcs->getNPC(name);
+    if (health.is_number())
+        if (auto* hc = back->getHealthComponent()) hc->setHealth(health.get<float>());
+    report(back->getPosition());
+    return true;
+}
+
+bool regionEdit(const nlohmann::json& action, VoxFoundWorld* world, size_t* changed, std::string* error) {
+    const std::string type = action.value("type", std::string());
+    glm::vec3 a(0.0f), b(0.0f);
+    if (!readPosition(action, "from", &a) || !readPosition(action, "to", &b))
+        return fail(error, type + ": needs 'from' and 'to' {x, y, z}");
+    const std::string units = action.value("units", std::string("cube"));
+    if (units != "cube" && units != "voxel") return fail(error, type + ": 'units' must be \"cube\" or \"voxel\"");
+    const glm::ivec3 lo = glm::ivec3(glm::floor(glm::min(a, b))), hi = glm::ivec3(glm::floor(glm::max(a, b)));
+    const glm::ivec3 ext = hi - lo + 1;
+    const double cells = double(ext.x) * ext.y * ext.z * (units == "cube" ? 512.0 : 1.0);
+    if (cells > 64.0 * 1024 * 1024)
+        return fail(error, type + ": region is " + std::to_string(int64_t(cells)) + " voxels; the limit is 67,108,864");
+    if (type == "fill_region") {
+        const std::string m = action.value("material", std::string());
+        if (m.empty()) return fail(error, "fill_region: missing 'material'");
+        if (!MaterialRegistry::instance().hasMaterial(m) && !MaterialRegistry::instance().getMaterial(m))
+            return fail(error, "fill_region: unknown material '" + m + "'");
+    }
+    if (!world) return fail(error, type + ": no voxel world is loaded");
+    nlohmann::json p = {{"x1", lo.x}, {"y1", lo.y}, {"z1", lo.z}, {"x2", hi.x}, {"y2", hi.y}, {"z2", hi.z}, {"units", units}};
+    if (type == "fill_region") {
+        p["material"] = action["material"];
+        p["replace"] = action.value("replace", false);
+    }
+    nlohmann::json r;
+    if (!world->voxFoundApiEdit(type, p, r)) return fail(error, type + ": the voxel world is not up");
+    if (!r.value("success", false)) return fail(error, type + ": " + r.value("error", std::string("failed")));
+    if (changed) *changed = r.value("voxels_changed", size_t(0));
+    return true;
+}
+
+bool setHudVisible(const nlohmann::json& action, UI::UISystem* ui, std::string* error) {
+    if (!action.contains("visible") || !action["visible"].is_boolean())
+        return fail(error, "set_hud_visible: 'visible' must be true or false");
+    std::vector<std::string> keep = {"hud_subtitle"};
+    if (action.contains("keep")) {
+        if (!action["keep"].is_array()) return fail(error, "set_hud_visible: 'keep' must be a list of HUD screen ids");
+        keep.clear();
+        for (const auto& k : action["keep"]) {
+            if (!k.is_string()) return fail(error, "set_hud_visible: 'keep' must be a list of HUD screen ids");
+            keep.push_back(k.get<std::string>());
+        }
+    }
+    if (!ui) return fail(error, "set_hud_visible: this host has no UI");
+    for (const auto& k : keep)
+        if (!ui->getScreen(k) && k != "hud_subtitle")
+            return fail(error, "set_hud_visible: no HUD screen '" + k + "' to keep");
+    ui->setHudHidden(!action["visible"].get<bool>(), keep);
+    return true;
+}
+
+bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json* eventData, std::string* error) {
+    const std::string name = action.value("npc", std::string());
+    if (name.empty()) return fail(error, "set_npc_pinned: 'npc' (the NPC's name) is required");
+    if (!action.contains("pinned") || !action["pinned"].is_boolean())
+        return fail(error, "set_npc_pinned: 'pinned' must be true or false");
+    if (!npcs) return fail(error, "set_npc_pinned: no NPC manager");
+    auto* npc = npcs->getNPC(name);
+    if (!npc) return fail(error, "set_npc_pinned: no NPC '" + name + "'");
+    auto* body = npc->getAnimatedCharacter();
+    if (!body) return fail(error, "set_npc_pinned: NPC '" + name + "' has no animated body");
+    const bool pinned = action["pinned"].get<bool>();
+    body->setPinned(pinned);
+    if (eventData) {
+        const auto p = npc->getPosition();
+        *eventData = {{"npc", name}, {"pinned", pinned}, {"position", {{"x", p.x}, {"y", p.y}, {"z", p.z}}}};
+    }
+    return true;
+}
+
+const std::vector<std::string>& knownActionTypes() {
+    static const std::vector<std::string> k = {
+        "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
+        "fill_region", "complete_objective", "equip_npc_item",
+        "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
+        "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_camera_track",
+        "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",
+        "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
+        "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
+        "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
+        "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_position", "set_spawn_point",
+        "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
+        "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",
+        "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
+        "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
+        // packaged-game extras (the editor reports these as unsupported at run time, not unknown)
+        "cancel_cinematic", "cinematic_event", "equip_item", "exit_semantic_pose", "give_item", "long_rest",
+        "play_semantic_pose", "remove_item", "save_game", "start_cinematic"};
+    return k;
 }
 
 bool parseSpawnPoint(const nlohmann::json& a, glm::vec3& out, std::string* error) {
@@ -731,6 +948,112 @@ std::string unknownActionError(const std::string& type, const std::vector<std::s
     }
     if (!best.empty() && bestScore <= std::max<size_t>(2, type.size() / 4)) msg += " - did you mean '" + best + "'?";
     return msg;
+}
+
+bool menuAction(const nlohmann::json& a, UI::UISystem* ui, std::string* event, nlohmann::json* data,
+                std::string* error) {
+    const std::string type = a.value("type", std::string());
+    const std::string name = a.value("name", a.value("menu", std::string()));
+    if (type != "show_menu" && type != "hide_menu") return fail(error, type + ": not a menu action");
+    if (name.empty()) return fail(error, type + ": needs \"name\" (the menu to " + (type == "show_menu" ? "show" : "hide") + ")");
+    if (!ui) return fail(error, type + ": this host has no UISystem");
+    if (!ui->getScreen(name)) return fail(error, type + ": no menu '" + name + "' is registered (create it with create_menu or a project menu file)");
+    if (type == "show_menu") ui->showScreen(name); else ui->hideScreen(name);
+    if (event) *event = type == "show_menu" ? "menu_shown" : "menu_hidden";
+    if (data) *data = {{"name", name}};
+    return true;
+}
+
+bool partySelectionCard(const nlohmann::json& a, const Party* party, nlohmann::json* card, std::string* error) {
+    const std::string id = a.value("id", std::string());
+    if (id.empty()) return fail(error, "show_party_selection: needs an \"id\" (reported in party_selection_confirmed)");
+    if (!party) return fail(error, "show_party_selection: this host has no party");
+    nlohmann::json options = nlohmann::json::array();
+    auto add = [&](const PartyMember& m) {
+        options.push_back({{"id", m.entityId}, {"name", m.name.empty() ? m.entityId : m.name}});
+    };
+    if (a.contains("members")) {
+        if (!a["members"].is_array()) return fail(error, "show_party_selection: \"members\" must be an array of entity ids");
+        for (const auto& v : a["members"]) {
+            if (!v.is_string()) return fail(error, "show_party_selection: \"members\" must be an array of entity ids");
+            const auto* m = party->getMember(v.get<std::string>());
+            if (!m) return fail(error, "show_party_selection: '" + v.get<std::string>() + "' is not in the party");
+            add(*m);
+        }
+    } else {
+        for (const auto& m : party->getMembers()) add(m);
+    }
+    if (options.empty()) return fail(error, "show_party_selection: the party has no members to choose from");
+    if (static_cast<int>(options.size()) > kPartySelectionMax)
+        return fail(error, "show_party_selection: " + std::to_string(options.size()) + " options; the screen holds at most "
+                           + std::to_string(kPartySelectionMax) + " (pass \"members\")");
+    if (a.contains("allowCancel") && !a["allowCancel"].is_boolean())
+        return fail(error, "show_party_selection: \"allowCancel\" must be true or false");
+    if (a.contains("setLeader") && !a["setLeader"].is_boolean())
+        return fail(error, "show_party_selection: \"setLeader\" must be true or false");
+    if (card) *card = {{"kind", "party_selection"}, {"id", id},
+                       {"title", a.value("title", std::string("Choose a party member"))},
+                       {"options", options}, {"allowCancel", a.value("allowCancel", true)},
+                       {"cancel", a.value("cancel", std::string("Cancel"))}, {"setLeader", a.value("setLeader", false)}};
+    return true;
+}
+
+std::optional<std::string> partySelectionToken(const nlohmann::json& card, const std::string& token) {
+    if (token.rfind("party_select.", 0) != 0) return std::nullopt;
+    const std::string k = token.substr(13);
+    const auto opts = card.value("options", nlohmann::json::array());
+    if (k == "title") return card.value("title", std::string());
+    if (k == "count") return std::to_string(opts.size());
+    if (k == "cancel") return card.value("allowCancel", true) ? card.value("cancel", std::string("Cancel")) : std::string();
+    if (k.rfind("option.", 0) == 0) {
+        int i = -1;
+        try { i = std::stoi(k.substr(7)); } catch (...) { return std::string(); }
+        if (i < 0 || i >= static_cast<int>(opts.size())) return std::string();
+        return std::to_string(i + 1) + ".  " + opts[i].value("name", std::string());
+    }
+    return std::nullopt;
+}
+
+bool partySelectionResult(const nlohmann::json& card, int index, nlohmann::json* eventData) {
+    const auto opts = card.value("options", nlohmann::json::array());
+    if (index < 0 || index >= static_cast<int>(opts.size())) return false;
+    if (eventData) *eventData = {{"id", card.value("id", std::string())}, {"member", opts[index].value("id", std::string())},
+                                 {"name", opts[index].value("name", std::string())}, {"index", index}};
+    return true;
+}
+
+bool narrativeCard(const nlohmann::json& a, nlohmann::json* card, std::string* error) {
+    const std::string type = a.value("type", std::string());
+    const bool tutorial = type == "show_tutorial";
+    if (!tutorial && type != "show_narrative") return fail(error, type + ": not a card action");
+    nlohmann::json text = nlohmann::json::array();
+    if (a.contains("text")) {
+        const auto& t = a["text"];
+        if (t.is_string()) text.push_back(t);
+        else if (t.is_array()) {
+            for (const auto& p : t) {
+                if (!p.is_string()) return fail(error, type + ": \"text\" must be a string or an array of strings");
+                text.push_back(p);
+            }
+        } else return fail(error, type + ": \"text\" must be a string or an array of strings");
+    }
+    if (text.empty() && a.value("title", std::string()).empty())
+        return fail(error, type + ": needs \"title\" or \"text\"");
+    const std::string after = tutorial ? std::string("resume") : a.value("after", std::string("resume"));
+    if (after != "resume" && after != "victory" && after != "credits" && after != "main_menu")
+        return fail(error, type + ": \"after\" must be resume, victory, credits or main_menu (got '" + after + "')");
+    std::string id;
+    if (a.contains("id")) id = a["id"].is_string() ? a["id"].get<std::string>() : a["id"].dump();
+    if (tutorial && id.empty()) return fail(error, "show_tutorial: needs an \"id\" (reported in tutorial_closed)");
+    if (card) {
+        *card = a;
+        (*card)["text"] = text;
+        (*card)["after"] = after;
+        (*card)["button"] = a.value("button", std::string(tutorial ? "Got it" : "Continue"));
+        (*card)["kind"] = tutorial ? "tutorial" : "narrative";
+        (*card)["id"] = id;
+    }
+    return true;
 }
 
 }  // namespace HostActions

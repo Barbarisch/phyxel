@@ -73,6 +73,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->text = j.value("text", "");
         w->bind = j.value("bind", "");
         w->actionBind = j.value("actionBind", "");
+        w->customScale = j.value("scale", 0.0f);   // caption scale, as a label's "scale"
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
         if (j.contains("size") && j["size"].is_array() && j["size"].size() >= 2) {
@@ -706,6 +707,17 @@ bool applyModalOverlays(UISystem& ui) {
             if (root && !root->modal && root->layer <= modalLayer) root->visible = false;
         }
     }
+    if (ui.hudHidden()) {   // set_hud_visible false: a cutscene hides the gameplay HUD, modals and `keep` stay
+        const auto& keep = ui.hudKeep();
+        for (const auto& [name, vis] : ui.getScreenList()) {
+            if (name.find(':') != std::string::npos) continue;
+            if (std::find(keep.begin(), keep.end(), name) != keep.end()) continue;
+            UIPanel* root = ui.getScreen(name);
+            if (root && !root->modal) root->visible = false;
+        }
+        ui.setWorldLabelsSuppressed(true);
+        return true;   // the caller also drops queued world labels
+    }
     ui.setWorldLabelsSuppressed(anyModal);
     return anyModal;
 }
@@ -855,7 +867,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->wrapWidth = el.value("wrapWidth", 0.0f) * sx;
         if (w->wrapWidth <= 0.0f && el.contains("size") && sizev.x > 0.0f)
             w->wrapWidth = sizev.x;   // authored width bounds the text
-        w->customColor = parseElemColor(el, "color");
+        w->customColor = parseElemColor(el, el.contains("text_color") ? "text_color" : "color");
         w->customScale = el.value("scale", 0.0f);
         return w;
     }
@@ -875,6 +887,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->position = posv; w->size = sizev;
         w->freeLayout = true;
         w->showBackground = el.value("showBackground", true);
+        w->customBg = parseElemColor(el, "color");   // menu-scene schema: "color" = the panel's fill
         w->clipChildren = el.value("clip", true);
         w->scrollable = el.value("scrollable", false);
         w->autoHeight = el.value("autoSize", false);
@@ -900,19 +913,26 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             else if (at == "quit_game")    { auto cb = actions.onQuit;     w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "load_game")    { auto cb = actions.onLoadGame; w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "resume")       { auto cb = actions.onResume;   w->onClick = [cb] { if (cb) cb(); }; }
-            else if (at == "open_settings"){ auto cb = actions.onSettings; w->onClick = [cb] { if (cb) cb(); }; }
-            else if (at == "main_menu")    { auto cb = actions.onMainMenu; w->onClick = [cb] { if (cb) cb(); }; }
+            // A host that cannot open settings / go to a main menu leaves the action unset: the button is shown
+            // disabled rather than consuming clicks that do nothing (EndarSpire2 2026-12-27).
+            else if (at == "open_settings"){ auto cb = actions.onSettings; w->onClick = [cb] { if (cb) cb(); }; if (!cb) w->enabled = false; }
+            else if (at == "main_menu")    { auto cb = actions.onMainMenu; w->onClick = [cb] { if (cb) cb(); }; if (!cb) w->enabled = false; }
             else if (at == "show_credits") { auto cb = actions.onShowCredits; w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "start_game")   { auto cb = actions.onStartGame;   w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "back")         { auto cb = actions.onBack;        w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "continue")     { auto cb = actions.onContinue;    w->onClick = [cb] { if (cb) cb(); }; }
+            else if (at == "select_option"){ auto cb = actions.onSelectOption; int i = a.value("index", 0); w->onClick = [cb, i] { if (cb) cb(i); }; if (!cb) w->enabled = false; }
             else if (at == "open_submenu") { w->onClick = [uip, target, nsPrefix]    { showOnlyInNamespace(*uip, nsPrefix, nsPrefix + target); }; }
             else if (at == "close_submenu"){ w->onClick = [uip, startPanel, nsPrefix]{ showOnlyInNamespace(*uip, nsPrefix, nsPrefix + startPanel); }; }
             else if (at == "rebind")       { auto cb = actions.onRebindKey; std::string b = a.value("binding", ""); w->onClick = [cb, b] { if (cb) cb(b); }; }
         }
-        w->customColor   = parseElemColor(el, "color");
-        w->customBg      = parseElemColor(el, "bg");
-        w->customBgHover = parseElemColor(el, "bgHover");
+        // Menu-scene schema (MCP add_menu_element / set_menu_element, samples/game_definitions/menu_demo.json):
+        // "color" = the BUTTON'S BACKGROUND, "color_hover" = its hover background, "text_color" = the caption.
+        // The UISystem port read "color" as the caption colour, so authored backgrounds rendered theme grey
+        // (feedback EndarSpire2 2026-12-26). "bg" / "bgHover" stay accepted (HUD-module names).
+        w->customBg      = parseElemColor(el, el.contains("color") ? "color" : "bg");
+        w->customBgHover = parseElemColor(el, el.contains("color_hover") ? "color_hover" : "bgHover");
+        w->customColor   = parseElemColor(el, "text_color");
         return w;
     }
     // Settings widgets — slider / checkbox / dropdown carrying a "setting" key are
@@ -1113,7 +1133,11 @@ static MenuActions& lastMenuActions() {   // what loadMenuInto was given: addMen
 void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions& actions) {
     unloadMenuFrom(ui);
     lastMenuActions() = actions;
-    if (!layout.is_object() || !layout.contains("panels") || !layout["panels"].is_object()) return;
+    if (!layout.is_object() || !layout.contains("panels") || !layout["panels"].is_object()) {
+        LOG_ERROR("Menu", "menu layout has no \"panels\" object: nothing to show (see samples/game_definitions/"
+                  "menu_demo.json)");
+        return;
+    }
 
     if (layout.contains("theme")) applyTheme(ui, layout["theme"]);
 
@@ -1145,6 +1169,9 @@ void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions&
         bg->size = {W, H};
         if (bgType == "image" && !bgImage.empty()) { bg->imagePath = bgImage; bg->tintColor = {1, 1, 1, 1}; }
         else { bg->tintColor = bgColor; }  // no path -> drawn as a solid rect
+        // A named panel's own "color" fills its canvas (over the layout background; feedback EndarSpire2 2026-12-26).
+        const glm::vec4 panelFill = parseElemColor(pdef, "color");
+        if (panelFill.a > 0.0f) { bg->imagePath.clear(); bg->tintColor = panelFill; }
         root->addChild(std::move(bg));
 
         if (pdef.contains("children") && pdef["children"].is_array()) {
@@ -1221,6 +1248,9 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
 
         if (pdef.contains("children") && pdef["children"].is_array()) {
             for (const auto& el : pdef["children"]) {
+                // "showIfToken": an element built only when its token resolves non-empty (a list screen's unused rows).
+                if (el.contains("showIfToken") && el["showIfToken"].is_string()
+                    && resolveTokens(el["showIfToken"].get<std::string>(), actions).empty()) continue;
                 if (auto w = buildMenuElement(el, sx, sy, actions, ui, startPanel, nsPrefix))
                     root->addChild(std::move(w));
             }
@@ -1312,9 +1342,13 @@ nlohmann::json menuElementInfo(UISystem& ui, const std::string& id) {
         j["color"] = {l->customColor.r, l->customColor.g, l->customColor.b, l->customColor.a};
     } else if (auto* b = dynamic_cast<UIButton*>(f.widget)) {
         j["text"] = b->text;
-        j["color"] = {b->customColor.r, b->customColor.g, b->customColor.b, b->customColor.a};
+        j["color"] = {b->customBg.r, b->customBg.g, b->customBg.b, b->customBg.a};               // background
+        j["color_hover"] = {b->customBgHover.r, b->customBgHover.g, b->customBgHover.b, b->customBgHover.a};
+        j["text_color"] = {b->customColor.r, b->customColor.g, b->customColor.b, b->customColor.a};
     } else if (auto* im = dynamic_cast<UIImage*>(f.widget)) {
         j["color"] = {im->tintColor.r, im->tintColor.g, im->tintColor.b, im->tintColor.a};
+    } else if (auto* pn = dynamic_cast<UIPanel*>(f.widget)) {
+        j["color"] = {pn->customBg.r, pn->customBg.g, pn->customBg.b, pn->customBg.a};
     }
     return j;
 }
@@ -1333,14 +1367,34 @@ std::string setMenuElement(UISystem& ui, const std::string& id, const nlohmann::
         else if (auto* b = dynamic_cast<UIButton*>(f.widget)) b->text = params["text"].get<std::string>();
         else return "element '" + id + "' has no text (it is a " + widgetTypeName(f.widget->type()) + ")";
     }
-    if (params.contains("color")) {
-        const auto& c = params["color"];
-        if (!c.is_array() || c.size() < 4) return "color must be [r, g, b, a]";
-        const glm::vec4 col(c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>());
-        if (auto* l = dynamic_cast<UILabel*>(f.widget)) l->customColor = col;
-        else if (auto* b = dynamic_cast<UIButton*>(f.widget)) b->customColor = col;
-        else if (auto* im = dynamic_cast<UIImage*>(f.widget)) im->tintColor = col;
-        else return "element '" + id + "' has no colour (it is a " + widgetTypeName(f.widget->type()) + ")";
+    // Same schema as authoring: a button's / panel's "color" is its BACKGROUND, "color_hover" a button's hover
+    // background, "text_color" a button's or label's text; a label's "color" is its text, an image's its tint.
+    auto readCol = [](const nlohmann::json& c, glm::vec4& out) {
+        if (!c.is_array() || c.size() < 4) return false;
+        for (int i = 0; i < 4; ++i) if (!c[i].is_number()) return false;
+        out = glm::vec4(c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c[3].get<float>());
+        return true;
+    };
+    const std::string kind = widgetTypeName(f.widget->type());
+    for (const char* key : {"color", "color_hover", "text_color"}) {
+        if (!params.contains(key)) continue;
+        glm::vec4 col;
+        if (!readCol(params[key], col)) return std::string(key) + " must be [r, g, b, a]";
+        const std::string k = key;
+        auto* l = dynamic_cast<UILabel*>(f.widget);
+        auto* b = dynamic_cast<UIButton*>(f.widget);
+        auto* im = dynamic_cast<UIImage*>(f.widget);
+        auto* pn = dynamic_cast<UIPanel*>(f.widget);
+        if (k == "color") {
+            if (b) b->customBg = col; else if (pn) pn->customBg = col; else if (l) l->customColor = col;
+            else if (im) im->tintColor = col;
+            else return "element '" + id + "' has no colour (it is a " + kind + ")";
+        } else if (k == "color_hover") {
+            if (b) b->customBgHover = col; else return "color_hover applies to buttons only ('" + id + "' is a " + kind + ")";
+        } else {
+            if (b) b->customColor = col; else if (l) l->customColor = col;
+            else return "text_color applies to buttons and labels ('" + id + "' is a " + kind + ")";
+        }
     }
     return "";
 }

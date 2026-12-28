@@ -58,9 +58,9 @@ ORDER = [
 # textScale 2 (JetBrains Mono, measured by the shipped exe's ui_lint: "NumpadDivide" =
 # 175 px, 1 px wider than the old 190 px button's 174 px inner width - G-184); a button
 # needs text + 2*8 px padding, and 210 leaves 19 px of slack.
-ROWS_PER_COL = 15
+ROWS_PER_COL = 16   # 16 (was 15) for UseItem, 2026-12-27: 32 slots for 31 actions
 COL_X = [160, 700]
-ROW_Y0, ROW_PITCH = 150, 34   # 34 (was 36): 15 rows + a Back row fit a 720 canvas (G-182)
+ROW_Y0, ROW_PITCH = 136, 33   # hint ends at 126; the 16th row ends at 136+15*33+29 = 660 < Back at 664 (G-182)
 LABEL_W, BTN_W, BTN_DX = 240, 210, 250   # label "Abilities Panel" = 219 px; button 175 + 16 = 191 -> 210; col 2 ends at 1160
 
 
@@ -107,7 +107,7 @@ def build_children(actions):
                     "position": [x, y], "size": [LABEL_W, 30]})
         out.append({"type": "button", "id": "kb_" + action,
                     "text": "{{keybind.%s}}" % action,
-                    "position": [x + BTN_DX, y - 4], "size": [BTN_W, 34],
+                    "position": [x + BTN_DX, y - 3], "size": [BTN_W, 32],   # y-3..y+29: clear of the next row
                     "action": {"type": "rebind", "binding": action}})
     return out
 

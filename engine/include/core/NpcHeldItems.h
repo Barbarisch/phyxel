@@ -1,6 +1,8 @@
 #pragma once
+#include <optional>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -17,6 +19,7 @@ namespace Core {
 class NPCManager;
 class KinematicVoxelManager;
 class ItemEffectSystem;
+class CharacterHeldItem;
 struct ItemDefinition;
 
 // ============================================================================
@@ -70,6 +73,13 @@ public:
     /// is not currently drawn or its kinematic transform is unavailable.
     bool heldWorldPoint(const std::string& npcName, const glm::vec3& localPoint,
                         glm::vec3& outWorld) const;
+    /// H2: the item drawn in an NPC's OFF hand ("" = none), the bone it is on, and why an
+    /// equipped off-hand item is not drawn ("" = not refused).
+    std::string heldOffItem(const std::string& npcName) const;
+    std::string offHandBone(const std::string& npcName) const;
+    std::string offHandRefusal(const std::string& npcName) const;
+    /// The kinematic mesh id of the off-hand item ("" = none).
+    std::string heldOffMeshId(const std::string& npcName) const;
     size_t count() const { return m_held.size(); }
     /// The ItemEffectSystem instance id an NPC's held item registers under.
     static std::string effectInstanceId(const std::string& npcName) { return "npcheld_" + npcName; }
@@ -78,7 +88,7 @@ public:
     /// (translate * rotate(attachment) * euler(x, y, z applied in that order) * scale).
     /// Public so the editor, the shell and the tests share one grip convention.
     static glm::mat4 gripTransform(const glm::vec3& pos, const glm::quat& rot,
-                                   const ItemDefinition& def);
+                                   const ItemDefinition& def, bool offHand = false);
 
     /// Remove every drawn item and its effects (scene unload / shutdown).
     void clear();
@@ -91,6 +101,7 @@ private:
         bool effects = false;
         std::string failed;   ///< an item that could not be drawn; not retried until the want changes
         const void* body = nullptr;   ///< the character the anchor belongs to (a same-named NPC after a reload is a different body)
+        std::optional<glm::vec3> secondGrip;   ///< H1: where the other hand holds the item (template frame); none = one hand
     };
     void drop(const std::string& npcName, Held& held, Scene::NPCEntity* npc);
 
@@ -98,6 +109,8 @@ private:
     TemplateResolver m_resolve;
     ItemEffectSystem* m_effects = nullptr;
     std::unordered_map<std::string, Held> m_held;   // npc name -> drawn item
+    std::unordered_map<std::string, std::unique_ptr<CharacterHeldItem>> m_off;   // H2: npc name -> off-hand item
+    std::unordered_map<std::string, std::string> m_offRefused;                    // H2: npc name -> refusal reason
 };
 
 } // namespace Core

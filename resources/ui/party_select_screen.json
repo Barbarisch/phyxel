@@ -1,0 +1,193 @@
+{
+  "_comment": "Data-driven party-selection screen (HostActions::partySelectionCard; show_party_selection action, EndarSpire2 2026-12-27). Loaded by UI::loadGameScreenInto(ui,\"party_select\",...). {{party_select.title}}, {{party_select.option.N}} (\"N+1.  Name\", empty for an unused row, whose button is then not built via showIfToken) and {{party_select.cancel}} (empty when the card cannot be cancelled) resolve via MenuActions.onResolveVariable. A row's \"select_option\" action fires MenuActions.onSelectOption(index); the cancel button's \"back\" fires onBack. Keys 1-8 pick a row in both hosts. 1280x720 virtual canvas.",
+  "background_type": "solid",
+  "background_color": [
+    0.04,
+    0.035,
+    0.05,
+    0.9
+  ],
+  "start_panel": "main",
+  "panels": {
+    "main": {
+      "children": [
+        {
+          "type": "label",
+          "align": "center",
+          "id": "party_select_title",
+          "text": "{{party_select.title}}",
+          "font": "title",
+          "position": [
+            640,
+            70
+          ],
+          "size": [
+            900,
+            60
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_0",
+          "text": "{{party_select.option.0}}",
+          "showIfToken": "{{party_select.option.0}}",
+          "action": {
+            "type": "select_option",
+            "index": 0
+          },
+          "position": [
+            440,
+            140
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_1",
+          "text": "{{party_select.option.1}}",
+          "showIfToken": "{{party_select.option.1}}",
+          "action": {
+            "type": "select_option",
+            "index": 1
+          },
+          "position": [
+            440,
+            196
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_2",
+          "text": "{{party_select.option.2}}",
+          "showIfToken": "{{party_select.option.2}}",
+          "action": {
+            "type": "select_option",
+            "index": 2
+          },
+          "position": [
+            440,
+            252
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_3",
+          "text": "{{party_select.option.3}}",
+          "showIfToken": "{{party_select.option.3}}",
+          "action": {
+            "type": "select_option",
+            "index": 3
+          },
+          "position": [
+            440,
+            308
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_4",
+          "text": "{{party_select.option.4}}",
+          "showIfToken": "{{party_select.option.4}}",
+          "action": {
+            "type": "select_option",
+            "index": 4
+          },
+          "position": [
+            440,
+            364
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_5",
+          "text": "{{party_select.option.5}}",
+          "showIfToken": "{{party_select.option.5}}",
+          "action": {
+            "type": "select_option",
+            "index": 5
+          },
+          "position": [
+            440,
+            420
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_6",
+          "text": "{{party_select.option.6}}",
+          "showIfToken": "{{party_select.option.6}}",
+          "action": {
+            "type": "select_option",
+            "index": 6
+          },
+          "position": [
+            440,
+            476
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_option_7",
+          "text": "{{party_select.option.7}}",
+          "showIfToken": "{{party_select.option.7}}",
+          "action": {
+            "type": "select_option",
+            "index": 7
+          },
+          "position": [
+            440,
+            532
+          ],
+          "size": [
+            400,
+            46
+          ]
+        },
+        {
+          "type": "button",
+          "id": "party_select_cancel",
+          "text": "{{party_select.cancel}}",
+          "showIfToken": "{{party_select.cancel}}",
+          "action": {
+            "type": "back"
+          },
+          "position": [
+            540,
+            610
+          ],
+          "size": [
+            200,
+            44
+          ]
+        }
+      ]
+    }
+  }
+}

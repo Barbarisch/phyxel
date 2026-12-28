@@ -15,8 +15,10 @@
 //   "depthBias": 0.004                      metres off the surface, toward the viewer side (z-fighting)
 // }]
 //
-// Blending: alpha-MASKED only -- texels with alpha below the shared cutout threshold are not drawn (voxel.frag
-// PHX_CUTOUT_ALPHA); there is no soft alpha blend. A decal is one-sided (seen from its normal side).
+// Blending: an opaque material is alpha-MASKED -- texels with alpha below the shared cutout threshold are not drawn
+// (voxel.frag PHX_CUTOUT_ALPHA). A see-through material (materials.json "alpha" < 1, e.g. 0.01) makes a SOFT decal:
+// drawn in the see-through pass, lit like the surface, with the texture's alpha as coverage (floor = the material
+// alpha, quantised to 1/16). No multiply/overlay modes yet. A decal is one-sided (seen from its normal side).
 
 #include <string>
 #include <vector>

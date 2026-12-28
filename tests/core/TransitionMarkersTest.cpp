@@ -94,3 +94,26 @@ TEST(TransitionMarkersTest, FurnitureStandingOnTheMarkerCellIsReported) {
     ASSERT_EQ(obs.size(), 1u);
     EXPECT_EQ(obs[0], "barrel_6");
 }
+
+// skytest 2026-12-28: a transition trigger whose region was written {min, max} (not {from, to}) threw json type_error
+// 306 in the planner and the editor exited after minutes of loading. The region reader accepts both names; a region
+// with no usable corners gets no marker instead of an exception.
+TEST(TransitionMarkersTest, AMinMaxRegionPlansLikeFromToAndABadRegionIsSkipped) {
+    const nlohmann::json fromTo = nlohmann::json::parse(R"([{"id":"a","when":{"event":"entity_reached_region",
+        "region":{"from":{"x":130,"y":50,"z":174},"to":{"x":141,"y":62,"z":185}}},
+        "then":[{"type":"transition_scene","target":"keep"}]}])");
+    const nlohmann::json minMax = nlohmann::json::parse(R"([{"id":"enter_keep_interior","when":{"event":"entity_reached_region",
+        "region":{"min":{"x":130,"y":50,"z":174},"max":{"x":141,"y":62,"z":185}}},
+        "then":[{"type":"transition_scene","target":"keep"}]}])");
+    const auto a = planTransitionMarkers(fromTo);
+    std::vector<TransitionMarker> b;
+    ASSERT_NO_THROW(b = planTransitionMarkers(minMax));
+    ASSERT_EQ(a.size(), 1u);
+    ASSERT_EQ(b.size(), 1u);
+    EXPECT_EQ(a[0].position, b[0].position);
+    const nlohmann::json bad = nlohmann::json::parse(R"([{"id":"x","when":{"event":"entity_reached_region",
+        "region":{"lo":{"x":1},"hi":null}},"then":[{"type":"transition_scene","target":"keep"}]}])");
+    std::vector<TransitionMarker> c;
+    ASSERT_NO_THROW(c = planTransitionMarkers(bad));
+    EXPECT_TRUE(c.empty());
+}

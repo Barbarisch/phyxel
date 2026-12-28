@@ -81,7 +81,9 @@ def _rig_glb(path: Path) -> Path:
         nodes=[g.Node(name="Hips", translation=[0, 0, 0], children=[1]), g.Node(name="Spine", translation=[0, 1, 0]),
                g.Node(name="Body", mesh=0, skin=0)],
         meshes=[g.Mesh(primitives=prims)], skins=[g.Skin(joints=[0, 1], inverseBindMatrices=ibm_acc, skeleton=0)],
-        materials=[g.Material(pbrMetallicRoughness=g.PbrMetallicRoughness(baseColorFactor=[0.8, 0.1, 0.1, 1.0])),
+        # red: metallic armour (EndarSpire2 2026-12-27: metallic 0.9 / roughness 0.28); blue: no factors (glTF default)
+        materials=[g.Material(name="armor", pbrMetallicRoughness=g.PbrMetallicRoughness(
+                       baseColorFactor=[0.8, 0.1, 0.1, 1.0], metallicFactor=0.9, roughnessFactor=0.28)),
                    g.Material(pbrMetallicRoughness=g.PbrMetallicRoughness(baseColorFactor=[0.1, 0.2, 0.8, 1.0]))],
         animations=anims, accessors=accs, bufferViews=views, buffers=[g.Buffer(byteLength=len(blob))])
     gltf.set_binary_blob(bytes(blob))
@@ -119,6 +121,15 @@ def test_a_rigged_glb_becomes_a_project_rig_with_its_skeleton_clips_root_motion_
     assert hips_top <= 1.0 + 0.05, hips_top
     assert spine_bottom >= -0.05, spine_bottom
     assert out["colours"] >= 2                                                 # red + blue materials
+    # the source PBR factors survive per voxel; the default (1/1) material keeps the engine default
+    surf = {b.surface for b in af.boxes}
+    assert (0.28, 0.9) in surf, surf
+    assert None in surf, surf
+    assert all(b.surface is None or b.surface == (0.28, 0.9) for b in af.boxes)
+    mats = {m["name"]: m for m in out["materials"]}
+    assert mats["armor"]["metallic"] == 0.9 and mats["armor"]["roughness"] == 0.28, out["materials"]
+    assert any(m["metallic"] is None for m in out["materials"]), out["materials"]
+    assert 0 < out["voxels_with_surface"] < out["voxels"]
     clips = {c["name"]: c for c in out["clips"]}
     assert set(clips) == {"Bend", "walk"}, clips                               # named clips, one renamed
     assert abs(clips["Bend"]["duration_s"] - 1.0) < 1e-3

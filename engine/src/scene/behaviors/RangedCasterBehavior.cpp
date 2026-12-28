@@ -65,6 +65,10 @@ void RangedCasterBehavior::update(float dt, NPCContext& ctx) {
     }
 
     if (character && character->isIncapacitated()) return;
+    if (ctx.combatSystem && ctx.combatSystem->isActionBlocked(ctx.selfId)) {   // a condition (W4)
+        ctx.self->setMoveVelocity(glm::vec3(0.0f));
+        return;
+    }
     if (m_cooldownTimer > 0.0f) m_cooldownTimer -= dt;
 
     const glm::vec3 selfPos = ctx.self->getPosition();

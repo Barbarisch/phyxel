@@ -8,10 +8,15 @@ namespace Phyxel {
 namespace Core {
 
 namespace {
-/// Search step = one SUBCUBE (1/3 m). A cube-sized step would overshoot: a character
-/// wedged in a 2-micro partition only needs to move ~0.2 m to be clear, and jumping a
-/// full metre would push it through the wall into the room on the far side.
-constexpr float kStep = 1.0f / 3.0f;
+/// Search step = one foundation voxel (1/8 m; it was the legacy 1/3 m subcube, which moved an NPC whose feet were
+/// a voxel into the floor 0.33 m diagonally - EndarSpire2 2026-12-27). A cube-sized step would overshoot: a
+/// character wedged in a thin partition only needs to move ~0.2 m to be clear, and jumping a full metre would push
+/// it through the wall into the room on the far side.
+constexpr float kStep = 1.0f / 8.0f;
+
+/// Feet sunk into the floor by at most a step height are LIFTED onto it, keeping the authored X/Z, before any
+/// sideways search: the body is not "in a wall", it is standing a voxel or two low.
+constexpr float kMaxLift = 0.5f;
 
 /// Slight inset so a body standing FLUSH against a wall face doesn't read as embedded.
 /// Voxel faces are exact planes; without this, every character backed against a wall
@@ -59,7 +64,22 @@ SpawnResult resolveSpawn(const SolidAABBFn& solid, const glm::vec3& requested,
         return res;
     }
 
-    // Embedded. Search outward on the subcube grid. Vertical offsets are tried
+    // Embedded only because the feet are a little below a floor: lift straight up onto it (X/Z kept).
+    for (float lift = kStep; lift <= kMaxLift + 1e-4f; lift += kStep) {
+        const glm::vec3 cand(requested.x, requested.y + lift, requested.z);
+        if (spawnIsEmbedded(solid, cand, body)) continue;
+        if (!spawnIsSupported(solid, cand, body)) break;   // cleared into open air: not a sunken floor, search wider
+        res.outcome = SpawnOutcome::Relocated;
+        res.position = cand;
+        res.supported = true;
+        res.movedDistance = lift;
+        std::ostringstream os;
+        os << "spawn feet were " << lift << " m below the floor; lifted onto it (x/z kept)";
+        res.reason = os.str();
+        return res;
+    }
+
+    // Embedded. Search outward on the 1/8 m grid. Vertical offsets are tried
     // SAME-LEVEL FIRST across the whole radius before climbing: stepping sideways out
     // of a wall into the room beats being lifted onto the roof above it.
     const int rings = std::max(1, static_cast<int>(std::ceil(searchRadius / kStep)));

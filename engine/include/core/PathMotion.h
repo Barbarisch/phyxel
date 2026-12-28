@@ -26,6 +26,7 @@ struct PathPose {
     glm::vec3 position{0.0f};
     float yaw = 0.0f;     ///< in the TARGET's convention (see above)
     float pitch = 0.0f;   ///< cameras only
+    float fov = -1.0f;    ///< cameras only, degrees; <= 0 = keep the camera's
 };
 
 struct PathRider {
@@ -68,6 +69,10 @@ bool parsePathTarget(const nlohmann::json& j, PathTarget* out, std::string* erro
 /// clip / end_clip: npc riders play a clip at the start / at the end or stop. Points without "t" are spread over
 /// "duration" by distance. False with the reason; nothing is half-parsed into *out.
 bool parsePath(const nlohmann::json& action, PathDef* out, std::string* error);
+/// play_camera_track (EndarSpire2 2026-12-27) -> the equivalent move_along_path on the camera:
+/// {id?, keyframes:[{time, position, yaw?, pitch?, fov?}], interpolation: "cubic"|"linear", on_complete?, cues?}.
+/// Stop / skip it with stop_path {id}; path_complete fires at the end. False (+ *error) on a malformed track.
+bool cameraTrackToPath(const nlohmann::json& track, nlohmann::json* path, std::string* error);
 /// The pose at `time` seconds (clamped to the path).
 PathPose samplePath(const PathDef& path, float time);
 /// The facing heading (degrees) of the path target at `time`: its yaw for a non-camera target, converted for a camera.

@@ -50,6 +50,9 @@ struct HeightfieldSpec {
 
 /// Upper bound on the cells one heightfield writes (solid + cleared), and on w*d.
 constexpr uint64_t kHeightfieldMaxCells = 32ull * 1024 * 1024;
+/// SolidTiledTerrain T1: a placed field is written as a FIELD (its interior as whole 8^3 blocks), so the cap on what
+/// one entry may cover is on VOLUME; kHeightfieldMaxCells still bounds a cell LIST (dry runs, removal).
+constexpr uint64_t kHeightfieldMaxVolume = 8ull * 1024 * 1024 * 1024;
 constexpr uint64_t kHeightfieldMaxSamples = 4096ull * 4096;
 
 /// Parse a structure entry. Relative files resolve against `baseDirs` in order (first existing wins).
@@ -70,5 +73,16 @@ using HeightfieldMaterialFn = std::function<int(const std::string&, std::string*
 /// anything is emitted; returns an error ("" on success) and emits nothing on error.
 std::string heightfieldCells(const HeightfieldSpec& s, const HeightfieldMaterialFn& material,
                              const std::function<void(glm::ivec3, uint8_t)>& emit);
+
+/// SolidTiledTerrain T1: the same cells as heightfieldCells, as a FIELD for RegionEdit::applyField.
+/// voxel(p): palette index, 0 = air (clear_above), kHeightfieldKeep = not written by this field.
+/// block(min corner of an 8^3 block): its material when every voxel of the block is the fill material,
+/// kHeightfieldKeep when the field writes nothing in it, -1 when mixed. Equal, voxel for voxel, to heightfieldCells.
+constexpr int kHeightfieldKeep = 255;
+struct HeightfieldField {
+    std::function<uint8_t(glm::ivec3)> voxel;
+    std::function<int(glm::ivec3)> block;
+};
+std::string heightfieldField(const HeightfieldSpec& s, const HeightfieldMaterialFn& material, HeightfieldField& out);
 
 }  // namespace Phyxel::Core::VoxFound

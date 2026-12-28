@@ -18,7 +18,15 @@ Camera::Camera(glm::vec3 position, glm::vec3 up, float yaw, float pitch)
 }
 
 glm::mat4 Camera::getViewMatrix() const {
-    return glm::lookAt(position, position + front, up);
+    const glm::vec3 eye = position + shakePos;
+    return glm::lookAt(eye, eye + shakenFront(), up);
+}
+
+glm::vec3 Camera::shakenFront() const {
+    if (shakeYaw == 0.0f && shakePitch == 0.0f) return front;
+    const float y = glm::radians(yaw + shakeYaw);
+    const float p = glm::radians(glm::clamp(pitch + shakePitch, -89.0f, 89.0f));
+    return glm::normalize(glm::vec3(std::cos(y) * std::cos(p), std::sin(p), std::sin(y) * std::cos(p)));
 }
 
 void Camera::processKeyboard(int direction, float deltaTime) {

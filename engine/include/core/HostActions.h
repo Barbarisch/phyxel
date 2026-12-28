@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+#include <functional>
 
 #include "core/CinematicCameraSolver.h"
 #include "core/CombatDirector.h"
@@ -9,9 +11,10 @@
 #include <vector>
 
 namespace Phyxel {
-namespace UI { class DialogueSystem; }
+namespace UI { class DialogueSystem; class UISystem; }
 namespace Scene { class AnimatedVoxelCharacter; }
 class VfxSystem;   // Phyxel::VfxSystem (not Core)
+class VoxFoundWorld;
 namespace Core {
 
 class NPCManager;
@@ -20,6 +23,7 @@ class AudioSystem;
 class SoundRegistry;
 class EntityRegistry;
 class ObjectiveTracker;
+class Party;
 
 // ============================================================================
 // Shared host actions (trigger "then" / dialogue node "actions"), one implementation for the editor and the
@@ -84,10 +88,72 @@ bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::strin
 bool lookNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"set_npc_dead","name":"Guard","backward":true} -- suspends the NPC and holds the final death pose.
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// Party membership (EndarSpire2 2026-12-27), shared by triggers and dialogue actions in the editor and packaged games:
+///   {"type":"add_party_member","entity_id":"npc_Trask","name":"Trask","level":1,"leader":false}   (alias join_party)
+///   {"type":"remove_party_member","entity_id":"npc_Trask"}                                        (alias leave_party)
+///   {"type":"set_party_leader","entity_id":"npc_Trask"}
+/// entity_id may be a bare NPC name ("Trask Ulgo" -> "npc_Trask Ulgo") or "player". On success *event / *eventData name
+/// the event to emit (party_joined / party_left / party_leader_changed). A remove of a non-member, a leader that is not a
+/// member, or a missing id fails with the reason and changes nothing.
+bool partyAction(const nlohmann::json& action, Party* party, int defaultLevel, std::string* event,
+                 nlohmann::json* eventData, std::string* error);
+bool isPartyAction(const std::string& type);
+/// Project menus from a trigger / dialogue action (EndarSpire2 2026-12-27):
+///   {"type":"show_menu","name":"tutorial_jump"}  /  {"type":"hide_menu","name":"tutorial_jump"}
+/// The menu must already be registered on the UISystem (project menus, create_menu). On success *event / *eventData
+/// name menu_shown / menu_hidden {name}. An unknown name fails with the reason and the registered names.
+bool menuAction(const nlohmann::json& action, UI::UISystem* ui, std::string* event, nlohmann::json* eventData,
+                std::string* error);
+/// A blocking story / tutorial card, shared by both hosts:
+///   {"type":"show_narrative","title":"...","text":["..."],"button":"Continue","after":"resume"}
+///   {"type":"show_tutorial","id":"jump","title":"Jumping","text":"Press Space to jump.","button":"Got it"}
+/// (show_tutorial = show_narrative with after "resume" and an id). Validates and fills *card with the normalized card
+/// (text always an array of strings, button defaulted, "kind" narrative|tutorial, "id"). When the card is acknowledged
+/// the host emits narrative_closed {id, title, kind}, plus tutorial_closed {id, title} for a tutorial.
+bool narrativeCard(const nlohmann::json& action, nlohmann::json* card, std::string* error);
+/// A blocking party-selection screen, shared by both hosts (EndarSpire2 2026-12-27):
+///   {"type":"show_party_selection","id":"pick_scout","title":"Who scouts ahead?",
+///    "members":["npc_Trask","npc_Ilsa"],"allowCancel":true,"cancel":"Not now","setLeader":false}
+/// `id` is required (it is reported in the result events). `members` defaults to the whole party; every listed id must
+/// be a member. At most kPartySelectionMax options. Fills *card with {kind:"party_selection", id, title, options:[{id,
+/// name}], allowCancel, cancel, setLeader}. The host draws resources/ui/party_select_screen.json and emits
+/// party_selection_shown {id, options}, then party_selection_confirmed {id, member, name, index} or
+/// party_selection_cancelled {id}.
+constexpr int kPartySelectionMax = 8;
+bool partySelectionCard(const nlohmann::json& action, const Party* party, nlohmann::json* card, std::string* error);
+/// The screen's {{party_select.*}} tokens for a card: title, option.<0..7> (a name, or "" for an unused slot - the
+/// slot's button is then not built), cancel ("" when the card cannot be cancelled), count.
+std::optional<std::string> partySelectionToken(const nlohmann::json& card, const std::string& token);
+/// The confirmed choice's event data ({id, member, name, index}); index outside the options = false.
+bool partySelectionResult(const nlohmann::json& card, int index, nlohmann::json* eventData);
 /// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}
 bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"remove_npc","name":"Guard"}
 bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"set_npc_active","npc":"Guard","active":false} takes the NPC out of the world (body, collision, AI, prompt,
+/// targeting) and keeps its authored definition + live state (health, position, facing); "active":true brings the
+/// SAME identity back, at "position"/"yaw" when given, else where it left. `spawn` loads one game.json NPC definition
+/// (the host's GameDefinitionLoader path). Idempotent; an unknown NPC fails. `event` = npc_activated /
+/// npc_deactivated, `eventData` = {npc, active, position}.
+/// {"type":"set_npc_pinned","npc":"<name>","pinned":true} holds an NPC at its current pose: no gravity, no ground snap
+/// (a cinematic stunt actor whose clip animates child bones over empty space - EndarSpire2 2026-12-27). Its clip still
+/// plays; set_npc_pinned false (or move it) gives gravity back. An NPC can also be authored with "pinned": true.
+bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json* eventData, std::string* error);
+bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
+                  const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
+                  std::string* event, nlohmann::json* eventData, std::string* error);
+/// {"type":"clear_region" | "fill_region", "from":{x,y,z}, "to":{x,y,z}, "material"? (fill), "replace"? (fill: also
+/// overwrite solid voxels), "units"? "cube" (1 m, default) | "voxel" (1/8 m)} - authored destruction / repair on the
+/// world (the same world-core edit as the API's fill_region / clear_region: collision and NPC navigation follow; the
+/// change is a world edit, kept by save_world like any other). `changed` = voxels changed.
+bool regionEdit(const nlohmann::json& action, Phyxel::VoxFoundWorld* world, size_t* changed, std::string* error);
+/// {"type":"set_hud_visible","visible":false,"keep"?:["hud_subtitle"]} hides the whole gameplay HUD (every non-modal
+/// HUD screen + world labels) until {"visible":true}; `keep` lists screens that stay (default: captions). Modal
+/// windows still show. Restoring is exact (each panel's visibleWhen decides again). Event hud_visibility {visible}.
+bool setHudVisible(const nlohmann::json& action, UI::UISystem* ui, std::string* error);
+/// Every action type the hosts run (both hosts; host-only extras are listed by each host). Used to refuse an unknown
+/// type at validation time instead of at the moment the trigger fires.
+const std::vector<std::string>& knownActionTypes();
 /// {"type":"set_player_position","position":{x,y,z},"yaw":90}
 bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
 /// set_spawn_point / respawn_player: a position as {x,y,z} at the top level or under "position". False + error

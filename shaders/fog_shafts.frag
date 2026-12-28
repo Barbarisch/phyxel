@@ -120,7 +120,7 @@ void main() {
             float w = phxFogSigma(y) * exp(-phxFogDepth(camY, y, t)) * ISOTROPIC * att / pdf;
             if (max(radiance.r, max(radiance.g, radiance.b)) * w < FOG_FAINT_LIGHT) continue;
             float vis = 1.0;
-            if ((ubo.occupancyBox.w & 2) != 0 && d > 0.3) {
+            if ((ubo.occupancyBox.w & 2) != 0 && d > 0.3 && lights.pointLights[i].extentAndPad.x >= 0.0) {   // negative extent = a no-shadow light
                 vec3 from = p + ubo.cameraWorld, to = L + ubo.cameraWorld;
                 // stop short of the light by its own body, so a lamp's voxels do not shadow it
                 float body = max(lights.pointLights[i].extentAndPad.x, 0.125);

@@ -44,6 +44,7 @@ public:
         std::string targetId;
         float damage = 0.0f;
         std::string reason;     ///< terminal/readable cause for cancelled events
+        nlohmann::json strike;  ///< the StrikeResult when the wielded item has a weapon block
     };
 
     using BodyProvider = std::function<ITurnActorBody*(Scene::Entity*)>;
@@ -89,6 +90,10 @@ public:
     void setAttackBonus(int value) { attackBonus_ = value; }
     void setDamageDice(std::string value) { damageDice_ = std::move(value); }
     void setDamageType(DamageType value) { damageType_ = value; }
+    /// The item the player wields. When it has a "weapon" block, a queued attack resolves through WeaponStrike
+    /// (its dice, crits, typed/conditional parts, rolled against the target's combat traits; docs/WeaponProperties.md)
+    /// with attackBonus as the wielder's bonus. Unset, or an item without a block: the damage dice above.
+    void setWeaponItemProvider(std::function<std::string()> provider) { weaponItemProvider_ = std::move(provider); }
     void setMaxQueuedActions(size_t value) { if (value > 0) maxQueuedActions_ = value; }
 
     const std::vector<Event>& events() const { return events_; }
@@ -135,6 +140,7 @@ private:
     float reachFeet_ = 5.0f;
     int attackBonus_ = 20;
     std::string damageDice_ = "1d6+2";
+    std::function<std::string()> weaponItemProvider_;
     DamageType damageType_ = DamageType::Physical;
     size_t maxQueuedActions_ = 4;
     uint64_t nextActionSequence_ = 1;

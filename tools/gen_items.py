@@ -111,6 +111,7 @@ GLOW = "glow"
 GLOW_BLUE = "glow_blue"
 GLOW_GREEN = "glow_green"
 GLOW_RED = "glow_red"
+ENERGY_SHELL = "EnergyShell"
 
 T_LEATHER = "#5a3a22"       # wrapped grip
 T_LEATHER_DARK = "#462c18"  # wrap band shadow
@@ -443,22 +444,25 @@ def _energy_blade(name, glow_material, core_tint, edge_tint):
     m.disc(0, 0, 24, 3, METAL, T_STEEL_EDGE)
     m.disc(0, 0, 25, 2, METAL, T_STEEL)
 
-    # 87-cell (~1.07 m) energy column. A bright core and four saturated edge
-    # cells give the renderer a slim silhouette without making it a flat line.
+    # 87-cell (~1.07 m) energy column: a one-cell white-hot GLOW core inside a
+    # 3x3 see-through EnergyShell tinted the blade colour (3.7 cm across) --
+    # the owner-signed look of 2026-12-26.  The tip rounds off over 4 cells.
     for y in range(26, 113):
-        m.v(0, y, 0, glow_material, core_tint)
+        m.v(0, y, 0, GLOW, core_tint)
         if y < 111:
-            for x, z in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                m.v(x, y, z, glow_material, edge_tint)
+            for x in (-1, 0, 1):
+                for z in (-1, 0, 1):
+                    if (x, z) != (0, 0) and (y < 109 or x == 0 or z == 0):
+                        m.v(x, y, z, ENERGY_SHELL, edge_tint)
     return m, OUT_WEAPONS
 
 
 def gen_energy_blade_blue():
-    return _energy_blade("energy_blade_blue", GLOW_BLUE, "#e8f4ff", "#2f73ff")
+    return _energy_blade("energy_blade_blue", GLOW_BLUE, "#ffffff", "#2f73ff")
 
 
 def gen_energy_blade_red():
-    return _energy_blade("energy_blade_red", GLOW_RED, "#fff0ed", "#ff2418")
+    return _energy_blade("energy_blade_red", GLOW_RED, "#ffffff", "#ff2418")
 
 
 def gen_energy_pistol():
