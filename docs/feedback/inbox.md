@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git 5bc7efe2 (2026-12-28).** New: show_party_selection (a party roster to choose from, both hosts); set_hud_visible (cutscene HUD hide / exact restore); set_npc_pinned + NPC "pinned": true (no gravity / ground snap); a single-world game that add_scene's unloads its world on transition (it becomes scene "main"); a world scene's region covers its authored content (Empty scenes no longer black); imported characters keep glTF metallic/roughness.
+**Newest promoted build: git 100facd8 (2026-12-28).** New: trigger regions accept {min,max} (a {min,max} transition region crashed a cold scene load); a pinned NPC stays pinned across set_npc_position; show_party_selection (a party roster to choose from, both hosts); set_hud_visible (cutscene HUD hide / exact restore); set_npc_pinned + NPC "pinned": true (no gravity / ground snap); a single-world game that add_scene's unloads its world on transition (it becomes scene "main"); a world scene's region covers its authored content (Empty scenes no longer black); imported characters keep glTF metallic/roughness.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
