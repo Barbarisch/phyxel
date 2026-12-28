@@ -29,7 +29,7 @@ rules R1-R11), [`PerformanceTiers.md`](PerformanceTiers.md), [`FeatureDesignKeys
 ### Picking this up in a new session
 
 > **2026-12-27: start with [`LookQualityHandoff.md`](LookQualityHandoff.md).** The build work is done and
-> the branch is pushed; what is left is final testing on the RTX 4090 box. The bullets below date from
+> the branch was merged to `main` on 2026-12-28 (`d727d1c6`); what is left is final testing on the RTX 4090 box. The bullets below date from
 > 2026-12-22, describe the laptop, and are kept for their environment notes only.
 
 - **Work only in this worktree** (`C:/Users/bpete/Documents/GitHub/phyxel-look`, branch

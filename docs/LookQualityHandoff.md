@@ -6,6 +6,11 @@ defaults) and section 8 (the ledger, which records every decision and what faile
 
 ## What state the branch is in
 
+- **Merged to `main` on 2026-12-28** (`d727d1c6`, a merge of `origin/main` into the branch, then a
+  fast-forward of `main`). Checked on the merged build on the laptop: fast unit tier 4775 of 4793 with
+  the same failures listed below, Look Lab launched with a clean engine log. Ravenmere and a packaged
+  game were NOT re-run after the merge.
+
 - All look effects are built and **on by default per tier** (`engine/include/core/QualitySettings.h`,
   one table; default tier 60). Weather is world state (`docs/Weather.md`), not a quality switch.
 - **Every number in the plan was measured on the laptop.** No RTX 4090 number exists. That is the
