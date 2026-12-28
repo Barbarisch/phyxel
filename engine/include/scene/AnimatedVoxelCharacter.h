@@ -561,7 +561,18 @@ namespace Scene {
         /// over several frames): without it the character fell ~0.5 s before the floor existed and landed on
         /// whatever was below (feedback 2026-12-16: an authored NPC 1.35 m under its floor). Gravity is not
         /// changed; it only starts once there is ground to stand on.
+        /// A pinned body (a cinematic actor, NPC "pinned": true / set_npc_pinned) has no gravity and no ground snap
+        /// until unpinned. Its own flag: the spawn ground hold also freezes the body, and its release cleared a pin set
+        /// while it ran, so a teleported pinned actor fell (EndarSpire2 2026-12-28). Pinning ends any hold.
+        void setPinned(bool pinned) {
+            m_pinned = pinned;
+            m_groundHoldLeft = 0.0f;
+            m_kinFrozen = pinned;
+            m_kinVelocity = glm::vec3(0.0f);
+        }
+        bool isPinned() const { return m_pinned; }
         void holdUntilGround(float timeoutSec = 5.0f) {
+            if (m_pinned) return;   // a pinned actor stays where it is put
             m_groundHoldLeft = timeoutSec;
             m_kinFrozen = true;
             m_kinVelocity = glm::vec3(0.0f);
@@ -1310,6 +1321,7 @@ namespace Scene {
 
         bool m_kinFrozen = false;             // suppresses gravity + ground snap (anim editor use)
         float m_groundHoldLeft = 0.0f;        // holdUntilGround: seconds left; > 0 = frozen until ground
+        bool  m_pinned = false;               // setPinned: frozen until unpinned (never released by the ground hold)
         float m_playbackSpeed      = 1.0f;   // animation time multiplier (editor slow-mo)
         // A0 #5: external-velocity (behaviour-driven) movement scales playback to
         // bodySpeed / clip.Speed so stance feet stay planted; 1.0 on every other path.

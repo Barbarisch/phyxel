@@ -182,7 +182,14 @@ private:
     void queueAction(const nlohmann::json& action, const std::string& sourceId);
     /// `bodyRadius` widens the region on x/z by the agent's half-width: a body standing
     /// on the edge is inside. 0 = the exact box.
+public:
     static bool regionContains(const nlohmann::json& region, const glm::vec3& p, float bodyRadius = 0.0f);
+    /// A trigger region as {"from":{x,y,z},"to":{x,y,z}}: also accepts {"min","max"} (the usual box names) and [x,y,z]
+    /// corners. False (with *why) when a corner is missing or not three numbers - the region is then unusable. Every
+    /// reader of a trigger region goes through this (triggers, transition markers, validate_game_definition); a
+    /// {min,max} region crashed the whole load in the marker planner (skytest 2026-12-28).
+    static bool normalizeRegion(const nlohmann::json& region, nlohmann::json* out, std::string* why = nullptr);
+private:
 
     std::vector<Trigger> m_triggers;
     std::vector<std::pair<nlohmann::json, std::string>> m_pendingActions; // (action, triggerId)

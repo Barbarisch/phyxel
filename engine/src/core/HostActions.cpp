@@ -650,7 +650,7 @@ bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json
     auto* body = npc->getAnimatedCharacter();
     if (!body) return fail(error, "set_npc_pinned: NPC '" + name + "' has no animated body");
     const bool pinned = action["pinned"].get<bool>();
-    body->setKinematicFrozen(pinned);
+    body->setPinned(pinned);
     if (eventData) {
         const auto p = npc->getPosition();
         *eventData = {{"npc", name}, {"pinned", pinned}, {"position", {{"x", p.x}, {"y", p.y}, {"z", p.z}}}};

@@ -21578,7 +21578,7 @@ void Application::processAPICommands() {
                             // "pinned": true - no gravity / ground snap (a cinematic actor over empty space, EndarSpire2 2026-12-27)
                             const bool pinned = cmd.params.value("pinned", false);
                             if (pinned)
-                                if (auto* body = npc->getAnimatedCharacter()) body->setKinematicFrozen(true);
+                                if (auto* body = npc->getAnimatedCharacter()) body->setPinned(true);
                             response = {{"success", true}, {"name", name}, {"behavior", behaviorStr}, {"pinned", pinned},
                                         {"procedural", procedural}, {"role", role}, {"driveMode", driveModeStr},
                                         {"position", {{"x", x}, {"y", y}, {"z", z}}}};
@@ -21626,7 +21626,7 @@ void Application::processAPICommands() {
                                 {"interactionRadius", npc->getInteractionRadius()},
                                 {"interactable", npc->isInteractable()}
                             };
-                            if (auto* body = npc->getAnimatedCharacter()) entry["pinned"] = body->isKinematicFrozen();
+                            if (auto* body = npc->getAnimatedCharacter()) entry["pinned"] = body->isPinned();
                             if (npc->getBehavior()) {
                                 entry["behavior"] = npc->getBehavior()->getBehaviorName();
                             }
@@ -22030,6 +22030,7 @@ void Application::processAPICommands() {
                 // 2026-12-27: an unsupported action validated as valid). A bare action is not a definition either.
                 if (valid) {
                     std::string why = Core::GameDefinitionLoader::unknownActionTypes(cmd.params);
+                    if (why.empty()) why = Core::GameDefinitionLoader::badTriggerRegions(cmd.params);
                     if (!why.empty()) { valid = false; err = why; }
                 }
                 response = {{"valid", valid}};

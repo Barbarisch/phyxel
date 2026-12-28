@@ -238,6 +238,7 @@ class GameDefinitionLoader {
 public:
     /// Load a complete game definition. Must be called on the game loop thread.
     static GameDefinitionResult load(const json& definition, GameSubsystems& subsystems);
+    static GameDefinitionResult loadImpl(const json& definition, GameSubsystems& subsystems);
     /// docs/VoxelFoundationPlan.md D3c-1: the switched world. Its edit path (bound by VoxFoundWorld); its readiness
     /// (a switched boot that is not up yet DEFERS structures + transition markers); applyDeferred places them.
     static void setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn);
@@ -327,6 +328,9 @@ public:
     /// on_complete / on_arrive / on_fail lists) is one the hosts run; else the first unknown one with its path and the
     /// closest real type. Also refuses a bare action passed as a definition. validate_game_definition reports it.
     static std::string unknownActionTypes(const json& definition);
+    /// "" or the first unusable entity_reached_region trigger region, with its JSON path and the reason
+    /// (TriggerSystem::normalizeRegion), at the top level and in every scene.
+    static std::string badTriggerRegions(const json& definition);
 private:
     static void loadLocations(const json& locationsDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadStory(const json& storyDef, GameSubsystems& sub, GameDefinitionResult& result);

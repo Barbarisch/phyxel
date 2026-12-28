@@ -154,8 +154,34 @@ void TriggerSystem::queueAction(const json& action, const std::string& sourceId)
         m_pendingActions.emplace_back(std::move(executable), sourceId);
 }
 
-bool TriggerSystem::regionContains(const json& region, const glm::vec3& p, float bodyRadius) {
-    if (!region.contains("from") || !region.contains("to")) return false;
+bool TriggerSystem::normalizeRegion(const json& region, json* out, std::string* why) {
+    auto bad = [why](const std::string& m) { if (why) *why = m; return false; };
+    if (!region.is_object()) return bad("'region' must be an object {from:{x,y,z}, to:{x,y,z}}");
+    const char* lo = region.contains("from") ? "from" : region.contains("min") ? "min" : nullptr;
+    const char* hi = region.contains("to") ? "to" : region.contains("max") ? "max" : nullptr;
+    if (!lo || !hi) return bad("'region' needs {from:{x,y,z}, to:{x,y,z}} (or min/max); it has " + region.dump());
+    auto corner = [](const json& c, json* o) {
+        if (c.is_object() && c.contains("x") && c.contains("y") && c.contains("z") && c["x"].is_number() &&
+            c["y"].is_number() && c["z"].is_number()) {
+            *o = {{"x", c["x"]}, {"y", c["y"]}, {"z", c["z"]}};
+            return true;
+        }
+        if (c.is_array() && c.size() == 3 && c[0].is_number() && c[1].is_number() && c[2].is_number()) {
+            *o = {{"x", c[0]}, {"y", c[1]}, {"z", c[2]}};
+            return true;
+        }
+        return false;
+    };
+    json a, b;
+    if (!corner(region[lo], &a)) return bad(std::string("region '") + lo + "' must be {x,y,z} numbers; it is " + region[lo].dump());
+    if (!corner(region[hi], &b)) return bad(std::string("region '") + hi + "' must be {x,y,z} numbers; it is " + region[hi].dump());
+    if (out) *out = {{"from", a}, {"to", b}};
+    return true;
+}
+
+bool TriggerSystem::regionContains(const json& raw, const glm::vec3& p, float bodyRadius) {
+    json region;
+    if (!normalizeRegion(raw, &region)) return false;
     // The player is a BODY, not a point: a character whose 0.22 m half-width overlaps
     // the region is in it. Run 52 stopped 8 cm short of a one-cube-deep exit region and
     // the transition never fired (the waystone stood right there).
@@ -186,9 +212,11 @@ std::string TriggerSystem::addTrigger(const json& def, std::string* error) {
         return failWith("trigger needs a non-empty 'then' array");
     if (event == "timer" && when.value("seconds", 0.0f) <= 0.0f)
         return failWith("timer trigger needs 'when.seconds' > 0");
+    std::string regionWhy;
     if (event == "entity_reached_region" &&
-        (!when.contains("region") || !when["region"].is_object()))
-        return failWith("entity_reached_region trigger needs 'when.region' {from,to}");
+        (!when.contains("region") || !normalizeRegion(when["region"], nullptr, &regionWhy)))
+        return failWith("entity_reached_region trigger '" + def.value("id", std::string()) + "': " +
+                        (regionWhy.empty() ? std::string("needs 'when.region' {from,to}") : regionWhy));
 
     Trigger t;
     t.id = def.value("id", "");

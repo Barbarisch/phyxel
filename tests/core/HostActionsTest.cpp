@@ -617,3 +617,30 @@ TEST(HostActionsTest, PartySelectionCardListsTheChosenMembersAndRefusesBadInput)
     EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}}, &party, &card, &err));
     EXPECT_NE(err.find("at most 8"), std::string::npos) << err;
 }
+
+// EndarSpire2 2026-12-28: an actor pinned while its spawn ground hold still ran was unpinned when the hold ended, so a
+// teleport between shots let it fall to y=-55. The pin is its own state: it ends the hold and outlives teleports.
+TEST(HostActionsTest, APinSetDuringTheSpawnGroundHoldSurvivesTheHoldAndATeleport) {
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Stunt", "resources/animated_characters/character_spider.anim", {1.0f, 40.0f, 2.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    auto* body = npc->getAnimatedCharacter();
+    ASSERT_NE(body, nullptr);
+    body->holdUntilGround(0.5f);   // the loader's spawn hold, still running when the trigger pins the actor
+    std::string err;
+    nlohmann::json data;
+    ASSERT_TRUE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", true}}, &npcs, &data, &err)) << err;
+    ASSERT_TRUE(HostActions::setNpcPosition({{"npc", "Stunt"}, {"position", {{"x", 17.2}, {"y", 30.8}, {"z", 16.1}}}},
+                                            &npcs, &err)) << err;
+    body->holdUntilGround();   // a later hold request does not unpin it either
+    for (int i = 0; i < 120; ++i) npcs.update(1.0f / 60.0f);   // 2 s: well past the 0.5 s hold
+    EXPECT_TRUE(body->isPinned());
+    EXPECT_NEAR(npc->getPosition().y, 30.8f, 1e-3f) << "the pinned actor stays at its shot position";
+    EXPECT_NEAR(npc->getPosition().x, 17.2f, 1e-3f);
+}

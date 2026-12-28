@@ -358,3 +358,21 @@ TEST(TriggerSystemTest, RegionCountsTheBodyNotThePoint) {
     ts2.update(0.016f, resolver);
     EXPECT_TRUE(log2.executed.empty());
 }
+
+// skytest 2026-12-28: {min, max} is accepted as a region, and an unusable region is refused naming the trigger.
+TEST(TriggerSystemTest, AMinMaxRegionIsAcceptedAndABadRegionIsRefusedWithTheTriggerId) {
+    TriggerSystem ts;
+    std::string err;
+    const std::string id = ts.addTrigger(json::parse(R"({"id":"enter_keep_interior","when":{"event":"entity_reached_region",
+        "entity":"player","region":{"min":{"x":130,"y":50,"z":174},"max":{"x":141,"y":62,"z":185}}},
+        "then":[{"type":"transition_scene","target":"keep"}]})"), &err);
+    EXPECT_EQ(id, "enter_keep_interior") << err;
+    EXPECT_TRUE(TriggerSystem::regionContains(json::parse(R"({"min":{"x":130,"y":50,"z":174},"max":{"x":141,"y":62,"z":185}})"),
+                                              {135.0f, 55.0f, 180.0f}));
+    EXPECT_TRUE(TriggerSystem::regionContains(json::parse(R"({"min":[0,0,0],"max":[2,2,2]})"), {1, 1, 1}));
+    EXPECT_FALSE(TriggerSystem::regionContains(json::parse(R"({"min":[0,0,0],"max":[2,2,2]})"), {5, 1, 1}));
+    err.clear();
+    EXPECT_TRUE(ts.addTrigger(json::parse(R"({"id":"broken","when":{"event":"entity_reached_region","region":{"min":{"x":1}}},
+        "then":[{"type":"transition_scene","target":"keep"}]})"), &err).empty());
+    EXPECT_NE(err.find("'broken'"), std::string::npos) << err;
+}

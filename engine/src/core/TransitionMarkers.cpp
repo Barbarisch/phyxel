@@ -1,4 +1,5 @@
 #include "core/TransitionMarkers.h"
+#include "core/TriggerSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,8 +28,13 @@ std::vector<TransitionMarker> planTransitionMarkers(const nlohmann::json& trigge
         const std::string tmpl = when.value("marker", std::string("waystone"));
         if (tmpl == "none") continue;
 
-        const auto& a = when["region"]["from"];
-        const auto& b = when["region"]["to"];
+        // One reader for every trigger region ({from,to}, {min,max} or [x,y,z] corners); a malformed one gets no marker
+        // (the trigger itself is refused with the reason). Reading when["region"]["from"] of a {min,max} region threw
+        // json type_error 306 and killed the whole scene load (skytest 2026-12-28).
+        nlohmann::json region;
+        if (!TriggerSystem::normalizeRegion(when["region"], &region)) continue;
+        const auto& a = region["from"];
+        const auto& b = region["to"];
         const float x0 = std::min(a.value("x", 0.0f), b.value("x", 0.0f)), x1 = std::max(a.value("x", 0.0f), b.value("x", 0.0f));
         const float z0 = std::min(a.value("z", 0.0f), b.value("z", 0.0f)), z1 = std::max(a.value("z", 0.0f), b.value("z", 0.0f));
         const float y0 = std::min(a.value("y", 0.0f), b.value("y", 0.0f));

@@ -10,6 +10,7 @@
 #include "core/Props.h"
 #include "core/GameDefinitionLoader.h"
 #include "core/LoadProgress.h"
+#include <exception>
 #include "core/DamageTypeRegistry.h"
 #include "core/voxfound/Heightfield.h"
 #include <cctype>
@@ -997,7 +998,30 @@ json GameDefinitionLoader::applyDeferred() {
             {"skipped_sections", r.skippedSections}};
 }
 
+// Where a load was when an exception unwound it (the progress guard closes the progress record on the way out).
+static nlohmann::json s_loadFailedAt;
+
 GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubsystems& subsystems) {
+    // A malformed value deep in a definition must fail THIS load with where it was, not end the process: a json
+    // type_error escaped the loader and the editor exited after minutes of structure placement, naming no field
+    // (skytest 2026-12-28).
+    try {
+        return loadImpl(definition, subsystems);
+    } catch (const std::exception& e) {
+        const nlohmann::json at = s_loadFailedAt.is_object() ? s_loadFailedAt : LoadProgress::instance().json();
+        s_loadFailedAt = nlohmann::json();
+        GameDefinitionResult result;
+        result.error = "loading '" + definition.value("name", std::string("Untitled Game")) + "' failed during " +
+                       at.value("phase", std::string("start")) +
+                       (at.value("item", std::string()).empty() ? std::string() : " (" + at.value("item", std::string()) + ")") +
+                       ": " + e.what();
+        LOG_ERROR("GameDefinitionLoader", result.error);
+        if (LoadProgress::instance().active()) LoadProgress::instance().end();
+        return result;
+    }
+}
+
+GameDefinitionResult GameDefinitionLoader::loadImpl(const json& definition, GameSubsystems& subsystems) {
     GameDefinitionResult result;
 
     // Validate first
@@ -1014,6 +1038,7 @@ GameDefinitionResult GameDefinitionLoader::load(const json& definition, GameSubs
     // Content deferred until the switched world boots keeps the load open (applyDeferred ends it).
     struct ProgressEnd {
         ~ProgressEnd() {
+            if (std::uncaught_exceptions() > 0) s_loadFailedAt = LoadProgress::instance().json();
             if (s_deferred.has) LoadProgress::instance().phase("world boot (structures wait for it)");
             else LoadProgress::instance().end();
         }
@@ -2646,7 +2671,7 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
         if (auto* body = npc->getAnimatedCharacter()) {
             body->holdUntilGround();
             // "pinned": true - a cinematic actor held at its authored pose (no gravity, no ground snap; EndarSpire2 2026-12-27)
-            if (npcDef.value("pinned", false)) body->setKinematicFrozen(true);
+            if (npcDef.value("pinned", false)) body->setPinned(true);
         }
 
         // Optional party formation slot for follow-mode NPCs:
@@ -3057,6 +3082,35 @@ void GameDefinitionLoader::loadStory(const json& storyDef, GameSubsystems& sub, 
 // ============================================================================
 // Export
 // ============================================================================
+
+std::string GameDefinitionLoader::badTriggerRegions(const json& definition) {
+    auto scan = [](const json& def, const std::string& path) -> std::string {
+        if (!def.is_object() || !def.contains("triggers") || !def["triggers"].is_array()) return {};
+        const auto& ts = def["triggers"];
+        for (size_t i = 0; i < ts.size(); ++i) {
+            const auto& t = ts[i];
+            if (!t.is_object() || !t.contains("when") || !t["when"].is_object()) continue;
+            const auto& w = t["when"];
+            if (w.value("event", std::string()) != "entity_reached_region") continue;
+            std::string why;
+            if (!w.contains("region")) why = "missing 'region'";
+            else if (!TriggerSystem::normalizeRegion(w["region"], nullptr, &why)) {}
+            else continue;
+            return path + "triggers[" + std::to_string(i) + "] ('" + t.value("id", std::string()) + "').when.region: " + why;
+        }
+        return {};
+    };
+    std::string r = scan(definition, "");
+    if (!r.empty()) return r;
+    if (definition.contains("scenes") && definition["scenes"].is_array())
+        for (size_t i = 0; i < definition["scenes"].size(); ++i) {
+            const auto& s = definition["scenes"][i];
+            if (!s.is_object() || !s.contains("definition")) continue;
+            r = scan(s["definition"], "scenes[" + std::to_string(i) + "] ('" + s.value("id", std::string()) + "').definition.");
+            if (!r.empty()) return r;
+        }
+    return {};
+}
 
 std::string GameDefinitionLoader::unknownActionTypes(const json& definition) {
     if (!definition.is_object()) return {};
