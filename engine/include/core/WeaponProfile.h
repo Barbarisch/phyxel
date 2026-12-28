@@ -100,7 +100,7 @@ struct WeaponProfile {
 
     nlohmann::json toJson() const;
 
-    /// Strict dice check: "NdX", "NdX+M", "dX-M" (X in 4,6,8,10,12,20,100) or a plain integer.
+    /// Strict dice check: "NdX", "NdX+M", "dX-M" (N 1-100, X 1-1000) or a plain integer.
     static bool parseDice(const std::string& text, DiceExpression& out);
 };
 

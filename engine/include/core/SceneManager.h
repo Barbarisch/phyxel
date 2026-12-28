@@ -22,6 +22,8 @@ enum class SceneState {
 /// Callbacks that the SceneManager uses to communicate with the host
 /// (Application or standalone game). These decouple the SceneManager
 /// from editor-specific state like the entity vector and player pointer.
+struct SceneTransitionResult;
+
 struct SceneCallbacks {
     /// Called during unload to clear all application-owned entities.
     /// Should clear entity vectors, null player pointers, etc.
@@ -61,6 +63,11 @@ struct SceneCallbacks {
     /// Called as soon as a transition is accepted, before the old scene unloads
     /// (the runtime drops injected input here so nothing is "held" across scenes).
     std::function<void()> onTransitionBegin;
+
+    /// Called when an accepted transition fails to load its target (the previous scene stays active). The result names
+    /// the scenes and the reason; hosts emit `scene_transition_failed` (EndarSpire2 2026-12-27: a transition API call
+    /// said success and the game silently stayed on the menu).
+    std::function<void(const SceneTransitionResult& result)> onTransitionFailed;
 
     /// Called when a Menu-type scene has been activated.
     /// The host uses this to build and show the menu UI from the scene's menuLayout.

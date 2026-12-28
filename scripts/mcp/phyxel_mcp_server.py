@@ -1293,11 +1293,13 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="transition_scene",
-            description="Transition to a different scene. Unloads the current scene (saving dirty chunks, clearing entities/NPCs) and loads the target scene. Player health/inventory/story persist across transitions.",
+            description="Transition to a different scene. Unloads the current scene (saving dirty chunks, clearing entities/NPCs) and loads the target scene. Player health/inventory/story persist across transitions. By default WAITS until the load finishes and returns the real outcome: success only when the target scene is active, otherwise the loader's error (a failed load leaves the previous scene active and emits scene_transition_failed). get_active_scene / get_screen_state also carry last_transition {from,to,success,error,ms}.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "scene_id": {"type": "string", "description": "ID of the scene to transition to"}
+                    "scene_id": {"type": "string", "description": "ID of the scene to transition to"},
+                    "wait": {"type": "boolean", "description": "Wait for the load to finish and report its real outcome (default true)"},
+                    "timeout": {"type": "number", "description": "Seconds to wait when wait is true (default 300)"}
                 },
                 "required": ["scene_id"]
             }
@@ -5967,9 +5969,35 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_get("/api/scene/active")
 
     elif name == "transition_scene":
-        return await api_post("/api/scene/transition", {
-            "scene_id": args["scene_id"]
-        })
+        target = args["scene_id"]
+        started = await api_post("/api/scene/transition", {"scene_id": target})
+        if not isinstance(started, dict) or not started.get("success") or not args.get("wait", True):
+            return started
+        # The transition is asynchronous and a failed load used to leave the old scene active behind a "success"
+        # (EndarSpire2 2026-12-27). Wait for it to settle and report what actually happened. While the target loads,
+        # the game loop is busy and status requests expire: keep polling.
+        import time, asyncio as _aio
+        deadline = time.monotonic() + float(args.get("timeout", 300))
+        last = None
+        while time.monotonic() < deadline:
+            await _aio.sleep(1.0)
+            st = await api_get("/api/scene/active")
+            if not isinstance(st, dict) or st.get("expired") or "error" in st and "id" not in st:
+                continue
+            last = st
+            if st.get("transitioning"):
+                continue
+            lt = st.get("last_transition") or {}
+            if lt.get("to") == target:
+                ok = bool(lt.get("success")) and st.get("id") == target
+                out = {"success": ok, "scene_id": target, "active_scene": st.get("id"), "load_ms": lt.get("ms")}
+                if not ok:
+                    out["error"] = lt.get("error") or "the transition ended without activating the target scene"
+                return out
+            if st.get("id") == target:
+                return {"success": True, "scene_id": target, "active_scene": target}
+        return {"success": False, "scene_id": target, "error": "timed out waiting for the transition to finish",
+                "active_scene": (last or {}).get("id")}
 
     elif name == "add_scene":
         return await api_post("/api/scene/add", args)

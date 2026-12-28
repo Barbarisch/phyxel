@@ -227,6 +227,25 @@ TEST_F(SceneManagerTest, LoadStartScene) {
     EXPECT_EQ(manager->getState(), SceneState::Loading);
 }
 
+TEST_F(SceneManagerTest, AFailedLoadReportsItsReasonThroughTheCallbackAndTheLastResult) {
+    // EndarSpire2 2026-12-27: an accepted transition whose load failed left the old scene up, silently.
+    manager->loadManifest(manifest);
+    SceneCallbacks cb;
+    int failures = 0;
+    SceneTransitionResult seen;
+    cb.onTransitionFailed = [&](const SceneTransitionResult& r) { ++failures; seen = r; };
+    manager->setCallbacks(cb);
+    ASSERT_TRUE(manager->transitionTo("level1"));   // no subsystems configured: the load must fail
+    for (int i = 0; i < 4 && manager->isTransitioning(); ++i) manager->update(0.016f);
+    EXPECT_FALSE(manager->isTransitioning());
+    EXPECT_EQ(failures, 1);
+    EXPECT_EQ(seen.toScene, "level1");
+    EXPECT_FALSE(seen.success);
+    EXPECT_FALSE(seen.error.empty());
+    EXPECT_FALSE(manager->getLastTransitionResult().success);
+    EXPECT_EQ(manager->getLastTransitionResult().error, seen.error);
+}
+
 TEST_F(SceneManagerTest, CannotTransitionWhileTransitioning) {
     manager->loadManifest(manifest);
     manager->transitionTo("level1");

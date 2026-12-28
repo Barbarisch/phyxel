@@ -3486,6 +3486,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                 }}
                             }}
                         }};
+                        cb.onTransitionFailed = [this](const Phyxel::Core::SceneTransitionResult& r) {{
+                            triggers_.onEvent("scene_transition_failed",
+                                              {{{{"from", r.fromScene}}, {{"to", r.toScene}}, {{"error", r.error}}}});
+                        }};
                         cb.onSceneReady = [this](const std::string& sceneId) {{
                             auto* smgr = engine_ ? engine_->getSceneManager() : nullptr;
                             const auto* active = smgr ? smgr->getActiveScene() : nullptr;

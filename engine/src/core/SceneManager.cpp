@@ -166,6 +166,7 @@ void SceneManager::update(float /*deltaTime*/) {
                 }
                 LOG_ERROR("SceneManager", "Failed to load scene '{}': {}",
                           targetSceneId_, lastResult_.error);
+                if (callbacks_.onTransitionFailed) callbacks_.onTransitionFailed(lastResult_);
             }
 
             targetSceneId_.clear();

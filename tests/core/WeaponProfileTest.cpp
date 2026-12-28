@@ -101,7 +101,8 @@ TEST(WeaponProfileTest, UnknownKeysAreKeptAndReportedNeverApplied) {
 
 TEST(WeaponProfileTest, BadValuesOfImplementedKeysAreErrors) {
     for (const char* bad : {
-             R"({"damage": [{"dice": "2d7"}]})",
+             R"({"damage": [{"dice": "2d0"}]})",
+             R"({"damage": [{"dice": "1d5000"}]})",
              R"({"damage": [{"dice": "two"}]})",
              R"({"damage": [{"dice": "1d8"}], "critical": {"threat": 25}})",
              R"({"damage": [{"dice": "1d8"}], "onHit": [{"condition": "Stunned", "chance": 2}]})",
@@ -161,9 +162,25 @@ TEST(WeaponProfileTest, GameDefinitionValidationRefusesBadBlocksAndWarnsOnUnknow
     EXPECT_NE(warnings[0].find("ok_blade"), std::string::npos);
     EXPECT_NE(warnings[0].find("hum"), std::string::npos);
 
-    def["items"].push_back({{"id", "bad_blade"}, {"weapon", {{"damage", json::array({{{"dice", "3d7"}}})}}}});
+    def["items"].push_back({{"id", "bad_blade"}, {"weapon", {{"damage", json::array({{{"dice", "3d0"}}})}}}});
     auto [valid2, err2] = GameDefinitionLoader::validate(def);
     EXPECT_FALSE(valid2);
     EXPECT_NE(err2.find("bad_blade"), std::string::npos);
-    EXPECT_NE(err2.find("3d7"), std::string::npos);
+    EXPECT_NE(err2.find("3d0"), std::string::npos);
+}
+
+TEST(WeaponProfileTest, AnyDieFromD1ToD1000IsValidAndRollsInRange) {
+    // EndarSpire2 2026-12-27: a constant "1d1" refused the whole world scene. Games are not all D&D.
+    for (const char* d : {"1d1", "2d3", "1d7", "3d30+2", "d1000"}) {
+        DiceExpression e;
+        ASSERT_TRUE(WeaponProfile::parseDice(d, e)) << d;
+        const int faces = static_cast<int>(e.die);
+        for (int i = 0; i < 50; ++i) {
+            const int v = DiceSystem::rollExpression(e).total;
+            EXPECT_GE(v, e.count + e.modifier) << d;
+            EXPECT_LE(v, e.count * faces + e.modifier) << d;
+        }
+        EXPECT_EQ(DiceExpression::parse(d).toString(), e.toString()) << d;
+    }
+    EXPECT_EQ(DiceSystem::rollExpression(DiceExpression::parse("1d1")).total, 1);
 }

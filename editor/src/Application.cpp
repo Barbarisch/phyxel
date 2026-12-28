@@ -3085,6 +3085,11 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 }
             };
 
+            cb.onTransitionFailed = [this](const Core::SceneTransitionResult& r) {
+                const nlohmann::json d = {{"from", r.fromScene}, {"to", r.toScene}, {"error", r.error}};
+                if (gameEventLog) gameEventLog->emit("scene_transition_failed", d);
+                if (triggerSystem) triggerSystem->onEvent("scene_transition_failed", d);
+            };
             cb.onSceneReady = [this](const std::string& /*sceneId*/) {
                 // onSceneReady fires for EVERY scene type â€” including menu scenes,
                 // immediately after onMenuSceneLoaded showed the preview. Only hide
@@ -8762,6 +8767,12 @@ static nlohmann::json handleSceneCommand(
             {"transition_style", SC::transitionStyleToString(s->transitionStyle)},
             {"transitioning", sm->isTransitioning()}
         };
+        {
+            const auto& r = sm->getLastTransitionResult();
+            if (!r.toScene.empty())
+                resp["last_transition"] = {{"from", r.fromScene}, {"to", r.toScene}, {"success", r.success},
+                                           {"error", r.error}, {"ms", r.transitionTimeMs}};
+        }
         if (!s->menuLayout.is_null()) resp["menu_layout"] = s->menuLayout;
         return resp;
     }
@@ -14153,6 +14164,11 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                     {"paused", gamePaused}, {"transitioning", transitioning},
                     {"visible_menus", menus}, {"game_screen", m_editorGameScreen},
                     {"note", "editor-synthesized; a packaged shell exposes a richer GameScreen state"}};
+        if (sm && !sm->getLastTransitionResult().toScene.empty()) {
+            const auto& r = sm->getLastTransitionResult();
+            response["last_transition"] = {{"from", r.fromScene}, {"to", r.toScene}, {"success", r.success},
+                                           {"error", r.error}, {"ms", r.transitionTimeMs}};
+        }
         return true;
     }
 

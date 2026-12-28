@@ -79,7 +79,7 @@ bool parsePart(Ctx& c, const std::string& path, const json& j, WeaponDamagePart&
     }
     out.dice = j["dice"].is_string() ? j["dice"].get<std::string>() : std::to_string(j["dice"].get<int>());
     if (!WeaponProfile::parseDice(out.dice, out.expr)) {
-        c.error(path + ".dice", "'" + out.dice + "' is not NdX[+M] with X in 4,6,8,10,12,20,100 (or an integer)");
+        c.error(path + ".dice", "'" + out.dice + "' is not NdX[+M] with N 1-100 and X 1-1000 (or an integer)");
         ok = false;
     }
     if (j.contains("type")) {
@@ -124,8 +124,9 @@ bool WeaponProfile::parseDice(const std::string& text, DiceExpression& out) {
     if (!std::regex_match(text, m, kDice)) return false;
     const int count = m[1].str().empty() ? 1 : std::stoi(m[1].str());
     const int sides = std::stoi(m[2].str());
-    static const std::set<int> kSides = {4, 6, 8, 10, 12, 20, 100};
-    if (count < 1 || count > 100 || !kSides.count(sides)) return false;
+    // Any die from d1 to d1000: games are not all D&D (EndarSpire2 2026-12-27 authored a constant "1d1"; a d3 or d7
+    // is as valid as a d20). A d0 or a d5000 is still refused.
+    if (count < 1 || count > 100 || sides < 1 || sides > 1000) return false;
     int mod = m[4].matched ? std::stoi(m[4].str()) : 0;
     if (m[3].matched && m[3].str() == "-") mod = -mod;
     out = {count, static_cast<DieType>(sides), mod};
