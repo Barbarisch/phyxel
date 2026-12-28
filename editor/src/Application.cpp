@@ -3805,6 +3805,19 @@ void Application::run() {
                                                                static_cast<float>(vp.y));
             uiConsumedInput = renderCoordinator->getUISystem()->handleInput(inputManager);
             if (m_pendingResume) { m_pendingResume = false; setPaused(false); }
+            if (m_pendingPauseSettings != 0) {   // pause Settings / its Back: out of the widget callback
+                const int step = m_pendingPauseSettings;
+                m_pendingPauseSettings = 0;
+                if (auto* pui = renderCoordinator->getUISystem(); pui && gamePaused) {
+                    if (step > 0) {
+                        UI::unloadPauseMenuFrom(*pui);
+                        showEditorGameScreen("settings", "", "pause");
+                    } else {
+                        closeEditorGameScreen();
+                        showPauseOverlay();
+                    }
+                }
+            }
             if (!m_pendingMainMenuScene.empty()) {   // pause menu "Main Menu": out of the widget callback
                 const std::string id = std::move(m_pendingMainMenuScene);
                 m_pendingMainMenuScene.clear();
@@ -6278,29 +6291,39 @@ void Application::queueWorldOverlayLabels() {
     }
 }
 
+void Application::showPauseOverlay() {
+    auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+    if (!ui) return;
+    UI::MenuActions a;
+    // Resume runs from inside the UISystem's input pass: defer the unload to the next frame.
+    a.onResume   = [this]() { m_pendingResume = true; };
+    // Settings: the game's settings screen (resources/ui/settings_screen.json, the packaged game's), its widgets read
+    // and save <project>/settings.json (bindMenuSettings); Back returns here (EndarSpire2 2026-12-28: the button was
+    // disabled in the editor).
+    a.onSettings = [this]() { m_pendingPauseSettings = 1; };
+    a.onQuit     = [this]() { quit(); };
+    // Main Menu: the manifest's start scene when it is a menu scene (a multi-scene game); else disabled.
+    {
+        auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+        const Core::SceneDefinition* start =
+            sm && sm->hasManifest() ? sm->findScene(sm->getManifest().startScene) : nullptr;
+        if (start && start->sceneType == Core::SceneType::Menu) {
+            const std::string id = start->id;
+            a.onMainMenu = [this, id]() { m_pendingResume = true; m_pendingMainMenuScene = id; };
+        }
+    }
+    UI::loadPauseMenuInto(*ui, a);
+}
+
 void Application::setPaused(bool paused) {
     const bool was = gamePaused;
     gamePaused = paused;
     if (auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr; ui && was != paused) {
         if (paused) {
-            UI::MenuActions a;
-            // Resume runs from inside the UISystem's input pass: defer the unload to the next frame.
-            a.onResume   = [this]() { m_pendingResume = true; };
-            // Settings: the editor has no settings screen wired (its controls live in the packaged game, which
-            // shows settings_screen.json): the button is disabled instead of doing nothing (EndarSpire2 2026-12-27).
-            a.onQuit     = [this]() { quit(); };
-            // Main Menu: the manifest's start scene when it is a menu scene (a multi-scene game); else disabled.
-            {
-                auto* sm = runtime ? runtime->getSceneManager() : nullptr;
-                const Core::SceneDefinition* start =
-                    sm && sm->hasManifest() ? sm->findScene(sm->getManifest().startScene) : nullptr;
-                if (start && start->sceneType == Core::SceneType::Menu) {
-                    const std::string id = start->id;
-                    a.onMainMenu = [this, id]() { m_pendingResume = true; m_pendingMainMenuScene = id; };
-                }
-            }
-            UI::loadPauseMenuInto(*ui, a);
+            showPauseOverlay();
         } else {
+            if (m_editorGameScreen == "settings") closeEditorGameScreen();   // Esc from the settings screen
+            m_pendingPauseSettings = 0;
             UI::unloadPauseMenuFrom(*ui);
         }
     }
@@ -17726,7 +17749,24 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         if (k == "invertY") return s.invertY ? 1.0f : 0.0f;
         if (k == "brightness") return s.brightness;
         if (k == "fullscreen") return s.fullscreen ? 1.0f : 0.0f;
+        if (k == "vsync") return static_cast<float>(s.vsync);
+        if (k == "resolution") return s.resolutionWidth <= 1280 ? 0.0f : s.resolutionWidth >= 1920 ? 2.0f : 1.0f;
+        if (k == "aiProvider") return s.aiProvider == "openai" ? 1.0f : s.aiProvider == "ollama" ? 2.0f : 0.0f;
         return 0.0f;
+    };
+    // Text fields and the window/present settings are SAVED for the packaged game, which applies them; the editor
+    // keeps its own window and present mode (the same rule as fullscreen below).
+    acts.onGetSettingText = [this](const std::string& k) -> std::string {
+        if (k == "aiModel") return m_menuSettings.aiModel;
+        if (k == "aiApiKey") return m_menuSettings.aiApiKey;
+        return std::string();
+    };
+    acts.onSetSettingText = [this, file](const std::string& k, const std::string& v) {
+        if (k == "aiModel") m_menuSettings.aiModel = v;
+        else if (k == "aiApiKey") m_menuSettings.aiApiKey = v;
+        else { LOG_WARN("Application", "menu setting '{}' is not a known text setting key (ignored)", k); return; }
+        m_menuSettings.saveToFile(file);
+        if (gameEventLog) gameEventLog->emit("setting_changed", {{"key", k}});   // never the value (an API key)
     };
     acts.onSetSetting = [this, file](const std::string& k, float v) {
         auto& s = m_menuSettings;
@@ -17741,6 +17781,16 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         else if (k == "invertY") { s.invertY = v > 0.5f; if (inputManager) inputManager->setInvertY(s.invertY); }
         else if (k == "brightness") { s.brightness = v; if (renderCoordinator) renderCoordinator->setAmbientLightStrength(v); }
         else if (k == "fullscreen") s.fullscreen = v > 0.5f;   // saved; the editor window is not switched
+        else if (k == "vsync") s.vsync = static_cast<Core::VSyncMode>(std::clamp(int(v + 0.5f), 0, 2));   // saved
+        else if (k == "resolution") {   // saved: 0 = 1280x720, 1 = 1600x900, 2 = 1920x1080
+            const int i = int(v + 0.5f);
+            s.resolutionWidth = i <= 0 ? 1280 : i >= 2 ? 1920 : 1600;
+            s.resolutionHeight = i <= 0 ? 720 : i >= 2 ? 1080 : 900;
+        }
+        else if (k == "aiProvider") {
+            const int i = std::clamp(int(v + 0.5f), 0, 2);
+            s.aiProvider = i == 1 ? "openai" : i == 2 ? "ollama" : "anthropic";
+        }
         else known = false;
         if (!known) { LOG_WARN("Application", "menu setting '{}' is not a known setting key (ignored)", k); return; }
         if (audioSystem) {
@@ -26292,6 +26342,10 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
         return std::nullopt;
     };
     a.onContinue = [this]() { m_pendingNarrativeClose = true; };
+    if (name == "settings") {
+        bindMenuSettings(a);
+        a.onBack = [this]() { m_pendingPauseSettings = -1; };
+    }
     if (name == "party_select") {
         a.onSelectOption = [this](int i) { m_pendingPartyPick = i; };
         if (card.value("allowCancel", true)) a.onBack = [this]() { m_pendingPartyPick = -1; };

@@ -713,6 +713,8 @@ private:
     std::string m_controlSchemeOverride;
     const Graphics::CameraRig* m_configuredGameRig = nullptr;
     bool m_pendingResume = false;        // pause overlay Resume, applied after the UI input pass
+    int m_pendingPauseSettings = 0;      // pause Settings: 1 = open the settings screen, -1 = Back to the pause menu
+    void showPauseOverlay();             // the pause menu (game UI) with this host's actions
     void queueWorldOverlayLabels();      // bubbles + interact prompt as UISystem world labels
     bool m_gameLookEngaged = false;      // fps look captures only after a real click into the viewport (feedback 2026-12-20)
     bool m_gameLookButtonsDown = false;  // real mouse buttons last frame (edge detect)
