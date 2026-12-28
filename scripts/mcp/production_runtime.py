@@ -223,7 +223,14 @@ def rv_level_playability(base):
     if start is None:
         return _V("L0", False, "runtime: no player entity to test spawn walkability")
     sx, sz = int(round(start[0])), int(round(start[2]))
-    cell = _get(base, f"/api/navgrid/cell?x={sx}&z={sz}")
+    # The first nav query builds the grid on the game-loop thread, which can outlast the API's 5 s wait on a large
+    # world ("expired"); the build finishes anyway, so ask again (feedback 2026-12-28 EndarSpire2).
+    cell = None
+    for _ in range(4):
+        cell = _get(base, f"/api/navgrid/cell?x={sx}&z={sz}")
+        if not (cell and cell.get("expired")):
+            break
+        time.sleep(3.0)
     if cell is None or "error" in cell:
         return _V("L2", False, "runtime: NavGrid unavailable (needs a project world loaded)")
     if not cell.get("walkable"):

@@ -104,3 +104,22 @@ TEST(VoxFoundBootConfig, AuthoredContentChunkBoxCoversFillsTemplatesAndActors) {
     int l2[3], h2[3];
     EXPECT_FALSE(Phyxel::Core::VoxFound::authoredContentChunkBox(nlohmann::json::object(), l2, h2));
 }
+
+// skytest 2026-12-27: a scene whose ground is a heightfield covered only the origin box, because heightfields were
+// not read. Its extent is in 1/8 m voxels: origin 2560 = 320 m (chunk 10); 2560 + 512*2 voxels = 448 m (chunk 13).
+TEST(VoxFoundBootConfig, AuthoredContentChunkBoxCoversAHeightfieldInVoxels) {
+    const nlohmann::json def = nlohmann::json::parse(R"({
+      "structures": [
+        {"type":"heightfield","units":"voxel","origin":{"x":2560,"z":-1024},"size":[512,2],"cell":2,
+         "base_y":64,"heights":[100,900,null,120],"layers":[{"material":"Grass","depth":1}]}
+      ]
+    })");
+    int lo[3], hi[3];
+    ASSERT_TRUE(Phyxel::Core::VoxFound::authoredContentChunkBox(def, lo, hi));
+    EXPECT_EQ(lo[0], 10);   // 2560 / 8 = 320 m
+    EXPECT_EQ(hi[0], 13);   // (2560 + 1024 - 1) / 8 = 447.9 m
+    EXPECT_EQ(lo[2], -4);   // -1024 / 8 = -128 m
+    EXPECT_EQ(hi[2], -4);   // (-1024 + 4 - 1) / 8 = -127.6 m
+    EXPECT_EQ(lo[1], 0);    // base 64 = 8 m
+    EXPECT_EQ(hi[1], 3);    // tallest inline top 900 = 112.5 m
+}

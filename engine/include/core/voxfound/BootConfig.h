@@ -109,6 +109,26 @@ inline bool authoredContentChunkBox(const nlohmann::json& def, int (&lo)[3], int
             if (s.contains("from") && s.contains("to") && point(s["from"], a) && point(s["to"], b)) {
                 add(a[0], a[1], a[2]);
                 add(b[0], b[1], b[2]);
+            } else if (s.value("type", std::string()) == "heightfield" && s.contains("origin") &&
+                       s["origin"].is_object() && s["origin"].contains("x") && s["origin"]["x"].is_number() &&
+                       s["origin"].contains("z") && s["origin"]["z"].is_number() && s.contains("size") &&
+                       s["size"].is_array() &&
+                       s["size"].size() == 2 && s["size"][0].is_number() && s["size"][1].is_number()) {
+                // A heightfield is in 1/8 m voxels: its columns span origin .. origin + size*cell, from base_y up to
+                // each top (inline tops are read; a heights FILE is not opened here, so its box reaches base_y +
+                // clear_above). skytest 2026-12-27: a scene of only terrain otherwise covered just the origin.
+                const double cell = s.value("cell", 1), ox = s["origin"]["x"].get<double>(),
+                             oz = s["origin"]["z"].get<double>(), baseY = s.value("base_y", 0);
+                double topY = baseY + s.value("clear_above", 0);
+                if (s.contains("heights") && s["heights"].is_array()) {
+                    const double scale = s.value("height_scale", 1), offset = s.value("height_offset", 0);
+                    for (const auto& h : s["heights"])
+                        if (h.is_number()) topY = std::max(topY, offset + h.get<double>() * scale);
+                }
+                constexpr double kVoxelsPerMetre = 8.0;
+                add(ox / kVoxelsPerMetre, baseY / kVoxelsPerMetre, oz / kVoxelsPerMetre);
+                add((ox + s["size"][0].get<double>() * cell - 1.0) / kVoxelsPerMetre, topY / kVoxelsPerMetre,
+                    (oz + s["size"][1].get<double>() * cell - 1.0) / kVoxelsPerMetre);
             } else if (s.contains("position") && point(s["position"], a)) {
                 add(a[0], a[1], a[2]);
                 add(a[0] + 16.0, a[1] + 16.0, a[2] + 16.0);

@@ -9378,6 +9378,14 @@ static bool handleNavGridQueryCommand(
     Core::EntityRegistry* entityRegistry,
     ChunkManager* chunkManager)
 {
+    // Feedback 2026-12-28 (EndarSpire2): the load builds navigation only once NPCs exist, so a world without
+    // NPCs (or a scene entered later) answered every nav query "not available" and level_playability could not
+    // run. A nav query builds it on first use, as the load-time comment always promised.
+    if (npcManager && !npcManager->getNavGrid() &&
+        (cmd.action == "navgrid_cell" || cmd.action == "navgrid_path" || cmd.action.rfind("navgraph_", 0) == 0)) {
+        npcManager->buildNavGrid();
+    }
+
     if (cmd.action == "navgrid_cell") {
         if (!npcManager || !npcManager->getNavGrid()) {
             response = {{"error", "NavGrid not available"}};
