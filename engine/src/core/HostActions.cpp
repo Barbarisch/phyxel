@@ -392,6 +392,10 @@ bool spawnEffect(const nlohmann::json& action, VfxSystem* vfx, std::string* erro
     const float s = sj.get<float>();
     p.speed *= s; p.speedVar *= s; p.size *= s; p.sizeVar *= s; p.lightRadius *= s;
     p.count = std::clamp(int(float(p.count) * s * s), 1, 2000);
+    // count_scale (0, 1]: attach_effect re-emits a preset many times a second, so each repeat carries only its share
+    // of the preset's particles (core/PlayerFeedback.cpp) - a full burst every 0.12 s buried the actor in a cloud.
+    if (action.contains("count_scale") && action["count_scale"].is_number())
+        p.count = std::max(1, int(std::lround(float(p.count) * std::clamp(action["count_scale"].get<float>(), 0.0f, 1.0f))));
     if (!dj.is_null()) {
         const float k = dj.get<float>() / std::max(p.lifetime, 1e-3f);
         p.lifetime *= k; p.lifetimeVar *= k;
@@ -584,7 +588,7 @@ bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
 
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
-        "add_objective", "add_party_member", "clear_subtitle", "close_door", "complete_objective", "equip_npc_item",
+        "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_subtitle", "close_door", "complete_objective", "equip_npc_item",
         "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
         "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_camera_track",
         "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",

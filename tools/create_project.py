@@ -220,6 +220,7 @@ def create_project(
     extra_includes.append('#include "core/PathMotion.h"')
     extra_includes.append('#include "core/NpcMoveOrders.h"')
     extra_includes.append('#include "core/Subtitles.h"')
+    extra_includes.append('#include "core/PlayerFeedback.h"')
     extra_includes.append('#include "ui/SubtitleHud.h"')
     extra_includes.append('#include "core/VideoPlayback.h"')
     extra_includes.append('#include "ui/VideoHud.h"')
@@ -238,6 +239,12 @@ def create_project(
     extra_members.append("    Phyxel::Core::CinematicTimeline cinematicTimeline_;  // KES-F02 data-driven waits + cancellable ownership")
     extra_members.append("    Phyxel::Core::PathMotion pathMotion_;  // move_along_path: timed camera / prop / actor routes (shared with the editor)")
     extra_members.append("    Phyxel::Core::NpcMoveOrders npcMoves_;  // walk_npc_to: finite NPC move orders (shared with the editor)")
+    extra_members.append("    Phyxel::Core::PlayerFeedback playerFeedback_;  // camera_shake / attach_effect (shared with the editor)")
+    extra_members.append("    bool resolveActorPosition_(const std::string& id, glm::vec3& out) const {")
+    extra_members.append("        if (id == \"player\") { if (!playerCharacter_) return false; out = playerCharacter_->getPosition(); return true; }")
+    extra_members.append("        if (entityRegistry_) if (auto* e = entityRegistry_->getEntity(id)) { out = e->getPosition(); return true; }")
+    extra_members.append("        return false;")
+    extra_members.append("    }")
     extra_members.append("    Phyxel::Core::SubtitleQueue subtitles_;  // show_subtitle: timed non-interactive captions (shared with the editor)")
     extra_members.append("    Phyxel::Core::VideoPlayback video_;  // play_video: full-screen pre-rendered movies (shared with the editor)")
     extra_members.append("    int videoStream_ = -1, videoStreamRate_ = 0;  // its soundtrack's AudioSystem stream")
@@ -2294,6 +2301,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         ? Phyxel::Core::GameDefinitionLoader::setNpcBehavior(npc, a, gameSubsystems_, &err)
                         : (err = "set_npc_behavior: no NPC '" + a.value("npc", a.value("name", std::string())) + "'", false);
                     if (!ok) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
+                }} else if (Phyxel::Core::PlayerFeedback::isFeedbackAction(type)) {{
+                    // Shared with the editor (core/PlayerFeedback.h): camera_shake / attach_effect.
+                    std::string err;
+                    Phyxel::Core::PlayerFeedback::Events evs;
+                    if (playerFeedback_.start(a, [this](const std::string& id, glm::vec3& out) {{ return resolveActorPosition_(id, out); }},
+                                              &evs, &err)) {{
+                        for (auto& [n, d] : evs) triggers_.onEvent(n, d);
+                    }} else {{
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
                     }}
@@ -4978,6 +4996,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             pathMotion_.tick(dt);
             npcMoves_.tick(dt, npcManager_.get());
             subtitles_.tick(dt);
+            {{
+                Phyxel::Core::PlayerFeedback::Events evs;
+                playerFeedback_.tick(dt, [this](const std::string& id, glm::vec3& out) {{ return resolveActorPosition_(id, out); }},
+                                     renderCoordinator_ ? renderCoordinator_->getVfxSystem() : nullptr, &evs);
+                for (auto& [n, d] : evs) triggers_.onEvent(n, d);
+                if (auto* cam = engine_ ? engine_->getCamera() : nullptr) {{
+                    glm::vec3 sp; float sy, spt;
+                    playerFeedback_.shake(&sp, &sy, &spt);
+                    cam->setShake(sp, sy, spt);
+                }}
+            }}
             video_.tick(dt);   // decodes to its own clock; ends -> video_finished + on_complete
 
             // SIGHTINGS (G-137): out of combat, a hostile that sees the player (within

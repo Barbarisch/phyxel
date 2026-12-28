@@ -104,6 +104,7 @@
 #include "core/PathMotion.h"
 #include "core/NpcMoveOrders.h"
 #include "core/Subtitles.h"
+#include "core/PlayerFeedback.h"
 #include "core/VideoPlayback.h"
 #include "core/LocationRegistry.h"
 #include "ui/DialogueSystem.h"
@@ -561,6 +562,8 @@ private:
     Core::CombatDirector    m_combatDirector;
     Core::PathMotion        m_paths;            // move_along_path (core/PathMotion.h): timed camera / prop / actor routes
     Core::NpcMoveOrders     m_npcMoves;         // walk_npc_to (core/NpcMoveOrders.h): finite NPC move orders
+    bool resolveActorPosition(const std::string& id, glm::vec3& out) const;   // "player" | entity id
+    Core::PlayerFeedback    m_playerFeedback;   // camera_shake / attach_effect (core/PlayerFeedback.h)
     Core::SubtitleQueue     m_subtitles;        // show_subtitle (core/Subtitles.h): timed non-interactive captions
     Core::VideoPlayback     m_video;            // play_video (core/VideoPlayback.h): full-screen pre-rendered movies
     int                     m_videoStream = -1; // its soundtrack's AudioSystem stream

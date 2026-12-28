@@ -942,6 +942,17 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // menu), Quit -> quit.
             showEditorGameScreen(type == "show_victory" ? "victory" : type == "show_credits" ? "credits" : "game_over",
                                  a.value("title", std::string()), tid);
+        } else if (Core::PlayerFeedback::isFeedbackAction(type)) {
+            // Shared with the standalone shell (core/PlayerFeedback.h) - EndarSpire2 2026-12-27.
+            std::string err;
+            Core::PlayerFeedback::Events evs;
+            if (m_playerFeedback.start(a, [this](const std::string& id, glm::vec3& out) { return resolveActorPosition(id, out); },
+                                       &evs, &err)) {
+                for (auto& [n, d] : evs) { if (gameEventLog) gameEventLog->emit(n, d); triggerSystem->onEvent(n, d); }
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "spawn_effect") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-17: a transient story effect.
             std::string err;
@@ -1317,6 +1328,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             cam["owner_fade_distance"] = camera->ownerFadeDistance();
             cam["owner_hide_distance"] = camera->ownerHideDistance();
             cam["fov"] = camera->getZoom();   // degrees (perspective); play_camera_track keyframes drive it
+            cam["feedback"] = m_playerFeedback.state();   // camera_shake / attach_effect readback (render-only shake)
             if (renderCoordinator) {   // the player's own draw this frame (packaged games: /api/state)
                 cam["camera_owner_alpha"] = renderCoordinator->cameraOwnerAlpha();
                 cam["camera_owner_hidden"] = renderCoordinator->cameraOwnerHidden();
@@ -5477,6 +5489,18 @@ void Application::update(float deltaTime) {
         m_paths.tick(deltaTime);   // timed routes move their targets before triggers read positions
         m_npcMoves.tick(deltaTime, npcManager.get());   // walk_npc_to arrivals / failures (after the NPCs moved)
         m_subtitles.tick(deltaTime);
+        {
+            Core::PlayerFeedback::Events evs;
+            m_playerFeedback.tick(deltaTime,
+                                  [this](const std::string& id, glm::vec3& out) { return resolveActorPosition(id, out); },
+                                  renderCoordinator ? renderCoordinator->getVfxSystem() : nullptr, &evs);
+            for (auto& [n, d] : evs) { if (gameEventLog) gameEventLog->emit(n, d); if (triggerSystem) triggerSystem->onEvent(n, d); }
+            if (camera) {
+                glm::vec3 sp; float sy, spt;
+                m_playerFeedback.shake(&sp, &sy, &spt);
+                camera->setShake(sp, sy, spt);
+            }
+        }
         m_video.tick(deltaTime);   // decodes to its own clock; ends -> video_finished + on_complete
 
         // Advance triggers (timers, region checks) and execute any fired actions
@@ -7983,6 +8007,17 @@ void Application::wirePathMotion() {
         if (triggerSystem) triggerSystem->onEvent(type, data);
         if (type == "path_failed") LOG_WARN("PathMotion", "{}", data.dump());
     });
+}
+
+bool Application::resolveActorPosition(const std::string& id, glm::vec3& out) const {
+    if (id == "player") {
+        if (!animatedCharacter) return false;
+        out = animatedCharacter->getPosition();
+        return true;
+    }
+    if (entityRegistry)
+        if (Scene::Entity* e = entityRegistry->getEntity(id)) { out = e->getPosition(); return true; }
+    return false;
 }
 
 Core::GameSubsystems Application::buildGameSubsystems() {
