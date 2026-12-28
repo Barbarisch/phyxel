@@ -4,6 +4,7 @@
 #include "core/Party.h"
 #include "core/ObjectiveTracker.h"
 #include "core/NPCManager.h"
+#include "core/GameDefinitionLoader.h"
 #include "core/SoundRegistry.h"
 #include "ui/DialogueSystem.h"
 #include "ui/UISystem.h"
@@ -452,4 +453,76 @@ TEST(HostActionsTest, MenuActionsShowAndHideARegisteredMenuAndRefuseAnUnknownOne
     EXPECT_NE(err.find("__probe_tutorial_menu"), std::string::npos) << err;
     EXPECT_FALSE(menuAction({{"type", "show_menu"}}, &ui, &evt, &data, &err));
     EXPECT_FALSE(menuAction({{"type", "show_menu"}, {"name", "x"}}, nullptr, &evt, &data, &err));
+}
+
+TEST(HostActionsTest, SetNpcActiveTakesTheSameNpcOutAndBringsItBackWithItsState) {
+    // EndarSpire2 2026-12-27: a cutscene proxy must leave the world and later return as the same identity.
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Proxy", "resources/animated_characters/character_spider.anim", {1.0f, 16.0f, 2.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    npc->setAuthoredDefinition(R"({"name":"Proxy","animFile":"resources/animated_characters/character_spider.anim"})");
+    ASSERT_NE(npc->getHealthComponent(), nullptr);
+    npc->getHealthComponent()->setHealth(37.0f);
+
+    nlohmann::json spawned;
+    auto spawn = [&](const nlohmann::json& def, std::string*) {
+        spawned = def;
+        auto* n = npcs.spawnNPC(def["name"].get<std::string>(), def.value("animFile", std::string()),
+                                {def["position"]["x"].get<float>(), def["position"]["y"].get<float>(),
+                                 def["position"]["z"].get<float>()}, NPCBehaviorType::Idle);
+        return n != nullptr;
+    };
+    std::string err, ev;
+    nlohmann::json data;
+
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", false}}, &npcs, spawn, &ev, &data, &err)) << err;
+    EXPECT_EQ(ev, "npc_deactivated");
+    EXPECT_EQ(npcs.getNPC("Proxy"), nullptr);
+    EXPECT_TRUE(npcs.isInactive("Proxy"));
+    // Idempotent, and an unknown NPC is refused with its name.
+    EXPECT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", false}}, &npcs, spawn, &ev, &data, &err));
+    EXPECT_FALSE(HostActions::setNpcActive({{"npc", "Nobody"}, {"active", true}}, &npcs, spawn, &ev, &data, &err));
+    EXPECT_NE(err.find("Nobody"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::setNpcActive({{"npc", "Proxy"}}, &npcs, spawn, &ev, &data, &err));   // no 'active'
+
+    // Back, relocated: the authored definition is what is spawned, at the new place, with the old health.
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", true}, {"position", {{"x", 5}, {"y", 16}, {"z", 6}}}},
+                                          &npcs, spawn, &ev, &data, &err)) << err;
+    EXPECT_EQ(ev, "npc_activated");
+    EXPECT_EQ(spawned.value("animFile", std::string()), "resources/animated_characters/character_spider.anim");
+    EXPECT_FLOAT_EQ(spawned["position"]["x"].get<float>(), 5.0f);
+    EXPECT_FALSE(spawned.contains("active"));
+    ASSERT_NE(npcs.getNPC("Proxy"), nullptr);
+    EXPECT_FALSE(npcs.isInactive("Proxy"));
+    EXPECT_FLOAT_EQ(npcs.getNPC("Proxy")->getHealthComponent()->getHealth(), 37.0f);
+
+    // Out and back with no position/yaw: it returns where it left, FACING the way it faced.
+    npcs.getNPC("Proxy")->setRotation(glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", false}}, &npcs, spawn, &ev, &data, &err)) << err;
+    ASSERT_TRUE(HostActions::setNpcActive({{"npc", "Proxy"}, {"active", true}}, &npcs, spawn, &ev, &data, &err)) << err;
+    EXPECT_NEAR(spawned["yaw"].get<float>(), 90.0f, 0.01f);
+    EXPECT_FLOAT_EQ(spawned["position"]["x"].get<float>(), 5.0f);
+}
+
+TEST(HostActionsTest, ValidationRefusesUnknownActionTypesAndABareAction) {
+    using GDL = GameDefinitionLoader;
+    EXPECT_NE(GDL::unknownActionTypes({{"type", "set_npc_activ"}, {"npc", "x"}, {"active", false}}).find("single action"),
+              std::string::npos);
+    const nlohmann::json ok = {{"triggers", {{{"when", {{"event", "game_started"}}},
+                                              {"then", {{{"type", "set_npc_active"}, {"npc", "a"}, {"active", false}}}}}}}};
+    EXPECT_EQ(GDL::unknownActionTypes(ok), "");
+    nlohmann::json bad = ok;
+    bad["triggers"][0]["then"][0]["on_complete"] = {{{"type", "make_coffee"}}};
+    bad["triggers"][0]["then"][0]["type"] = "walk_npc_to";
+    const std::string why = GDL::unknownActionTypes(bad);
+    EXPECT_NE(why.find("make_coffee"), std::string::npos) << why;
+    EXPECT_NE(why.find("triggers[0].then[0].on_complete[0]"), std::string::npos) << why;
+    const nlohmann::json scenes = {{"scenes", {{{"id", "s"}, {"definition", {{"triggers", bad["triggers"]}}}}}}};
+    EXPECT_NE(GDL::unknownActionTypes(scenes).find("scenes[0].definition.triggers[0]"), std::string::npos);
 }

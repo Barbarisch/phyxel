@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include "core/CinematicCameraSolver.h"
 #include "core/CombatDirector.h"
@@ -112,6 +113,17 @@ bool narrativeCard(const nlohmann::json& action, nlohmann::json* card, std::stri
 bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"remove_npc","name":"Guard"}
 bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// {"type":"set_npc_active","npc":"Guard","active":false} takes the NPC out of the world (body, collision, AI, prompt,
+/// targeting) and keeps its authored definition + live state (health, position, facing); "active":true brings the
+/// SAME identity back, at "position"/"yaw" when given, else where it left. `spawn` loads one game.json NPC definition
+/// (the host's GameDefinitionLoader path). Idempotent; an unknown NPC fails. `event` = npc_activated /
+/// npc_deactivated, `eventData` = {npc, active, position}.
+bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
+                  const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
+                  std::string* event, nlohmann::json* eventData, std::string* error);
+/// Every action type the hosts run (both hosts; host-only extras are listed by each host). Used to refuse an unknown
+/// type at validation time instead of at the moment the trigger fires.
+const std::vector<std::string>& knownActionTypes();
 /// {"type":"set_player_position","position":{x,y,z},"yaw":90}
 bool setPlayerPosition(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, std::string* error);
 /// set_spawn_point / respawn_player: a position as {x,y,z} at the top level or under "position". False + error

@@ -510,6 +510,98 @@ bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* erro
     return true;
 }
 
+bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
+                  const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
+                  std::string* event, nlohmann::json* eventData, std::string* error) {
+    const std::string name = npcNameOf(action);
+    if (name.empty()) return fail(error, "set_npc_active: missing 'npc'");
+    if (!action.contains("active") || !action["active"].is_boolean())
+        return fail(error, "set_npc_active: 'active' must be true or false");
+    if (!npcs) return fail(error, "set_npc_active: no NPC manager");
+    const bool active = action["active"].get<bool>();
+    glm::vec3 pos(0.0f);
+    const bool hasPos = action.contains("position");
+    if (hasPos && !readPosition(action, "position", &pos))
+        return fail(error, "set_npc_active: 'position' needs numeric x, y, z");
+    if (action.contains("yaw") && !action["yaw"].is_number()) return fail(error, "set_npc_active: 'yaw' must be a number");
+    auto report = [&](const glm::vec3& at) {
+        if (event) *event = active ? "npc_activated" : "npc_deactivated";
+        if (eventData) *eventData = {{"npc", name}, {"active", active}, {"position", {{"x", at.x}, {"y", at.y}, {"z", at.z}}}};
+    };
+
+    Scene::NPCEntity* npc = npcs->getNPC(name);
+    if (!active) {
+        if (!npc) {
+            if (npcs->isInactive(name)) { report(glm::vec3(0.0f)); return true; }   // already out
+            return fail(error, "set_npc_active: no NPC named '" + name + "'");
+        }
+        nlohmann::json def = nlohmann::json::object();
+        if (!npc->authoredDefinition().empty()) {
+            try { def = nlohmann::json::parse(npc->authoredDefinition()); } catch (...) { def = nlohmann::json::object(); }
+        }
+        def["name"] = name;
+        const glm::vec3 at = npc->getPosition();
+        const glm::quat q = npc->getRotation();   // setRotation's yaw (getFacing is the motion heading)
+        nlohmann::json state = {{"def", def},
+                                {"position", {{"x", at.x}, {"y", at.y}, {"z", at.z}}},
+                                {"yaw", glm::degrees(2.0f * std::atan2(q.y, q.w))}};
+        if (auto* hc = npc->getHealthComponent()) state["health"] = hc->getHealth();
+        npcs->stashInactive(name, state);
+        npcs->removeNPC(name);
+        report(at);
+        return true;
+    }
+
+    // Activate.
+    if (npc) {   // already in the world: optionally move it
+        if (hasPos) npc->setPosition(pos);
+        if (action.contains("yaw"))
+            npc->setRotation(glm::angleAxis(glm::radians(action["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
+        report(npc->getPosition());
+        return true;
+    }
+    const nlohmann::json* st = npcs->inactiveState(name);
+    if (!st) return fail(error, "set_npc_active: no NPC named '" + name + "' (active or deactivated)");
+    if (!spawn) return fail(error, "set_npc_active: this host cannot spawn NPCs");
+    nlohmann::json def = st->value("def", nlohmann::json::object());
+    def["name"] = name;
+    def.erase("active");
+    if (hasPos) def["position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
+    else if (st->contains("position")) def["position"] = (*st)["position"];
+    if (action.contains("yaw")) def["yaw"] = action["yaw"];
+    else if (st->contains("yaw")) def["yaw"] = (*st)["yaw"];
+    const nlohmann::json health = st->value("health", nlohmann::json());
+    std::string why;
+    if (!spawn(def, &why) || !npcs->getNPC(name))
+        return fail(error, "set_npc_active: could not bring '" + name + "' back" + (why.empty() ? "" : ": " + why));
+    npcs->dropInactive(name);
+    Scene::NPCEntity* back = npcs->getNPC(name);
+    if (health.is_number())
+        if (auto* hc = back->getHealthComponent()) hc->setHealth(health.get<float>());
+    report(back->getPosition());
+    return true;
+}
+
+const std::vector<std::string>& knownActionTypes() {
+    static const std::vector<std::string> k = {
+        "add_objective", "add_party_member", "clear_subtitle", "close_door", "complete_objective", "equip_npc_item",
+        "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
+        "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_camera_track",
+        "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",
+        "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
+        "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
+        "set_fixture_enabled", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
+        "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_position", "set_spawn_point",
+        "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
+        "show_narrative", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",
+        "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
+        "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
+        // packaged-game extras (the editor reports these as unsupported at run time, not unknown)
+        "cancel_cinematic", "cinematic_event", "equip_item", "exit_semantic_pose", "give_item", "long_rest",
+        "play_semantic_pose", "remove_item", "save_game", "start_cinematic"};
+    return k;
+}
+
 bool parseSpawnPoint(const nlohmann::json& a, glm::vec3& out, std::string* error) {
     const nlohmann::json& p = a.contains("position") ? a["position"] : a;
     if (!p.is_object() || !p.contains("x") || !p.contains("y") || !p.contains("z") || !p["x"].is_number() ||

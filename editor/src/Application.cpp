@@ -1074,6 +1074,22 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "set_npc_active") {
+            std::string err, ev;
+            nlohmann::json data;
+            auto subsystems = buildGameSubsystems();
+            auto spawnOne = [&subsystems](const nlohmann::json& def, std::string* why) {
+                const auto r = Core::GameDefinitionLoader::load({{"npcs", nlohmann::json::array({def})}}, subsystems);
+                if (!r.success && why) *why = r.error;
+                return r.success;
+            };
+            if (Core::HostActions::setNpcActive(a, npcManager.get(), spawnOne, &ev, &data, &err)) {
+                if (gameEventLog) gameEventLog->emit(ev, data);
+                triggerSystem->onEvent(ev, data);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "set_npc_position" || type == "move_npc" || type == "equip_npc_item" || type == "unequip_npc_item" ||
                    type == "play_npc_animation" || type == "set_npc_dead" || type == "spawn_npc" ||
                    type == "remove_npc" || type == "set_player_position" || type == "seat_player" ||
@@ -1150,7 +1166,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else {
-            static const std::vector<std::string> kKnown = {"clear_subtitle", "close_door", "complete_objective", "equip_npc_item", "fail_objective", "add_objective", "remove_objective", "reveal_objective", "hide_objective", "leave_seat", "lock_door", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_sound", "play_video", "set_ambient_vfx", "set_locale", "quit_game", "release_camera", "remove_npc", "respawn_player", "seat_player", "set_ambient_emitter", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to", "set_ambient_emitter_active", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_narrative", "show_tutorial", "show_menu", "hide_menu"};
+            const std::vector<std::string>& kKnown = Core::HostActions::knownActionTypes();
             const std::string err = Core::HostActions::unknownActionError(type, kKnown);
             LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
             triggerSystem->reportActionFailure(type, tid, err);
@@ -3148,6 +3164,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 if (!npcManager) return;
                 for (const auto& name : npcManager->getAllNPCNames())
                     npcManager->removeNPC(name);
+                npcManager->clearInactive();   // deactivated NPCs are scene-local too
             };
             cb.endDialogue = [this]() {
                 if (dialogueSystem && dialogueSystem->isActive())
@@ -21478,7 +21495,8 @@ void Application::processAPICommands() {
                             arr.push_back(entry);
                         }
                     }
-                    response = {{"success", true}, {"npcs", arr}, {"count", names.size()}, {"torchNight", npcManager->isTorchNight()}};
+                    response = {{"success", true}, {"npcs", arr}, {"count", names.size()}, {"torchNight", npcManager->isTorchNight()},
+                                {"inactive", npcManager->inactiveNames()}};   // set_npc_active false / authored "active": false
                 }
 
             } else if (cmd.action == "set_npc_behavior") {
@@ -21863,6 +21881,12 @@ void Application::processAPICommands() {
 
             } else if (cmd.action == "validate_game_definition") {
                 auto [valid, err] = Core::GameDefinitionLoader::validate(cmd.params);
+                // Unknown trigger action types are refused HERE, not first at the moment the trigger fires (EndarSpire2
+                // 2026-12-27: an unsupported action validated as valid). A bare action is not a definition either.
+                if (valid) {
+                    std::string why = Core::GameDefinitionLoader::unknownActionTypes(cmd.params);
+                    if (!why.empty()) { valid = false; err = why; }
+                }
                 response = {{"valid", valid}};
                 if (!err.empty()) response["error"] = err;
                 auto weaponWarnings = Core::GameDefinitionLoader::weaponWarnings(cmd.params);

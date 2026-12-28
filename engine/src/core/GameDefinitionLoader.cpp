@@ -1,3 +1,7 @@
+#include "core/HostActions.h"
+#include <algorithm>
+#include <functional>
+#include <glm/gtc/quaternion.hpp>
 #include "core/ItemUse.h"
 #include "core/WeaponRequirements.h"
 #include "core/WeaponProfile.h"
@@ -2570,6 +2574,18 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
     for (const auto& npcDef : npcsDef) {
         std::string name = npcDef["name"].get<std::string>();
 
+        // "active": false - authored out of the world until set_npc_active brings it in (a cutscene proxy's later
+        // physical self, EndarSpire2 2026-12-27). Its definition waits in the NPC manager's inactive store.
+        if (npcDef.contains("active") && npcDef["active"].is_boolean() && !npcDef["active"].get<bool>()) {
+            json state = {{"def", npcDef}};
+            if (npcDef.contains("position")) state["position"] = npcDef["position"];
+            if (npcDef.contains("yaw")) state["yaw"] = npcDef["yaw"];
+            sub.npcManager->removeNPC(name);
+            sub.npcManager->stashInactive(name, state);
+            LOG_INFO("GameDefinitionLoader", "NPC '{}' authored inactive (set_npc_active brings it in)", name);
+            continue;
+        }
+
         // G-171: cleared stays cleared. The entity id is "npc_" + name (the same id the death
         // event carries), so the ledger key is exact. An NPC authored with "respawns": true -
         // wildlife, a guard post - comes back regardless.
@@ -2622,6 +2638,10 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             continue;
         }
         result.npcsSpawned++;
+        // Authored facing, degrees about +Y (0 = +Z), the same as spawn_npc's "yaw". It was read by nothing - every
+        // game.json NPC faced +Z (found 2026-12-27 while building set_npc_active; EndarSpire2 authors 39 yaws).
+        if (npcDef.contains("yaw") && npcDef["yaw"].is_number())
+            npc->setRotation(glm::angleAxis(glm::radians(npcDef["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
         // Same as the player: hold until the (re)placed floor's collision exists.
         if (auto* body = npc->getAnimatedCharacter()) body->holdUntilGround();
 
@@ -3033,6 +3053,47 @@ void GameDefinitionLoader::loadStory(const json& storyDef, GameSubsystems& sub, 
 // ============================================================================
 // Export
 // ============================================================================
+
+std::string GameDefinitionLoader::unknownActionTypes(const json& definition) {
+    if (!definition.is_object()) return {};
+    if (definition.contains("type") && definition["type"].is_string() && !definition.contains("world") &&
+        !definition.contains("scenes") && !definition.contains("npcs") && !definition.contains("triggers"))
+        return "this is a single action ('" + definition["type"].get<std::string>() +
+               "'), not a game definition: put it in a trigger, {\"triggers\": [{\"when\": {...}, \"then\": [action]}]}";
+    const auto& known = HostActions::knownActionTypes();
+    std::string found;
+    std::function<void(const json&, const std::string&)> walkActions = [&](const json& list, const std::string& path) {
+        if (!found.empty() || !list.is_array()) return;
+        for (size_t i = 0; i < list.size() && found.empty(); ++i) {
+            const auto& a = list[i];
+            if (!a.is_object()) continue;
+            const std::string p = path + "[" + std::to_string(i) + "]";
+            const std::string t = a.value("type", std::string());
+            if (!t.empty() && std::find(known.begin(), known.end(), t) == known.end()) {
+                found = p + ": " + HostActions::unknownActionError(t, known);
+                return;
+            }
+            for (const char* k : {"on_complete", "on_arrive", "on_fail", "then"})
+                if (a.contains(k)) walkActions(a[k], p + "." + k);
+        }
+    };
+    auto walkTriggers = [&](const json& def, const std::string& path) {
+        if (!def.is_object() || !def.contains("triggers") || !def["triggers"].is_array()) return;
+        const auto& ts = def["triggers"];
+        for (size_t i = 0; i < ts.size() && found.empty(); ++i)
+            if (ts[i].is_object())
+                for (const char* k : {"then", "actions"})
+                    if (ts[i].contains(k)) walkActions(ts[i][k], path + "triggers[" + std::to_string(i) + "]." + k);
+    };
+    walkTriggers(definition, "");
+    if (definition.contains("scenes") && definition["scenes"].is_array())
+        for (size_t i = 0; i < definition["scenes"].size() && found.empty(); ++i) {
+            const auto& sc = definition["scenes"][i];
+            if (sc.is_object() && sc.contains("definition"))
+                walkTriggers(sc["definition"], "scenes[" + std::to_string(i) + "].definition.");
+        }
+    return found;
+}
 
 json GameDefinitionLoader::exportDefinition(const GameSubsystems& subsystems) {
     json def;

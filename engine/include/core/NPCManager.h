@@ -1,6 +1,9 @@
 #pragma once
 
 #include "core/SpawnGate.h"
+#include <map>
+#include <algorithm>
+#include <nlohmann/json.hpp>
 
 #include "scene/NPCEntity.h"
 #include "scene/AnimatedVoxelCharacter.h"
@@ -194,6 +197,25 @@ public:
     /// Remove an NPC by name. Returns false if not found.
     bool removeNPC(const std::string& name);
 
+    // --- Deactivated NPCs (set_npc_active, an authored "active": false) ----------------------------------------
+    // A deactivated NPC is not in the world at all (no body, collision, AI, prompt or target); its authored definition
+    // and live state wait here, keyed by name, until set_npc_active brings the SAME identity back. Scene-local: the
+    // hosts clear it with the scene's NPCs. Feedback EndarSpire2 2026-12-27.
+    void stashInactive(const std::string& name, nlohmann::json state) { m_inactive[name] = std::move(state); }
+    bool isInactive(const std::string& name) const { return m_inactive.count(name) != 0; }
+    const nlohmann::json* inactiveState(const std::string& name) const {
+        auto it = m_inactive.find(name);
+        return it == m_inactive.end() ? nullptr : &it->second;
+    }
+    void dropInactive(const std::string& name) { m_inactive.erase(name); }
+    std::vector<std::string> inactiveNames() const {
+        std::vector<std::string> v;
+        for (const auto& [n, s] : m_inactive) v.push_back(n);
+        std::sort(v.begin(), v.end());
+        return v;
+    }
+    void clearInactive() { m_inactive.clear(); }
+
     /// Runs just before an NPC is destroyed (removeNPC, a reload's clear), so anything holding a raw
     /// NPCEntity* drops it. A reload left the interaction prompt pointing at a freed NPC and the next
     /// frame's prompt label crashed the editor (2026-12-21).
@@ -341,6 +363,7 @@ private:
     const AnimTemplate* getOrLoadTemplate(const std::string& animFile);
 
     // Navigation / pathfinding
+    std::map<std::string, nlohmann::json> m_inactive;   ///< deactivated NPCs: name -> {def, position, yaw, health}
     std::unique_ptr<NavGrid> m_navGrid;
     std::unique_ptr<NavGraph> m_navGraph;   ///< 3D surface graph (Layer 1), built alongside m_navGrid
     /// Async path queries over m_navGraph. Declared after m_navGraph so it is destroyed

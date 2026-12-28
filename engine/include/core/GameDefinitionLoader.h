@@ -322,6 +322,12 @@ private:
     static void loadPlayer(const json& playerDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadCamera(const json& cameraDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadNPCs(const json& npcsDef, GameSubsystems& sub, GameDefinitionResult& result);
+public:
+    /// Empty when every trigger action type in the definition (top-level and per-scene triggers, nested
+    /// on_complete / on_arrive / on_fail lists) is one the hosts run; else the first unknown one with its path and the
+    /// closest real type. Also refuses a bare action passed as a definition. validate_game_definition reports it.
+    static std::string unknownActionTypes(const json& definition);
+private:
     static void loadLocations(const json& locationsDef, GameSubsystems& sub, GameDefinitionResult& result);
     static void loadStory(const json& storyDef, GameSubsystems& sub, GameDefinitionResult& result);
 };
