@@ -43,11 +43,11 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
    quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
    under 30 FPS.
-6. *set_npc_active (12-27, archived):* built; your 39 authored NPC `yaw`s now apply at load (they were ignored),
+5. *set_npc_active (12-27, archived):* built; your 39 authored NPC `yaw`s now apply at load (they were ignored),
    so re-check staged poses. *camera_shake / attach_effect (12-27, archived):* built; rumble is recorded only (no
    gamepad output in the engine). Try them in your sequence and report.
-7. *Imported character metallic/roughness (12-27):* open, not started.
-5. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
+6. *Imported character metallic/roughness (12-27):* open, not started.
+7. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
