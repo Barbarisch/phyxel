@@ -639,6 +639,25 @@ bool setHudVisible(const nlohmann::json& action, UI::UISystem* ui, std::string* 
     return true;
 }
 
+bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json* eventData, std::string* error) {
+    const std::string name = action.value("npc", std::string());
+    if (name.empty()) return fail(error, "set_npc_pinned: 'npc' (the NPC's name) is required");
+    if (!action.contains("pinned") || !action["pinned"].is_boolean())
+        return fail(error, "set_npc_pinned: 'pinned' must be true or false");
+    if (!npcs) return fail(error, "set_npc_pinned: no NPC manager");
+    auto* npc = npcs->getNPC(name);
+    if (!npc) return fail(error, "set_npc_pinned: no NPC '" + name + "'");
+    auto* body = npc->getAnimatedCharacter();
+    if (!body) return fail(error, "set_npc_pinned: NPC '" + name + "' has no animated body");
+    const bool pinned = action["pinned"].get<bool>();
+    body->setKinematicFrozen(pinned);
+    if (eventData) {
+        const auto p = npc->getPosition();
+        *eventData = {{"npc", name}, {"pinned", pinned}, {"position", {{"x", p.x}, {"y", p.y}, {"z", p.z}}}};
+    }
+    return true;
+}
+
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
         "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
@@ -648,7 +667,7 @@ const std::vector<std::string>& knownActionTypes() {
         "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",
         "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
         "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
-        "set_fixture_enabled", "set_hud_visible", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
+        "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
         "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
         "show_narrative", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",

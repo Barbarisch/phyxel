@@ -2643,7 +2643,11 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
         if (npcDef.contains("yaw") && npcDef["yaw"].is_number())
             npc->setRotation(glm::angleAxis(glm::radians(npcDef["yaw"].get<float>()), glm::vec3(0.0f, 1.0f, 0.0f)));
         // Same as the player: hold until the (re)placed floor's collision exists.
-        if (auto* body = npc->getAnimatedCharacter()) body->holdUntilGround();
+        if (auto* body = npc->getAnimatedCharacter()) {
+            body->holdUntilGround();
+            // "pinned": true - a cinematic actor held at its authored pose (no gravity, no ground snap; EndarSpire2 2026-12-27)
+            if (npcDef.value("pinned", false)) body->setKinematicFrozen(true);
+        }
 
         // Optional party formation slot for follow-mode NPCs:
         // "follow": {"target":"player", "distance":0.75,

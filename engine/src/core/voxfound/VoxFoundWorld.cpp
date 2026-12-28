@@ -2785,7 +2785,9 @@ void VoxFoundWorld::voxFoundBoot() {
         glm::ivec3 clo, chi;
         const auto& cb = v["content_box"];
         if (cb.contains("from") && cb.contains("to") && readCoord(cb["from"], clo) && readCoord(cb["to"], chi)) {
-            const bool hadBox = fromDb;
+            // widen an authored / generated region; replace only the meaningless camera box of an EMPTY DB-only world
+            // (a scene's {type:"Empty"} region gains its content - skytest 2026-12-27 - and never shrinks)
+            const bool hadBox = fromDb || v.contains("region") || v.value("source", std::string()) != "world_db";
             lo = hadBox ? glm::min(lo, clo) : clo;
             hi = hadBox ? glm::max(hi, chi) : chi;
         }
@@ -6552,7 +6554,12 @@ void VoxFoundWorld::sceneSave() {
 }
 
 void VoxFoundWorld::sceneLoad(const nlohmann::json& world) {
-    voxFoundBootConfig = defaultBootConfig(world);
+    nlohmann::json w = world;
+    nlohmann::json box;
+    if (w.is_object() && w.contains("_content_box")) { box = w["_content_box"]; w.erase("_content_box"); }
+    if (w.is_object() && w.empty()) w = nlohmann::json();   // a DB-only scene stays DB-only
+    voxFoundBootConfig = defaultBootConfig(w);
+    if (!box.is_null()) voxFoundBootConfig["voxfound"]["content_box"] = box;   // its authored content, as a single world
     voxFoundBootPending = false;
     try {
         voxFoundBoot();

@@ -1108,6 +1108,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "set_npc_pinned") {
+            std::string err;
+            nlohmann::json data;
+            if (Core::HostActions::setNpcPinned(a, npcManager.get(), &data, &err)) {
+                if (gameEventLog) gameEventLog->emit("npc_pinned", data);
+                triggerSystem->onEvent("npc_pinned", data);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "set_npc_active") {
             std::string err, ev;
             nlohmann::json data;
@@ -21539,7 +21549,11 @@ void Application::processAPICommands() {
                             // the monster's real AC/attacks instead of the fallback.
                             if (cmd.params.contains("monsterId"))
                                 npc->setMonsterId(cmd.params.value("monsterId", std::string{}));
-                            response = {{"success", true}, {"name", name}, {"behavior", behaviorStr},
+                            // "pinned": true - no gravity / ground snap (a cinematic actor over empty space, EndarSpire2 2026-12-27)
+                            const bool pinned = cmd.params.value("pinned", false);
+                            if (pinned)
+                                if (auto* body = npc->getAnimatedCharacter()) body->setKinematicFrozen(true);
+                            response = {{"success", true}, {"name", name}, {"behavior", behaviorStr}, {"pinned", pinned},
                                         {"procedural", procedural}, {"role", role}, {"driveMode", driveModeStr},
                                         {"position", {{"x", x}, {"y", y}, {"z", z}}}};
                             if (gameEventLog) {
@@ -21586,6 +21600,7 @@ void Application::processAPICommands() {
                                 {"interactionRadius", npc->getInteractionRadius()},
                                 {"interactable", npc->isInteractable()}
                             };
+                            if (auto* body = npc->getAnimatedCharacter()) entry["pinned"] = body->isKinematicFrozen();
                             if (npc->getBehavior()) {
                                 entry["behavior"] = npc->getBehavior()->getBehaviorName();
                             }

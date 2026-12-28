@@ -119,6 +119,10 @@ bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* erro
 /// SAME identity back, at "position"/"yaw" when given, else where it left. `spawn` loads one game.json NPC definition
 /// (the host's GameDefinitionLoader path). Idempotent; an unknown NPC fails. `event` = npc_activated /
 /// npc_deactivated, `eventData` = {npc, active, position}.
+/// {"type":"set_npc_pinned","npc":"<name>","pinned":true} holds an NPC at its current pose: no gravity, no ground snap
+/// (a cinematic stunt actor whose clip animates child bones over empty space - EndarSpire2 2026-12-27). Its clip still
+/// plays; set_npc_pinned false (or move it) gives gravity back. An NPC can also be authored with "pinned": true.
+bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json* eventData, std::string* error);
 bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
                   const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
                   std::string* event, nlohmann::json* eventData, std::string* error);

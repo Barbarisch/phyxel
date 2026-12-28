@@ -308,3 +308,27 @@ TEST_F(SceneManagerTest, AnAdoptedLoadedWorldIsActiveAndTheNextTransitionUnloads
     EXPECT_EQ(manager->getState(), SceneState::Unloading) << "the adopted world is unloaded first, not loaded over";
     EXPECT_FALSE(manager->adoptLoadedScene("level3")) << "never while a transition runs";
 }
+
+// skytest 2026-12-27: a world scene {type:"Empty"} with one template structure built only the default box and showed
+// nothing. Its switched-world load now carries the chunk box of its authored content; a streaming world does not.
+TEST(SceneWorldContentBox, ASceneWorldCarriesItsAuthoredContentBoxUnlessItStreams) {
+    json def = {{"world", {{"type", "Empty"}}},
+                {"player", {{"position", {{"x", 200.0}, {"y", 40.0}, {"z", -70.0}}}}},
+                {"structures", json::array({{{"type", "template"}, {"template", "x"},
+                                             {"position", {{"x", 300.0}, {"y", 35.0}, {"z", -10.0}}}}})}};
+    json w = SceneManager::sceneWorldWithContentBox(def);
+    ASSERT_TRUE(w.contains("_content_box")) << w.dump();
+    EXPECT_EQ(w["type"], "Empty");
+    EXPECT_EQ(w["_content_box"]["from"][0], 6) << w.dump();    // 200 m / 32 m
+    EXPECT_EQ(w["_content_box"]["to"][0], 9) << w.dump();      // (300 + 16) / 32
+    EXPECT_EQ(w["_content_box"]["from"][2], -3) << w.dump();   // -70 / 32 floors to -3
+
+    def["world"]["streaming"] = true;
+    EXPECT_FALSE(SceneManager::sceneWorldWithContentBox(def).contains("_content_box"));
+
+    json dbOnly = {{"player", {{"position", {{"x", 1.0}, {"y", 1.0}, {"z", 1.0}}}}}};
+    json d = SceneManager::sceneWorldWithContentBox(dbOnly);
+    EXPECT_TRUE(d.contains("_content_box")) << "a DB-only scene covers its content as a DB-only single world does";
+    EXPECT_FALSE(d.contains("type"));
+    EXPECT_TRUE(SceneManager::sceneWorldWithContentBox(json::object()).is_null()) << "nothing authored: unchanged";
+}

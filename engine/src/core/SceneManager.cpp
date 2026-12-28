@@ -1,4 +1,5 @@
 #include "core/SceneManager.h"
+#include "core/voxfound/BootConfig.h"
 
 #include <string>
 #include "core/GameDefinitionLoader.h"
@@ -95,6 +96,20 @@ bool SceneManager::transitionTo(const std::string& sceneId) {
     }
 
     return true;
+}
+
+nlohmann::json SceneManager::sceneWorldWithContentBox(const nlohmann::json& definition) {
+    nlohmann::json w = (definition.is_object() && definition.contains("world") && definition["world"].is_object())
+                           ? definition["world"] : nlohmann::json();
+    // A scene's region also covers its authored content (structures, player, NPCs) - as a single-world boot does. A
+    // world scene {type:"Empty"} with one template structure booted only the default box around the origin and its
+    // first transition showed nothing (skytest 2026-12-27). A streaming world follows the camera instead.
+    if (w.is_object() && w.value("streaming", false)) return w;
+    int lo[3], hi[3];
+    if (!VoxFound::authoredContentChunkBox(definition, lo, hi)) return w;
+    if (!w.is_object()) w = nlohmann::json::object();
+    w["_content_box"] = {{"from", {lo[0], lo[1], lo[2]}}, {"to", {hi[0], hi[1], hi[2]}}};
+    return w;
 }
 
 bool SceneManager::adoptLoadedScene(const std::string& sceneId) {
@@ -384,8 +399,7 @@ void SceneManager::executeLoad() {
                 if (ws) subsystems_->placedObjectManager->loadFromDb(ws->getDb());
             }
             if (callbacks_.switchedWorldLoad)   // D3-scenes: the arriving region (the scene's world, or its DB)
-                callbacks_.switchedWorldLoad(scene->definition.contains("world") ? scene->definition["world"]
-                                                                                 : nlohmann::json());
+                callbacks_.switchedWorldLoad(sceneWorldWithContentBox(scene->definition));
         }
         if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();   // WaterCore 47: the new world's records
     }

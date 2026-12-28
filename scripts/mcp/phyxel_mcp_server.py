@@ -1924,7 +1924,8 @@ def _all_tools() -> list[Tool]:
                     "faction": {"type": "string", "description": "Combat faction tag. Combat NPCs only target entities of a DIFFERENT faction; empty = hostile to everyone (including each other). Always set a shared faction when spawning a group."},
                     "monsterId": {"type": "string", "description": "resources/monsters stat-block id (e.g. 'goblin') — links this NPC to its D&D stats for turn-based combat."},
                     "role": {"type": "string", "description": "Role tag used for seeded appearance (e.g. guard, merchant)"},
-                    "driveMode": {"type": "string", "description": "'animated' (kinematic, default) or 'physics'", "enum": ["animated", "physics"]}
+                    "driveMode": {"type": "string", "description": "'animated' (default: an animation-driven capsule that still has GRAVITY and stands on the ground) or 'physics'. For a body held in place use pinned.", "enum": ["animated", "physics"]},
+                    "pinned": {"type": "boolean", "description": "Hold the NPC where it spawns: no gravity, no ground snap; its clip still plays (cinematic actors). set_npc_pinned toggles it later."}
                 },
                 "required": ["name"]
             }
@@ -2610,7 +2611,7 @@ def _all_tools() -> list[Tool]:
                         "video - play_video {file (resources/videos/*.mpg, made by convert_video), skippable?=true, "
                         "volume?, on_complete?: [actions], id?} (full-screen, holds the controls; Space/Enter/click/ESC "
                         "skip; events video_started / video_finished {skipped}), stop_video; "
-                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_position (alias move_npc; teleports), "
+                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_pinned {npc, pinned} (no gravity / ground snap - a cinematic actor; NPCs may also author pinned: true), set_npc_position (alias move_npc; teleports), "
                         "set_npc_behavior, play_npc_animation, look_npc (head-only turn), equip_npc_item, unequip_npc_item, set_npc_dead, "
                         "start_combat; "
                         "player - set_player_position, seat_player, play_player_animation; "
@@ -6275,6 +6276,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- NPC Management ---
     elif name == "spawn_npc":
         body: dict[str, Any] = {"name": args["name"]}
+        if "pinned" in args:
+            body["pinned"] = args["pinned"]
         if "race" in args:
             body["race"] = args["race"]
         if "appearance" in args:

@@ -545,3 +545,34 @@ TEST(HostActionsTest, RegionEditRefusesBadInputBeforeTouchingTheWorld) {
     EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", box}, {"to", box}}, nullptr, &changed, &err));
     EXPECT_NE(err.find("no voxel world"), std::string::npos) << err;
 }
+
+TEST(HostActionsTest, SetNpcPinnedHoldsAnNpcWithoutGravityAndRefusesBadInput) {
+    // EndarSpire2 2026-12-27: a cinematic actor over empty space fell 1000 m; pinned = no gravity / ground snap.
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    auto* npc = npcs.spawnNPC("Stunt", "resources/animated_characters/character_spider.anim", {1.0f, 40.0f, 2.0f},
+                              NPCBehaviorType::Idle);
+    ASSERT_NE(npc, nullptr);
+    auto* body = npc->getAnimatedCharacter();
+    ASSERT_NE(body, nullptr);
+    std::string err;
+    nlohmann::json data;
+    ASSERT_TRUE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", true}}, &npcs, &data, &err)) << err;
+    EXPECT_TRUE(body->isKinematicFrozen());
+    EXPECT_EQ(data["npc"], "Stunt");
+    EXPECT_EQ(data["pinned"], true);
+    const float y0 = npc->getPosition().y;
+    for (int i = 0; i < 60; ++i) npcs.update(1.0f / 60.0f);
+    EXPECT_NEAR(npc->getPosition().y, y0, 1e-3f) << "a pinned NPC over nothing does not fall";
+    ASSERT_TRUE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", false}}, &npcs, &data, &err)) << err;
+    EXPECT_FALSE(body->isKinematicFrozen());
+
+    EXPECT_FALSE(HostActions::setNpcPinned({{"pinned", true}}, &npcs, &data, &err));
+    EXPECT_FALSE(HostActions::setNpcPinned({{"npc", "Stunt"}, {"pinned", "yes"}}, &npcs, &data, &err));
+    EXPECT_FALSE(HostActions::setNpcPinned({{"npc", "Nobody"}, {"pinned", true}}, &npcs, &data, &err));
+    EXPECT_NE(err.find("Nobody"), std::string::npos) << err;
+}

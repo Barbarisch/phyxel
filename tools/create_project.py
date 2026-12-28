@@ -2598,6 +2598,15 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }}
                         semanticPosePreviousSuspension_.erase(actorId);
                     }}
+                }} else if (type == "set_npc_pinned") {{
+                    std::string err;
+                    nlohmann::json data;
+                    if (Phyxel::Core::HostActions::setNpcPinned(a, npcManager_.get(), &data, &err))
+                        triggers_.onEvent("npc_pinned", data);
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "set_npc_active") {{
                     std::string err, ev;
                     nlohmann::json data;

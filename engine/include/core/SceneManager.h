@@ -159,6 +159,11 @@ public:
     /// scene is not in the manifest.
     bool adoptLoadedScene(const std::string& sceneId);
 
+    /// The world JSON a scene's switched-world load receives: its "world" (or null for a DB-only scene) plus, unless it
+    /// streams, "_content_box" = the chunk box of its authored content, so the built region covers its structures /
+    /// player / NPCs (VoxFoundWorld::sceneLoad turns it into the boot's content_box).
+    static nlohmann::json sceneWorldWithContentBox(const nlohmann::json& definition);
+
     /// Load the manifest's start scene. Convenience for initial startup.
     bool loadStartScene();
 
