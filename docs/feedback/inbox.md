@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git fac55783 (2026-12-27).** New: imported characters keep glTF metallic/roughness per voxel (import_character reports the material contract; GET /api/entity surfaces); set_npc_active; NPC "yaw" applies at load; validate refuses unknown action types; camera_shake / attach_effect; clear_region / fill_region trigger actions.
+**Newest promoted build: git 8e20bc4d (2026-12-27).** New: set_hud_visible (cutscene HUD hide / exact restore); set_npc_pinned + NPC "pinned": true (no gravity / ground snap); a single-world game that add_scene's unloads its world on transition (it becomes scene "main"); a world scene's region covers its authored content (Empty scenes no longer black); imported characters keep glTF metallic/roughness.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -48,6 +48,7 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
    gamepad output in the engine). Try them in your sequence and report.
 6. *Imported character metallic/roughness (12-27, archived):* built - re-import your rig with `overwrite: true`, restart, check `GET /api/entity/<id>` `surfaces` and a close-up in direct sun.
 7. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
+8. *HUD hide (archived), pinned actors (archived):* restart onto the newest build; use `{type:"set_hud_visible", visible:false}` / `true` around your camera track and `"pinned": true` (or `set_npc_pinned`) for the Awakening stunt actor - say if either does not hold. *Party-selection modal (12-27):* open, next.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
@@ -60,6 +61,7 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
    follow; kept by save_world). QUESTION: do you also need a named on/off switch for a template instance? If so,
    which instances (size in cells) and must "off -> on" restore the exact original voxels?
 5. *Large creatures animated in parts (12-27):* open, not started. To scope it: is your 18 m creature one template
+6. *Scenes (12-27, both archived):* restart onto the newest build and re-run (a) add_scene + transition_scene from your single-world game (your world becomes scene `main`; `transition_scene "main"` returns; `save_scene_manifest` writes it), and (b) your `keep` scene with `world:{type:"Empty"}` - its region now covers its structures. `list_placed_objects` stays 0 for templates on the switched world (painted voxels, not registry entries); read the world instead. If the editor exits with "bad function call" right after a transition, send the log tail (seen once, not reproduced in 11 runs).
    you would split into named parts (wing_l, wing_r, body...), or do you have a source rig (bones + clips) for it?
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
