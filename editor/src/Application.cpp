@@ -942,6 +942,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // menu), Quit -> quit.
             showEditorGameScreen(type == "show_victory" ? "victory" : type == "show_credits" ? "credits" : "game_over",
                                  a.value("title", std::string()), tid);
+        } else if (type == "clear_region" || type == "fill_region") {
+            // Shared with the standalone shell (Core::HostActions::regionEdit) - skytest 2026-12-27.
+            std::string err;
+            size_t changed = 0;
+            if (Core::HostActions::regionEdit(a, vfw.get(), &changed, &err)) {
+                const nlohmann::json d = {{"type", type}, {"changed", changed}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit("region_edited", d);
+                triggerSystem->onEvent("region_edited", d);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (Core::PlayerFeedback::isFeedbackAction(type)) {
             // Shared with the standalone shell (core/PlayerFeedback.h) - EndarSpire2 2026-12-27.
             std::string err;

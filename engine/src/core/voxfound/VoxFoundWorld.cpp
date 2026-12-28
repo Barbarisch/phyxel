@@ -4302,6 +4302,11 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         voxFoundDefLedger[p["ledger_key"].get<std::string>()] = {
             {"kind", "fill"}, {"material", material}, {"lo", {fillLo.x, fillLo.y, fillLo.z}},
             {"hi", {fillHi.x, fillHi.y, fillHi.z}}, {"hollow", p.value("hollow", false)}};
+    if (changed && npcManager && (action == "fill_region" || action == "clear_region")) {
+        auto fd = [](int c) { return c >= 0 ? c / 8 : -((-c + 7) / 8); };   // voxel -> cube, floor
+        npcManager->onRegionChanged(glm::ivec3(fd(fillLo.x), fd(fillLo.y), fd(fillLo.z)),
+                                    glm::ivec3(fd(fillHi.x), fd(fillHi.y), fd(fillHi.z)));
+    }
     if (changed && npcManager && action != "fill_region" && action != "clear_region") {
         auto fd = [](int c) { return c >= 0 ? c / 8 : -((-c + 7) / 8); };
         npcManager->onVoxelChanged(vu ? glm::ivec3(fd(at.x), fd(at.y), fd(at.z)) : at);

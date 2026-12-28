@@ -2,6 +2,8 @@
 #include "core/HostActions.h"
 #include "core/Party.h"
 #include "core/VfxSystem.h"
+#include "core/voxfound/VoxFoundWorld.h"
+#include "core/MaterialRegistry.h"
 
 #include "core/AssetManager.h"
 #include "core/AudioSystem.h"
@@ -586,9 +588,41 @@ bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
     return true;
 }
 
+bool regionEdit(const nlohmann::json& action, VoxFoundWorld* world, size_t* changed, std::string* error) {
+    const std::string type = action.value("type", std::string());
+    glm::vec3 a(0.0f), b(0.0f);
+    if (!readPosition(action, "from", &a) || !readPosition(action, "to", &b))
+        return fail(error, type + ": needs 'from' and 'to' {x, y, z}");
+    const std::string units = action.value("units", std::string("cube"));
+    if (units != "cube" && units != "voxel") return fail(error, type + ": 'units' must be \"cube\" or \"voxel\"");
+    const glm::ivec3 lo = glm::ivec3(glm::floor(glm::min(a, b))), hi = glm::ivec3(glm::floor(glm::max(a, b)));
+    const glm::ivec3 ext = hi - lo + 1;
+    const double cells = double(ext.x) * ext.y * ext.z * (units == "cube" ? 512.0 : 1.0);
+    if (cells > 64.0 * 1024 * 1024)
+        return fail(error, type + ": region is " + std::to_string(int64_t(cells)) + " voxels; the limit is 67,108,864");
+    if (type == "fill_region") {
+        const std::string m = action.value("material", std::string());
+        if (m.empty()) return fail(error, "fill_region: missing 'material'");
+        if (!MaterialRegistry::instance().hasMaterial(m) && !MaterialRegistry::instance().getMaterial(m))
+            return fail(error, "fill_region: unknown material '" + m + "'");
+    }
+    if (!world) return fail(error, type + ": no voxel world is loaded");
+    nlohmann::json p = {{"x1", lo.x}, {"y1", lo.y}, {"z1", lo.z}, {"x2", hi.x}, {"y2", hi.y}, {"z2", hi.z}, {"units", units}};
+    if (type == "fill_region") {
+        p["material"] = action["material"];
+        p["replace"] = action.value("replace", false);
+    }
+    nlohmann::json r;
+    if (!world->voxFoundApiEdit(type, p, r)) return fail(error, type + ": the voxel world is not up");
+    if (!r.value("success", false)) return fail(error, type + ": " + r.value("error", std::string("failed")));
+    if (changed) *changed = r.value("voxels_changed", size_t(0));
+    return true;
+}
+
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
-        "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_subtitle", "close_door", "complete_objective", "equip_npc_item",
+        "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
+        "fill_region", "complete_objective", "equip_npc_item",
         "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
         "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_camera_track",
         "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",

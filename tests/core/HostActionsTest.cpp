@@ -526,3 +526,22 @@ TEST(HostActionsTest, ValidationRefusesUnknownActionTypesAndABareAction) {
     const nlohmann::json scenes = {{"scenes", {{{"id", "s"}, {"definition", {{"triggers", bad["triggers"]}}}}}}};
     EXPECT_NE(GDL::unknownActionTypes(scenes).find("scenes[0].definition.triggers[0]"), std::string::npos);
 }
+
+TEST(HostActionsTest, RegionEditRefusesBadInputBeforeTouchingTheWorld) {
+    std::string err;
+    size_t changed = 0;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", {{"x", 0}, {"y", 0}, {"z", 0}}}}, nullptr,
+                                         &changed, &err));
+    EXPECT_NE(err.find("'from' and 'to'"), std::string::npos) << err;
+    const nlohmann::json box = {{"x", 0}, {"y", 0}, {"z", 0}};
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "fill_region"}, {"from", box}, {"to", box}}, nullptr, &changed, &err));
+    EXPECT_NE(err.find("material"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "fill_region"}, {"from", box}, {"to", box}, {"material", "NoSuchStone"}},
+                                         nullptr, &changed, &err));
+    EXPECT_NE(err.find("NoSuchStone"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", box}, {"to", {{"x", 500}, {"y", 500}, {"z", 500}}}},
+                                         nullptr, &changed, &err));
+    EXPECT_NE(err.find("limit"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::regionEdit({{"type", "clear_region"}, {"from", box}, {"to", box}}, nullptr, &changed, &err));
+    EXPECT_NE(err.find("no voxel world"), std::string::npos) << err;
+}

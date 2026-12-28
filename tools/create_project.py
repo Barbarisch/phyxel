@@ -2304,6 +2304,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
                     }}
+                }} else if (type == "clear_region" || type == "fill_region") {{
+                    // Shared with the editor (Core::HostActions::regionEdit): authored destruction / repair.
+                    std::string err;
+                    size_t changed = 0;
+                    if (Phyxel::Core::HostActions::regionEdit(a, voxFoundWorld(), &changed, &err))
+                        triggers_.onEvent("region_edited", {{{{"type", type}}, {{"changed", changed}}, {{"trigger", tid}}}});
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (Phyxel::Core::PlayerFeedback::isFeedbackAction(type)) {{
                     // Shared with the editor (core/PlayerFeedback.h): camera_shake / attach_effect.
                     std::string err;

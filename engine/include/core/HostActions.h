@@ -13,6 +13,7 @@ namespace Phyxel {
 namespace UI { class DialogueSystem; class UISystem; }
 namespace Scene { class AnimatedVoxelCharacter; }
 class VfxSystem;   // Phyxel::VfxSystem (not Core)
+class VoxFoundWorld;
 namespace Core {
 
 class NPCManager;
@@ -121,6 +122,11 @@ bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* erro
 bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
                   const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
                   std::string* event, nlohmann::json* eventData, std::string* error);
+/// {"type":"clear_region" | "fill_region", "from":{x,y,z}, "to":{x,y,z}, "material"? (fill), "replace"? (fill: also
+/// overwrite solid voxels), "units"? "cube" (1 m, default) | "voxel" (1/8 m)} - authored destruction / repair on the
+/// world (the same world-core edit as the API's fill_region / clear_region: collision and NPC navigation follow; the
+/// change is a world edit, kept by save_world like any other). `changed` = voxels changed.
+bool regionEdit(const nlohmann::json& action, Phyxel::VoxFoundWorld* world, size_t* changed, std::string* error);
 /// Every action type the hosts run (both hosts; host-only extras are listed by each host). Used to refuse an unknown
 /// type at validation time instead of at the moment the trigger fires.
 const std::vector<std::string>& knownActionTypes();
