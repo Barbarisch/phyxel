@@ -5504,6 +5504,10 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
             const float fadeAt = std::max(0.1f, camera->ownerFadeDistance());
             const float hideAt = std::clamp(camera->ownerHideDistance(), 0.0f, fadeAt);   // hidden at or below
             ownerAlpha = Utils::cameraOwnerOpacity(glm::vec3(0.0f), own, hideAt, fadeAt);
+            // First person sees through the owner's eyes: the body never draws in the main pass, wherever the lens
+            // sits. A first-person camera carried on a path next to its rider sat 0.6 m from the torso and drew it
+            // (skytest 2026-12-27); the distance fade is for third-person booms.
+            if (camera->getMode() == CameraMode::FirstPerson) ownerAlpha = 0.0f;
             m_cameraOwnerAlpha = ownerAlpha;
             if (ownerAlpha <= 0.0f) {
                 inMain = false;
