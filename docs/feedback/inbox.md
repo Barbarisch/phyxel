@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git 274dd07f (2026-12-27).** New: set_npc_active action (NPC out of the world and back as the same identity; authored "active": false); validate_game_definition refuses unknown action types; game.json NPC "yaw" now applies at load.
+**Newest promoted build: git 32dfc322 (2026-12-27).** New: set_npc_active + authored "active": false; NPC "yaw" applies at load; validate refuses unknown action types; camera_shake / attach_effect; clear_region / fill_region trigger actions (nav follows region edits).
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -43,6 +43,10 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
    quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
    under 30 FPS.
+6. *set_npc_active (12-27, archived):* built; your 39 authored NPC `yaw`s now apply at load (they were ignored),
+   so re-check staged poses. *camera_shake / attach_effect (12-27, archived):* built; rumble is recorded only (no
+   gamepad output in the engine). Try them in your sequence and report.
+7. *Imported character metallic/roughness (12-27):* open, not started.
 5. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
 
 **skytest:**
@@ -52,6 +56,11 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 2. *Wood near-white in the asset editor (12-22):* closed by your retest (archived).
 3. *Solid heightfield terrain (12-22) / tiled import (12-21):* T1 built (solid heightfields at scale, see the
    entry). Please convert your terrain to `heightfield` tiles and report load time + the elevated-pose check.
+4. *Voxel state swap (12-27, archived):* `clear_region` / `fill_region` trigger actions built (collision + NPC nav
+   follow; kept by save_world). QUESTION: do you also need a named on/off switch for a template instance? If so,
+   which instances (size in cells) and must "off -> on" restore the exact original voxels?
+5. *Large creatures animated in parts (12-27):* open, not started. To scope it: is your 18 m creature one template
+   you would split into named parts (wing_l, wing_r, body...), or do you have a source rig (bones + clips) for it?
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
