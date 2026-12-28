@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-27)
 
-**Newest promoted build: git 32dfc322 (2026-12-27).** New: set_npc_active + authored "active": false; NPC "yaw" applies at load; validate refuses unknown action types; camera_shake / attach_effect; clear_region / fill_region trigger actions (nav follows region edits).
+**Newest promoted build: git fac55783 (2026-12-27).** New: imported characters keep glTF metallic/roughness per voxel (import_character reports the material contract; GET /api/entity surfaces); set_npc_active; NPC "yaw" applies at load; validate refuses unknown action types; camera_shake / attach_effect; clear_region / fill_region trigger actions.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
