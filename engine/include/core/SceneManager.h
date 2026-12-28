@@ -153,6 +153,12 @@ public:
     /// is unknown or a transition is already in progress.
     bool transitionTo(const std::string& sceneId);
 
+    /// A single-world game that gains scenes at runtime (add_scene, skytest 2026-12-27): its already-loaded world is
+    /// recorded as a manifest scene and made ACTIVE without reloading it, so the next transition unloads it like any
+    /// scene (entities, NPCs, its region saved) instead of loading on top of it. False when a transition runs or the
+    /// scene is not in the manifest.
+    bool adoptLoadedScene(const std::string& sceneId);
+
     /// Load the manifest's start scene. Convenience for initial startup.
     bool loadStartScene();
 

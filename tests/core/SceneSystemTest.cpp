@@ -295,3 +295,16 @@ TEST_F(SceneManagerTest, TransitionToSameSceneFails) {
     // Can't transition to level1 again while already transitioning
     EXPECT_FALSE(manager->transitionTo("level1"));
 }
+
+// skytest 2026-12-27: a single-world game that gains scenes at runtime. Its loaded world is adopted as an active scene
+// WITHOUT loading, so the next transition UNLOADS it (it used to load the new scene on top of the old world).
+TEST_F(SceneManagerTest, AnAdoptedLoadedWorldIsActiveAndTheNextTransitionUnloadsIt) {
+    manager->loadManifest(manifest);
+    EXPECT_FALSE(manager->adoptLoadedScene("nonexistent"));
+    ASSERT_TRUE(manager->adoptLoadedScene("level1"));
+    EXPECT_EQ(manager->getActiveSceneId(), "level1");
+    EXPECT_FALSE(manager->isTransitioning());
+    ASSERT_TRUE(manager->transitionTo("level2"));
+    EXPECT_EQ(manager->getState(), SceneState::Unloading) << "the adopted world is unloaded first, not loaded over";
+    EXPECT_FALSE(manager->adoptLoadedScene("level3")) << "never while a transition runs";
+}

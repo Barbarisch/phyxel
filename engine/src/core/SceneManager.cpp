@@ -97,6 +97,14 @@ bool SceneManager::transitionTo(const std::string& sceneId) {
     return true;
 }
 
+bool SceneManager::adoptLoadedScene(const std::string& sceneId) {
+    if (isTransitioning() || !manifest_.findScene(sceneId)) return false;
+    activeSceneId_ = sceneId;
+    state_ = SceneState::Ready;
+    LOG_INFO("SceneManager", "Adopted the loaded world as scene '{}'", sceneId);
+    return true;
+}
+
 bool SceneManager::loadStartScene() {
     if (manifest_.startScene.empty()) {
         LOG_ERROR("SceneManager", "No startScene defined in manifest");

@@ -1415,7 +1415,7 @@ animation, so the packaged build matches what runs from `build/Debug/`.
 | `list_scenes` | List all scenes in the manifest |
 | `get_active_scene` | Get the currently active scene |
 | `transition_scene` | Switch to a different scene |
-| `add_scene` / `remove_scene` | Modify scenes at runtime |
+| `add_scene` / `remove_scene` | Modify scenes at runtime. On a single-world game the first `add_scene` turns its loaded world into scene `main` (its own DB and `game.json` definition; `main_world` if the new scene is called `main`), active, so `transition_scene` unloads it like any scene and `transition_scene "main"` comes back to it. The manifest is not written to disk unless you `save_scene_manifest`. |
 | `save_scene_manifest` | Persist the manifest to disk |
 
 ## RPG Authoring Keys (shipped games, 2026-09-08 — from the Ravenmere build)

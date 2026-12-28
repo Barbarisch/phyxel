@@ -3181,10 +3181,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // are saved, then the next scene's records restored (nothing of the last scene's water stays)
             cb.beforeWorldSave = [this]() { waterWorldLeaving(); debrisSceneLeaving(); };
             cb.onWorldStorageChanged = [this]() { waterWorldChanged("scene", true); debrisSceneEntered(); };
-            if (vfw && vfw->voxFoundMultiScene) {   // D3-scenes: the switched world across scenes
-                cb.switchedWorldSave = [this]() { vfwBind(); vfw->sceneSave(); };
-                cb.switchedWorldLoad = [this](const nlohmann::json& w) { vfwBind(); vfw->sceneLoad(w); };
-            }
+            // D3-scenes: the switched world across scenes. Decided at call time: a single-world game that gains scenes
+            // at runtime (add_scene) turns multi-scene mode on later (skytest 2026-12-27).
+            cb.switchedWorldSave = [this]() { if (vfw && vfw->voxFoundMultiScene) { vfwBind(); vfw->sceneSave(); } };
+            cb.switchedWorldLoad = [this](const nlohmann::json& w) {
+                if (vfw && vfw->voxFoundMultiScene) { vfwBind(); vfw->sceneLoad(w); }
+            };
 
             // Unload cleanup. The SceneManager only INVOKES these callbacks â€” if the
             // host doesn't provide them, nothing clears on transition and player
@@ -19692,6 +19694,46 @@ void Application::processAPICommands() {
                        cmd.action == "get_scene"      || cmd.action == "transition_scene" ||
                        cmd.action == "add_scene"      || cmd.action == "remove_scene"     ||
                        cmd.action == "update_scene"   || cmd.action == "save_scene_manifest") {
+                // add_scene on a single-world game: adopt its loaded world as a scene first (skytest 2026-12-27)
+                if (cmd.action == "add_scene" && runtime->getSceneManager() &&
+                    !runtime->getSceneManager()->hasManifest() && !cmd.params.value("id", std::string()).empty()) {
+                    auto* sm = runtime->getSceneManager();
+                    const std::string newId = cmd.params.value("id", std::string());
+                    Core::SceneManifest m;
+                    // A single-world game gaining its first scene (skytest 2026-12-27: the transition loaded the new scene ON TOP
+                    // of the old world - nothing unloaded, no structures, outliner renamed). The world already loaded becomes
+                    // scene "main" (its own DB and game.json definition) and is ADOPTED as active, so a transition unloads it
+                    // like any scene and transition_scene "main" comes back to it.
+                    std::string mainId = (newId == "main") ? "main_world" : "main";
+                    nlohmann::json mainDef = nlohmann::json::object();
+                    if (!projectDir_.empty()) {
+                        std::ifstream gf(projectDir_ + "/game.json");
+                        if (gf) {
+                            try { mainDef = nlohmann::json::parse(gf); } catch (...) { mainDef = nlohmann::json::object(); }
+                        }
+                    }
+                    Core::SceneDefinition mainScene;
+                    mainScene.id = mainId;
+                    mainScene.name = mainDef.value("name", std::string("Main world"));
+                    mainScene.sceneType = Core::SceneType::World;
+                    std::string dbPath;
+                    if (chunkManager) {
+                        if (auto* ws = chunkManager->m_streamingManager.getWorldStorage()) dbPath = ws->getDbPath();
+                    }
+                    mainScene.worldDatabase = dbPath.empty() ? std::string("default.db")
+                                                             : std::filesystem::path(dbPath).filename().string();
+                    for (const char* k : {"scenes", "startScene", "playerDefaults", "globalStory", "transitionStyle"}) mainDef.erase(k);
+                    mainScene.definition = mainDef;
+                    m.startScene = mainId;
+                    m.scenes.push_back(mainScene);
+                    if (!dbPath.empty()) sm->setWorldsDir(std::filesystem::path(dbPath).parent_path().string());
+                    else if (!projectDir_.empty()) sm->setWorldsDir(projectDir_ + "/worlds");
+                    sm->loadManifest(m);   // after setWorldsDir: loadManifest resolves the scenes' paths
+                    sm->adoptLoadedScene(mainId);
+                    if (vfw) vfw->voxFoundMultiScene = true;   // the switched world now saves / boots per scene
+                    LOG_INFO("Application", "Single-world game gained scenes: its world is scene '{}' ({})", mainId,
+                             mainScene.worldDatabase);
+                }
                 response = handleSceneCommand(cmd.action, cmd.params,
                                               runtime->getSceneManager(),
                                               projectDir_, engineConfig);
