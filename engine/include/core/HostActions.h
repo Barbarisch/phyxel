@@ -127,6 +127,10 @@ bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
 /// world (the same world-core edit as the API's fill_region / clear_region: collision and NPC navigation follow; the
 /// change is a world edit, kept by save_world like any other). `changed` = voxels changed.
 bool regionEdit(const nlohmann::json& action, Phyxel::VoxFoundWorld* world, size_t* changed, std::string* error);
+/// {"type":"set_hud_visible","visible":false,"keep"?:["hud_subtitle"]} hides the whole gameplay HUD (every non-modal
+/// HUD screen + world labels) until {"visible":true}; `keep` lists screens that stay (default: captions). Modal
+/// windows still show. Restoring is exact (each panel's visibleWhen decides again). Event hud_visibility {visible}.
+bool setHudVisible(const nlohmann::json& action, UI::UISystem* ui, std::string* error);
 /// Every action type the hosts run (both hosts; host-only extras are listed by each host). Used to refuse an unknown
 /// type at validation time instead of at the moment the trigger fires.
 const std::vector<std::string>& knownActionTypes();

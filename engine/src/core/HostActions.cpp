@@ -619,6 +619,26 @@ bool regionEdit(const nlohmann::json& action, VoxFoundWorld* world, size_t* chan
     return true;
 }
 
+bool setHudVisible(const nlohmann::json& action, UI::UISystem* ui, std::string* error) {
+    if (!action.contains("visible") || !action["visible"].is_boolean())
+        return fail(error, "set_hud_visible: 'visible' must be true or false");
+    std::vector<std::string> keep = {"hud_subtitle"};
+    if (action.contains("keep")) {
+        if (!action["keep"].is_array()) return fail(error, "set_hud_visible: 'keep' must be a list of HUD screen ids");
+        keep.clear();
+        for (const auto& k : action["keep"]) {
+            if (!k.is_string()) return fail(error, "set_hud_visible: 'keep' must be a list of HUD screen ids");
+            keep.push_back(k.get<std::string>());
+        }
+    }
+    if (!ui) return fail(error, "set_hud_visible: this host has no UI");
+    for (const auto& k : keep)
+        if (!ui->getScreen(k) && k != "hud_subtitle")
+            return fail(error, "set_hud_visible: no HUD screen '" + k + "' to keep");
+    ui->setHudHidden(!action["visible"].get<bool>(), keep);
+    return true;
+}
+
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
         "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
@@ -628,7 +648,7 @@ const std::vector<std::string>& knownActionTypes() {
         "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",
         "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
         "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
-        "set_fixture_enabled", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
+        "set_fixture_enabled", "set_hud_visible", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
         "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
         "show_narrative", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",

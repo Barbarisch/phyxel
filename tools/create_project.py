@@ -2304,6 +2304,15 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
                     }}
+                }} else if (type == "set_hud_visible") {{
+                    // Shared with the editor (Core::HostActions::setHudVisible): cutscene HUD hide / exact restore.
+                    std::string err;
+                    if (Phyxel::Core::HostActions::setHudVisible(a, renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr, &err))
+                        triggers_.onEvent("hud_visibility", {{{{"visible", a["visible"].get<bool>()}}}});
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "clear_region" || type == "fill_region") {{
                     // Shared with the editor (Core::HostActions::regionEdit): authored destruction / repair.
                     std::string err;

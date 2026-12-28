@@ -942,6 +942,17 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // menu), Quit -> quit.
             showEditorGameScreen(type == "show_victory" ? "victory" : type == "show_credits" ? "credits" : "game_over",
                                  a.value("title", std::string()), tid);
+        } else if (type == "set_hud_visible") {
+            // Shared with the standalone shell (Core::HostActions::setHudVisible) - EndarSpire2 2026-12-27.
+            std::string err;
+            if (Core::HostActions::setHudVisible(a, renderCoordinator ? renderCoordinator->getUISystem() : nullptr, &err)) {
+                const nlohmann::json d = {{"visible", a["visible"].get<bool>()}};
+                if (gameEventLog) gameEventLog->emit("hud_visibility", d);
+                triggerSystem->onEvent("hud_visibility", d);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "clear_region" || type == "fill_region") {
             // Shared with the standalone shell (Core::HostActions::regionEdit) - skytest 2026-12-27.
             std::string err;
@@ -14228,6 +14239,10 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                     {"paused", gamePaused}, {"transitioning", transitioning},
                     {"visible_menus", menus}, {"game_screen", m_editorGameScreen},
                     {"note", "editor-synthesized; a packaged shell exposes a richer GameScreen state"}};
+        if (auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr) {   // set_hud_visible
+            response["hud_hidden"] = ui->hudHidden();
+            response["hud_keep"] = ui->hudKeep();
+        }
         if (sm && !sm->getLastTransitionResult().toScene.empty()) {
             const auto& r = sm->getLastTransitionResult();
             response["last_transition"] = {{"from", r.fromScene}, {"to", r.toScene}, {"success", r.success},

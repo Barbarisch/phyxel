@@ -5,6 +5,7 @@
 #include "ui/UIWidget.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
+#include "core/HostActions.h"
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
@@ -1607,4 +1608,40 @@ TEST(MenuElementTools, ActOnTheMenuLoadedIntoTheUISystem) {
 
     UI::unloadMenuFrom(ui);
     EXPECT_FALSE(UI::menuLoaded(ui));
+}
+
+// set_hud_visible (EndarSpire2 2026-12-27): a cutscene hides the whole gameplay HUD and the world labels; captions
+// (the default keep) and modal windows stay; showing it again is exact because nothing is saved - each panel's own
+// visibility decides again.
+TEST(HudModalOverlay, HiddenHudHidesEveryNonModalHudPanelButKeepsCaptionsModalsAndMenus) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    auto card = std::make_unique<Phyxel::UI::UIPanel>(); card->modal = true; card->layer = 50;
+    ui.addScreen("hud_tutorial", std::move(card));
+    for (const char* n : {"hud_health", "hud_compass", "hud_objectives", "hud_subtitle"})
+        ui.addScreen(n, std::make_unique<Phyxel::UI::UIPanel>());
+    ui.addScreen("settings:main", std::make_unique<Phyxel::UI::UIPanel>());
+    auto showAll = [&] {
+        for (const char* n : {"hud_health", "hud_compass", "hud_objectives", "hud_subtitle", "settings:main"}) {
+            ui.showScreen(n);
+            ui.getScreen(n)->visible = true;   // what each panel's visibleWhen would say this frame
+        }
+    };
+    std::string err;
+    ASSERT_TRUE(Phyxel::Core::HostActions::setHudVisible({{"visible", false}}, &ui, &err)) << err;
+    showAll();
+    EXPECT_TRUE(Phyxel::UI::applyModalOverlays(ui));
+    for (const char* n : {"hud_health", "hud_compass", "hud_objectives"}) EXPECT_FALSE(ui.getScreen(n)->visible) << n;
+    EXPECT_TRUE(ui.getScreen("hud_subtitle")->visible) << "captions stay by default";
+    EXPECT_TRUE(ui.getScreen("settings:main")->visible);
+    EXPECT_TRUE(ui.worldLabelsSuppressed());
+
+    ASSERT_TRUE(Phyxel::Core::HostActions::setHudVisible({{"visible", true}}, &ui, &err)) << err;
+    showAll();
+    EXPECT_FALSE(Phyxel::UI::applyModalOverlays(ui));
+    for (const char* n : {"hud_health", "hud_compass", "hud_objectives", "hud_subtitle"}) EXPECT_TRUE(ui.getScreen(n)->visible) << n;
+    EXPECT_FALSE(ui.worldLabelsSuppressed());
+
+    EXPECT_FALSE(Phyxel::Core::HostActions::setHudVisible({{"visible", false}, {"keep", {"hud_nope"}}}, &ui, &err));
+    EXPECT_NE(err.find("hud_nope"), std::string::npos) << err;
+    EXPECT_FALSE(Phyxel::Core::HostActions::setHudVisible({{"visible", "no"}}, &ui, &err));
 }

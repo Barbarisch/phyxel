@@ -243,6 +243,13 @@ public:
     /// G-182: while a modal overlay is up, world-anchored labels and nameplates are dropped
     /// (they would draw on top of the overlay). Set per frame by applyModalOverlays().
     void setWorldLabelsSuppressed(bool on) { worldLabelsSuppressed_ = on; }
+    /// set_hud_visible (EndarSpire2 2026-12-27): while hidden, every NON-modal HUD screen (the un-namespaced ones:
+    /// health, compass, objectives, hotbar...) and world labels are hidden each frame, except the screens in `keep`
+    /// (default: captions). Modal windows (dialogue, tutorial / narrative cards, death) still show. Showing it again
+    /// is exact: each screen's own visibleWhen decides again on the next frame - nothing is saved or restored.
+    void setHudHidden(bool hidden, std::vector<std::string> keep) { hudHidden_ = hidden; hudKeep_ = std::move(keep); }
+    bool hudHidden() const { return hudHidden_; }
+    const std::vector<std::string>& hudKeep() const { return hudKeep_; }
     bool worldLabelsSuppressed() const { return worldLabelsSuppressed_; }
     /// Drop the labels/nameplates already queued this frame (a modal came up after they were queued).
     void dropQueuedWorldLabels() { worldLabels_.clear(); nameplates_.clear(); worldMarkers_.clear(); }
@@ -336,6 +343,8 @@ private:
     };
     std::vector<WorldLabel> worldLabels_;
     bool worldLabelsSuppressed_ = false;   // G-182
+    bool hudHidden_ = false;               // set_hud_visible false
+    std::vector<std::string> hudKeep_;
     std::vector<Nameplate>  nameplates_;   // per-frame, drawn + cleared in render()
 };
 

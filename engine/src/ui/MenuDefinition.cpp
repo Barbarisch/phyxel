@@ -707,6 +707,17 @@ bool applyModalOverlays(UISystem& ui) {
             if (root && !root->modal && root->layer <= modalLayer) root->visible = false;
         }
     }
+    if (ui.hudHidden()) {   // set_hud_visible false: a cutscene hides the gameplay HUD, modals and `keep` stay
+        const auto& keep = ui.hudKeep();
+        for (const auto& [name, vis] : ui.getScreenList()) {
+            if (name.find(':') != std::string::npos) continue;
+            if (std::find(keep.begin(), keep.end(), name) != keep.end()) continue;
+            UIPanel* root = ui.getScreen(name);
+            if (root && !root->modal) root->visible = false;
+        }
+        ui.setWorldLabelsSuppressed(true);
+        return true;   // the caller also drops queued world labels
+    }
     ui.setWorldLabelsSuppressed(anyModal);
     return anyModal;
 }
