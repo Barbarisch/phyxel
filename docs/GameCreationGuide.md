@@ -1304,7 +1304,14 @@ What is kept: the skeleton (every joint of the deform armature, names and parent
 `voxel_size`, default 0.05 m, and each voxel follows the joint that skins the closest point of the surface most --
 voxel characters are rigidly skinned, a voxel belongs to one bone); every named clip (rename with `clips`; merge the
 clips of more files with the same skeleton with `animations`); root motion (root travel is stripped from the clip and
-recorded as the clip's speed, so the engine moves the character); material colours and base-colour textures.
+recorded as the clip's speed, so the engine moves the character); material colours and base-colour textures; and each
+material's `pbrMetallicRoughness` metallic/roughness factors, per voxel (the `.anim` Box line's optional
+`roughness metallic` after its colour), so metal armour stays reflective. The result's `materials` lists every source
+material with the roughness/metallic kept and its source. Limits: a `metallicRoughnessTexture` is not sampled (its
+factor alone is used, reported), and a material reading exactly 1/1 with no texture is treated as unspecified (the
+glTF reader cannot tell an omitted factor from an explicit 1) and keeps the engine default. `GET /api/entity/<id>`
+reports a character's `surfaces` (roughness, metallic, source rig|appearance, part count). The response shows in direct
+sunlight (the character shader's metallic term darkens diffuse and strengthens the sun highlight), not in shade.
 
 The scale is never guessed: give `target_height` (metres) or `scale`. A z-up export needs `rotate_x: -90`. Nothing is
 written unless the conversion, a height check and the `.anim` lint pass; `dry_run` reports bones, clips, root motion and

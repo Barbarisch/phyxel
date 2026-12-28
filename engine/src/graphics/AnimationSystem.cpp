@@ -105,6 +105,10 @@ namespace Phyxel {
                     glm::vec3 rgb;
                     if (ssBox >> rgb.r >> rgb.g >> rgb.b) {
                         shape.color = glm::vec4(rgb, 1.0f);
+                        // Optional "roughness metallic" after the color (import_character keeps the source PBR).
+                        glm::vec2 rm;
+                        if (ssBox >> rm.x >> rm.y)
+                            shape.surface = glm::clamp(rm, glm::vec2(0.0f), glm::vec2(1.0f));
                     }
                     outModel.shapes.push_back(shape);
                 }

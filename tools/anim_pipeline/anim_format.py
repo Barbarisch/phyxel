@@ -9,7 +9,7 @@ Format (mirrors engine/src/graphics/AnimationSystem.cpp loadFromFile):
     Bone <id> <name> <parentId> px py pz qx qy qz qw sx sy sz
     MODEL
     BoxCount N
-    Box <boneId> sx sy sz cx cy cz [r g b]   (optional explicit box color)
+    Box <boneId> sx sy sz cx cy cz [r g b [roughness metallic]]   (optional explicit box color, then surface)
     ANIMATION <name>
     Duration <sec>
     Speed <units/sec>                     <- optional
@@ -56,6 +56,9 @@ class BoxShape:
     # Optional explicit color (r, g, b) or None — overrides the bone's
     # appearance region color in-engine (tusks, claws, teeth on variant rigs).
     color: Optional[tuple] = None
+    # Optional (roughness, metallic) in [0, 1], written after the color (needs a color). The source model's
+    # pbrMetallicRoughness factors (import_character); None = the character appearance's surface.
+    surface: Optional[tuple] = None
 
 
 @dataclass
@@ -210,7 +213,8 @@ def parse(path) -> AnimFile:
                     bone_id=int(p[1]),
                     size=tuple(float(x) for x in p[2:5]),
                     center=tuple(float(x) for x in p[5:8]),
-                    color=tuple(float(x) for x in p[8:11]) if len(p) >= 11 else None))
+                    color=tuple(float(x) for x in p[8:11]) if len(p) >= 11 else None,
+                    surface=tuple(float(x) for x in p[11:13]) if len(p) >= 13 else None))
         elif token == "ANIMATION":
             clip = Clip(name=stripped.split(None, 1)[1], duration=0.0)
             parts = next_line().split()
@@ -280,6 +284,8 @@ def write(af: AnimFile, path) -> None:
             box.center[0], box.center[1], box.center[2])
         if box.color is not None:
             line += " {:.6f} {:.6f} {:.6f}".format(*box.color)
+            if box.surface is not None:
+                line += " {:.4f} {:.4f}".format(*box.surface)
         out.append(line)
 
     for clip in af.clips:

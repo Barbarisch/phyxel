@@ -623,8 +623,10 @@ static constexpr float kControllerHeadClearance = 0.05f;
             if (part.color.a > 0.0f) {
                 part.color = appearance_.getColorForBone(part.name);
             }
-            part.roughness = appearance_.roughness;
-            part.metallic = appearance_.metallic;
+            if (!part.ownSurface) {
+                part.roughness = appearance_.roughness;
+                part.metallic = appearance_.metallic;
+            }
         }
         bumpPartsVersion();
     }
@@ -2044,6 +2046,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
                         part.name = boneName;
                         part.roughness = appearance_.roughness;
                         part.metallic = appearance_.metallic;
+                        if (shape.surface.x >= 0.0f) {   // the box's own (imported) surface
+                            part.roughness = shape.surface.x;
+                            part.metallic = shape.surface.y;
+                            part.ownSurface = true;
+                        }
                         part.offset = relativeOffset;
                         parts.push_back(part);
                     }

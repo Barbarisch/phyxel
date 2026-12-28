@@ -27,6 +27,7 @@ struct RagdollPart {
     std::string name;
     float roughness = 0.5f;
     float metallic = 0.0f;
+    bool ownSurface = false;   // roughness/metallic authored on the box: an appearance recolor keeps them
     glm::vec3 offset = glm::vec3(0.0f);
     bool active = true;
     // Direct-transform path used by AnimatedVoxelCharacter bones.

@@ -46,7 +46,7 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 5. *set_npc_active (12-27, archived):* built; your 39 authored NPC `yaw`s now apply at load (they were ignored),
    so re-check staged poses. *camera_shake / attach_effect (12-27, archived):* built; rumble is recorded only (no
    gamepad output in the engine). Try them in your sequence and report.
-6. *Imported character metallic/roughness (12-27):* open, not started.
+6. *Imported character metallic/roughness (12-27, archived):* built - re-import your rig with `overwrite: true`, restart, check `GET /api/entity/<id>` `surfaces` and a close-up in direct sun.
 7. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
 
 **skytest:**
@@ -124,6 +124,3 @@ Surface-wear decals need receiver-integrated shading modes rather than only an i
 
 ## 2026-12-27 — skytest — feature-request
 Imported multipart voxel creatures need an articulated animation path for kinematic props: named rigid parts or a voxel skin should be able to follow skeletal clips while the prop itself follows move_along_path. A converted 18 m flying creature template (10,770 grid-8 cells, 3,024 runtime pieces) moves and rotates successfully as one prop, but its source wing/body animation cannot be represented, so flight remains a static pose. Please support imported bone/part transforms or authored per-part clips for large voxel creatures.
-
-## 2026-12-27 — EndarSpire2 — feature-request
-Imported animated characters need to preserve source glTF PBR material response, or expose an equivalent per-character/per-material override, so metallic armor and other non-matte surfaces survive conversion with editor/standalone parity. The rigged source material contains raw `pbrMetallicRoughness:{metallicFactor:0.9,roughnessFactor:0.28,baseColorTexture:{index:0}}`; the resulting `.anim` contains skeleton/bone records, voxel `Box` color records, and animations, while command `rg -n "Metal|Rough|material|PBR|Shader" <generated.anim>` returned raw no matches. Runtime close-ups therefore show the textured color but cannot reproduce the authored reflective response. Please extend `import_character` and the animated renderer with persisted material identity plus metallic/roughness (and report the imported material contract in the conversion result).

@@ -1,6 +1,10 @@
 #include "core/EntityRegistry.h"
 #include "scene/Entity.h"
 #include "core/HealthComponent.h"
+#include "scene/NPCEntity.h"
+#include "scene/RagdollCharacter.h"
+#include "scene/AnimatedVoxelCharacter.h"
+#include <map>
 #include "core/Uuid.h"
 #include "utils/Logger.h"
 #include <cmath>
@@ -240,6 +244,23 @@ json EntityRegistry::entityToJson(const std::string& idOrUuid) const {
         auto* health = it->second.entity->getHealthComponent();
         if (health) {
             obj["health"] = health->toJson();
+        }
+        // A character's surface response, grouped: how many voxel parts carry each (roughness, metallic) and whether
+        // it came from the rig's own boxes (an imported glTF material) or the appearance (EndarSpire2 2026-12-27).
+        const Scene::RagdollCharacter* rc = dynamic_cast<const Scene::RagdollCharacter*>(it->second.entity);
+        if (!rc)
+            if (auto* npc = dynamic_cast<Scene::NPCEntity*>(it->second.entity))
+                rc = npc->getAnimatedCharacter();
+        if (rc) {
+            std::map<std::tuple<int, int, bool>, int> groups;
+            for (const auto& p : rc->getParts())
+                if (p.active && p.color.a > 0.0f)
+                    groups[{int(std::lround(p.roughness * 1000)), int(std::lround(p.metallic * 1000)), p.ownSurface}]++;
+            json s = json::array();
+            for (const auto& [k, n] : groups)
+                s.push_back({{"roughness", std::get<0>(k) / 1000.0}, {"metallic", std::get<1>(k) / 1000.0},
+                             {"source", std::get<2>(k) ? "rig" : "appearance"}, {"parts", n}});
+            obj["surfaces"] = s;
         }
     }
     return obj;

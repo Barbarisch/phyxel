@@ -129,6 +129,9 @@ namespace Phyxel {
         /// "r g b" on a MODEL Box line; lets variant rigs give feature boxes
         /// (tusks, claws, teeth) a color distinct from their bone's skin.
         glm::vec4 color{0.0f, 0.0f, 0.0f, 0.0f};
+        /// Optional surface (x roughness, y metallic), authored as two more numbers after the "r g b" (an imported
+        /// glTF material's pbrMetallicRoughness factors). x < 0 = unset: the appearance's surface applies.
+        glm::vec2 surface{-1.0f, -1.0f};
     };
 
     struct VoxelModel {
