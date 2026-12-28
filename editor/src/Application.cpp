@@ -1068,6 +1068,24 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 if (gameEventLog) gameEventLog->emit(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
                 triggerSystem->onEvent(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
             }
+        } else if (type == "show_party_selection") {
+            // A blocking party roster to choose from (EndarSpire2 2026-12-27), validated by the code the standalone uses
+            // and drawn by the data-driven "party_select" screen. A row (or keys 1-8) confirms, Cancel cancels.
+            std::string err;
+            nlohmann::json card;
+            if (!Core::HostActions::partySelectionCard(a, &m_rpgParty, &card, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                m_partySelectCard = card;
+                m_partySelectCard["trigger"] = tid;
+                m_partySelectKeyHeld = true;
+                showEditorGameScreen("party_select", card.value("title", std::string()), tid);
+                setGameLookEngaged(false);
+                const nlohmann::json shown = {{"id", card["id"]}, {"options", card["options"]}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit("party_selection_shown", shown);
+                triggerSystem->onEvent("party_selection_shown", shown);
+            }
         } else if (type == "show_menu" || type == "hide_menu") {
             // A project menu opened / closed by a story beat (EndarSpire2 2026-12-27), shared with the standalone.
             std::string err, evt;
@@ -3719,6 +3737,14 @@ void Application::run() {
             m_narrativeKeyHeld = down;
         }
         if (m_pendingNarrativeClose) { m_pendingNarrativeClose = false; closeNarrativeCard(); }
+        if (m_editorGameScreen == "party_select" && inputManager) {
+            int key = -1;
+            for (int i = 0; i < Core::HostActions::kPartySelectionMax; ++i)
+                if (inputManager->isKeyPressed(GLFW_KEY_1 + i)) key = i;
+            if (key >= 0 && !m_partySelectKeyHeld) m_pendingPartyPick = key;
+            m_partySelectKeyHeld = key >= 0;
+        }
+        if (m_pendingPartyPick != -2) { const int p = m_pendingPartyPick; m_pendingPartyPick = -2; closePartySelection(p); }
         if (m_pendingGameScreenClose) { m_pendingGameScreenClose = false; m_pendingGameScreen.reset(); closeEditorGameScreen(); }
         if (m_pendingGameScreen) {
             const PendingGameScreen p = *m_pendingGameScreen;
@@ -26207,6 +26233,26 @@ void Application::closeNarrativeCard() {
         showEditorGameScreen(after, std::string(), card.value("trigger", std::string()));
 }
 
+void Application::closePartySelection(int pick) {
+    if (m_editorGameScreen != "party_select") return;
+    const nlohmann::json card = m_partySelectCard;
+    nlohmann::json data;
+    if (pick >= 0 && !Core::HostActions::partySelectionResult(card, pick, &data)) return;   // a key past the last row
+    if (pick < 0 && !card.value("allowCancel", true)) return;
+    closeEditorGameScreen();
+    m_partySelectCard = nlohmann::json();
+    const std::string evt = pick >= 0 ? "party_selection_confirmed" : "party_selection_cancelled";
+    if (pick < 0) data = {{"id", card.value("id", std::string())}};
+    data["trigger"] = card.value("trigger", std::string());
+    if (pick >= 0 && card.value("setLeader", false)) {
+        m_rpgParty.setLeader(data["member"].get<std::string>());
+        data["leader"] = true;
+    }
+    LOG_INFO("TriggerSystem", "{}: {}", evt, data.dump());
+    if (gameEventLog) gameEventLog->emit(evt, data);
+    if (triggerSystem) triggerSystem->onEvent(evt, data);
+}
+
 void Application::showEditorGameScreen(const std::string& name, const std::string& title, const std::string& trigger) {
     auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
     if (!ui) {
@@ -26218,9 +26264,11 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
     const std::string shown = !title.empty() ? title
                             : !projectDir_.empty() ? std::filesystem::path(projectDir_).filename().string()
                             : std::string("the game");
-    const nlohmann::json card = name == "narrative" ? m_narrativeCard : nlohmann::json::object();
+    const nlohmann::json card = name == "narrative" ? m_narrativeCard
+                              : name == "party_select" ? m_partySelectCard : nlohmann::json::object();
     a.onResolveVariable = [shown, card](const std::string& t) -> std::optional<std::string> {
         if (t == "title") return shown;
+        if (auto v = Core::HostActions::partySelectionToken(card, t)) return v;
         if (t == "tagline") return std::string();
         if (t.rfind("narrative.", 0) == 0) {   // the card being shown (same tokens as the standalone)
             const std::string k = t.substr(10);
@@ -26236,6 +26284,10 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
         return std::nullopt;
     };
     a.onContinue = [this]() { m_pendingNarrativeClose = true; };
+    if (name == "party_select") {
+        a.onSelectOption = [this](int i) { m_pendingPartyPick = i; };
+        if (card.value("allowCancel", true)) a.onBack = [this]() { m_pendingPartyPick = -1; };
+    }
     // Buttons run on the next frame's UI input; defer the screen swap out of the widget callback.
     a.onShowCredits = [this, title, trigger]() {
         m_pendingGameScreen = {"credits", title, trigger};

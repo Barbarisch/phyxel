@@ -108,6 +108,8 @@ struct MenuActions {
     std::function<void()> onShowCredits;
     std::function<void()> onStartGame;  // fallback main menu "New Game" (action "start_game")
     std::function<void()> onBack;   // settings/sub-screen "Back" (action "back")
+    std::function<void(int index)> onSelectOption;   // a list screen's row (action "select_option" with "index"):
+                                                     // the party-selection screen (HostActions::partySelectionCard)
     std::function<void()> onContinue;   // a blocking card's acknowledgement (action "continue"): the
                                         // narrative screen's button (G-116); the host decides what follows
     /// Settings widgets (slider/checkbox/dropdown carrying a "setting" key):

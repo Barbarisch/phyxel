@@ -390,6 +390,9 @@ def create_project(
     extra_members.append("    std::string pendingNarrativeOutcome_;  // trigger card acknowledgement: resume/victory/credits/main_menu")
     extra_members.append("    bool introShownThisRun_ = false;       // the intro shows once per run (New Game resets it)")
     extra_members.append("    bool narrativeKeyHeld_ = false;        // edge guard for Enter / Space on the card")
+    extra_members.append("    nlohmann::json partySelect_;           // the party-selection card shown (ScreenState::Narrative, screen party_select)")
+    extra_members.append("    int pendingPartyPick_ = -2;            // -2 none, -1 cancelled, >= 0 the chosen row (run next frame)")
+    extra_members.append("    bool partySelectKeyHeld_ = false;      // edge guard for keys 1-8 on the party selection")
     extra_members.append("    bool narrativePageHeld_ = false;       // edge guard for PageUp / PageDown on the card")
 
     # Menu scenes (sceneType:"menu") are built on the UISystem by loadMenuInto; the SceneManager drives the flow, so
@@ -2292,6 +2295,27 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
                     }}
+                }} else if (type == "show_party_selection") {{
+                    // A blocking party roster to choose from, shared with the editor (core/HostActions.h
+                    // partySelectionCard). It is a Narrative-state screen ("party_select"): the world waits, the cursor is
+                    // free; a row (or keys 1-8) emits party_selection_confirmed, Cancel party_selection_cancelled.
+                    std::string err;
+                    nlohmann::json card;
+                    if (screen_.getState() == Phyxel::UI::ScreenState::Narrative) {{
+                        err = "show_party_selection: another card is open";
+                    }} else if (Phyxel::Core::HostActions::partySelectionCard(a, &rpgParty_, &card, &err)) {{
+                        partySelect_ = card;
+                        partySelect_["trigger"] = tid;
+                        partySelectKeyHeld_ = true;
+                        screen_.setState(Phyxel::UI::ScreenState::Narrative);
+                        if (engine_) updateCursorMode(*engine_);
+                        triggers_.onEvent("party_selection_shown", {{{{"id", card["id"]}}, {{"options", card["options"]}}, {{"trigger", tid}}}});
+                        err.clear();
+                    }}
+                    if (!err.empty()) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "set_npc_behavior") {{
                     // Shared with the editor (GameDefinitionLoader::setNpcBehavior): a staged NPC turns hostile on cue,
                     // with its game.json loadout. {{"type":"set_npc_behavior","npc":"Guard","behavior":"combat"}}
@@ -2744,7 +2768,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);
@@ -4658,7 +4682,36 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // orbiting (the living title screen).
             // The narrative card continues on Enter / Space as well as its button (G-116).
             // Before the menu-scene return: the card is shown OVER the menu scene.
-            if (screen_.getState() == Phyxel::UI::ScreenState::Narrative) {{
+            if (pendingPartyPick_ != -2) {{
+                const int pick = pendingPartyPick_;
+                pendingPartyPick_ = -2;
+                const nlohmann::json card = partySelect_;
+                nlohmann::json data;
+                const bool ok = pick >= 0 ? Phyxel::Core::HostActions::partySelectionResult(card, pick, &data)
+                                          : card.value("allowCancel", true);
+                if (ok && card.is_object() && !card.empty()) {{
+                    if (pick < 0) data = {{{{"id", card.value("id", std::string())}}}};
+                    data["trigger"] = card.value("trigger", std::string());
+                    if (pick >= 0 && card.value("setLeader", false)) {{
+                        rpgParty_.setLeader(data["member"].get<std::string>());
+                        data["leader"] = true;
+                    }}
+                    partySelect_ = nlohmann::json();
+                    screen_.setState(Phyxel::UI::ScreenState::Playing);
+                    if (engine_) updateCursorMode(*engine_);
+                    const std::string evt = pick >= 0 ? "party_selection_confirmed" : "party_selection_cancelled";
+                    LOG_INFO("{class_name}", "{{}}: {{}}", evt, data.dump());
+                    triggers_.onEvent(evt, data);
+                }}
+            }}
+            if (screen_.getState() == Phyxel::UI::ScreenState::Narrative && partySelect_.is_object() && !partySelect_.empty()) {{
+                auto* in = engine.getInputManager();
+                int key = -1;
+                for (int i = 0; in && i < Phyxel::Core::HostActions::kPartySelectionMax; ++i)
+                    if (in->isKeyPressed(GLFW_KEY_1 + i)) key = i;
+                if (key >= 0 && !partySelectKeyHeld_) pendingPartyPick_ = key;
+                partySelectKeyHeld_ = key >= 0;
+            }} else if (screen_.getState() == Phyxel::UI::ScreenState::Narrative) {{
                 auto* in = engine.getInputManager();
                 const bool down = in && (in->isKeyPressed(GLFW_KEY_ENTER) || in->isKeyPressed(GLFW_KEY_KP_ENTER) || in->isKeyPressed(GLFW_KEY_SPACE));
                 if (down && !narrativeKeyHeld_) continueNarrative();
@@ -5155,7 +5208,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (renderCoordinator_) {{
                     if (auto* ui = renderCoordinator_->getUISystem()) {{
                         std::string want;
-                        if (state == Phyxel::UI::ScreenState::Narrative) want = "narrative";   // over a menu scene too (G-116)
+                        if (state == Phyxel::UI::ScreenState::Narrative)   // over a menu scene too (G-116)
+                            want = (partySelect_.is_object() && !partySelect_.empty()) ? "party_select" : "narrative";
                         else if (!menuSceneActive_) {{
                             switch (state) {{
                                 case Phyxel::UI::ScreenState::MainMenu: want = "mainmenu"; break;
@@ -5179,6 +5233,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     if (t == "title")   return std::string("{class_name}");
                                     if (t == "tagline") return std::string("{game_tagline}");
                                     if (t == "loading_target") return loadingSceneName_;
+                                    if (auto v = Phyxel::Core::HostActions::partySelectionToken(partySelect_, t)) return v;
                                     if (t.rfind("narrative.", 0) == 0) {{   // the card being shown (G-116)
                                         const std::string k = t.substr(10);
                                         if (k == "title")  return narrative_.value("title", std::string("{class_name}"));
@@ -5231,6 +5286,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     if (engine_) updateCursorMode(*engine_);
                                 }};
                                 fillSettingsActions(a);   // the settings widgets (shared with menu scenes)
+                                if (want == "party_select") {{
+                                    a.onSelectOption = [this](int i) {{ pendingPartyPick_ = i; }};
+                                    a.onBack = partySelect_.value("allowCancel", true)
+                                        ? std::function<void()>([this]() {{ pendingPartyPick_ = -1; }}) : std::function<void()>();
+                                }}
                                 if (want == "pause") Phyxel::UI::loadPauseMenuInto(*ui, a);
                                 else                 Phyxel::UI::loadGameScreenInto(*ui, want, a);
                             }}

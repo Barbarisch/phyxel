@@ -576,3 +576,44 @@ TEST(HostActionsTest, SetNpcPinnedHoldsAnNpcWithoutGravityAndRefusesBadInput) {
     EXPECT_FALSE(HostActions::setNpcPinned({{"npc", "Nobody"}, {"pinned", true}}, &npcs, &data, &err));
     EXPECT_NE(err.find("Nobody"), std::string::npos) << err;
 }
+
+// show_party_selection (EndarSpire2 2026-12-27): one validation for both hosts, the screen's tokens, and the result.
+TEST(HostActionsTest, PartySelectionCardListsTheChosenMembersAndRefusesBadInput) {
+    using namespace Phyxel::Core;
+    Party party;
+    std::string err;
+    nlohmann::json card;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"type", "show_party_selection"}, {"id", "p"}}, &party, &card, &err));
+    EXPECT_NE(err.find("no members"), std::string::npos) << err;
+
+    party.addMember("npc_Trask", "Trask", 1);
+    party.addMember("npc_Ilsa", "Ilsa", 1);
+    party.addMember("npc_Bo", "", 1);
+    EXPECT_FALSE(HostActions::partySelectionCard({{"type", "show_party_selection"}}, &party, &card, &err));
+    EXPECT_NE(err.find("\"id\""), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"members", {"npc_Nobody"}}}, &party, &card, &err));
+    EXPECT_NE(err.find("'npc_Nobody' is not in the party"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"allowCancel", "no"}}, &party, &card, &err));
+
+    ASSERT_TRUE(HostActions::partySelectionCard({{"id", "scout"}}, &party, &card, &err)) << err;
+    ASSERT_EQ(card["options"].size(), 3u);
+    EXPECT_EQ(card["options"][2]["name"], "npc_Bo");   // a member without a name shows its id
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.0").value(), "1.  Trask");
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.3").value(), "");   // unused row: not built
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.cancel").value(), "Cancel");
+    EXPECT_FALSE(HostActions::partySelectionToken(card, "narrative.title").has_value());
+
+    ASSERT_TRUE(HostActions::partySelectionCard({{"id", "scout"}, {"members", {"npc_Ilsa"}}, {"allowCancel", false}},
+                                                &party, &card, &err)) << err;
+    ASSERT_EQ(card["options"].size(), 1u);
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.cancel").value(), "");   // no Cancel button
+    nlohmann::json data;
+    EXPECT_FALSE(HostActions::partySelectionResult(card, 1, &data));   // key 2 with one row: ignored
+    ASSERT_TRUE(HostActions::partySelectionResult(card, 0, &data));
+    EXPECT_EQ(data["member"], "npc_Ilsa");
+    EXPECT_EQ(data["id"], "scout");
+
+    for (int i = 0; i < 6; ++i) party.addMember("npc_X" + std::to_string(i), "X", 1);   // 9 members
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}}, &party, &card, &err));
+    EXPECT_NE(err.find("at most 8"), std::string::npos) << err;
+}

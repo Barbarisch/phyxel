@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <functional>
 
 #include "core/CinematicCameraSolver.h"
@@ -110,6 +111,21 @@ bool menuAction(const nlohmann::json& action, UI::UISystem* ui, std::string* eve
 /// (text always an array of strings, button defaulted, "kind" narrative|tutorial, "id"). When the card is acknowledged
 /// the host emits narrative_closed {id, title, kind}, plus tutorial_closed {id, title} for a tutorial.
 bool narrativeCard(const nlohmann::json& action, nlohmann::json* card, std::string* error);
+/// A blocking party-selection screen, shared by both hosts (EndarSpire2 2026-12-27):
+///   {"type":"show_party_selection","id":"pick_scout","title":"Who scouts ahead?",
+///    "members":["npc_Trask","npc_Ilsa"],"allowCancel":true,"cancel":"Not now","setLeader":false}
+/// `id` is required (it is reported in the result events). `members` defaults to the whole party; every listed id must
+/// be a member. At most kPartySelectionMax options. Fills *card with {kind:"party_selection", id, title, options:[{id,
+/// name}], allowCancel, cancel, setLeader}. The host draws resources/ui/party_select_screen.json and emits
+/// party_selection_shown {id, options}, then party_selection_confirmed {id, member, name, index} or
+/// party_selection_cancelled {id}.
+constexpr int kPartySelectionMax = 8;
+bool partySelectionCard(const nlohmann::json& action, const Party* party, nlohmann::json* card, std::string* error);
+/// The screen's {{party_select.*}} tokens for a card: title, option.<0..7> (a name, or "" for an unused slot - the
+/// slot's button is then not built), cancel ("" when the card cannot be cancelled), count.
+std::optional<std::string> partySelectionToken(const nlohmann::json& card, const std::string& token);
+/// The confirmed choice's event data ({id, member, name, index}); index outside the options = false.
+bool partySelectionResult(const nlohmann::json& card, int index, nlohmann::json* eventData);
 /// {"type":"spawn_npc","name":"Guard","position":{x,y,z},"anim_file":"humanoid.anim","appearance":{...},"yaw":90}
 bool spawnNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"remove_npc","name":"Guard"}

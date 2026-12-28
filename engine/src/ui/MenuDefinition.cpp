@@ -921,6 +921,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             else if (at == "start_game")   { auto cb = actions.onStartGame;   w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "back")         { auto cb = actions.onBack;        w->onClick = [cb] { if (cb) cb(); }; }
             else if (at == "continue")     { auto cb = actions.onContinue;    w->onClick = [cb] { if (cb) cb(); }; }
+            else if (at == "select_option"){ auto cb = actions.onSelectOption; int i = a.value("index", 0); w->onClick = [cb, i] { if (cb) cb(i); }; if (!cb) w->enabled = false; }
             else if (at == "open_submenu") { w->onClick = [uip, target, nsPrefix]    { showOnlyInNamespace(*uip, nsPrefix, nsPrefix + target); }; }
             else if (at == "close_submenu"){ w->onClick = [uip, startPanel, nsPrefix]{ showOnlyInNamespace(*uip, nsPrefix, nsPrefix + startPanel); }; }
             else if (at == "rebind")       { auto cb = actions.onRebindKey; std::string b = a.value("binding", ""); w->onClick = [cb, b] { if (cb) cb(b); }; }
@@ -1247,6 +1248,9 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
 
         if (pdef.contains("children") && pdef["children"].is_array()) {
             for (const auto& el : pdef["children"]) {
+                // "showIfToken": an element built only when its token resolves non-empty (a list screen's unused rows).
+                if (el.contains("showIfToken") && el["showIfToken"].is_string()
+                    && resolveTokens(el["showIfToken"].get<std::string>(), actions).empty()) continue;
                 if (auto w = buildMenuElement(el, sx, sy, actions, ui, startPanel, nsPrefix))
                     root->addChild(std::move(w));
             }

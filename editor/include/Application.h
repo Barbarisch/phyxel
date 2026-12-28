@@ -776,6 +776,12 @@ private:
     // drawn by the standalone's own "narrative" screen; Enter / Space / its button acknowledge it.
     nlohmann::json m_narrativeCard;
     bool m_pendingNarrativeClose = false;
+    // The party-selection screen a show_party_selection action put up (HostActions::partySelectionCard). The pick runs on
+    // the next frame (never inside the widget callback): -2 = none pending, -1 = cancelled, >= 0 = the chosen row.
+    nlohmann::json m_partySelectCard;
+    int m_pendingPartyPick = -2;
+    bool m_partySelectKeyHeld = false;
+    void closePartySelection(int pick);
     bool m_narrativeKeyHeld = false;
     void closeNarrativeCard();
     float m_playtimeSeconds = 0.0f;  // unpaused gameplay time ({{playtime}} in menus)

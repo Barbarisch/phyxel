@@ -670,7 +670,7 @@ const std::vector<std::string>& knownActionTypes() {
         "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
         "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
-        "show_narrative", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",
+        "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",
         "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
         "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
         // packaged-game extras (the editor reports these as unsupported at run time, not unknown)
@@ -961,6 +961,64 @@ bool menuAction(const nlohmann::json& a, UI::UISystem* ui, std::string* event, n
     if (type == "show_menu") ui->showScreen(name); else ui->hideScreen(name);
     if (event) *event = type == "show_menu" ? "menu_shown" : "menu_hidden";
     if (data) *data = {{"name", name}};
+    return true;
+}
+
+bool partySelectionCard(const nlohmann::json& a, const Party* party, nlohmann::json* card, std::string* error) {
+    const std::string id = a.value("id", std::string());
+    if (id.empty()) return fail(error, "show_party_selection: needs an \"id\" (reported in party_selection_confirmed)");
+    if (!party) return fail(error, "show_party_selection: this host has no party");
+    nlohmann::json options = nlohmann::json::array();
+    auto add = [&](const PartyMember& m) {
+        options.push_back({{"id", m.entityId}, {"name", m.name.empty() ? m.entityId : m.name}});
+    };
+    if (a.contains("members")) {
+        if (!a["members"].is_array()) return fail(error, "show_party_selection: \"members\" must be an array of entity ids");
+        for (const auto& v : a["members"]) {
+            if (!v.is_string()) return fail(error, "show_party_selection: \"members\" must be an array of entity ids");
+            const auto* m = party->getMember(v.get<std::string>());
+            if (!m) return fail(error, "show_party_selection: '" + v.get<std::string>() + "' is not in the party");
+            add(*m);
+        }
+    } else {
+        for (const auto& m : party->getMembers()) add(m);
+    }
+    if (options.empty()) return fail(error, "show_party_selection: the party has no members to choose from");
+    if (static_cast<int>(options.size()) > kPartySelectionMax)
+        return fail(error, "show_party_selection: " + std::to_string(options.size()) + " options; the screen holds at most "
+                           + std::to_string(kPartySelectionMax) + " (pass \"members\")");
+    if (a.contains("allowCancel") && !a["allowCancel"].is_boolean())
+        return fail(error, "show_party_selection: \"allowCancel\" must be true or false");
+    if (a.contains("setLeader") && !a["setLeader"].is_boolean())
+        return fail(error, "show_party_selection: \"setLeader\" must be true or false");
+    if (card) *card = {{"kind", "party_selection"}, {"id", id},
+                       {"title", a.value("title", std::string("Choose a party member"))},
+                       {"options", options}, {"allowCancel", a.value("allowCancel", true)},
+                       {"cancel", a.value("cancel", std::string("Cancel"))}, {"setLeader", a.value("setLeader", false)}};
+    return true;
+}
+
+std::optional<std::string> partySelectionToken(const nlohmann::json& card, const std::string& token) {
+    if (token.rfind("party_select.", 0) != 0) return std::nullopt;
+    const std::string k = token.substr(13);
+    const auto opts = card.value("options", nlohmann::json::array());
+    if (k == "title") return card.value("title", std::string());
+    if (k == "count") return std::to_string(opts.size());
+    if (k == "cancel") return card.value("allowCancel", true) ? card.value("cancel", std::string("Cancel")) : std::string();
+    if (k.rfind("option.", 0) == 0) {
+        int i = -1;
+        try { i = std::stoi(k.substr(7)); } catch (...) { return std::string(); }
+        if (i < 0 || i >= static_cast<int>(opts.size())) return std::string();
+        return std::to_string(i + 1) + ".  " + opts[i].value("name", std::string());
+    }
+    return std::nullopt;
+}
+
+bool partySelectionResult(const nlohmann::json& card, int index, nlohmann::json* eventData) {
+    const auto opts = card.value("options", nlohmann::json::array());
+    if (index < 0 || index >= static_cast<int>(opts.size())) return false;
+    if (eventData) *eventData = {{"id", card.value("id", std::string())}, {"member", opts[index].value("id", std::string())},
+                                 {"name", opts[index].value("name", std::string())}, {"index", index}};
     return true;
 }
 

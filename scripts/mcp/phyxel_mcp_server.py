@@ -2603,7 +2603,7 @@ def _all_tools() -> list[Tool]:
                         "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
                         "Actions (the same in the editor and standalone games unless noted): "
                         "objectives - complete_objective {id}, fail_objective {id}; "
-                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); "
+                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); show_party_selection {id, title?, members? (entity ids, default the whole party, max 8), allowCancel?, cancel?, setLeader?} (a blocking party roster in both hosts; a row or keys 1-8 confirm; events party_selection_confirmed {id, member, name, index} / party_selection_cancelled {id}); "
                         "story - set_story_variable {name, value}; "
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
