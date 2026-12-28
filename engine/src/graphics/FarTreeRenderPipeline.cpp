@@ -1,3 +1,4 @@
+#include "utils/FileUtils.h"
 #include "graphics/DepthConvention.h"
 #include "graphics/FarTreeRenderPipeline.h"
 #include "graphics/FarTerrainTypes.h"
@@ -24,7 +25,7 @@ struct FarTreePush {
 static_assert(sizeof(FarTreePush) <= 128, "push constants must fit the guaranteed 128 B");
 
 static std::vector<char> readShaderFile(const std::string& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    std::ifstream file(Utils::resolveShaderPath(path), std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("FarTreeRenderPipeline: cannot open shader: " + path);
     }

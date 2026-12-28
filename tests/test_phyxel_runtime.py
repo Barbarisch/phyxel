@@ -31,6 +31,9 @@ def _fake_home(tmp_path: Path, exe_bytes: bytes = b"engine-v1") -> Path:
     (out / runtime.exe_name()).write_bytes(exe_bytes)
     (out / "python312.dll").write_bytes(b"dll")
     (out / "phyxel_editor.lib").write_bytes(b"lib" * 1000)
+    (home / "shaders").mkdir()
+    (home / "shaders" / "blur.frag.spv").write_bytes(b"spv-v1")
+    (home / "shaders" / "blur.frag").write_text("// source", encoding="utf-8")
     return home
 
 
@@ -38,7 +41,7 @@ def test_promote_copies_binary_and_dlls_and_becomes_what_games_run(tmp_path):
     home = _fake_home(tmp_path)
     r = runtime.promote(home)
     d = Path(r["dir"])
-    assert sorted(p.name for p in d.iterdir()) == sorted([runtime.exe_name(), "python312.dll"])
+    assert sorted(p.name for p in d.iterdir()) == sorted([runtime.exe_name(), "python312.dll", "shaders"])
     assert "warnings" not in r
     assert paths.engine_binary(home) == d / runtime.exe_name()
     assert paths.engine_binary(home, promoted=False) == home / "build/editor/Release" / runtime.exe_name()
@@ -46,6 +49,18 @@ def test_promote_copies_binary_and_dlls_and_becomes_what_games_run(tmp_path):
     # An engine-dev rebuild changes the build output, not what games run.
     (home / "build/editor/Release" / runtime.exe_name()).write_bytes(b"engine-v2")
     assert (d / runtime.exe_name()).read_bytes() == b"engine-v1"
+
+
+def test_promote_carries_the_shaders_a_later_pull_cannot_change(tmp_path):
+    # Feedback 2026-12-28 (EndarSpire2): a pull deleted shaders/blur.frag.spv and every promoted engine, which read
+    # the repo's shaders/, exited at start. The runtime keeps the .spv files it was promoted with.
+    home = _fake_home(tmp_path)
+    r = runtime.promote(home)
+    d = Path(r["dir"])
+    assert r["shaders"] == 1
+    assert sorted(p.name for p in (d / "shaders").iterdir()) == ["blur.frag.spv"]   # compiled shaders only
+    (home / "shaders" / "blur.frag.spv").unlink()
+    assert (d / "shaders" / "blur.frag.spv").read_bytes() == b"spv-v1"
 
 
 def test_promote_warns_when_the_python_dll_is_missing(tmp_path):

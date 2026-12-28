@@ -79,14 +79,28 @@ def promote(home: Path, config: str = "Release") -> dict:
         if f.is_file() and (f.name == exe.name or f.suffix.lower() in _COPY_SUFFIXES):
             shutil.copy2(f, dest / f.name)
             copied.append(f.name)
+    # The shaders this binary was built with travel with it: the engine reads shaders/ beside its exe before the
+    # working directory's (Utils::resolveShaderPath). Without this a pull that changed shaders/ broke every promoted
+    # engine at start ("Failed to open file: shaders/blur.frag.spv", feedback 2026-12-28 EndarSpire2).
+    shader_src = home / "shaders"
+    n_shaders = 0
+    if shader_src.is_dir():
+        (dest / "shaders").mkdir()
+        for f in sorted(shader_src.iterdir()):
+            if f.is_file() and f.suffix.lower() == ".spv":
+                shutil.copy2(f, dest / "shaders" / f.name)
+                n_shaders += 1
     warnings = []
+    if n_shaders == 0:
+        warnings.append(f"no shaders/*.spv under {home}: this runtime reads the working directory's shaders")
     if sys.platform.startswith("win") and not any(c.lower().startswith("python3") and
                                                   c.lower().endswith(".dll") for c in copied):
         warnings.append(f"no python3*.dll beside {exe}: the engine will exit at load unless "
                         "the DLL is on PATH (see docs/feedback 2026-12-05)")
     rec = {"binary": str(dest / exe.name), "dir": str(dest), "config": config,
            "promoted_at": datetime.now().isoformat(timespec="seconds"),
-           "source": str(exe), "git_head": _git_head(home), "files": copied}
+           "source": str(exe), "git_head": _git_head(home), "files": copied,
+           "shaders": n_shaders}
     (runtime_root(home) / "current.json").write_text(json.dumps(rec, indent=2) + "\n",
                                                     encoding="utf-8")
     pruned = prune(home)

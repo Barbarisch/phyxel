@@ -1,3 +1,4 @@
+#include "utils/FileUtils.h"
 #include "graphics/DepthConvention.h"
 #include "graphics/GrassRenderPipeline.h"
 #include "core/AssetManager.h"
@@ -69,7 +70,7 @@ static_assert(sizeof(GrassPush) <= 128, "GrassPush exceeds the guaranteed push-c
 static_assert(sizeof(GrassPush) <= 128, "GrassPush exceeds the guaranteed push-constant budget");
 
 static std::vector<char> readShaderFile(const std::string& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    std::ifstream file(Utils::resolveShaderPath(path), std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("GrassRenderPipeline: cannot open shader: " + path);
     }

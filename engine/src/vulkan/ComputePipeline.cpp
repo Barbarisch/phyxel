@@ -1,5 +1,6 @@
 #include "vulkan/ComputePipeline.h"
 #include "utils/Logger.h"
+#include "utils/FileUtils.h"
 #include <fstream>
 #include <algorithm>
 #include <stdexcept>
@@ -8,15 +9,12 @@ namespace Phyxel {
 namespace Vulkan {
 
 std::vector<char> ComputePipeline::loadSpv(const std::string& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
-    if (!file.is_open()) {
+    // Utils::readFile: a promoted runtime reads the shaders it carries beside its exe (feedback 2026-12-28).
+    try {
+        return Utils::readFile(path);
+    } catch (const std::exception&) {
         throw std::runtime_error("ComputePipeline: failed to open shader: " + path);
     }
-    size_t size = static_cast<size_t>(file.tellg());
-    std::vector<char> buf(size);
-    file.seekg(0);
-    file.read(buf.data(), static_cast<std::streamsize>(size));
-    return buf;
 }
 
 bool ComputePipeline::create(VkDevice device, const std::string& spvPath,

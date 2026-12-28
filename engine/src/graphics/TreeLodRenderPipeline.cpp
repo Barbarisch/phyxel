@@ -1,3 +1,4 @@
+#include "utils/FileUtils.h"
 #include "graphics/DepthConvention.h"
 #include "graphics/TreeLodRenderPipeline.h"
 #include "graphics/FarTerrainTypes.h"
@@ -32,7 +33,7 @@ void TreeLodRenderPipeline::fillMask(TreeMeshPush& pc) const {
 }
 
 static std::vector<char> readShaderFile(const std::string& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    std::ifstream file(Utils::resolveShaderPath(path), std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("TreeLodRenderPipeline: cannot open shader: " + path);
     }

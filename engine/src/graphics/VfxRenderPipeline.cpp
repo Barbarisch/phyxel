@@ -1,3 +1,4 @@
+#include "utils/FileUtils.h"
 #include "graphics/DepthConvention.h"
 #include "graphics/VfxRenderPipeline.h"
 #include "graphics/Camera.h"
@@ -69,7 +70,7 @@ static const std::vector<Vertex> CUBE_VERTICES = {
 };
 
 static std::vector<char> readFile(const std::string& filename) {
-    std::ifstream file(filename, std::ios::ate | std::ios::binary);
+    std::ifstream file(Utils::resolveShaderPath(filename), std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("failed to open file: " + filename);
     }

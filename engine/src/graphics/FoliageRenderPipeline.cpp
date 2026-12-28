@@ -1,3 +1,4 @@
+#include "utils/FileUtils.h"
 #include "graphics/DepthConvention.h"
 #include "graphics/FoliageRenderPipeline.h"
 #include "core/AssetManager.h"
@@ -44,7 +45,7 @@ struct FoliagePush {
 static_assert(sizeof(FoliagePush) == 80, "FoliagePush must match the foliage.vert push-constant block (+ the F2.14c tail)");
 
 static std::vector<char> readShaderFile(const std::string& path) {
-    std::ifstream file(path, std::ios::ate | std::ios::binary);
+    std::ifstream file(Utils::resolveShaderPath(path), std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("FoliageRenderPipeline: cannot open shader: " + path);
     }

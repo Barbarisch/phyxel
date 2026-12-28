@@ -1,3 +1,4 @@
+#include "utils/FileUtils.h"
 #include "core/water/FarRipple.h"   // 58.8
 #include "graphics/DepthConvention.h"
 #include "graphics/WaterSurfaceRenderPipeline.h"
@@ -44,7 +45,7 @@ static_assert(WaterSurfaceRenderPipeline::kVertexArenaAlign % sizeof(Core::Water
               "26.30: a vertex-arena offset must be a whole number of vertices (vertexOffset = offset / vertex size)");
 
 std::vector<char> readFile(const std::string& filename) {
-    std::ifstream file(filename, std::ios::ate | std::ios::binary);
+    std::ifstream file(Utils::resolveShaderPath(filename), std::ios::ate | std::ios::binary);
     if (!file.is_open()) throw std::runtime_error("failed to open shader: " + filename);
     const size_t size = static_cast<size_t>(file.tellg());
     std::vector<char> buffer(size);
