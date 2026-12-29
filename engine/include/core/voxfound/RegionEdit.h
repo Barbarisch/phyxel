@@ -10,6 +10,7 @@
 // assemble() writes level 0 of a Preview from the store (the drawn lists are then re-uploaded whole: item 10).
 
 #include <functional>
+#include <limits>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -129,6 +130,15 @@ public:
     Stats applyField(glm::ivec3 lo, glm::ivec3 hi, const std::function<uint8_t(glm::ivec3)>& materialAt,
                      const std::function<int(glm::ivec3)>& blockAt, FaceBuilderGpu* gpu = nullptr,
                      std::string* err = nullptr);
+    /// Deferred faces (a definition load, feedback 2026-12-26 skytest): while on, edits write voxels, border bits and
+    /// blocking as always but only RECORD each chunk's changed box (by chunk coordinate, so a re-box in between is
+    /// safe); their Stats list the edited chunks in `rebuilt` (occupancy stays current) and nothing in `changed`.
+    /// flushDeferredFaces rebuilds each recorded chunk ONCE over the union of its boxes -- the same faces as
+    /// rebuilding after every edit (the incremental rebuild is exact for a superset box) -- and turns it off.
+    void setDeferFaces(bool on) { m_deferFaces = on; }
+    bool deferFaces() const { return m_deferFaces; }
+    size_t deferredChunks() const { return m_deferred.size(); }
+    Stats flushDeferredFaces(FaceBuilderGpu* gpu = nullptr, std::string* err = nullptr);
     /// F3.2b: the brush of size s (1, 2, 4, 8 voxels) whose cell holds world voxel `at` (brushCell). A size outside
     /// {1, 2, 4, 8} is refused: false and `err`.
     bool brush(glm::ivec3 at, int size, uint8_t material, Stats& st, FaceBuilderGpu* gpu = nullptr,
@@ -243,6 +253,17 @@ private:
     std::vector<Chunk> m_chunks;
     glm::ivec3 m_lo{0}, m_hi{-1};
     bool m_generatorWrite = false;   // phase 4: applyImpl writes for the generator (no base snapshot, not `edited`)
+    struct DeferredBox {   // one chunk's accumulated rebuild box (chunk-local, inclusive) and voxel box
+        glm::ivec3 bLo{std::numeric_limits<int>::max()}, bHi{std::numeric_limits<int>::min()};
+        glm::ivec3 vLo{std::numeric_limits<int>::max()}, vHi{std::numeric_limits<int>::min()};
+        bool voxelEdited = false;
+    };
+    bool m_deferFaces = false;
+    std::map<std::tuple<int, int, int>, DeferredBox> m_deferred;
+    /// applyImpl's rebuild stage: re-plan + re-mesh every chunk with a non-empty box, into `st`.
+    void rebuildStage(Stats& st, const std::vector<glm::ivec3>& bLo, const std::vector<glm::ivec3>& bHi,
+                      const std::vector<glm::ivec3>& vLo, const std::vector<glm::ivec3>& vHi,
+                      const std::vector<char>& voxelEdited, FaceBuilderGpu* gpu, std::string* err);
     uint64_t m_revCounter = 0;       // audit 6: never reset (chunk revisions never repeat)
     uint64_t m_layoutEpoch = 0;
     std::map<std::tuple<int, int, int>, std::shared_ptr<BlockStore>> m_genBaseW;   // phase 4: writable bases (by chunk)

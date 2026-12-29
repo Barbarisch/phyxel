@@ -878,6 +878,13 @@ void VoxFoundWorld::handleVoxFoundPreview(const Core::APICommand& cmd, nlohmann:
                                      {"dropped", st.droppedChunks}, {"pack_ms", st.lastPackMs}};
             return;
         }
+        if (cmd.params.value("verify_all_faces", false)) {   // every chunk's incremental faces vs a full rebuild
+            std::vector<size_t> all(voxFoundEdit.chunkCount());
+            for (size_t i = 0; i < all.size(); ++i) all[i] = i;
+            response = voxFoundVerifyFull(all);
+            response["chunks"] = all.size();
+            return;
+        }
         if (cmd.params.contains("edit_stub") || cmd.params.contains("edit_verify")) {
             if (cmd.params.contains("edit_stub")) voxFoundEditStub = cmd.params["edit_stub"].get<bool>();
             if (cmd.params.contains("edit_verify")) voxFoundEditVerify = cmd.params["edit_verify"].get<bool>();
@@ -4202,6 +4209,24 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         if (on && !voxFoundBulkLoad) voxFoundHistory.clear();
         voxFoundBulkLoad = on;
         response = {{"success", true}, {"bulk_load", voxFoundBulkLoad}};
+        // and its face rebuilds are deferred: a chunk under N overlapping tiles was re-meshed N times (feedback
+        // 2026-12-26 skytest, ~61 s of a 111 s boot); at the end each touched chunk is rebuilt once
+        if (on) {
+            voxFoundEdit.setDeferFaces(true);
+        } else if (voxFoundEdit.deferFaces() || voxFoundEdit.deferredChunks() > 0) {
+            const auto t0 = std::chrono::steady_clock::now();
+            const size_t pending = voxFoundEdit.deferredChunks();
+            std::string ferr;
+            Core::VoxFound::RegionEdit::Stats st = voxFoundEdit.flushDeferredFaces(nullptr, &ferr);
+            if (voxFoundBuilder)
+                for (size_t i : st.rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(i));
+            voxFoundAssemble(voxFoundLeafTex, &st.changed);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            response["deferred_chunks"] = pending;
+            response["chunks_rebuilt"] = st.rebuilt.size();
+            response["flush_ms"] = ms;
+            LOG_INFO_FMT("VoxFound", "bulk load: " << pending << " chunks rebuilt once at the end (" << ms << " ms)");
+        }
         return true;
     }
     if (action == "island_record") {   // start (clears) / stop recording placed templates' cells

@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <vector>
 
 using namespace Phyxel::Core::VoxFound;
@@ -99,4 +100,44 @@ TEST(HeightfieldField, EveryColumnIsSolidFromBaseToTop) {
             for (int y = s.baseY; y < top; ++y) ASSERT_NE(bulk.voxelAt({x, y, z}), 0) << x << "," << y << "," << z;
             EXPECT_EQ(bulk.voxelAt({x, top, z}), 0);
         }
+}
+
+// Deferred faces (feedback 2026-12-26 skytest: a chunk under N overlapping tiles was re-meshed N times during a
+// definition load). Overlapping edits with the rebuild deferred, then one flush, must give exactly the world that
+// rebuilding after every edit gives: voxels, faces (as a set), connectivity -- across a chunk border, adds AND removals.
+TEST(HeightfieldField, DeferredFaceRebuildEqualsRebuildingAfterEveryEdit) {
+    auto edits = [](RegionEdit& e) {
+        e.applyBox({-40, 10, 5}, {20, 40, 30}, 3);    // a slab across x = 0
+        e.applyBox({-30, 20, 10}, {10, 35, 25}, 0);   // a hollow carved into it
+        std::vector<std::pair<glm::ivec3, uint8_t>> cells;
+        for (int x = -35; x <= 15; x += 3)
+            for (int z = 0; z <= 40; z += 2) cells.push_back({{x, 41, z}, uint8_t(1 + (x & 1))});
+        e.applyCells(cells);                           // a scatter on top, partly overlapping
+        e.applyBox({-5, 0, 0}, {5, 60, 60}, 4);        // a wall through all of it
+    };
+    RegionEdit now = regionOf({-1, 0, 0}, {0, 0, 0}, 2, 70);
+    edits(now);
+    RegionEdit later = regionOf({-1, 0, 0}, {0, 0, 0}, 2, 70);
+    later.setDeferFaces(true);
+    const size_t facesBefore = later.chunk(0).faces.size() + later.chunk(1).faces.size();
+    edits(later);
+    EXPECT_EQ(later.chunk(0).faces.size() + later.chunk(1).faces.size(), facesBefore)
+        << "nothing is re-meshed while deferred";
+    EXPECT_EQ(later.deferredChunks(), 2u);
+    const RegionEdit::Stats st = later.flushDeferredFaces();
+    EXPECT_EQ(st.chunksRebuilt, 2u) << "each chunk is rebuilt once";
+    EXPECT_FALSE(later.deferFaces());
+    EXPECT_EQ(later.deferredChunks(), 0u);
+
+    ASSERT_EQ(now.chunkCount(), later.chunkCount());
+    for (size_t i = 0; i < now.chunkCount(); ++i) {
+        EXPECT_TRUE(now.dense(i).mat == later.dense(i).mat) << "chunk " << i << " voxels differ";
+        std::vector<uint64_t> a, b;
+        for (const auto& f : now.chunk(i).faces) a.push_back(f.key());
+        for (const auto& f : later.chunk(i).faces) b.push_back(f.key());
+        std::sort(a.begin(), a.end());
+        std::sort(b.begin(), b.end());
+        EXPECT_EQ(a, b) << "chunk " << i << " faces differ";
+        EXPECT_TRUE(now.chunk(i).connect == later.chunk(i).connect) << "chunk " << i << " connectivity differs";
+    }
 }

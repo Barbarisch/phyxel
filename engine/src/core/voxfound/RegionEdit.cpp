@@ -750,6 +750,53 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
     for (size_t i = 0; i < n; ++i)
         if (voxelEdited[i]) m_chunks[i].store.collapse(0.25);   // F3.2b: free slots reused before compacting
     st.collapseMs = msSince(tCollapse);
+    if (m_deferFaces) {   // a definition load: record the boxes, rebuild once in flushDeferredFaces
+        for (size_t i = 0; i < n; ++i) {
+            if (bLo[i].x > bHi[i].x) continue;
+            const glm::ivec3 cc = m_chunks[i].chunk;
+            DeferredBox& d = m_deferred[{cc.x, cc.y, cc.z}];
+            d.bLo = glm::min(d.bLo, bLo[i]);
+            d.bHi = glm::max(d.bHi, bHi[i]);
+            if (voxelEdited[i]) {
+                d.vLo = glm::min(d.vLo, vLo[i]);
+                d.vHi = glm::max(d.vHi, vHi[i]);
+                d.voxelEdited = true;
+                st.rebuilt.push_back(i);   // its voxels changed: occupancy / resident copies follow now
+            }
+        }
+        return st;
+    }
+    rebuildStage(st, bLo, bHi, vLo, vHi, voxelEdited, gpu, err);
+    return st;
+}
+
+RegionEdit::Stats RegionEdit::flushDeferredFaces(FaceBuilderGpu* gpu, std::string* err) {
+    Stats st;
+    m_deferFaces = false;
+    if (m_deferred.empty()) return st;
+    const size_t n = m_chunks.size();
+    std::vector<glm::ivec3> bLo(n, glm::ivec3(std::numeric_limits<int>::max())),
+        bHi(n, glm::ivec3(std::numeric_limits<int>::min())), vLo(n), vHi(n);
+    std::vector<char> voxelEdited(n, 0);
+    for (const auto& [key, d] : m_deferred) {
+        const int i = index({std::get<0>(key), std::get<1>(key), std::get<2>(key)});
+        if (i < 0) continue;   // re-boxed away since: nothing to rebuild
+        bLo[size_t(i)] = d.bLo;
+        bHi[size_t(i)] = d.bHi;
+        vLo[size_t(i)] = d.vLo;
+        vHi[size_t(i)] = d.vHi;
+        voxelEdited[size_t(i)] = d.voxelEdited ? 1 : 0;
+        ++st.chunksEdited;
+    }
+    m_deferred.clear();
+    rebuildStage(st, bLo, bHi, vLo, vHi, voxelEdited, gpu, err);
+    return st;
+}
+
+void RegionEdit::rebuildStage(Stats& st, const std::vector<glm::ivec3>& bLo, const std::vector<glm::ivec3>& bHi,
+                              const std::vector<glm::ivec3>& vLo, const std::vector<glm::ivec3>& vHi,
+                              const std::vector<char>& voxelEdited, FaceBuilderGpu* gpu, std::string* err) {
+    const size_t n = m_chunks.size();
     // The CPU rows of many chunks (a composite template, a heightfield batch) are independent -- each reads only its
     // own store, faces and border -- so they are planned and meshed on worker threads first, then applied below in
     // chunk order exactly as before. 234 chunks took 21.7 s one by one (feedback 2026-12-20, skytest).
@@ -875,7 +922,6 @@ RegionEdit::Stats RegionEdit::applyImpl(glm::ivec3 lo, glm::ivec3 hi, const std:
         if (facesChanged || sprigsChanged || connectChanged || m_legacyBorder) st.changed.push_back(i);
         ++st.chunksRebuilt;
     }
-    return st;
 }
 
 void RegionEdit::poolInput(size_t i) {
