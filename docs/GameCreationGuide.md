@@ -774,6 +774,8 @@ answered success.
 Authored point and spot lights that load with the level and are **replaced, never doubled, on reload**
 (an absent or empty `lights` clears them). Ids are unique and show as `name` in `list_lights`.
 
+Any number of lights can be registered; each frame the engine uploads the ones nearest the viewer (32 by default). The per-fragment cost grows with that uploaded count, so a light-dense interior can lower it with `"render": {"maxPointLights": 8}` (integer 0-32): every light stays registered and the uploaded set still follows the viewer room to room. `get_render_stats` `lights.uploaded_point` / `dropped_point` show the effect.
+
 ```json
 "lights": [
   {"id": "bridge_lamp", "type": "point", "position": {"x": 6, "y": 2.5, "z": 13},
