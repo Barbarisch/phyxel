@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-28)
 
-**Newest promoted build: git da31ffba (2026-12-28).** New: scene loads place props/decals and report the world build in /api/status; inspect_template frames large templates; engine_guide topic terrain; a definition load rebuilds each chunk once.
+**Newest promoted build: git d3749e0e (2026-12-29).** New: spawn_npc / set_npc_active no longer wipe a scene's decals and props; scene loads place props/decals and report the world build in /api/status; inspect_template frames large templates.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -54,6 +54,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 11. *walk_npc_to stuck at end_door05 (12-28):* not reproduced from your saved project (locked door -> immediate "no route", no movement; open door -> arrives). QUESTION: when it sticks, send `list_doors` for end_door05_security_exit_14 and the `navgraph_path` result (exact call in the entry), and what last opened/closed that door. *Light budget (12-28):* `"render": {"maxPointLights": N}` built (0-32) - set it in the quarters, re-run perf_target, report the FPS.
 
+12. *Scene decals vanishing (12-28):* fixed (an NPC spawn cleared them). Retest the endar_spire decals after restart.
+
 **skytest:**
 1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
    same on skytest (click into the game view: cursor hides, view turns; Esc: cursor back, no turning; plain
@@ -73,6 +75,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 9. *Load time (12-28):* a definition load now rebuilds each chunk ONCE at the end instead of once per covering tile. A cold copy of your project (200 structures, no world DB) loads its definition in 32 s; this morning's copy took ~111 s (203 structures then). All 200 placed; all 252 chunks equal a full rebuild (0 face/sprig/connectivity mismatches, `voxfound_preview {"verify_all_faces":true}`). Restart onto the newest build and report your load time.
 
 10. *Hang after restart (12-28):* it was the scene's world-region build (one long step before the definition load); /api/status now reports it as `phase:"world"`. Retest after restart; send /api/status raw if a stall outlasts the load. *Props skipped in scenes:* fixed - retest the opening cart ride. *NIF+HKX:* can you get ONE character to GLB by any route?
+
+11. *NPCs lost after a transition (12-28):* not reproduced on the newest build (16/16 cold and after keep -> exterior). Retest; send the call order from start if it recurs.
 
 **LOTR_FOFTR:**
 
@@ -169,6 +173,7 @@ New-build clarification for obstacle-aware routing request ff0d74dc on promoted 
 
 ## 2026-12-28 — EndarSpire2 — feature-request
 A large authored interior needs a project-facing cap for per-frame uploaded point lights (for example render.maxPointLights) while retaining all registered lights for room-to-room relevance selection. In the same camera view and unchanged geometry/characters, `production {"op":"validate","milestone":"perf_target"}` returned raw `median 23 / min 19 / max 25 FPS ... target 30` with `get_render_stats` raw `registered:755, uploaded:32, grouped_area_point:395, total_visible_faces:99092`; after the diagnostic command `update_light {"id":<each registered id>,"enabled":false}` for all 755 lights, the same validator returned raw `median 38 / min 34 / max 42 FPS` and render stats showed `uploaded:0` while faces remained `99092`. The game-facing world guide documents no light-upload budget, and permanently deleting room lights would sacrifice presentation rather than scale the fixed shader cost.
+
 ## 2026-12-28 — LOTR_FOFTR — gotcha
 I needed to assess the untouched project scaffold before planning a Shire/Old Forest reconstruction. `game.json` contains `"world":{"type":"Empty","from":[0,0,0],"to":[3,1,3]}`, while `engine_guide {"topic":"phyxel-world"}` says `"Empty" is NOT a valid type and aborts the load`; however after launch, `engine_running {}` returned the raw state `{"process_alive":true,"api_responsive":true,"project_loaded":true,"project_dir":"C:\\Users\\jack\\Documents\\PhyxelProjects\\LOTR_FOFTR","world_booted":true,"boot_phase":"ready"}`. Please clarify whether Empty is accepted, ignored, or falsely reported as booted so game sessions can reliably choose an empty-world scaffold.
 
@@ -229,6 +234,8 @@ A game session needs a documented, project-local path and reload procedure for a
 ## 2026-12-28 — skytest — bug
 A successful world-scene transition loses every NPC after emitting their spawn events. `transition_scene({scene_id:"exterior"})` completed with `last_transition.ms:272860.09375`; `poll_events({cursor:0})` then returned 16 `npc_spawned` events followed by `scene_loaded`, but immediately `list_npcs({})` returned raw `{"count":0,"inactive":[],"npcs":[],"success":true,"torchNight":false}` and `get_render_stats({})` reported `characters.considered:0` / `npc_update.npc_count:0`. The same load also leaves scene-local props absent (`list_paths({})` raw `{"paths":[],"props":[],"seated":[]}`), while the game_started trigger paradoxically resolves prop `intro_cart` far enough to fail with raw `prop 'intro_cart' has no seat 'driver' (it declares no seats)`. Needed stable scene-local entities after a heavy but successful transition.
 
+**Engine note 2026-12-29:** not reproduced on the current build (promoted with this note), on a fresh copy of your project: cold boot 16 of 16 NPCs; exterior -> keep (5) -> exterior again 16, with the props and opening_cart_ride running each time (the missing props were the kinematic-manager bug fixed 2026-12-28, which is also why intro_cart had no seat). A transition into the scene already active is refused, so that is not it. Retest after restart; if it recurs, send the order of calls from engine start, and list_npcs plus /api/status raw at the moment.
+
 ## 2026-12-28 — EndarSpire2 — bug
 An animated NPC made logically dead by the shared `set_npc_dead` action still physically blocks another NPC's obstacle-aware route. In an authored four-leg interior patrol, the first three `walk_npc_to` legs arrived; before leg four, `set_npc_dead {name:"Security Sith Source 01C"}` produced `get_entity npc_Security Sith Source 01C` raw `health:{alive:false,health:0,invulnerable:true}` at `{x:83.491066,y:32.125,z:55.521942}`, but the moving droid stopped at `{x:82.427727,y:32.125,z:54.823845}` and emitted `npc_move_failed {blocked:true,reason:"blocked: no progress for 6 s, 7.512523 m short"}` toward `{x:83.036041,y:32,z:62.311699}`. The exact `GET /api/navgraph/path` from the failure position still returned `found:true` with waypoints through `{x:83.5,z:54.5}` to `{x:83.5,z:62.5}`. Reissuing the move after the death produced the same failure. Needed dead animated characters to stop blocking movement/navigation while their corpse presentation remains.
 
@@ -241,3 +248,14 @@ Requested `render.maxPointLights` performance retest on promoted Release-1798509
 ## 2026-12-28 — LOTR_FOFTR — bug
 A project-local rigged glTF with 62 bones, 10,434 skinned vertices and rest bounds 1.074 m passes `import_character` dry-run/lint and writes 2,258 voxels, but the runtime character is visibly collapsed to a head and short torso; the importer reports `bind_height_m: 0.818` despite the validated glTF bounds being `y=0.000467..1.074047`. Command: `import_character {path:<project asset>,target_height:1.074,voxel_size:0.025}` returned `{"ok":true,"bones":62,"voxels":2258,"bind_height_m":0.818,"clips":[{"name":"bind_pose","duration_s":0.0}],"lint":["[PASS] bind_pose (0.00s): 0 errors, 0 warnings"]}`.
 
+## 2026-12-29 — skytest — gotcha
+Promoted-build retest for scene-local props and load reporting passes on Release-1798546672. Cold startup reported definition structures 132/185 at 30.0 s and completed with `engine_status({})` raw `load.last:{definition:"Untitled Game",elapsed_ms:52230.2368}`. `list_paths({})` then returned all three authored props, `intro_cart` with all four seats, seated Cart Driver/Ralof/Ulfric/Lokir, and running path `opening_cart_ride` with riders horse, four NPCs, player and camera; `poll_events` returned `path_started` and dialogue cue events without seat failures. The driver seat cue therefore works through the tested portion of the route.
+
+## 2026-12-29 — skytest — gotcha
+The new load-time disconnected-island validator found useful import defects but its complete result is not available after an ordinary cold project start. Log raw: `Island check: 92 template piece(s) touch nothing solid (floating). Largest: 225110 cells of reference_imports/tiles/helgen_initial_landscape_objects/helgen_initial_landscape_objects_tile_2_1_4@(64, 32, 128), 0.88 m above solid. Full list in island_check`; however `restart_engine` returns only launch metadata and `engine_status` exposes only `load.last` definition/elapsed_ms, so the referenced `island_check` list cannot be retrieved by the game session. Please expose the last definition-load report or a dedicated read-only island audit tool so import converters can correct every component deterministically.
+
+## 2026-12-29 — skytest — bug
+NPC identity appears to collide across world scenes instead of being scene-local. The validated manifest authors one `Hadvar` in exterior and one `Hadvar` in keep; on a cold exterior load the log reports raw `[GameDefinitionLoader] Failed to spawn NPC: Hadvar`, `list_npcs({})` returns the other 16 exterior NPCs but no Hadvar, and `poll_events({cursor:0})` contains no Hadvar `npc_spawned` event. Needed the same story character name to exist in mutually exclusive scenes, or validation to require/document a separate unique runtime id while preserving display name.
+
+## 2026-12-29 — skytest — gotcha
+Correction to same-day NPC report 793c0b01: after deleting and rebuilding the exterior world DB for a corrected terrain import, the same promoted build cold-loaded all 17 exterior NPCs including Hadvar (`list_npcs count:17`, Hadvar present). The prior `Failed to spawn NPC: Hadvar` therefore is not proven to be a cross-scene name collision and may have been stale saved-world/entity state; please treat 793c0b01 as not currently reproducible unless the failure returns.
