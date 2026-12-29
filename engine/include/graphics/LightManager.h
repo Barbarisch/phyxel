@@ -161,6 +161,7 @@ private:
         PointLight light;
         LightSource source = LightSource::Api;
     };
+    float rankOf(const PointLightEntry& e) const;   // relevance + actor-light priority; lower ranks first
     struct SpotLightEntry {
         int id;
         SpotLight light;

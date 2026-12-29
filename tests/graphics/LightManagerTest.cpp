@@ -472,3 +472,22 @@ TEST(LightManagerTest, PointBudgetCapsTheUploadAndStillFollowsTheViewer) {
     EXPECT_EQ(mgr.pointBudget(), static_cast<int>(MAX_POINT_LIGHTS));
     EXPECT_EQ(mgr.getGPUData().numPointLights, MAX_POINT_LIGHTS);
 }
+
+// Feedback 2026-12-29 (EndarSpire2): a held energy blade's lights (4 m from the viewer, radius 3.5) were never uploaded:
+// 32+ large area lights the viewer stood inside ranked first on "distance minus radius". Actor lights near the viewer
+// (item effects, VFX) now rank ahead of every ordinary light.
+TEST(LightManagerTest, NearbyHeldItemLightsWinSlotsOverLargeLightsTheViewerIsInside) {
+    LightManager mgr;
+    for (int i = 0; i < 40; ++i)
+        mgr.addPointLight(LightSource::Scene, glm::vec3(static_cast<float>(i % 8), 2.0f, static_cast<float>(i / 8)),
+                          glm::vec3(1), 1.0f, 30.0f);   // the viewer is inside all of them
+    std::vector<int> blade;
+    for (int k = 0; k < 4; ++k)
+        blade.push_back(mgr.addPointLight(LightSource::ItemEffect, glm::vec3(4.0f, 1.0f, 0.3f * k), glm::vec3(1, 0, 0),
+                                          1.4f, 3.5f));
+    const int farBlade = mgr.addPointLight(LightSource::ItemEffect, glm::vec3(200.0f, 1.0f, 0.0f), glm::vec3(1, 0, 0), 1.4f, 3.5f);
+    mgr.setViewerWorld(glm::vec3(0.0f));
+    EXPECT_EQ(mgr.getGPUData().numPointLights, MAX_POINT_LIGHTS);
+    for (int id : blade) EXPECT_TRUE(mgr.pointUploaded(id)) << "held light " << id << " starved";
+    EXPECT_FALSE(mgr.pointUploaded(farBlade)) << "an actor light far from the viewer gets no priority";
+}

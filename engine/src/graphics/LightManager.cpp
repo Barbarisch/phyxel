@@ -224,6 +224,20 @@ void LightManager::setViewerWorld(const glm::vec3& viewerWorld) {
     }
 }
 
+// Actor lights (a held item's effects, VFX) light the few metres around a character the camera is looking at; ranked by
+// "distance minus radius" alone they lost every slot to large grouped area lights the viewer stands inside (feedback
+// 2026-12-29 EndarSpire2: a held energy blade's four lights enabled, 0 uploaded, 32 slots all white area lights). One
+// that reaches within kActorLightReach of the viewer ranks ahead of every ordinary light.
+static constexpr float kActorLightReach = 8.0f;
+static constexpr float kActorLightPriority = 1.0e4f;
+
+float LightManager::rankOf(const PointLightEntry& e) const {
+    float r = relevance(e.light.position, e.light.radius);
+    if ((e.source == LightSource::ItemEffect || e.source == LightSource::Vfx) && r < kActorLightReach)
+        r -= kActorLightPriority;
+    return r;
+}
+
 float LightManager::relevance(const glm::vec3& position, float radius) const {
     // Distance from the viewer to the light's SPHERE OF INFLUENCE, not to the light itself.
     // Subtracting the radius is what stops a small torch two metres away from losing its slot to a
@@ -268,10 +282,8 @@ const LightBufferGPU& LightManager::getGPUData() {
     std::partial_sort(
         rankedPoints.begin(), rankedPoints.begin() + rankCount, rankedPoints.end(),
         [this, &retainedIds](const PointLightEntry* a, const PointLightEntry* b) {
-            const float ra = relevance(a->light.position, a->light.radius)
-                           - (retainedIds.count(a->id) ? kPointSelectionHysteresis : 0.0f);
-            const float rb = relevance(b->light.position, b->light.radius)
-                           - (retainedIds.count(b->id) ? kPointSelectionHysteresis : 0.0f);
+            const float ra = rankOf(*a) - (retainedIds.count(a->id) ? kPointSelectionHysteresis : 0.0f);
+            const float rb = rankOf(*b) - (retainedIds.count(b->id) ? kPointSelectionHysteresis : 0.0f);
             return (ra != rb) ? (ra < rb)
                               : tieLess(a->light.position, a->id, b->light.position, b->id);
         });
@@ -308,8 +320,8 @@ const LightBufferGPU& LightManager::getGPUData() {
         std::sort(unwanted.begin(), unwanted.end(), [this](const auto* a, const auto* b) {
             const auto* ea = findPointLight(a->id);
             const auto* eb = findPointLight(b->id);
-            const float ra = ea ? relevance(ea->light.position, ea->light.radius) : 1.0e30f;
-            const float rb = eb ? relevance(eb->light.position, eb->light.radius) : 1.0e30f;
+            const float ra = ea ? rankOf(*ea) : 1.0e30f;
+            const float rb = eb ? rankOf(*eb) : 1.0e30f;
             return (ra != rb) ? (ra > rb) : (a->id > b->id);
         });
         const size_t canStart = kMaxConcurrentPointTransitions > outgoingCount
