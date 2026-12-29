@@ -796,6 +796,23 @@ drew unless a clearly better one comes into range, so rooms light up as you walk
 the boundary. `list_lights` marks each light `uploaded` (drawn this frame) and reports `upload_budget_point`. A room
 with more than 32 lights within view loses the least relevant ones.
 
+## Project audio files (voice lines, music, effects)
+
+Put a project's audio under **`<project>/resources/sounds/`** (subfolders allowed, e.g. `voices/greta_01.wav`).
+Formats: `.wav` (PCM), `.mp3`, `.ogg`, `.flac`. There is no import step and nothing to reload: a file added while the
+editor runs is listed by the next `list_sounds`, and plays at once.
+
+- **Naming:** every consumer takes the path relative to `resources/sounds/` - `play_sound {"file":"voices/greta_01.wav"}`,
+  a dialogue node's `"audio"`, an ambient emitter's sound, a `sounds.json` event. A project-relative path
+  (`resources/sounds/voices/greta_01.wav`) or an absolute path also works.
+- **Lookup order:** the project's `resources/sounds/` first, then the engine's. A project file shadows an engine file
+  of the same name.
+- **Checking:** `list_sounds` returns `sounds` (project first, then engine), `project_sounds` (the project's files
+  only) and `project_sounds_dir`. If a file you placed is missing from `project_sounds`, it is not under that folder or
+  has another extension. A dialogue line that cannot play emits `dialogue_audio_failed`; a trigger's `play_sound` emits
+  `trigger_action_failed`.
+- **Packaging:** packaged games ship the project's `resources/` folder, sounds included.
+
 ## Ambient sound emitters (`"ambient_emitters"`)
 
 Authored positional sound sources fixed in the world - a humming console, dripping pipes, a distant alarm. (The

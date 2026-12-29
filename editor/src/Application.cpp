@@ -2226,25 +2226,38 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // ========================================================================
     apiServer->setSoundListHandler([this]() -> nlohmann::json {
         nlohmann::json result;
-        nlohmann::json sounds = nlohmann::json::array();
-        // List available sound files from the configured sounds dir (project-
-        // overridable via EngineConfig.soundsSubdir â€” not a hardcoded path).
-        // Recursive: the library organizes into subfolders (ambience/, sfx/...),
-        // and names are reported relative so they round-trip into play_sound.
-        std::string soundDir = Core::AssetManager::instance().soundsDir();
-        if (std::filesystem::exists(soundDir)) {
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(soundDir)) {
-                if (entry.is_regular_file()) {
-                    std::string ext = entry.path().extension().string();
-                    if (ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac") {
-                        sounds.push_back(std::filesystem::relative(entry.path(), soundDir)
-                                             .generic_string());
-                    }
-                }
+        // The open project's resources/sounds first, then the engine's sounds dir - the order play_sound / dialogue
+        // resolve them (AssetManager::resolveSound). Only the engine's dir was listed, so a project's own WAVs never
+        // showed (feedback 2026-12-28 LOTR_FOFTR). Recursive; names are relative so they round-trip into play_sound.
+        auto scan = [](const std::string& dir) {
+            nlohmann::json out = nlohmann::json::array();
+            std::error_code ec;
+            if (dir.empty() || !std::filesystem::is_directory(dir, ec)) return out;
+            for (auto it = std::filesystem::recursive_directory_iterator(dir, ec);
+                 !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+                if (!it->is_regular_file(ec)) continue;
+                std::string ext = it->path().extension().string();
+                for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac")
+                    out.push_back(std::filesystem::relative(it->path(), dir).generic_string());
             }
-        }
+            return out;
+        };
+        const std::string projRes = Core::AssetManager::instance().projectResourcesDir();
+        const std::string projSounds = projRes.empty() ? std::string() : (std::filesystem::path(projRes) / "sounds").string();
+        const nlohmann::json project = scan(projSounds);
+        const nlohmann::json engine = scan(Core::AssetManager::instance().soundsDir());
+        nlohmann::json sounds = project;
+        for (const auto& e : engine)
+            if (std::find(project.begin(), project.end(), e) == project.end()) sounds.push_back(e);
         result["sounds"] = sounds;
         result["count"] = sounds.size();
+        result["project_sounds"] = project;
+        result["project_sounds_dir"] = projSounds;
+        result["engine_sound_count"] = engine.size();
+        result["note"] = "Put project audio under <project>/resources/sounds/ (subfolders allowed); play_sound and dialogue "
+                         "take the name as listed. A project file shadows an engine file of the same name. New files show "
+                         "up on the next list_sounds - no reload needed.";
         result["channels"] = nlohmann::json::array({"Master", "SFX", "Music", "Voice", "Ambience"});
         return result;
     });

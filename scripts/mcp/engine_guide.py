@@ -53,6 +53,8 @@ REFERENCE = {
     "hands": ("Two-handed items, second grip, off-hand items and dual wield.", ["docs/HandAttachments.md"]),
     "terrain": ("Authored 1/8 m terrain: the game.json \"heightfield\" structure (schema, files, layers, roads, limits, ledger/rebuild rules) and 1/8 m fills.",
                 ["docs/GameCreationGuide.md#**1/8 m fills.**..At runtime the same grid"]),
+    "audio": ("Project audio files (voice lines, music, effects): where they go, naming, lookup order, list_sounds, packaging.",
+              ["docs/GameCreationGuide.md### Project audio files..## Ambient sound emitters"]),
 }
 
 
