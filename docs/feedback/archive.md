@@ -2172,3 +2172,33 @@ Container content validation should reject or warn on an unrecognized stack-coun
 Readiness endpoints contradicted each other during a cold load on Release-1798547573. `engine_running {}` returned raw `{"process_alive":true,"api_responsive":true,"project_loaded":true,"project_dir":"C:\\Users\\jack\\Documents\\PhyxelProjects\\skytest","world_booted":true,"boot_phase":"ready"}`, then `list_paths {}` returned `{"error":"Request expired waiting for game loop","expired":true,"timeout_ms":5000}`, while `engine_status {}` returned `{"load":{"active":true,"done":47,"total":179,"phase":"structures","item":"template reference_imports/tiles/helgen_terrain_backdrop/helgen_terrain_backdrop_tile_5_1_6.voxel"},"project":null,"project_warning":"No game project is loaded"}`. Game sessions need one authoritative readiness signal; `engine_running` must not report ready until the active load and project assignment are complete.
 
 > **Fixed 2026-12-29 (b0fa951a): engine_running and engine_status both read the load state first and return `ready:false` with `load_progress` while a load runs; a busy game loop is reported as project state UNKNOWN, never "No game project is loaded". Use `ready` as the one signal. Needs an MCP server restart.**
+
+## 2026-12-29 — LOTR_FOFTR — bug
+Static item-prop spawning discards authored sub-metre X/Z placement even though the tool schema accepts numbers. `spawn_item {item:"lotr2002_bag_end_deed",x:405.349609375,y:99.69482421875,z:143.54638671875,yaw:0}` returned raw `position:{x:405,y:97,z:143},base_y:97.12799835205078`; two controls likewise changed `(390.8818,148.4302)` to `(390,148)` and `(393.2783,128.5259)` to `(393,128)`. Y ground snapping is expected, but pickup props need floating-point horizontal transforms so small source-positioned items remain on their intended tables/chests rather than shifting up to nearly a metre.
+
+> **Fixed 2026-12-29 (aaa2bcff): the prop was already placed at the exact X/Z; the reply reported the placed object's integer cell. `position` is now the exact resting base (the cell is `cell`). Live: x 16.35 / z 18.55 requested and reported.**
+
+## 2026-12-29 — EndarSpire2 — gotcha
+Requested dead-NPC route retest passes on the promoted build. The complete project security flow was exercised through its normal fixture/dialogue path: exact locker resources were taken, terminal command paid five spikes and unlocked the route, the droid was reactivated, patrol programming atomically consumed four repair parts, and the route door opened. Raw patrol result: `move_started:4`, `npc_arrived:4`, `failures:[]`; leg elapsed times were 4.7837, 7.4271, 2.9201, and 11.1458 seconds. Final position `{x:83.028717,y:32.125,z:61.826126}` is within 0.5 m of the authored endpoint, and story readback is `patrol_programmed:true, patrol_complete:true, patrol_active:false`. The repeatable runtime audit now passes 12/12 and the previous dead-character collision blocker can be closed.
+
+> **Confirmation of a21f6fe6; closed.**
+
+## 2026-12-29 — skytest — gotcha
+Requested solid-heightfield/load/elevated-pose retest passes on the promoted runtime. The current source-derived conversion uses 36 `.r16`/`.r8` heightfields covering 1,809,982 exact grid-8 columns and 140,010,045 solid cells; an equivalence audit reports missing=0, extra=0 and surface delta=0 against the original source shell. Cold `engine_status {}` completed with raw `load.last:{definition:"Untitled Game",elapsed_ms:33976.2672}`. `list_npcs {}` returned all 17 authored NPCs, and `list_paths {}` returned all three props plus the opening route with 13 cues and horse/driver/passenger/player/camera riders. Exact elevated camera `{mode:"free",x:150,y:100,z:345,yaw:180,pitch:0}` produced `screenshots/screenshot_20261229_082406_910.png`; the bounded edge is a solid cliff to its base with no hollow underside sheet. The route also previously completed all 13 cues and the post-route paths without failures.
+
+> **Confirmation of the solid heightfield + deferred faces work; closed.**
+
+## 2026-12-29 — LOTR_FOFTR — bug
+Data-authored objectives validate but are ignored when a project definition loads. A valid game.json with top-level `objectives:[{id:"find_bag_end_deed",title:"Find the Bag End deed.",description:"...",priority:100,category:"main",hidden:false}]` cold-loaded and hot-loaded with `reload_game_definition`, but raw `get_objectives {}` returned `{"completedCount":0,"objectives":[],"totalCount":0}`. A `conversation_ended` trigger did fire, then raw event was `trigger_action_failed {error:"reveal_objective: no objective 'find_bag_end_deed'",trigger:"reveal_find_bag_end_deed",type:"reveal_objective"}`. The loader should register validated authored objectives, including hidden ones, so objective trigger actions can address them.
+
+> **Fixed 2026-12-29 (aaa2bcff): the editor now registers top-level game.json objectives (hidden ones too) on single-world, multi-scene and reload loads; packaged games already did. Live: both authored objectives listed, and reveal_objective from a trigger succeeded.**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Retest of the authored point-light budget is successful on the current promoted build. With `game.json render.maxPointLights:12` and 27 registered point lights, raw `get_render_stats {}` reports `registered_point:27`, `uploaded_point:12`, `dropped_point:15`, confirming the nearest-light cap is active. In the recovered indoor scene it now reports 120 visible chunks, 144094 visible faces and 841 draw commands; the editor HUD screenshot reported 66 FPS, versus the earlier uncapped/full-geometry report of about 1 FPS and 2597 commands. Lighting remains readable, so 12 is retained.
+
+> **Confirmation of render.maxPointLights; closed.**
+
+## 2026-12-29 — EndarSpire2 — gotcha
+Requested cold scene-decal retest passes on promoted Release shadow 1798550701 and closes prior lifetime bug 7cecbc25. After `restart_engine({skip_videos:true})` and `transition_scene({scene_id:"endar_spire"})`, raw `decals({op:"list"})` returned `success:true,count:26`; every authored source ID was present and `visible:true`. The project audit `python tools/audit_overlay_decals_runtime.py --project . --port 8120 --removed-screenshot <existing control> --enabled-screenshot <existing accepted soft treatment> --visual-reviewed` returned all four machine checks true, both presentation checks true, `summary:{passed:6,total:6},valid:true`. The dedicated soft material remains separate from ordinary geometry; no runtime respawn workaround was added.
+
+> **Confirmation of d3749e0e; closed.**
