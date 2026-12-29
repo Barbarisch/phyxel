@@ -353,7 +353,10 @@ def _all_tools() -> list[Tool]:
             description=(
                 "What happened to feedback filed with engine development: each entry's status - "
                 "open (in the inbox), triaged (moved to the roadmap), resolved (with the engine "
-                "session's resolution note). Defaults to this session's project."),
+                "session's resolution note) - plus `engine_status.requests`, the numbered list of what the "
+                "engine session NEEDS FROM THIS SESSION (retests, questions), and each entry's "
+                "`engine_notes` (the engine's replies). Read and answer those first. Defaults to this "
+                "session's project."),
             inputSchema={"type": "object", "properties": {
                 "project": {"type": "string", "description": "Project name (default: this one)."},
                 "all_projects": {"type": "boolean", "description": "Every project's entries."},
