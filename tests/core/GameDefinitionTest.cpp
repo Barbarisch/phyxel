@@ -702,6 +702,23 @@ TEST(GameDefinitionTest, DeferredWorldRestagesTheCharactersAtTheirAuthoredPositi
 
 // game.json "containers" (feedback 2026-12-16): each needs a stable unique id (it keys the saved contents) and a
 // position; a bad entry is a validation error with its index, not a silently missing chest.
+// Feedback 2026-12-28 (skytest): "items" loaded an empty chest and "quantity" a count of 1, both with valid:true.
+TEST(GameDefinitionTest, ContainerFieldMisspellingsAreRefusedByName) {
+    auto chest = [](json extra) {
+        json c = {{"id", "test_chest"}, {"position", {{"x", 0}, {"y", 1}, {"z", 0}}}};
+        c.update(extra);
+        return json{{"containers", json::array({c})}};
+    };
+    auto v = GameDefinitionLoader::validate(chest({{"items", json::array({{{"item", "iron_sword"}, {"quantity", 1}}})}}));
+    EXPECT_FALSE(v.first);
+    EXPECT_NE(v.second.find("'items' is not a container field"), std::string::npos) << v.second;
+    v = GameDefinitionLoader::validate(chest({{"contents", json::array({{{"item", "health_potion"}, {"quantity", 2}}})}}));
+    EXPECT_FALSE(v.first);
+    EXPECT_NE(v.second.find("'quantity' is not read"), std::string::npos) << v.second;
+    v = GameDefinitionLoader::validate(chest({{"contents", json::array({{{"item", "health_potion"}, {"count", 2}}})}}));
+    EXPECT_TRUE(v.first) << v.second;
+}
+
 TEST(GameDefinitionTest, ContainersNeedAUniqueIdAndAPosition) {
     const json pos = {{"x", 1}, {"y", 2}, {"z", 3}};
     EXPECT_TRUE(GameDefinitionLoader::validate(

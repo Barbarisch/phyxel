@@ -819,6 +819,25 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
                 return {false, at + " missing 'position'"};
             if (c.contains("contents") && !c["contents"].is_array())
                 return {false, at + ": 'contents' must be an array of {item, count}"};
+            // Common misspellings were silently ignored, so the container loaded empty or with one of each item
+            // (feedback 2026-12-28 skytest: "items" -> empty chest, "quantity" -> count 1).
+            for (const char* wrong : {"items", "inventory", "loot", "content"})
+                if (c.contains(wrong))
+                    return {false, at + ": '" + std::string(wrong) + "' is not a container field - put the items in "
+                                   "'contents': [{\"item\": id, \"count\": n}] (or name a loot table with 'loot_table')"};
+            if (c.contains("contents"))
+                for (size_t k = 0; k < c["contents"].size(); ++k) {
+                    const auto& e = c["contents"][k];
+                    const std::string ate = at + " contents[" + std::to_string(k) + "]";
+                    if (!e.is_object()) return {false, ate + " must be an object {item, count}"};
+                    if (e.value("item", e.value("id", std::string())).empty())
+                        return {false, ate + " missing 'item' (the item id)"};
+                    for (const char* wrong : {"quantity", "qty", "amount", "stack", "number"})
+                        if (e.contains(wrong))
+                            return {false, ate + ": '" + std::string(wrong) + "' is not read - the stack size is 'count'"};
+                    if (e.contains("count") && (!e["count"].is_number_integer() || e["count"].get<int>() <= 0))
+                        return {false, ate + ": 'count' must be a whole number above 0"};
+                }
         }
     }
 
