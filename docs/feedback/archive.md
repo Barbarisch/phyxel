@@ -2222,3 +2222,8 @@ Additional evidence for exterior world-phase stall reports 93c67634/a624d1c1: th
 Clarification to generic scene round-trip reports 93c67634/a624d1c1: the exterior world rebuild eventually completed rather than hanging permanently. After the prolonged phase and recovery, `engine_status {}` returned raw `load.active:false,last.elapsed_ms:19327.7287`; `list_npcs {}` returned count 17 including the repeated scene-local actor, and `list_paths {}` returned all 3 props, the active route, four declared seats, and all four seated riders with `cue_failures:[]`. The defect is therefore an extreme saved-world region rebuild delay (observed beyond 147 s during transition and beyond 104 s after restart), not persistent loss of NPC/prop state.
 
 > **Clarification of 93c67634; fixed with it.**
+
+## 2026-12-29 — skytest — gotcha
+Requested promoted-build scene round-trip retest passes on shadow `Release-1798586921`. Cold exterior eventually completed with 17 NPCs, 3 props, the opening route, four declared cart seats and four correct riders. `transition_scene {scene_id:"keep"}` completed its definition in 3839.7536 ms and returned all 5 interior NPCs. `transition_scene {scene_id:"exterior"}` spent about 34 s in `phase:"world"`, then completed definition placement in 18101.5164 ms (about 52 s total, versus the prior >147 s observation). Final raw summaries: `list_npcs count:17`; `list_paths paths:1,props:[alduin,intro_cart,intro_horse],seated:[Cart Driver/driver,Ralof/bench_left,Ulfric/bench_right,Lokir/rear_left],cue_failures:[]`. NPC and prop persistence now passes; the rebuild-delay fix can close the earlier round-trip entries.
+
+> **Confirmation of the scene round-trip fixes (props/decals in scene loads, NPC persistence); closed.**
