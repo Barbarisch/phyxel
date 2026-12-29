@@ -1,4 +1,5 @@
 #include "core/NPCManager.h"
+#include "core/HealthComponent.h"
 #include "core/NavGrid.h"
 #include "core/AStarPathfinder.h"
 #include "core/ChunkManager.h"
@@ -315,7 +316,10 @@ void NPCManager::update(float deltaTime) {
         ents.reserve(n); pos.reserve(n);
         for (auto& [name, npc] : m_npcs) {
             ents.push_back(npc.get());
-            pos.push_back(npc->getPosition());
+            // A dead NPC pushes no one (and is pushed by no one): park it far away, outside every cell (EndarSpire2
+            // 2026-12-28, a corpse blocked a corridor walk).
+            const auto* hc = npc->getHealthComponent();
+            pos.push_back(hc && !hc->isAlive() ? glm::vec3(1e9f, 0.0f, 1e9f + 3.0f * float(pos.size())) : npc->getPosition());
         }
 
         // Cell size == radius, so any pair within kSepRadius shares or neighbours a cell.

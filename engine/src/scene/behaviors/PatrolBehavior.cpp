@@ -1,5 +1,6 @@
 #include "scene/behaviors/PatrolBehavior.h"
 #include "scene/Entity.h"
+#include "core/HealthComponent.h"
 #include "core/EntityRegistry.h"
 #include "core/ChunkManager.h"
 #include "core/AStarPathfinder.h"
@@ -380,6 +381,9 @@ arrived:
         glm::vec3 separation(0.0f);
         for (const auto& [id, ent] : nearby) {
             if (ent == ctx.self) continue;
+            // A corpse is not someone to keep apart from: steering away from a dead NPC in a corridor pushed the walker
+            // into the wall until "blocked: no progress" (feedback 2026-12-28 EndarSpire2, set_npc_dead then walk_npc_to).
+            if (const auto* hc = ent->getHealthComponent(); hc && !hc->isAlive()) continue;
             glm::vec3 away = pos - ent->getPosition();
             float dist = glm::length(away);
             if (dist > 0.01f && dist < 1.5f) {
