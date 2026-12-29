@@ -1141,9 +1141,12 @@ GameDefinitionResult GameDefinitionLoader::loadImpl(const json& definition, Game
         }
     }
 
-    // Render-only decals (core/Decals.h): they need no world, so never deferred. A load replaces every decal an
-    // earlier load of a definition placed (a reload must not leave the old set behind or double it).
-    if (subsystems.kinematicVoxelManager) {
+    // Render-only decals (core/Decals.h): they need no world, so never deferred. A LEVEL load replaces every decal an
+    // earlier load of a definition placed (a reload must not leave the old set behind or double it). A partial
+    // definition - set_npc_active / spawn_npc go through here as {"npcs":[...]} - must leave them alone: it wiped every
+    // scene decal the moment a trigger spawned an NPC (feedback 2026-12-28 EndarSpire2, "Replaced 26 decal(s)").
+    const bool levelLoad = definition.contains("world") || definition.contains("decals") || definition.contains("props");
+    if (subsystems.kinematicVoxelManager && levelLoad) {
         const size_t cleared = clearDecals(*subsystems.kinematicVoxelManager);
         if (cleared) LOG_INFO("GameDefinitionLoader", "Replaced {} decal(s) from an earlier load", cleared);
     }
@@ -1169,8 +1172,8 @@ GameDefinitionResult GameDefinitionLoader::loadImpl(const json& definition, Game
     }
 
     // Movable props (core/Props.h): kinematic, so like decals they need no world and are never deferred; a load
-    // replaces every prop an earlier load placed.
-    if (subsystems.kinematicVoxelManager) {
+    // replaces every prop an earlier load placed (a level load only, as for decals).
+    if (subsystems.kinematicVoxelManager && levelLoad) {
         const size_t cleared = clearProps(*subsystems.kinematicVoxelManager);
         if (cleared) LOG_INFO("GameDefinitionLoader", "Replaced {} prop(s) from an earlier load", cleared);
     }

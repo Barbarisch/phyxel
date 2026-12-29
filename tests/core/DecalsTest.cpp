@@ -140,6 +140,11 @@ TEST(Decals, TheLoaderPlacesValidatesAndAReloadReplaces) {
     EXPECT_EQ(list[0]["id"], "dirt");
     EXPECT_EQ(kvm.count(), 2u) << "the non-decal object survives";
 
+    // Feedback 2026-12-28 (EndarSpire2): set_npc_active / spawn_npc load {"npcs":[...]} through the same loader; that
+    // partial load wiped every scene decal. It must leave them alone.
+    GameDefinitionLoader::load({{"npcs", json::array()}}, sub);   // no NPC manager here: only what survives matters
+    EXPECT_EQ(listDecals(kvm).size(), 1u) << "a partial (npcs-only) load must not clear the level's decals";
+
     def["decals"] = json::array({scorch(), scorch()});
     auto v = GameDefinitionLoader::validate(def);
     EXPECT_FALSE(v.first);
