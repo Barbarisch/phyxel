@@ -517,6 +517,16 @@ or off-axis branches remain culled. An exterior camera deliberately shows every 
 }
 ```
 
+**Culling the exterior from inside.** Geometry in no room (terrain, the outdoors) is drawn every frame unless a
+portal names the reserved room `"outside"`. Then it is drawn only when the camera is outside every room or the walk
+reaches `"outside"` through an open portal in view, so a sealed interior stops drawing the landscape around it. A room
+with no door to the outdoors still needs one portal to `"outside"`: author it `"open": false`. Doors that open and
+close should keep their portal in step (`open`), or the outdoors will not show through an opened door.
+
+```json
+"portals": [{"rooms":["bag_end_hall","outside"], "min":[379,98,140], "max":[381,101,140.3], "open":false}]
+```
+
 The main GPU cluster pass applies this after ordinary distance/chunk occlusion and before its
 per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_rooms_visible` and
 `portal_clusters_culled` for acceptance and performance captures.

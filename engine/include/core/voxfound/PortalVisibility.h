@@ -31,7 +31,19 @@ struct PortalVisibility {
     std::vector<VisibilityRoom> rooms;
     std::vector<VisibilityPortal> portals;
 
+    /// The reserved room id for everything outside every room (terrain, sky-lit exteriors). Once any portal names it,
+    /// geometry in no room is drawn only when the camera is outside or the walk reaches "outside" through an open
+    /// portal (feedback 2026-12-29 LOTR_FOFTR: a sealed room drew the whole exterior). With no such portal the exterior
+    /// is always drawn, as before.
+    static constexpr const char* kOutside = "outside";
+
     bool empty() const { return rooms.empty() || portals.empty(); }
+
+    bool exteriorCulled() const {
+        for (const auto& p : portals)
+            if (p.a == kOutside || p.b == kOutside) return true;
+        return false;
+    }
 
     int roomAt(const glm::vec3& p) const {
         constexpr float kEpsilon = 0.01f;
@@ -42,10 +54,11 @@ struct PortalVisibility {
         return -1;
     }
 
-    // Returns one byte per room. An exterior camera returns every room.
+    // Returns one byte per room, plus one for "outside" when exteriorCulled(). An exterior camera returns every room.
     std::vector<char> visibleRooms(const glm::vec3& camera, const glm::mat4& viewProjection,
                                    size_t maxDepth = std::numeric_limits<size_t>::max()) const {
-        std::vector<char> visible(rooms.size(), 0);
+        const int outside = exteriorCulled() ? int(rooms.size()) : -1;
+        std::vector<char> visible(rooms.size() + (outside >= 0 ? 1u : 0u), 0);
         const int start = roomAt(camera);
         if (start < 0 || empty()) {
             std::fill(visible.begin(), visible.end(), 1);
@@ -91,14 +104,20 @@ struct PortalVisibility {
             for (size_t pi = 0; pi < portals.size(); ++pi) {
                 const auto& p = portals[pi];
                 if (!p.open) continue;
-                const std::string& here = rooms[size_t(s.room)].id;
+                static const std::string kOutsideId = kOutside;
+                const std::string& here = s.room == outside ? kOutsideId : rooms[size_t(s.room)].id;
                 const bool forward = p.a == here;
                 const std::string* nextId = forward ? &p.b : p.b == here ? &p.a : nullptr;
                 if (!nextId) continue;
-                const auto nextIt = std::find_if(rooms.begin(), rooms.end(),
-                                                 [&](const VisibilityRoom& r) { return r.id == *nextId; });
-                if (nextIt == rooms.end()) continue;
-                const int next = int(std::distance(rooms.begin(), nextIt));
+                int next = -1;
+                if (outside >= 0 && *nextId == kOutsideId) {
+                    next = outside;
+                } else {
+                    const auto nextIt = std::find_if(rooms.begin(), rooms.end(),
+                                                     [&](const VisibilityRoom& r) { return r.id == *nextId; });
+                    if (nextIt == rooms.end()) continue;
+                    next = int(std::distance(rooms.begin(), nextIt));
+                }
                 Rect aperture, clipped;
                 if (!portalRect(p, aperture) || !intersect(s.clip, aperture, clipped)) continue;
                 const size_t edge = pi * 2 + (forward ? 0u : 1u);
@@ -122,7 +141,8 @@ struct PortalVisibility {
             belongsToRoom = true;
             if (i < visible.size() && visible[i]) return true;
         }
-        return !belongsToRoom;
+        if (belongsToRoom) return false;
+        return visible.size() > rooms.size() ? visible[rooms.size()] != 0 : true;   // outside
     }
 };
 

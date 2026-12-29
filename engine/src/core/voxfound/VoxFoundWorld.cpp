@@ -2616,7 +2616,10 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
                     portal.a = pj.value("a", std::string());
                     portal.b = pj.value("b", std::string());
                 }
-                if (!roomIds.count(portal.a) || !roomIds.count(portal.b) || portal.a == portal.b ||
+                auto known = [&](const std::string& id) {
+                    return roomIds.count(id) || id == Core::VoxFound::PortalVisibility::kOutside;
+                };
+                if (!known(portal.a) || !known(portal.b) || portal.a == portal.b ||
                     !pj.contains("min") || !pj.contains("max") ||
                     !vec3(pj["min"], a) || !vec3(pj["max"], b))
                     continue;
