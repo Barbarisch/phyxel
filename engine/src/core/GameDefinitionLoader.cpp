@@ -918,6 +918,24 @@ void GameDefinitionLoader::placeTransitionMarkers(const json& triggers, GameSubs
     }
 }
 
+// A 1/8 m world template structure as a listable FIXTURE record (list_placed_objects / the outliner; feedback
+// 2026-12-28: they listed 0). The world owns the voxels -- a fixture's remove() never clears the world. Skipped when a
+// record for the same template already covers the spot (records persist with the world, so a reload must not double it).
+static void registerSwitchedTemplateRecord(PlacedObjectManager* placed, const std::string& templateName, const json& r,
+                                    int degrees) {
+    if (!placed || !r.contains("bounds") || !r["bounds"].is_object()) return;
+    const auto& b = r["bounds"];
+    if (!b.contains("min") || !b.contains("max") || !b["min"].is_array() || !b["max"].is_array() ||
+        b["min"].size() != 3 || b["max"].size() != 3)
+        return;
+    const glm::vec3 lo(b["min"][0].get<float>(), b["min"][1].get<float>(), b["min"][2].get<float>());
+    const glm::vec3 hi(b["max"][0].get<float>(), b["max"][1].get<float>(), b["max"][2].get<float>());
+    const glm::ivec3 cell(glm::floor(lo));
+    for (const auto& id : placed->getAt(cell))
+        if (const auto* o = placed->get(id); o && o->templateName == templateName) return;
+    placed->registerFixture(templateName, lo, (((degrees % 360) + 360) % 360), cell, glm::ivec3(glm::ceil(hi)));
+}
+
 // D3c-1: the switched world's edit path (bound by VoxFoundWorld), its readiness, and the content deferred until it is up
 namespace {
 std::function<bool(const std::string&, const json&, json&)> s_switchedEditFn;
@@ -1875,6 +1893,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                 if (ok) {
                     result.structuresPlaced++;
                     registerStructureNavigation(s, sub);
+                    registerSwitchedTemplateRecord(sub.placedObjectManager, templateName, r, degrees);
                     if (r.contains("grounding") && r["grounding"].contains("problem"))
                         result.warnings.push_back("Template structure '" + templateName + "' at (" + std::to_string(x) + ", " +
                                                   std::to_string(y) + ", " + std::to_string(z) + "): grounding: " +
