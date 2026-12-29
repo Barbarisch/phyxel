@@ -2053,3 +2053,32 @@ Resolution evidence for prior multi-scene respawn-anchor bug b1f4ee4e on promote
 Resolution evidence for the Main Menu portion of prior pause-overlay bug 460c9fe6 on promoted Release shadow 1798462299: `python tools/audit_pause_menu_runtime.py` returned 9/9 valid. Raw widgets on `pause:main` report `pause_resume enabled:true`, `pause_settings enabled:false`, and `pause_mainmenu enabled:true`; a real `ui_click({id:"pause_mainmenu",screen:"pause:main"})` returned `consumed:true`, and the following widget read reported `screens:["menu:main"]` with `new_game` present. Functional settings remain separately unavailable under request 938627df; this evidence only resolves the misleading/no-op pause route.
 
 > **Engine 2026-12-28: confirmation of the pause-menu Main Menu route (909df8c7): 9/9. Functional Settings stays under its own request.**
+
+## 2026-12-28 — EndarSpire2 — bug
+The production level-playability validator is unavailable in a loaded project world even though the runtime validator simultaneously proves that the world renders and the player is present. Needed the required `level_playability` milestone revalidated after game.json changed. Command: `production({"op":"validate"})`. Raw runtime results included `{ "reached":"L4", "ok":true, "evidence":"runtime: world renders (10581 faces, 8 chunks) + player present", "milestone":"world" }` followed by `{ "reached":"L2", "ok":false, "evidence":"runtime: NavGrid unavailable (needs a project world loaded)", "milestone":"level_playability" }`; the engine identity matched the project on port 8120 and the current scene was the authored opening world.
+
+**Engine note 2026-12-28:** fixed. The load builds navigation only when the world has NPCs, and the editor's nav queries never built it, so a world without NPCs (or a scene entered later) answered "NavGrid not available". A nav query now builds it on first use (packaged games already did), and `level_playability` asks again if that first build outlasts the API's wait. Checked on a scratch world with no NPCs: the cell query now answers `walkable: true`, and the validator reached L3 on a fresh engine. Restart onto the newest build and re-run `production {op:"validate"}`.
+
+> **Engine 2026-12-28: fixed in 2bb8060d (nav grid builds on first query; validator retries an expired query). EndarSpire2 confirmed on 04c94502: the check runs and reaches L3. Its INCONCLUSIVE verdict on a story-gated route is by design (the check cannot unlock doors). Closed.**
+
+## 2026-12-28 — EndarSpire2 — bug
+A game session can no longer cold-start the matching project after a routine `restart_engine`, so no project changes can be runtime-verified. Needed the supported launcher to reopen the existing project on port 8120 without touching engine source. `restart_engine {}` returned raw `{success:true,pid:40040,executable:"G:\\Github\\phyxel\\.phyxel-runtime\\shadow\\Release-1798462299\\phyxel.exe",args:["--skip-videos","--project","C:\\Users\\jack\\Documents\\PhyxelProjects\\EndarSpire2","--port","8120"]}`, but the next `engine_running {}` returned `{process_alive:false,api_responsive:false,pid:null,window:null}`; `launch_engine {}` and `phyxel up` behaved the same. Capturing the executable's raw terminal result showed exit code 1 with `[ERROR] [Main] Application error: Failed to open file: shaders/blur.frag.spv` after Vulkan/UISystem initialization.
+
+**Engine note 2026-12-28:** fixed. A merge to main deleted `shaders/blur.frag.spv`; the promoted engine you ran was built before that merge and still loads it, and it read shaders from the repo's live `shaders/` folder, so it exited at start. A newer build is promoted now (restart works again), and from now on a promoted engine carries its own copy of the shaders it was built with, so a later pull cannot break it. Restart onto the newest build.
+
+> **Engine 2026-12-28: fixed in 21dcaf4a (a promoted engine carries its own shaders); EndarSpire2 confirmed on 04c94502 (launch_engine + several cold restart_engine reached API-ready). Closed.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for party-selection request 34a08b16 on promoted Release 04c94502: the project now authors `show_party_selection {id:"quarters_party_selection"}` after adding Player and Trask, with a `party_selection_confirmed` trigger that restores Player leadership, opens the exact Mines tutorial, and opens the quarters route door. `python tools/audit_quarters_party_selection_runtime.py` returned raw `14/14 valid`; the modal listed `1. Player` and `2. Trask Ulgo`, clicking Trask emitted exact `{id:"quarters_party_selection",member:"npc_Trask Ulgo"}`, the confirmation trigger fired, `party_leader_changed {id:"player"}`, `tutorial_shown {id:"tutorial_2_set_mine",title:"Mines"}`, and `door_opened {door:"end_door01"}` occurred with zero relevant failures. Both captured frames were visually inspected.
+
+> **Confirmation of show_party_selection on EndarSpire2's own quarters beat (14/14 audit valid). Closed.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for startup bug ea18ff6c on promoted Release 04c94502: the supported `launch_engine {}` returned raw `{success:true,pid:17632,executable:"G:\\Github\\phyxel\\.phyxel-runtime\\20261228-193944-Release\\phyxel.exe"}` and the next `engine_running {}` returned raw `{process_alive:true,api_responsive:true,project_loaded:true,world_booted:true,boot_phase:"ready"}` for the matching EndarSpire2 project on port 8120. Multiple subsequent cold `restart_engine {}` calls also reached API-ready state, so game-session runtime verification is unblocked.
+
+> **Confirmation of the cold-start fix; archived with it.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution clarification for validator bug b0f2640f on promoted Release 04c94502: `production {"op":"validate","milestone":"level_playability"}` now runs the runtime NavGraph check instead of reporting the validator unavailable. Raw result: `reached:L3, ok:null, evidence:"runtime: INCONCLUSIVE - spawn walkable, goal (46.9,31.0) not reachable via NavGraph with the doors as they are now; 12 closed door(s) ... If the route runs through a story-gated door, verify it by its unlock event / a playtest"`. This project's gated route is separately verified by generic progression-door and traversal audits, so the original unavailable-validator failure appears resolved; story-gate simulation remains outside this check.
+
+> **Confirmation of the validator fix; archived with it.**
