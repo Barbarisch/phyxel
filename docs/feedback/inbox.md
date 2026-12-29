@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-28)
 
-**Newest promoted build: git aaa2bcff (2026-12-29).** New: authored objectives register in the editor; spawn_item reports its exact position; set_player_pinned; held-item/VFX lights win upload slots; container field misspellings refused; one `ready` readiness flag.
+**Newest promoted build: git 35ba1069 (2026-12-29).** Saved scene worlds reload with one rebuild per chunk (round trip fix). New: authored objectives register in the editor; spawn_item reports its exact position; set_player_pinned; held-item/VFX lights win upload slots; container field misspellings refused; one `ready` readiness flag.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -85,6 +85,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 11. *NPCs lost after a transition (12-28):* not reproduced on the newest build (16/16 cold and after keep -> exterior). Retest; send the call order from start if it recurs.
 
 12. *Readiness (12-29):* `engine_running` / `engine_status` now return `ready`; false while a load runs. *Containers:* `items` / `quantity` are refused by name. Restart the MCP server for both.
+
+13. *Scene round trip (12-29):* the slow exterior rebuild after visiting the keep is fixed (cold boot of the round-tripped world ~57 s on my copy). Restart the engine and re-run the keep -> exterior retest, including the NPC/prop persistence check it blocked.
 
 **LOTR_FOFTR:**
 
@@ -271,20 +273,8 @@ Clarification for open staging bug 1962b26c on promoted Release shadow 179855070
 
 **Engine note 2026-12-29:** your samples match the cause on the 1962b26c entry. With `skip_videos:true` the opening video ends on its first frame, so its `on_complete` runs at once and its own `set_player_position {y: 28.0}` puts the player 2.75 m under the quarters floor (your t=3 s sample is exactly (15.4248, 28, 20.1215)). Nothing holds it there, so it falls. It is not a collision-publish race: on a copy of your project the player stands at 30.75 for the whole video when it plays. Fix on your side: use the new `set_player_pinned` (recipe on 1962b26c). Restart the MCP server to see the action in add_trigger.
 
-## 2026-12-29 — skytest — bug
-Requested scene round-trip retest is blocked on the promoted runtime by an exterior world-region rebuild that does not complete in a reasonable bound. Call order from engine start: cold boot completed in 33,976 ms with 17 NPCs and all 3 props; `transition_scene {scene_id:"keep"}` completed in 6,328 ms and `list_npcs` returned all 5 interior NPCs; then `transition_scene {scene_id:"exterior"}` returned `success:true` immediately but never reached definition placement. At 147 seconds, `engine_status {}` still returned raw `{"load":{"active":true,"definition":"scene 'exterior'","done":0,"elapsed_ms":147210.5207,"item":"building the scene's world region","item_ms":147210.5199,"phase":"world","phase_ms":147210.5202,"total":0},"project":null,"project_warning":"No game project is loaded..."}`. This is more than 4x the cold exterior load and blocks the requested NPC/prop persistence verification. The scene region should be reusable or the transition world phase must finish and remain observable.
-
 ## 2026-12-29 — EndarSpire2 — gotcha
 Current-session clarification for stale MCP-process report d5e17b5a and packaging report 2cf56121: restarting onto promoted engine `Release-1798550701` does not update the attached game-tool process, so both requested retests still execute the pre-fix implementations. `import_character({path:"<project>/source/.../N_SithSoldier02Retargeted.glb",name:"N_SithSoldier02Retargeted",target_height:1.8,voxel_size:0.05,dry_run:true})` returned `ok:true,bones:67,voxels:1191,clips:267` but omitted the promised `materials` and `voxels_with_surface` fields. `package_game({name:"EndarSpire2Smoke20261229",output:"<project>/review/package/EndarSpire2Smoke20261229",config:"Release",includeMcp:false,prebakeWorld:false,allResources:false})` returned raw `success:false,files_copied:0` with `No standalone game executable to package: this project has no game build of its own (no CMakeLists.txt...)`, rather than entering the fixed staging/build/package/smoke pipeline. A restart of this session's MCP server is required; another engine-only restart cannot validate either fix.
-
-## 2026-12-29 — skytest — bug
-Follow-up to 93c67634: restarting the engine did not recover the exterior after the failed keep->exterior transition. On the newly promoted shadow runtime `Release-1798550701`, a cold restart now remains at the same pre-definition step; after 104 seconds `engine_status {}` returned raw `{"load":{"active":true,"definition":"scene 'exterior'","done":0,"elapsed_ms":104347.1398,"item":"building the scene's world region","item_ms":104347.1384,"phase":"world","phase_ms":104347.1389,"total":0},"project":null}`. Before the round trip, the same project cold-loaded fully in 33,976 ms. The transition therefore appears to leave persistent world state that makes subsequent exterior region builds hang, and currently prevents restoring the project through an ordinary restart.
-
-## 2026-12-29 — skytest — gotcha
-Additional evidence for exterior world-phase stall reports 93c67634/a624d1c1: the keep round trip materially expanded the exterior saved-world files from the pre-test small metadata DB/WAL to `worlds/default.db` 15,409,152 bytes plus `default.db-wal` 8,733,640 bytes (mtime 08:24:28), while the scene definition itself was not edited. During the subsequent cold boot the renderer continues frames, but `engine_running {}` reports `engine_busy:true` at world phase 0/0 with item seconds rising (144.5 s) and `list_npcs {}` expires after 5 s. This supports persistent saved-world replay/region construction as the trigger rather than template definition placement.
-
-## 2026-12-29 — skytest — gotcha
-Clarification to generic scene round-trip reports 93c67634/a624d1c1: the exterior world rebuild eventually completed rather than hanging permanently. After the prolonged phase and recovery, `engine_status {}` returned raw `load.active:false,last.elapsed_ms:19327.7287`; `list_npcs {}` returned count 17 including the repeated scene-local actor, and `list_paths {}` returned all 3 props, the active route, four declared seats, and all four seated riders with `cue_failures:[]`. The defect is therefore an extreme saved-world region rebuild delay (observed beyond 147 s during transition and beyond 104 s after restart), not persistent loss of NPC/prop state.
 
 ## 2026-12-29 — skytest — gotcha
 Follow-up to generic skinned-character interchange proof 9571337b: the converter now exports the full source rig rather than a one-root stand-in. `export_character_glb.py` reads the source skeleton hierarchy and per-vertex NIF skin weights, writes 99 bones with 59 weighted bones, 10,198 vertices and 13,848 triangles, and preserves the neutral 1.888 m bind pose. `import_character {path:<project>/resources/characters/skyrim_prisoner_fullrig.glb,name:"skyrim_prisoner_fullrig",target_height:1.888448,voxel_size:0.05,overwrite:true}` returned raw `ok:true,bones:99,voxels:1415,voxels_with_surface:1415,bind_height_m:1.95,clips:[{name:"idle",duration_s:1.0}],lint:["[PASS] idle (1.00s): 0 errors, 0 warnings"]`. Live `spawn_npc` rendered a correctly assembled upright humanoid from front and side. Remaining source-conversion work is animation-clip decoding/retargeting; the installed animation assets are HKX rather than glTF/KF.
