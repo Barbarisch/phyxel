@@ -1,4 +1,5 @@
 #include "core/AssetManager.h"
+#include "core/LoadProgress.h"
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/motion/MotionOracleSampling.h"
 #include "graphics/ClipMetaSchema.h"
@@ -150,7 +151,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
             // stalls the main thread) and the floor's collision is published only after them. Spending the hold on
             // frame time let one 6 s frame release 34 restaged NPCs before their deck could be stood on - they fell
             // forever (feedback 2026-12-20). The hold now lasts at least timeout / 0.1 frames.
-            m_groundHoldLeft -= std::clamp(dt, 0.0f, 0.1f);
+            // While a definition / scene load is still running (the world's cells and collision arrive in its later
+            // steps) the hold does not run down: a large world outlasted the timeout and the player fell 400 m on a
+            // menu -> world transition (feedback 2026-12-29 EndarSpire2).
+            if (!Core::LoadProgress::instance().active())
+                m_groundHoldLeft -= std::clamp(dt, 0.0f, 0.1f);
             // A character authored up to 0.35 m inside its floor stands on the floor's top: the ground probe starts
             // 0.1 m above the feet, so a deck top higher than that was never seen and the hold ran out into an endless
             // fall (feedback 2026-12-20: authored 0.17 m into a 1/8 m deck).

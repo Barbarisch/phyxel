@@ -139,6 +139,9 @@ bool removeNpc(const nlohmann::json& action, NPCManager* npcs, std::string* erro
 /// (a cinematic stunt actor whose clip animates child bones over empty space - EndarSpire2 2026-12-27). Its clip still
 /// plays; set_npc_pinned false (or move it) gives gravity back. An NPC can also be authored with "pinned": true.
 bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json* eventData, std::string* error);
+/// set_player_pinned {pinned, position?}: freeze the player where it stands (no gravity), optionally moving it first.
+bool setPlayerPinned(const nlohmann::json& action, Scene::AnimatedVoxelCharacter* player, nlohmann::json* eventData,
+                     std::string* error);
 bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
                   const std::function<bool(const nlohmann::json& npcDef, std::string* error)>& spawn,
                   std::string* event, nlohmann::json* eventData, std::string* error);

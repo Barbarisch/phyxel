@@ -571,7 +571,7 @@ namespace Scene {
             m_kinVelocity = glm::vec3(0.0f);
         }
         bool isPinned() const { return m_pinned; }
-        void holdUntilGround(float timeoutSec = 5.0f) {
+        void holdUntilGround(float timeoutSec = 15.0f) {   // counted only while no load runs
             if (m_pinned) return;   // a pinned actor stays where it is put
             m_groundHoldLeft = timeoutSec;
             m_kinFrozen = true;

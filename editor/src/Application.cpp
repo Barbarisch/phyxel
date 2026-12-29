@@ -1127,6 +1127,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "set_player_pinned") {
+            std::string err;
+            nlohmann::json data;
+            if (Core::HostActions::setPlayerPinned(a, animatedCharacter, &data, &err)) {
+                if (gameEventLog) gameEventLog->emit("player_pinned", data);
+                triggerSystem->onEvent("player_pinned", data);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "set_npc_pinned") {
             std::string err;
             nlohmann::json data;
