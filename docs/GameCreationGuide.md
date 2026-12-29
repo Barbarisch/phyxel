@@ -200,8 +200,7 @@ files, and the world's definition ledger tracks each heightfield: a restart over
 removing it from `game.json` returns its cells to the generated world, and **editing its source file rebuilds it from
 the file on the next load** (every cell of the box it covered goes back to the generated world first, so runtime edits inside that box are lost), so the tooling's output stays the source of truth rather than opaque edits in `world.db`.
 A heightfield must fit the editable region (`world.from`/`to`); one that does not is refused whole, nothing placed, with both boxes in the reason.
-One entry writes at most 33,554,432 cells: over generated terrain only the surface needs to be solid (raise `base_y`),
-and a large map splits into several entries. Unknown materials, a wrong sample count or a map index outside the
+An entry has no cell limit: its interior is written as whole 8x8x8 blocks, so terrain solid down to its base is cheap (skytest: 42 entries, 166 M solid cells, in about 2 s). Only a dry run (`validate`) is limited to a 33,554,432-cell list. A large map can still split into several entries (each is tracked and rebuilt on its own). Known limit: removing an entry of more than 33,554,432 cells from `game.json` leaves its voxels until the world database is deleted. Unknown materials, a wrong sample count or a map index outside the
 palette are refused with the reason. Design: `engine/include/core/voxfound/Heightfield.h`.
 
 At runtime the same grid is reachable over the API: `place_voxel`, `remove_voxel`, `fill_region`, `clear_region` and

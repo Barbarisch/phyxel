@@ -522,7 +522,7 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="place_voxels_batch",
-            description="Place multiple voxels at once. More efficient than calling place_voxel repeatedly. Pass an array of voxel positions with optional materials. units=\"voxel\" = every position is on the 1/8 m grid (one undo entry). For authored terrain/roads that must rebuild from source, use a game.json \"heightfield\" structure instead (docs/GameCreationGuide.md).",
+            description="Place multiple voxels at once. More efficient than calling place_voxel repeatedly. Pass an array of voxel positions with optional materials. units=\"voxel\" = every position is on the 1/8 m grid (one undo entry). For authored terrain/roads that must rebuild from source, use a game.json \"heightfield\" structure instead (its schema: engine_guide {topic: \"terrain\"}).",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -8129,7 +8129,15 @@ async def _inspect_template(args: dict) -> list:
     # world as cells; /api/asset-editor/info reports their box). Feedback 2026-12-18: fixed views around (13,16,13)
     # cropped a V-only horse almost entirely off the frame. The reference character (origin + 4 m on x) is
     # included in the box when shown, so both are in view. Falls back to the old fixed views if the info is absent.
+    # Wait for the PAINT, not just the editor: right after a launch the info has no spawn yet, the views fell back to
+    # fixed poses around (13,16,13) and showed bare ground beside a large template (feedback 2026-12-28 LOTR_FOFTR).
     info = await _api_get_port("/api/asset-editor/info", port)
+    for _ in range(60):
+        _sp = info.get("spawn") if isinstance(info, dict) else None
+        if isinstance(_sp, dict) and (_sp.get("bounds") or _sp.get("success") is False):
+            break
+        await asyncio.sleep(0.5)
+        info = await _api_get_port("/api/asset-editor/info", port)
     _spawn = info.get("spawn") if isinstance(info, dict) else None
     if isinstance(_spawn, dict) and _spawn and not _spawn.get("success", True):
         # Feedback 2026-12-18: a template with an unknown material painted NOTHING and the tool still returned
@@ -8248,9 +8256,19 @@ async def _inspect_template(args: dict) -> list:
     if isinstance(_spawn, dict) and "template_cells" in _spawn:
         summary_lines.append(f"Engine painted: {_spawn.get('cells', 0)} of {_spawn.get('template_cells', 0)} "
                              f"template cells (clipped outside the stage: {_spawn.get('clipped_outside_region', 0)})")
+    _wb = _spawn.get("bounds") if isinstance(_spawn, dict) else None
+    if isinstance(_wb, dict) and _wb.get("min") and _wb.get("max"):
+        _mn, _mx = _wb["min"], _wb["max"]
+        summary_lines.append(
+            f"World bounds (m): min ({_mn[0]:g}, {_mn[1]:g}, {_mn[2]:g}) max ({_mx[0]:g}, {_mx[1]:g}, {_mx[2]:g}); "
+            f"size {_mx[0] - _mn[0]:g} x {_mx[1] - _mn[1]:g} x {_mx[2] - _mn[2]:g} m; views framed on this box")
+    else:
+        summary_lines.append("World bounds: NOT REPORTED by the editor - the views are fixed fallback poses and may "
+                             "miss the asset")
     if fine_grid:
         summary_lines.append(
-            f"Fine grid: {fine_grid} cells/cube (1 cell = {1.0/fine_grid:.4f} u) — kinematic-only")
+            f"Grid: {fine_grid} cells/m (1 cell = {1.0/fine_grid:.4f} m)" +
+            (" — fine item tier, kinematic-only" if fine_grid > 8 else " — the world grid"))
     if bounds:
         summary_lines.append(f"Bounds: {bounds.get('w',0)}W × {bounds.get('h',0)}H × {bounds.get('d',0)}D cubes")
     if facing_yaw is not None:

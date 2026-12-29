@@ -31,6 +31,8 @@ tavern set: `tavern_bar`, `tavern_table`, `table_wood`, `chair_wood`, `stool`, `
 structures array: fills for the building shell + `type:"template"` entries for furnishing.
 If the catalog lacks an item, generate it (`generate_template`) or log `/feedback`.
 
+- **heightfield** — authored 1/8 m terrain and graded roads from source files (`.r16` heights, `.r8` material map), solid down to `base_y`, rebuilt from the files whenever they change. Full schema, limits and rebuild rules: `engine_guide {topic: "terrain"}`. Use it for any terrain that must rebuild from source; `place_voxels_batch` edits live only in the saved world.
+
 ## Biome flora (trees & bushes) — use these, don't build trees by hand
 20 procedural sub-voxel tree templates ship in the catalog (category nature/trees), with
 per-species bark + leaf materials:

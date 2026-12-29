@@ -51,6 +51,8 @@ REFERENCE = {
     "weapons": ("The weapon block: damage parts, crits, requirements, on-hit, sockets.",
                 ["docs/WeaponProperties.md"]),
     "hands": ("Two-handed items, second grip, off-hand items and dual wield.", ["docs/HandAttachments.md"]),
+    "terrain": ("Authored 1/8 m terrain: the game.json \"heightfield\" structure (schema, files, layers, roads, limits, ledger/rebuild rules) and 1/8 m fills.",
+                ["docs/GameCreationGuide.md#**1/8 m fills.**..At runtime the same grid"]),
 }
 
 
@@ -60,8 +62,22 @@ def reference(engine_home: Path, topic: str) -> Optional[dict]:
         return None
     files = {}
     for rel in entry[1]:
-        f = engine_home / rel
-        files[rel] = f.read_text(encoding="utf-8-sig") if f.is_file() else "(missing in this engine checkout)"
+        # "path#start..end": only the part of the file from the line starting with `start` up to (not including)
+        # the line starting with `end` (a section of a long guide)
+        path, _, span = rel.partition("#")
+        f = engine_home / path
+        if not f.is_file():
+            files[rel] = "(missing in this engine checkout)"
+            continue
+        text = f.read_text(encoding="utf-8-sig")
+        if span:
+            start, _, end = span.partition("..")
+            lines = text.splitlines()
+            i = next((k for k, l in enumerate(lines) if l.startswith(start)), None)
+            j = next((k for k, l in enumerate(lines) if i is not None and k > i and end and l.startswith(end)), len(lines))
+            text = "\n".join(lines[i:j]) if i is not None else "(section '" + start + "' not found in " + path + ")"
+            rel = path + " (section)"
+        files[rel] = text
     return {"topic": topic, "reference": files}
 
 
