@@ -2614,7 +2614,7 @@ def _all_tools() -> list[Tool]:
                         "video - play_video {file (resources/videos/*.mpg, made by convert_video), skippable?=true, "
                         "volume?, on_complete?: [actions], id?} (full-screen, holds the controls; Space/Enter/click/ESC "
                         "skip; events video_started / video_finished {skipped}), stop_video; "
-                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_pinned {npc, pinned} (no gravity / ground snap - a cinematic actor; NPCs may also author pinned: true), set_npc_position (alias move_npc; teleports), "
+                        "NPCs - walk_npc_to {npc, to | entity, speed, radius, timeout, after, on_arrive, on_fail} (walks there; events npc_arrived / npc_move_failed), stop_npc_walk, set_spawn_point {x,y,z} (checkpoint), respawn_player {x,y,z}? (revive now), spawn_npc, remove_npc, set_npc_pinned {npc, pinned} (no gravity / ground snap - a cinematic actor; NPCs may also author pinned: true), set_player_pinned {pinned, position?} (park the player during a cutscene; never hide it under a floor - it falls), set_npc_position (alias move_npc; teleports), "
                         "set_npc_behavior, play_npc_animation, look_npc (head-only turn), equip_npc_item, unequip_npc_item, set_npc_dead, "
                         "start_combat; "
                         "player - set_player_position, seat_player, play_player_animation; "
@@ -5640,8 +5640,20 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         status = await api_get("/api/status")
         # Enrich with project info so the caller knows the full state
         project = await api_get("/api/project/info")
+        _load = status.get("load") if isinstance(status, dict) else None
+        _loading = isinstance(_load, dict) and bool(_load.get("active"))
+        _perr = str(project.get("error", "")) if isinstance(project, dict) else ""
+        status["ready"] = "error" not in project and not _loading
         if "error" not in project:
             status["project"] = project
+        elif _loading or _looks_like_busy(_perr):
+            # The game loop is busy (a load holds it): the project state is UNKNOWN, not "none" (feedback 2026-12-29
+            # skytest: "No game project is loaded" was printed mid-load, beside load.active:true).
+            status["project"] = None
+            status["project_warning"] = (
+                "Project state UNKNOWN: the game loop is busy" +
+                (f" loading '{_load.get('definition')}' ({_load.get('phase')} {_load.get('done')}/{_load.get('total')})"
+                 if _loading else "") + ". Not ready; re-check until ready is true.")
         else:
             status["project"] = None
             status["project_warning"] = (
@@ -9223,6 +9235,18 @@ async def _check_engine_running() -> dict:
     # screen". It sent a session off fixing a project that was loaded and fine the whole time.
     #
     # A measurement that cannot reach its subject must report UNKNOWN, not a specific value.
+    # A definition / scene load can span frames, so /api/project/info may answer between its steps: read the load
+    # state FIRST and never call the engine ready while it is loading (feedback 2026-12-29 skytest: engine_running said
+    # boot_phase "ready" while engine_status showed structures 47/179 and game-loop calls expired).
+    active_load = None
+    if api_ok:
+        try:
+            _st = await api_get("/api/status")
+            _ld = _st.get("load") if isinstance(_st, dict) else None
+            if isinstance(_ld, dict) and _ld.get("active"):
+                active_load = _ld
+        except Exception:
+            pass
     if api_ok:
         project = await api_get("/api/project/info")
         err = str(project.get("error", "")) if isinstance(project, dict) else ""
@@ -9232,6 +9256,13 @@ async def _check_engine_running() -> dict:
             if "world_booted" in project:
                 info["world_booted"] = bool(project.get("world_booted"))
                 info["boot_phase"] = project.get("boot_phase")
+            if active_load:
+                info["boot_phase"] = "loading"
+                info["load_progress"] = active_load
+                info["project_warning"] = (
+                    f"LOADING '{active_load.get('definition')}': phase {active_load.get('phase')} "
+                    f"{active_load.get('done')}/{active_load.get('total')}. Not ready: game-loop calls may expire "
+                    "until the load ends. Re-check until ready is true.")
                 if project.get("boot_phase") == "failed":
                     info["world_error"] = project.get("world_error", "world boot failed")
                     info["project_warning"] = (
@@ -9269,6 +9300,13 @@ async def _check_engine_running() -> dict:
                 "Engine is running but NO PROJECT is loaded (the engine answered and said so). "
                 "Launch with --project <dir> or use 'open_project' to load a project."
             )
+
+    # ONE readiness signal: true only when the engine answers, a project is loaded, no load is running and the world
+    # did not fail. Everything else (fields above) explains why not.
+    info["ready"] = bool(api_ok and info.get("project_loaded") is True and not active_load
+                         and info.get("boot_phase") not in ("failed", "loading"))
+    if active_load and "load_progress" not in info:
+        info["load_progress"] = active_load
 
     return info
 
