@@ -1583,6 +1583,11 @@ nlohmann::json VoxFoundWorld::loadVoxFoundSaved(bool fromDb) {
     size_t loaded = 0, voxels = 0, bytes = 0;
     double decodeMs = 0.0, writeMs = 0.0;
     nlohmann::json errors = nlohmann::json::array();
+    // Faces are rebuilt once per chunk after every saved chunk is written (feedback 2026-12-29 skytest: a saved exterior
+    // of 103 chunks / 172 M voxels was written 8^3 block by block, each with its own incremental rebuild: 236 s).
+    const bool deferWasOn = voxFoundEdit.deferFaces();
+    voxFoundEdit.setDeferFaces(true);
+    double flushMs = 0.0;
     for (size_t i = 0; i < voxFoundEdit.chunkCount(); ++i) {
         const glm::ivec3 cc = voxFoundEdit.chunk(i).chunk;
         std::vector<uint8_t> blob;
@@ -1628,8 +1633,21 @@ nlohmann::json VoxFoundWorld::loadVoxFoundSaved(bool fromDb) {
         voxels += st.voxelsChanged;
         bytes += blob.size();
     }
+    if (!deferWasOn) {
+        voxFoundEdit.setDeferFaces(false);
+        if (voxFoundEdit.deferredChunks() > 0) {
+            const auto f0 = std::chrono::steady_clock::now();
+            std::string ferr;
+            const RegionEdit::Stats fst = voxFoundEdit.flushDeferredFaces(nullptr, &ferr);
+            if (voxFoundBuilder)
+                for (size_t k : fst.rebuilt) voxFoundBuilder->forgetResident(voxFoundEdit.residentKey(k));
+            voxFoundLodMark(fst);
+            flushMs = ms(f0, std::chrono::steady_clock::now());
+            if (!ferr.empty()) errors.push_back({{"face_flush", ferr}});
+        }
+    }
     if (loaded) voxFoundAssemble(voxFoundLeafTex);
-    return {{"loaded_chunks", loaded}, {"from_stream_cache", fromCache}, {"bytes", bytes}, {"voxels_written", voxels}, {"decode_ms", decodeMs},
+    return {{"loaded_chunks", loaded}, {"face_flush_ms", flushMs}, {"from_stream_cache", fromCache}, {"bytes", bytes}, {"voxels_written", voxels}, {"decode_ms", decodeMs},
             {"load_rebuild_ms", writeMs}, {"errors", errors}};
 }
 
