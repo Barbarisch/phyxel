@@ -260,9 +260,11 @@ const LightBufferGPU& LightManager::getGPUData() {
     rankedPoints.reserve(pointLights_.size());
     for (const auto& e : pointLights_)
         if (e.light.enabled) rankedPoints.push_back(&e);
-    const size_t desiredCount = std::min<size_t>(rankedPoints.size(), MAX_POINT_LIGHTS);
+    const size_t budget = static_cast<size_t>(pointBudget_);
+    const bool extrasOn = extraBudget_ && budget == MAX_POINT_LIGHTS;   // a lowered budget caps the extras too
+    const size_t desiredCount = std::min<size_t>(rankedPoints.size(), budget);
     // P3b: with the extra budget on, rank far enough to fill it too (the first desiredCount are the same).
-    const size_t rankCount = std::min<size_t>(rankedPoints.size(), MAX_POINT_LIGHTS + (extraBudget_ ? MAX_EXTRA_POINT_LIGHTS + MAX_POINT_LIGHTS : 0));
+    const size_t rankCount = std::min<size_t>(rankedPoints.size(), budget + (extrasOn ? MAX_EXTRA_POINT_LIGHTS + MAX_POINT_LIGHTS : 0));
     std::partial_sort(
         rankedPoints.begin(), rankedPoints.begin() + rankCount, rankedPoints.end(),
         [this, &retainedIds](const PointLightEntry* a, const PointLightEntry* b) {
@@ -332,7 +334,7 @@ const LightBufferGPU& LightManager::getGPUData() {
         std::unordered_set<int> occupied;
         for (const auto& slot : pointSelectionSlots_) occupied.insert(slot.id);
         for (const auto* e : rankedPoints) {
-            if (pointSelectionSlots_.size() >= MAX_POINT_LIGHTS) break;
+            if (pointSelectionSlots_.size() >= budget) break;
             if (occupied.insert(e->id).second)
                 pointSelectionSlots_.push_back({e->id, gainStep, false});
         }
@@ -342,7 +344,7 @@ const LightBufferGPU& LightManager::getGPUData() {
     bool pointTransitionsActive = false;
     for (const auto& slot : pointSelectionSlots_) {
         const PointLightEntry* e = findPointLight(slot.id);
-        if (!e || !e->light.enabled || pi >= MAX_POINT_LIGHTS) continue;
+        if (!e || !e->light.enabled || pi >= budget) continue;
         auto& gpu = gpuBuffer_.pointLights[pi];
         gpu.positionAndRadius = glm::vec4(e->light.position - viewerWorld_, e->light.radius);
         gpu.colorAndIntensity = glm::vec4(e->light.color, e->light.intensity * slot.gain);
@@ -363,7 +365,7 @@ const LightBufferGPU& LightManager::getGPUData() {
     // P3b: the extras are the next most relevant lights that hold no slot above. No fade envelope:
     // they are the least relevant lights uploaded, and only tile-walking receivers see them.
     uint32_t xi = 0;
-    if (extraBudget_) {
+    if (extrasOn) {
         const std::unordered_set<int> inSlots(uploadedPointIds_.begin(), uploadedPointIds_.end());
         for (const PointLightEntry* e : rankedForExtras) {
             if (xi >= static_cast<uint32_t>(extraBudget_)) break;
@@ -477,7 +479,8 @@ LightManager::Census LightManager::census() const {
 size_t LightManager::droppedPointLights() const {
     size_t live = 0;
     for (const auto& e : pointLights_) if (e.light.enabled) ++live;
-    return live > MAX_POINT_LIGHTS ? live - MAX_POINT_LIGHTS : 0;
+    const size_t budget = static_cast<size_t>(pointBudget_);
+    return live > budget ? live - budget : 0;
 }
 
 // --- Helpers ---

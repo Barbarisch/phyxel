@@ -6263,15 +6263,24 @@ std::vector<std::string> RenderCoordinator::applyRenderSettings(const nlohmann::
     const CharacterLodDefaults def;
     float shadow = 0.0f, cull = def.cullDistance, lod1 = def.lod1Distance, lod2 = def.lod2Distance;
     if (!render.is_null() && !render.is_object()) warnings.push_back("render must be an object");
+    int maxPointLights = static_cast<int>(MAX_POINT_LIGHTS);
     if (render.is_object()) {
         for (auto it = render.begin(); it != render.end(); ++it) {
+            if (it.key() == "maxPointLights") {   // the per-frame point-light upload budget (LightManager::setPointBudget)
+                if (!it->is_number_integer() || it->get<int>() < 0 || it->get<int>() > static_cast<int>(MAX_POINT_LIGHTS))
+                    warnings.push_back("render.maxPointLights must be an integer 0-" + std::to_string(MAX_POINT_LIGHTS));
+                else
+                    maxPointLights = it->get<int>();
+                continue;
+            }
             float* into = it.key() == "characterShadowDistance" ? &shadow
                         : it.key() == "characterCullDistance"   ? &cull
                         : it.key() == "characterLod1Distance"   ? &lod1
                         : it.key() == "characterLod2Distance"   ? &lod2 : nullptr;
             if (!into) {
                 warnings.push_back("render." + it.key() + " is not a supported key (characterShadowDistance, "
-                                   "characterCullDistance, characterLod1Distance, characterLod2Distance)");
+                                   "characterCullDistance, characterLod1Distance, characterLod2Distance, "
+                                   "maxPointLights)");
                 continue;
             }
             if (!it->is_number() || it->get<float>() < 0.0f) {
@@ -6284,12 +6293,14 @@ std::vector<std::string> RenderCoordinator::applyRenderSettings(const nlohmann::
     setCharacterShadowDistance(shadow);
     setCharacterCullDistance(cull);
     setCharacterLodDistances(lod1, lod2);
+    lightManager.setPointBudget(maxPointLights);
     return warnings;
 }
 
 nlohmann::json RenderCoordinator::renderSettingsJson() const {
     return {{"characterShadowDistance", m_charShadowDistance}, {"characterCullDistance", m_charCullDistance},
-            {"characterLod1Distance", m_charLod1Distance}, {"characterLod2Distance", m_charLod2Distance}};
+            {"characterLod1Distance", m_charLod1Distance}, {"characterLod2Distance", m_charLod2Distance},
+            {"maxPointLights", lightManager.pointBudget()}};
 }
 
 } // namespace Graphics

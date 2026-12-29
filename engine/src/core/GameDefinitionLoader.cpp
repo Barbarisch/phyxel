@@ -431,6 +431,10 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             if (r.contains(k) && !(r[k].is_number() && r[k].get<float>() >= 0.0f))
                 return {false, std::string("render.") + k + " must be a number >= 0 metres (got " + r[k].dump() + ")"};
         }
+        const auto& r = definition["render"];
+        if (r.contains("maxPointLights") && !(r["maxPointLights"].is_number_integer() &&
+                                              r["maxPointLights"].get<int>() >= 0 && r["maxPointLights"].get<int>() <= 32))
+            return {false, "render.maxPointLights must be an integer 0-32 (got " + r["maxPointLights"].dump() + ")"};
     }
 
     // Item weapon blocks: a bad value of an implemented key is an error (unknown keys are warnings, see

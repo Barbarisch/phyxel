@@ -107,6 +107,17 @@ public:
         if (count != extraBudget_) { extraBudget_ = count; dirty_ = true; }
     }
 
+    /// game.json render.maxPointLights: upload at most this many point lights per frame (0 to MAX_POINT_LIGHTS; default
+    /// MAX_POINT_LIGHTS). Every registered light stays registered and is still ranked by relevance each frame, so the
+    /// budget follows the viewer room to room; it only bounds the per-fragment light loop. Below MAX_POINT_LIGHTS the
+    /// tile-walking extras are off too (the budget is a cap on what is uploaded, whatever reads it).
+    void setPointBudget(int count) {
+        count = count < 0 ? 0 : (count > static_cast<int>(MAX_POINT_LIGHTS) ? static_cast<int>(MAX_POINT_LIGHTS) : count);
+        // A new budget re-selects from scratch (no slot left above it, no fade from the old set).
+        if (count != pointBudget_) { pointBudget_ = count; pointSelectionSlots_.clear(); dirty_ = true; }
+    }
+    int pointBudget() const { return pointBudget_; }
+
     /// How many ENABLED point lights exist beyond the upload budget this frame. 0 means every light
     /// in the world is being uploaded. Non-zero is not an error — it is the budget doing its job —
     /// but it is the number to watch when a scene looks under-lit.
@@ -167,6 +178,7 @@ private:
     glm::vec3 viewerWorld_{0.0f};   ///< see setViewerWorld
     bool dirty_ = true;
     int extraBudget_ = 0;
+    int pointBudget_ = static_cast<int>(MAX_POINT_LIGHTS);
     bool warnedPointStorage_ = false;
     bool warnedSpotStorage_ = false;
     LightBufferGPU gpuBuffer_;

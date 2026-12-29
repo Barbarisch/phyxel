@@ -435,3 +435,40 @@ TEST(LightManagerTest, IdsAreUniqueAcrossTypes) {
     int sid = mgr.addSpotLight(LightSource::Api, glm::vec3(0, 0, 0), glm::vec3(0, -1, 0));
     EXPECT_NE(pid, sid);
 }
+
+// game.json render.maxPointLights (feedback 2026-12-28, EndarSpire2: 755 registered lights, the 32-light loop cost
+// ~15 FPS). The budget caps what is uploaded; every light stays registered and is still RANKED, so the uploaded set
+// follows the viewer.
+TEST(LightManagerTest, PointBudgetCapsTheUploadAndStillFollowsTheViewer) {
+    LightManager mgr;
+    mgr.setExtraBudget(16);   // tile extras on: a lowered budget must cap them too
+    std::vector<int> ids;
+    for (int i = 0; i < 100; ++i)
+        ids.push_back(mgr.addPointLight(LightSource::Api, glm::vec3(static_cast<float>(i) * 10.0f, 0, 0)));
+    mgr.setViewerWorld(glm::vec3(0.0f));
+    EXPECT_EQ(mgr.getGPUData().numPointLights, MAX_POINT_LIGHTS);
+    EXPECT_GT(mgr.getGPUData().numExtraPointLights, 0u);
+
+    mgr.setPointBudget(8);
+    EXPECT_EQ(mgr.pointBudget(), 8);
+    const auto& near0 = mgr.getGPUData();
+    EXPECT_EQ(near0.numPointLights, 8u);
+    EXPECT_EQ(near0.numExtraPointLights, 0u);
+    EXPECT_EQ(mgr.getPointLightCount(), 100u);           // nothing deleted
+    EXPECT_EQ(mgr.droppedPointLights(), 92u);
+    EXPECT_TRUE(mgr.pointUploaded(ids[0]));
+    EXPECT_FALSE(mgr.pointUploaded(ids[50]));
+
+    // Walk to the far end: the 8 slots move with the viewer (after the fade envelope settles).
+    mgr.setViewerWorld(glm::vec3(990.0f, 0, 0));
+    for (int f = 0; f < 600; ++f) mgr.getGPUData();
+    EXPECT_EQ(mgr.getGPUData().numPointLights, 8u);
+    EXPECT_TRUE(mgr.pointUploaded(ids[99]));
+    EXPECT_FALSE(mgr.pointUploaded(ids[0]));
+
+    mgr.setPointBudget(0);
+    EXPECT_EQ(mgr.getGPUData().numPointLights, 0u);
+    mgr.setPointBudget(1000);                            // clamped
+    EXPECT_EQ(mgr.pointBudget(), static_cast<int>(MAX_POINT_LIGHTS));
+    EXPECT_EQ(mgr.getGPUData().numPointLights, MAX_POINT_LIGHTS);
+}
