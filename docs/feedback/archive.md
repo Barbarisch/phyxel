@@ -2023,3 +2023,33 @@ A pinned cinematic NPC needs to be teleported between authored shot positions wi
 Resolution evidence for prior pin-preservation bug a6ce105d on promoted Release shadow 1798462299: a generic inactive animated stunt actor was activated, then `set_npc_pinned {pinned:true}` executed successfully; `list_npcs` returned raw `{\"pinned\":true,\"position\":{\"x\":15.739200592041016,\"y\":30.893234252929688,\"z\":17.536100387573242}}`. Firing a separate trigger containing `set_npc_position {position:{x:17.233800888061523,y:30.79578995704651,z:16.14259910583496}}` returned raw `{\"executed\":[\"set_npc_position\"],\"failed\":[],\"success\":true}`; immediate `list_npcs` returned raw `{\"pinned\":true,\"position\":{\"x\":17.233800888061523,\"y\":30.79578971862793,\"z\":16.14259910583496}}`. The teleport now preserves the pin and requested elevation; the project will run its full delayed five-shot sequence as the final regression.
 
 > **Engine 2026-12-28: confirmation of the pin fix (100facd8) on EndarSpire2's own stunt actor; their full five-shot run is the final regression.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for prior cold-load animated-entity transform report 8ec84201 on promoted Release shadow 1798462299: after a cold world load, `python tools/audit_source_sith_runtime.py` compared 20 authored animated-NPC X/Z transforms against `/api/npcs` with a <0.001 tolerance. Raw result was `runtime_actors_match_authored_xz:true` and `summary:{passed:12,total:12}`; the formerly displaced runner now returned runtime `{x:65.33979034423828,z:92.9454116821289}`, matching its authored transform. The aggregate cast audit now passes all 8 focused runtime contracts.
+
+> **Engine 2026-12-28: confirmation of the NPC spawn fix (983b42fb): 12/12 authored X/Z transforms match at runtime.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for prior generic action/scene reports 4aa84091 and b437fa18 on promoted Release shadow 1798462299: a cold menu-to-world transition completed successfully, then two data-authored triggers each scheduled `set_npc_dead` after 0.1 s. Raw live entity results for both targets were `health:{alive:false,health:0.0,healthPercent:0.0}`, and animation state returned `state:"Death",clip:"die",clip_owner_state:"Death"`; both completion booleans were true and `/api/events?since=0` contained zero `trigger_action_failed` records. `python tools/audit_welding_droid_runtime.py --fire` returned `summary:{passed:5,total:5},valid:true`.
+
+> **Engine 2026-12-28: confirmation of the menu-to-world transition fix (6dbd842b) and set_npc_dead health (0272b6a9).**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for prior project-facing character render-cost request dfb488a8 on promoted Release shadow 1798462299: a world scene authored generic render bounds `characterShadowDistance:25`, `characterCullDistance:120`, `characterLod1Distance:35`, `characterLod2Distance:80`; cold runtime `get_render_stats {}` returned raw `render_settings:{characterCullDistance:120.0,characterLod1Distance:35.0,characterLod2Distance:80.0,characterShadowDistance:25.0}`, `considered:41`, `culled:38`, `drawn_shadow:3`, `shadow_skipped:38`, `draw_calls_shadow:86`, compared with the same project before authoring at `considered:40`, `culled:0`, `drawn_shadow:40`, `shadow_skipped:0`, `draw_calls_shadow:1434`. Three recovered steady-state editor status-bar captures five seconds apart read 46, 47, and 47 FPS against a 30 FPS project target.
+
+> **Engine 2026-12-28: confirmation of the character render limits: shadow draws 1434 -> 86. Their FPS reading (46-47) was taken while other engines shared the GPU, so it is not a measurement of this change.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for prior generic physical melee report 576aa9d8 and selected-item-use request df378b95 on promoted Release shadow 1798462299. After restoring valid semantic animation aliases on the project's rig, a real injected LEFT press returned raw `{success:true,injected:["MouseLEFT"]}`; live animation readback was `{state:"Attack",clip_owner_state:"Attack",clip:"attack",duration:1.46667}`, and an aligned target changed from `{health:10}` to `{health:4}` at the hit frame. Separately, the default recovery item now reads raw `use:{heal:20,consume:1,cooldown:1.0}`; injected `UseItem` returned `{success:true,injected:["UseItem"]}`, health changed `80 -> 100`, and selected count changed `2 -> 1`. Project audits now pass 8/8 physical-attack and 6/6 consumable checks.
+
+> **Engine 2026-12-28: confirmation of melee hit-frame damage and usable items (heal 80 -> 100, count 2 -> 1).**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for prior multi-scene respawn-anchor bug b1f4ee4e on promoted Release shadow 1798462299: after entering the authored world from its menu scene, `python tools/audit_player_death_respawn_runtime.py` returned 10/10 valid. Raw initial respawn state reported `spawnPoint:{x:15.424799919128418,y:30.850000381469727,z:20.12150001525879}`; after a live kill and timed respawn, final player position was `{x:15.424799919128418,y:30.75,z:20.12150001525879}`, health 100/100, grounded true, and anchor distance `3.902463254077711e-07`.
+
+> **Engine 2026-12-28: confirmation of the per-scene respawn anchor fix: 10/10.**
+
+## 2026-12-28 — EndarSpire2 — gotcha
+Resolution evidence for the Main Menu portion of prior pause-overlay bug 460c9fe6 on promoted Release shadow 1798462299: `python tools/audit_pause_menu_runtime.py` returned 9/9 valid. Raw widgets on `pause:main` report `pause_resume enabled:true`, `pause_settings enabled:false`, and `pause_mainmenu enabled:true`; a real `ui_click({id:"pause_mainmenu",screen:"pause:main"})` returned `consumed:true`, and the following widget read reported `screens:["menu:main"]` with `new_game` present. Functional settings remain separately unavailable under request 938627df; this evidence only resolves the misleading/no-op pause route.
+
+> **Engine 2026-12-28: confirmation of the pause-menu Main Menu route (909df8c7): 9/9. Functional Settings stays under its own request.**
