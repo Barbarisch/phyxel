@@ -204,6 +204,7 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #endif
 
 namespace Phyxel {
+static int registerAuthoredObjectives(Core::ObjectiveTracker& tracker, const nlohmann::json& def);
 void linkPythonBindings();   // scripting/Bindings.cpp
 
 namespace {
@@ -8408,6 +8409,7 @@ void Application::autoLoadGameDefinition() {
                 return;
             }
             sm->loadManifest(manifest);
+            registerAuthoredObjectives(objectiveTracker, gameDef);
             if (!projectDir_.empty())
                 sm->setWorldsDir(projectDir_ + "/worlds");
             std::string startId = manifest.startScene;
@@ -8513,6 +8515,7 @@ void Application::autoLoadGameDefinition() {
             playerProfile.spawnPoint = result.playerSpawnPoint;
         }
         loadContainers(gameDef);   // game.json "containers" (replaces any previous)
+        registerAuthoredObjectives(objectiveTracker, gameDef);
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
     // celestial bodies actually take effect. Absent = keep the default sun + moon.
@@ -11623,7 +11626,16 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
             response = {{"success", true}, {"item", itemId}, {"prop_id", propId},
                         {"dynamic", prop && prop->dynamic}};
             if (!instanceUuid.empty()) response["instance_uuid"] = instanceUuid;
-            if (obj) response["position"] = {{"x", obj->position.x}, {"y", obj->position.y}, {"z", obj->position.z}};
+            // "position" is the EXACT resting base (the prop is placed there); the placed object's integer cell is "cell".
+            // Reporting the cell read as the item being moved up to a metre (feedback 2026-12-29 LOTR_FOFTR).
+            if (obj) {
+                response["cell"] = {{"x", obj->position.x}, {"y", obj->position.y}, {"z", obj->position.z}};
+                const auto pose = obj->metadata.value("pose", nlohmann::json());
+                if (pose.is_array() && pose.size() >= 3)
+                    response["position"] = {{"x", pose[0]}, {"y", pose[1]}, {"z", pose[2]}};
+                else
+                    response["position"] = response["cell"];
+            }
             // F7.25: the placed object's position is an integer cube; the prop's resting base is its render pose's
             // lowest point (the COM pose + the render AABB's bottom)
             if (prop) response["base_y"] = prop->lastTransform[3].y + prop->localLo.y;
@@ -17726,6 +17738,22 @@ void Application::releaseAuthoredCamera() {
     cameraCtl_.invalidateAppliedFov();   // the rig reapplies its own FOV next frame
 }
 
+// game.json top-level "objectives" (packaged games registered them at load; the editor never did, so an authored objective
+// was "no objective 'x'" to every trigger - feedback 2026-12-29 LOTR_FOFTR). Already-known ids keep their state.
+static int registerAuthoredObjectives(Core::ObjectiveTracker& tracker, const nlohmann::json& def) {
+    if (!def.is_object() || !def.contains("objectives") || !def["objectives"].is_array()) return 0;
+    int added = 0;
+    for (const auto& o : def["objectives"]) {
+        if (!o.is_object() || o.value("id", std::string()).empty()) continue;
+        if (tracker.addObjective(o.value("id", std::string()), o.value("title", std::string()),
+                                 o.value("description", std::string()), o.value("category", std::string("main")),
+                                 o.value("priority", 0), o.value("hidden", false)))
+            ++added;
+    }
+    LOG_INFO("Application", "Objectives: registered {} of {} authored", added, def["objectives"].size());
+    return added;
+}
+
 int Application::loadContainers(const nlohmann::json& gameDef) {
     // game.json "items": the project's own item definitions (stack sizes, types...), registered before the
     // player's inventory and the containers are filled; replaced on every load / reload.
@@ -20394,6 +20422,7 @@ void Application::processAPICommands() {
                                 playerProfile.spawnPoint = loadResult.playerSpawnPoint;
                             }
                             loadContainers(defJson);   // game.json "containers" (replaces any previous)
+                            registerAuthoredObjectives(objectiveTracker, defJson);
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
     // celestial bodies actually take effect. Absent = keep the default sun + moon.
@@ -22003,6 +22032,7 @@ void Application::processAPICommands() {
                             response = {{"error", "Multi-scene definition has no scenes"}};
                         } else {
                             sm->loadManifest(manifest);
+                            registerAuthoredObjectives(objectiveTracker, cmd.params);
                             // Resolve project-relative worlds path
                             if (!projectDir_.empty())
                                 sm->setWorldsDir(projectDir_ + "/worlds");
@@ -22069,6 +22099,7 @@ void Application::processAPICommands() {
                     playerProfile.spawnPoint = loadResult.playerSpawnPoint;
                 }
                 loadContainers(cmd.params);   // game.json "containers" (replaces any previous)
+                registerAuthoredObjectives(objectiveTracker, cmd.params);
     // Apply the definition's "sky" block, if it carried one. The loader deliberately passes it
     // through unparsed (engine/core must not depend on graphics), so this is where a game project's
     // celestial bodies actually take effect. Absent = keep the default sun + moon.
