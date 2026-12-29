@@ -31,6 +31,7 @@ Can also be invoked via MCP tool: package_game
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -345,13 +346,20 @@ def copy_file_safe(src: Path, dst: Path) -> bool:
     return True
 
 
-def copy_tree_files(src_root: Path, dst_root: Path) -> int:
-    """Copy every regular file below a runtime directory, preserving layout."""
+def is_engine_texture_cache(path: Path) -> bool:
+    """An engine BC7 array (voxel_bc7_<tag>_<size>.bin), not a per-project one (..._p<16 hex>.bin)."""
+    return re.fullmatch(r"voxel_bc7_[a-z]+_\d+\.bin", path.name) is not None
+
+
+def copy_tree_files(src_root: Path, dst_root: Path, keep=None) -> int:
+    """Copy every regular file below a runtime directory, preserving layout.
+
+    ``keep(path) -> bool``, when given, selects which files are copied."""
     copied = 0
     if not src_root.is_dir():
         return copied
     for src in src_root.rglob("*"):
-        if src.is_file():
+        if src.is_file() and (keep is None or keep(src)):
             if copy_file_safe(src, dst_root / src.relative_to(src_root)):
                 copied += 1
     return copied
@@ -785,9 +793,13 @@ def package_game(
     # authoritative (AtlasManager validates/rebuilds stale caches), but omitting
     # these files makes a clean first launch encode hundreds of layers and can
     # exceed the standalone smoke shutdown window by tens of seconds.
+    # Only the engine's own arrays: a "_p<hash>" file is a per-project cache keyed by that project's absolute path
+    # on this machine (AtlasManager bc7CachePath), so a package can never hit it -- and every project ever opened
+    # here leaves one (~270 MB each; 48 of them made a 12 GB package, 2026-12-28).
     texture_cache_count = copy_tree_files(
         PHYXEL_ROOT / "cache" / "textures",
         output_dir / "cache" / "textures",
+        keep=is_engine_texture_cache,
     )
     if texture_cache_count:
         files_copied += texture_cache_count

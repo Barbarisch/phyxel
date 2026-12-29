@@ -3276,6 +3276,10 @@ def _all_tools() -> list[Tool]:
                 "Creates a self-contained folder with game executable, shaders, "
                 "resources, and game definition — no source code, build system, or dev tools. "
                 "Use projectDir to package from a scaffolded game project (own C++ exe). "
+                "An editor project (game.json, no CMakeLists.txt) - the loaded one by default - is PRODUCED: copied "
+                "into a staging build project (engine build/games/<name>; the project itself is only read), its game "
+                "exe built, packaged to `output` (default <project>/dist/<name>) and smoke-launched. That takes "
+                "minutes; the result lists each stage. `name` must be a C++ identifier. "
                 "Use prebakeWorld to save the engine's current world to SQLite for instant startup."
             ),
             inputSchema={
@@ -3289,7 +3293,8 @@ def _all_tools() -> list[Tool]:
                     "prebakeWorld": {"type": "boolean", "description": "Save the running engine's world to SQLite first (default: false)"},
                     "allResources": {"type": "boolean", "description": "Include all resources, not just those referenced (default: false)"},
                     "includeMcp": {"type": "boolean", "description": "Include MCP server for AI iteration (default: false)"},
-                    "title": {"type": "string", "description": "Window title (default: game name)"}
+                    "title": {"type": "string", "description": "Window title (default: game name)"},
+                    "skipSmoke": {"type": "boolean", "description": "Producing an editor project: skip the launch check of the packaged game (default: false)"}
                 },
                 "required": ["name"]
             }
@@ -9263,6 +9268,18 @@ async def _package_game(args: dict) -> dict:
     project_dir_path = args.get("projectDir")
     prebake = args.get("prebakeWorld", False)
 
+    # Feedback 2026-12-28 (EndarSpire2): an editor project has no C++ build of its own and the engine ships no
+    # generic game binary, so this tool used to fail and point at an engine-repo command a game session may not
+    # run. Such a project is now produced here: tools/produce_game.py --from-project copies it into a staging
+    # build project (build/games/<name>), builds the game's own exe, packages it and smoke-launches it. The
+    # editor project is only read.
+    source_project = project_dir_path or (None if definition else await _resolve_project_dir({}))
+    if source_project and not (Path(source_project) / "CMakeLists.txt").exists() \
+            and (Path(source_project) / "game.json").is_file():
+        return await _produce_from_project(name, Path(source_project), output_path,
+                                           args.get("config", "Release"), bool(args.get("skipSmoke", False)),
+                                           bool(prebake))
+
     # If no definition provided, export from running engine
     if not definition:
         try:
@@ -9312,6 +9329,44 @@ async def _package_game(args: dict) -> dict:
         world_db_path=world_db_path,
     )
 
+    return result
+
+
+async def _produce_from_project(name: str, project: Path, output_path: str | None, config: str,
+                                skip_smoke: bool, prebake: bool) -> dict:
+    """Run tools/produce_game.py --from-project (build + package + smoke) off the event loop."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name or ""):
+        return {"success": False, "error": f"name '{name}' must be a C++ identifier (letters, digits, _) - it "
+                                           f"names the game's executable and build target"}
+    cmd = [sys.executable, str(PROJECT_ROOT / "tools" / "produce_game.py"), name,
+           "--from-project", str(project.resolve()), "--config", config or "Release"]
+    if output_path:
+        cmd += ["--output", str(Path(output_path).resolve())]
+    if skip_smoke:
+        cmd.append("--skip-smoke")
+    if prebake:
+        cmd.append("--prebake-world")
+    proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(PROJECT_ROOT),
+                                                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=3600)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return {"success": False, "error": "produce_game ran over an hour and was stopped", "command": cmd}
+    text = out.decode("utf-8", "replace").replace("\r\n", "\n")
+    # The launch check's game log shares stdout; the result is the last thing printed, an indented JSON object.
+    start = 0 if text.startswith("{\n") else (text.rfind("\n{\n") + 1 if "\n{\n" in text else -1)
+    try:
+        result = json.loads(text[start:]) if start >= 0 else {}
+    except json.JSONDecodeError:
+        result = {}
+    if not result:
+        result = {"success": False, "output_tail": text[-3000:]}
+    result["produced_from_project"] = str(project.resolve())
+    result["command"] = " ".join(cmd)
+    if proc.returncode != 0:
+        result["success"] = False
+        result["stderr_tail"] = err.decode("utf-8", "replace")[-3000:]
     return result
 
 

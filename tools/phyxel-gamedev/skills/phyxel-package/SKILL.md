@@ -16,6 +16,16 @@ description: Use when saving, exporting, or packaging a Phyxel game for distribu
 > (below).
 
 ## Standalone game (distributable)
+**From a game session (the usual case): call `package_game {name, output?, config?}`.** Your editor project has no
+C++ build of its own; the tool copies it into a staging build project in the engine repo (`build/games/<name>`;
+your project folder is only read), builds the game's own exe, packages it to `output` (default
+`<project>/dist/<name>`) and launch-checks the package. It takes minutes. `name` must be a C++ identifier
+(letters, digits, `_`). The result lists each stage (stage, scaffold, build, package, smoke) with its own
+success. `skipSmoke: true` skips the launch check. The engine-repo equivalent is
+`python tools/produce_game.py <Name> --from-project <project> [--output <dir>]`.
+
+The manual route below is for a project that keeps its own C++ source.
+
 A self-contained project with its own C++ source + executable (no Python/MCP/dev tools). From
 the engine repo:
 ```

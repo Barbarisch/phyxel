@@ -41,8 +41,9 @@ def create_project(
     output_dir: Path,
     phyxel_root: Path,
     game_definition: dict | None = None,
+    link: bool = True,
 ) -> None:
-    """Generate all project files."""
+    """Generate all project files. link=False skips `phyxel link` (a build-only staging copy)."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
     class_name = name.replace("-", "").replace("_", "")
@@ -485,6 +486,11 @@ def create_project(
         f"    void beginRun(const std::string& worldScene);   // New Game: the intro card first, then the scene (G-116)",
         f"    void continueNarrative();                        // the card's acknowledgement (button / Enter / Space)",
         "",
+        "    // No authored camera.mode: a third-person rig, as this shell labels the camera (setMode(ThirdPerson) at",
+        "    // load) and as the editor shows it. GameShell's own default is first_person, so a game without a camera",
+        "    // block ran an eye-level rig reported as third_person, its player hidden (2026-12-28 launch check).",
+        "    std::string defaultRigName() const override { return \"third_person\"; }",
+        "",
         "    // Expose this game's subsystems to the opt-in standalone test API",
         "    // (GameShell::startTestApi, dev/test only). Null hooks stay 'not available'.",
         "    Phyxel::Graphics::RenderCoordinator* apiRenderCoordinator() override { return renderCoordinator_.get(); }",
@@ -654,7 +660,7 @@ def create_project(
     # docs/GameDevWorkflow.md). Degrades to an instruction if the CLI isn't installed.
     import subprocess
     linked = False
-    phyxel_exe = shutil_which_for_link("phyxel")
+    phyxel_exe = shutil_which_for_link("phyxel") if link else None
     if phyxel_exe:
         try:
             r = subprocess.run([phyxel_exe, "link", str(output_dir)],
@@ -3801,6 +3807,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // Sync input manager with camera after definition load
                 auto* input = engine.getInputManager();
                 auto* cam = engine.getCamera();
+                // No authored camera angle and nothing restored: start the default third-person rig BEHIND the
+                // player (the rig's own "behind" yaw), not at the engine's default -135 deg view, which made the
+                // first step swing the camera round the player (2026-12-28 launch check).
+                if (playerCharacter_ && !authoredCameraMode_ && !profileRestored_ &&
+                    !(gameDef.contains("camera") && gameDef["camera"].is_object() &&
+                      gameDef["camera"].contains("yaw")))
+                {{
+                    cam->setYaw(90.0f - glm::degrees(playerCharacter_->getYaw()));
+                    // And sit there: an intro/menu screen draws this pose before the rig first runs.
+                    const glm::vec3 track = playerCharacter_->getPosition() + glm::vec3(0.0f, 1.5f, 0.0f);
+                    cam->setPosition(track - cam->getFront() * 5.0f);
+                }}
                 input->setCameraPosition(cam->getPosition());
                 input->setYawPitch(cam->getYaw(), cam->getPitch());
 

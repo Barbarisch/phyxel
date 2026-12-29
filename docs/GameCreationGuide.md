@@ -716,6 +716,11 @@ cmake --build build --config Debug
 # Output: build/Debug/MyGame.exe (with all assets copied by CMake post-build)
 Pop-Location
 
+**Packaging an editor project (no C++ build of its own):** `package_game {name}` from a game session, or
+`python tools/produce_game.py <Name> --from-project <project>` from the engine repo, copies the project into a staging
+build project (`build/games/<Name>`; the project is only read), builds its game exe, packages it (default
+`<project>/dist/<Name>`) and launch-checks the package.
+
 # ── Step 5: Package ──────────────────────────────────────
 python tools/package_game.py MyGame --project-dir $proj
 ```

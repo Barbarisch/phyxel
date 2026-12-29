@@ -334,3 +334,50 @@ def test_gpu_cache_promotion_rejects_stale_authoritative_source_hash(tmp_path, m
         assert "stale authoritative-source hash" in str(exc)
     else:
         raise AssertionError("stale cache was promoted")
+
+
+def test_stage_from_project_copies_an_editor_project_without_touching_it(tmp_path):
+    # Feedback 2026-12-28 (EndarSpire2): package_game from a game session needs a buildable copy of an editor
+    # project (game.json, no C++). The copy is made beside it; the project itself is only read.
+    src = tmp_path / "MyGame"
+    (src / "resources" / "dialogues").mkdir(parents=True)
+    (src / "worlds").mkdir()
+    definition = {"name": "MyGame", "world": {"type": "Flat", "from": [0, 0, 0], "to": [0, 0, 0]}}
+    (src / "game.json").write_text(json.dumps(definition), encoding="utf-8")
+    (src / "engine.json").write_text('{"window": {"title": "Mine"}}', encoding="utf-8")
+    (src / "resources" / "dialogues" / "intro.json").write_text("{}", encoding="utf-8")
+    (src / "worlds" / "default.db").write_bytes(b"db")
+    (src / "review").mkdir()
+    (src / "review" / "capture.png").write_bytes(b"png")
+    before = {p.relative_to(src): p.read_bytes() for p in src.rglob("*") if p.is_file()}
+
+    staging = tmp_path / "stage"
+    r = produce_game.stage_from_project("MyGame", src, staging)
+    assert r["success"] and r["created"]
+    assert (staging / "CMakeLists.txt").is_file()
+    assert json.loads((staging / "game.json").read_text(encoding="utf-8")) == definition   # the project's, not the scaffold's
+    assert (staging / "engine.json").read_text(encoding="utf-8") == '{"window": {"title": "Mine"}}'
+    assert (staging / "resources" / "dialogues" / "intro.json").is_file()
+    assert (staging / "worlds" / "default.db").read_bytes() == b"db"
+    assert not (staging / "review").exists()                                            # never game content
+    assert not (staging / ".mcp.json").exists()                                         # a staging copy is not linked
+    assert {p.relative_to(src): p.read_bytes() for p in src.rglob("*") if p.is_file()} == before
+
+    # A second run refreshes the copy from the project and keeps the scaffold current.
+    (src / "worlds" / "default.db").write_bytes(b"db2")
+    r2 = produce_game.stage_from_project("MyGame", src, staging)
+    assert r2["success"] and not r2["created"]
+    assert (staging / "worlds" / "default.db").read_bytes() == b"db2"
+
+    assert not produce_game.stage_from_project("MyGame", src, src / "inner")["success"]
+    assert not produce_game.stage_from_project("MyGame", tmp_path / "nothing", staging)["success"]
+
+
+def test_a_package_ships_only_the_engine_texture_arrays():
+    # A "_p<hash>" array is one project's cache keyed by its absolute path on the packaging machine; shipping them
+    # all made a 12 GB package (2026-12-28). The engine's own arrays still ship (fast first launch).
+    import package_game
+    keep = package_game.is_engine_texture_cache
+    assert keep(Path("voxel_bc7_albedo_1024.bin")) and keep(Path("voxel_bc7_nr_512.bin"))
+    assert not keep(Path("voxel_bc7_albedo_1024_p388578d714c947b9.bin"))
+    assert not keep(Path("notes.txt"))

@@ -432,10 +432,55 @@ def produce(
     return result
 
 
+# Folders of an editor project that are never game content (build output, review captures, tool state).
+_STAGE_SKIP = {"build", "dist", "review", ".git", ".phyxel", ".claude", "__pycache__", "screenshots",
+               "node_modules", ".vs", "out"}
+
+
+def stage_from_project(name: str, source_dir: Path, staging_dir: Path) -> dict:
+    """Make a buildable game project from an EDITOR project without touching it (feedback 2026-12-28 EndarSpire2:
+    a game session could not package, because its project has no C++ build and scaffolding one into it would
+    overwrite its game.json / engine.json / Claude files). The scaffold goes to staging_dir, then the project's
+    own content (game.json, engine.json, resources/, worlds/, dialogue, ...) is copied over it, so the build uses
+    exactly what the editor project has. Re-running refreshes the copy; the source is only read."""
+    root = Path(__file__).resolve().parent.parent
+    source_dir = source_dir.resolve()
+    staging_dir = staging_dir.resolve()
+    definition_path = source_dir / "game.json"
+    if not definition_path.is_file():
+        return {"success": False, "error": f"{definition_path} does not exist - not a Phyxel project"}
+    if staging_dir == source_dir or source_dir in staging_dir.parents:
+        return {"success": False, "error": "the staging directory must be outside the source project"}
+    out = {"success": True, "source": str(source_dir), "staging": str(staging_dir)}
+    # The staging project is the engine's, not the user's: its generated C++ is rewritten on every run, so an engine
+    # fix to the generated game reaches a staging folder made by an earlier run (the build dir is kept: incremental).
+    out["created"] = not (staging_dir / "CMakeLists.txt").exists()
+    definition = json.loads(definition_path.read_text(encoding="utf-8-sig"))
+    captured = io.StringIO()
+    with contextlib.redirect_stdout(captured):
+        create_project.create_project(name, staging_dir, root, definition, link=False)
+    copied = []
+    for entry in sorted(source_dir.iterdir()):
+        if entry.name in _STAGE_SKIP or entry.name.endswith(".log"):
+            continue
+        target = staging_dir / entry.name
+        if entry.is_dir():
+            shutil.copytree(entry, target, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.log"))
+        else:
+            shutil.copy2(entry, target)
+        copied.append(entry.name)
+    out["copied"] = copied
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name")
-    parser.add_argument("--project-dir", type=Path, required=True)
+    parser.add_argument("--project-dir", type=Path)
+    parser.add_argument("--from-project", type=Path,
+                        help="An editor project (game.json, no C++ build) to package: it is copied into a staging "
+                             "build project (build/games/<name>, or --project-dir) and left untouched")
     parser.add_argument("--definition", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--config", choices=("Debug", "Release"), default="Release")
@@ -449,6 +494,19 @@ def main() -> int:
         help="Generate and package the standalone switched-world database before smoke",
     )
     args = parser.parse_args()
+
+    if args.from_project is not None:
+        staging = args.project_dir or (Path(__file__).resolve().parent.parent / "build" / "games" / args.name)
+        staged = stage_from_project(args.name, args.from_project, staging)
+        if not staged["success"]:
+            print(json.dumps({"success": False, "name": args.name, "stages": {"stage": staged}}, indent=2))
+            return 1
+        args.project_dir = Path(staged["staging"])
+        args.definition = None
+        if args.output is None:
+            args.output = args.from_project.resolve() / "dist" / args.name
+    elif args.project_dir is None:
+        parser.error("--project-dir or --from-project is required")
 
     output = args.output or (args.project_dir.parent / "dist" / args.name)
     result = produce(
