@@ -1,4 +1,5 @@
 #include "core/SceneManager.h"
+#include "core/LoadProgress.h"
 #include "core/voxfound/BootConfig.h"
 
 #include <string>
@@ -161,7 +162,17 @@ void SceneManager::update(float /*deltaTime*/) {
             loadingFramePresented_ = false;
             auto startTime = std::chrono::high_resolution_clock::now();
 
+            // The whole scene load is one long main-thread step: report it through /api/status from its first
+            // step (feedback 2026-12-28 skytest: ~60 s of world-region build before the definition load showed
+            // load.active=false while every game-loop command expired). The definition load renames it.
+            const bool ownProgress = !LoadProgress::instance().active();
+            if (ownProgress) {
+                LoadProgress::instance().begin("scene '" + targetSceneId_ + "'");
+                LoadProgress::instance().phase("world");
+                LoadProgress::instance().item("building the scene's world region", 0);
+            }
             executeLoad();
+            if (ownProgress && LoadProgress::instance().active()) LoadProgress::instance().end();
 
             auto endTime = std::chrono::high_resolution_clock::now();
             float ms = std::chrono::duration<float, std::milli>(endTime - startTime).count();

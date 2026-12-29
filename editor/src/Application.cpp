@@ -4639,6 +4639,8 @@ void Application::refreshSceneSubsystems() {
     m_sceneSubsystems.templateManager     = objectTemplateManager.get();
     m_sceneSubsystems.placedObjectManager = placedObjectManager.get();
     m_sceneSubsystems.doorManager         = doorManager.get();
+    m_sceneSubsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // props + decals (scene loads skipped them:
+                                                                         // feedback 2026-12-28 skytest)
     m_sceneSubsystems.gameEventLog        = gameEventLog.get();
     m_sceneSubsystems.triggerSystem       = triggerSystem.get();
     m_sceneSubsystems.locationRegistry    = locationRegistry;
