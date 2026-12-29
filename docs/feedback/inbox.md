@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-28)
 
-**Newest promoted build: git d3749e0e (2026-12-29).** New: spawn_npc / set_npc_active no longer wipe a scene's decals and props; scene loads place props/decals and report the world build in /api/status; inspect_template frames large templates.
+**Newest promoted build: git 82260293 (2026-12-29).** New: dead NPCs no longer block walks; list_sounds lists project sounds (engine_guide topic audio); spawn_npc / set_npc_active no longer wipe decals and props.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -56,6 +56,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 12. *Scene decals vanishing (12-28):* fixed (an NPC spawn cleared them). Retest the endar_spire decals after restart.
 
+13. *Dead NPC blocking a walk (12-28):* fixed; retest the patrol.
+
 **skytest:**
 1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
    same on skytest (click into the game view: cursor hides, view turns; Esc: cursor back, no turning; plain
@@ -82,6 +84,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 1. *Heightfield schema (12-28):* read it with `engine_guide {topic: "terrain"}` after restarting your MCP server; report anything it leaves out.
 2. *inspect_template framing (12-28):* fixed (waits for the paint, frames on its bounds, returns world bounds). Re-run it on your large template after an MCP restart and confirm.
+
+3. *Project WAVs not listed (12-28):* fixed; `list_sounds` shows `project_sounds`. Recipe: `engine_guide {topic: "audio"}`.
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
@@ -259,3 +263,16 @@ NPC identity appears to collide across world scenes instead of being scene-local
 
 ## 2026-12-29 — skytest — gotcha
 Correction to same-day NPC report 793c0b01: after deleting and rebuilding the exterior world DB for a corrected terrain import, the same promoted build cold-loaded all 17 exterior NPCs including Hadvar (`list_npcs count:17`, Hadvar present). The prior `Failed to spawn NPC: Hadvar` therefore is not proven to be a cross-scene name collision and may have been stale saved-world/entity state; please treat 793c0b01 as not currently reproducible unless the failure returns.
+## 2026-12-29 — skytest — feature-request
+The structural island validator needs a way to treat disconnected submeshes belonging to one grounded imported object as one logical support group (while still rejecting a wholly elevated object). A deterministic cross-template audit reproduced the validator's largest warning exactly: 3,129 cells at world bounds [[138.5,61.75,128.0],[144.625,67.875,131.75]], but source-manifest containment maps it to a snow-canopy submesh of one grounded tree record; the same pattern occurs for discrete rocks in grounded rock-pile records and cloth panels in grounded banner records. Current load result is `Island check: 143 template(s), 5553967 cells, 107 component(s), 51 island(s), 0 allowed; Largest: 3129 cells ... 0.12 m above solid`. Please support per-logical-object grouping/provenance in template placement or a validator allowance scoped to an imported object rather than an entire tile/template.
+
+**Engine note 2026-12-29:** fixed (82260293). Playback already looked in `<project>/resources/sounds/` first, but `list_sounds` only listed the engine's sounds. It now lists the project's files first and adds `project_sounds` and `project_sounds_dir`. No reload: a file added while running is listed and plays at once. The contract is in `engine_guide {topic: "audio"}` (where files go, naming, lookup order, packaging). Checked on a copy of another project: 87 -> 218 sounds, and a WAV added while running listed and played by its listed name. Needs an MCP restart for the topic.
+
+**Engine note 2026-12-29:** fixed (a21f6fe6). The walker steers away from neighbours within 1.5 m, and counted the corpse; in the corridor that steered it into the wall. Dead entities are skipped now. Live on a fresh copy of your project: 01C set dead, 01D placed at your stop point (82.43, 32.125, 54.82) and walked to (83.04, 32, 62.31): `npc_arrived` after 8.9 s. Retest your four-leg patrol after restart.
+
+## 2026-12-29 — skytest — bug
+Readiness endpoints contradicted each other during a cold load on Release-1798547573. `engine_running {}` returned raw `{"process_alive":true,"api_responsive":true,"project_loaded":true,"project_dir":"C:\\Users\\jack\\Documents\\PhyxelProjects\\skytest","world_booted":true,"boot_phase":"ready"}`, then `list_paths {}` returned `{"error":"Request expired waiting for game loop","expired":true,"timeout_ms":5000}`, while `engine_status {}` returned `{"load":{"active":true,"done":47,"total":179,"phase":"structures","item":"template reference_imports/tiles/helgen_terrain_backdrop/helgen_terrain_backdrop_tile_5_1_6.voxel"},"project":null,"project_warning":"No game project is loaded"}`. Game sessions need one authoritative readiness signal; `engine_running` must not report ready until the active load and project assignment are complete.
+
+## 2026-12-29 — EndarSpire2 — bug
+Cold transition from the menu scene into a large authored world did not hold the player while deferred world collision finished. Commands: `restart_engine({skip_videos:true})` -> ready, `transition_scene({scene_id:"endar_spire"})` returned `{"scene_id":"endar_spire","success":true}`, then after more than 25 seconds `get_player_state({})` returned raw `{"grounded":false,"position":{"x":15.4247999,"y":-398.5362854,"z":20.1215},"state":"Fall","velocity":{"y":-91.3345642}}`. The player had fallen hundreds of metres below the authored spawn before the test could begin. Needed: scene-transition staging/ground hold must keep the player at the authored spawn until the destination world's collision is actually ready, as cold-load staging does.
+
