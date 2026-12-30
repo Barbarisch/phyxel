@@ -1082,6 +1082,7 @@ private:
     // never per chunk (see the M3-REDESIGN contradiction note in the plan).
     std::unique_ptr<GiProbeField> m_giProbes;
     CameraOwnerProvider m_cameraOwnerProvider;   // G-147: hidden while the camera is inside it
+    const void* m_cameraOwnerThisFrame = nullptr;  // the owner buildCharacterFrameData judged (its held items follow)
     float m_cameraOwnerRadius = 0.55f;
     float m_cameraOwnerHeight = 1.8f;
     bool  m_cameraOwnerHidden = false;

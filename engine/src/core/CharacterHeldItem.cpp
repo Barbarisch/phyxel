@@ -125,6 +125,8 @@ void CharacterHeldItem::rebuild() {
     }
     meshId_ = kinematic_->add(instanceId_ + "_mesh", std::move(voxels));
     kinematic_->setPushesDebris(meshId_, true);
+    // Same address the renderer's camera-owner provider returns (a RagdollCharacter*), so the item hides with it.
+    kinematic_->setAttachedTo(meshId_, static_cast<const void*>(static_cast<Scene::RagdollCharacter*>(character_)));
     std::string bone = definition->held.gripBone;
     glm::vec3 offset = definition->held.gripOffset;
     if (offHand_) {

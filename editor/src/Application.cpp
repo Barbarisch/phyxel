@@ -11295,6 +11295,9 @@ void Application::updateHeldItem() {
                 }
                 m_heldKinId = kinematicVoxelManager->add("held_" + itemId, std::move(voxels));
                 kinematicVoxelManager->setPushesDebris(m_heldKinId, true);   // a swung weapon shoves debris (3b)
+                // Hidden with the player when the camera hides the player (feedback EndarSpire2 2026-12-30).
+                kinematicVoxelManager->setAttachedTo(m_heldKinId, static_cast<const void*>(
+                    static_cast<Scene::RagdollCharacter*>(animatedCharacter)));
                 m_heldAnchorId = animatedCharacter->attachToBone(
                     def->held.gripBone, glm::vec3(0.02f), def->held.gripOffset,
                     glm::vec4(0.0f), "held_anchor");

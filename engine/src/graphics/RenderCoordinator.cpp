@@ -5633,7 +5633,10 @@ void RenderCoordinator::buildKinematicVisibility(const glm::mat4& cameraViewProj
         const bool inShadow = Graphics::kinematicObjectVisible(
             lightFrustum, rel, obj.boundingRadius, distSq, /*maxDistSq=*/0.0f);
 
-        if (inMain)   { m_kinVisibleMain.insert(id);   ++m_kinCullStats.mainVisible; }
+        // A held item leaves the main pass with its holder (it keeps its shadow, as the body does).
+        const bool heldByHiddenOwner =
+            m_cameraOwnerHidden && obj.attachedTo && obj.attachedTo == m_cameraOwnerThisFrame;
+        if (inMain && !heldByHiddenOwner) { m_kinVisibleMain.insert(id);   ++m_kinCullStats.mainVisible; }
         if (inShadow) { m_kinVisibleShadow.insert(id); ++m_kinCullStats.shadowVisible; }
         if (!inMain && !inShadow) ++m_kinCullStats.culled;
     }
@@ -5671,6 +5674,7 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
     m_cameraOwnerAlpha = 1.0f;
     Scene::RagdollCharacter* cameraOwner =
         m_cameraOwnerProvider ? m_cameraOwnerProvider() : nullptr;
+    m_cameraOwnerThisFrame = cameraOwner;
     std::vector<Scene::RagdollCharacter*> instancedCharacters;
     if (hasEntities) {
         for (const auto& entity : *entities) {
@@ -5738,7 +5742,10 @@ void RenderCoordinator::buildCharacterFrameData(const glm::mat4& cameraViewProj,
         // approaches it, then drop it from the MAIN pass at the body. It keeps casting a shadow.
         // `rel` is already camera-relative, so the camera is the origin and `rel` is the feet.
         float ownerAlpha = 1.0f;
-        if (ch == cameraOwner && cameraOwner && inMain) {
+        // A FREE camera is not the owner's boom: its fade/hide distances (camera.ownerFadeDistance /
+        // ownerHideDistance, tuned for a wall-compressed boom) do not apply, so a close review shows the player
+        // (EndarSpire2 2026-12-30: hide 2.5 m dropped the body at 2.8 m and left the held blade).
+        if (ch == cameraOwner && cameraOwner && inMain && camera->getMode() != CameraMode::Free) {
             const Utils::BodyCapsule own{rel, m_cameraOwnerHeight, m_cameraOwnerRadius};
             const float fadeAt = std::max(0.1f, camera->ownerFadeDistance());
             const float hideAt = std::clamp(camera->ownerHideDistance(), 0.0f, fadeAt);   // hidden at or below

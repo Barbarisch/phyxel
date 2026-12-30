@@ -131,6 +131,11 @@ bool KinematicVoxelManager::worldAabb(const std::string& id,
     return true;
 }
 
+void KinematicVoxelManager::setAttachedTo(const std::string& id, const void* holder) {
+    auto it = m_objects.find(id);
+    if (it != m_objects.end()) it->second.attachedTo = holder;
+}
+
 void KinematicVoxelManager::setPushesDebris(const std::string& id, bool on) {
     auto it = m_objects.find(id);
     if (it == m_objects.end()) return;

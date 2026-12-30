@@ -600,6 +600,8 @@ per-cluster frustum test. `get_render_stats.voxfound_preview` reports `portal_ro
   or below which the player is not drawn at all: in a narrow corridor, where no side has room for
   `compressedShoulder`, set it to about the compressed boom's clearance (e.g. 1.3) and the player
   disappears instead of filling the view with a translucent body; it reappears as the boom opens.
+  Held items fade out with the player (they keep their shadow, as the body does). Both distances apply
+  to the player's own camera rig only: a `free` camera never fades or hides the player.
   `GET /api/camera` reports `camera_owner_alpha` / `camera_owner_hidden` for the current frame.
   ```json
   "camera": { "position": {"x":2,"y":24,"z":-6}, "yaw": 90, "pitch": -25,

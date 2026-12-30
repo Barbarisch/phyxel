@@ -121,6 +121,9 @@ struct KinematicVoxelObject {
     /// from pushesDebris so held weapons and animated decorative parts never
     /// become invisible walls merely because they can shove physics bodies.
     bool        blocksCharacters = false;
+    /// The character this object is carried by (a held item), or null. The renderer hides it with its holder when
+    /// the camera hides the holder (RenderCoordinator camera-owner fade), so a held blade never floats alone.
+    const void* attachedTo = nullptr;
     /// Drawn by MULTIPLYING the colour already in the frame (multiply decals, core/Decals.h): skipped by the opaque,
     /// reflection and see-through passes; KinematicVoxelPipeline::renderMultiply draws it after all opaque geometry.
     bool        multiplyBlend = false;
@@ -190,6 +193,8 @@ public:
     static constexpr float kMoverMaxSpeed = 20.0f;   // a teleport must not fling debris
 
     void setPushesDebris(const std::string& id, bool on);
+    /// Marks the object as carried by `holder` (compared by address with the renderer's camera owner).
+    void setAttachedTo(const std::string& id, const void* holder);
     void setBlocksCharacters(const std::string& id, bool on);
 
     /// Once per frame, after every owner set its transform and before the CPU physics step:
