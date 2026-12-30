@@ -1,4 +1,5 @@
 #include "ui/UIRenderer.h"
+#include <filesystem>
 #include "vulkan/VulkanDevice.h"
 #include "core/AssetManager.h"
 #include "utils/FileUtils.h"
@@ -256,9 +257,26 @@ int UIRenderer::loadTexture(const std::string& path) {
 
     VkDevice dev = device_->getDevice();
 
-    // Load pixels (try as-given, then the resolved textures dir).
+    // Load pixels: the open project's copy first (the editor runs from the engine repo, so a project-relative
+    // "resources/ui/x.png" missed it - EndarSpire2 2026-12-29), then as given (absolute, or relative to the working
+    // directory, which is the game's own folder in a packaged build), then the project's resources/ui and
+    // resources/textures for a bare name, then the engine's textures dir.
     int w = 0, h = 0, ch = 0;
-    stbi_uc* pixels = stbi_load(path.c_str(), &w, &h, &ch, STBI_rgb_alpha);
+    stbi_uc* pixels = nullptr;
+    {
+        auto& am = Core::AssetManager::instance();
+        std::vector<std::string> tries;
+        const std::string projRel = am.resolveProjectRelative(path);
+        if (projRel != path) tries.push_back(projRel);
+        tries.push_back(path);
+        const std::string res = am.projectResourcesDir();
+        if (!res.empty() && !std::filesystem::path(path).is_absolute()) {
+            tries.push_back((std::filesystem::path(res) / "ui" / path).string());
+            tries.push_back((std::filesystem::path(res) / "textures" / path).string());
+        }
+        for (const auto& t : tries)
+            if ((pixels = stbi_load(t.c_str(), &w, &h, &ch, STBI_rgb_alpha))) break;
+    }
     if (!pixels) {
         std::string resolved = Core::AssetManager::instance().resolveTexture(path);
         if (!resolved.empty()) pixels = stbi_load(resolved.c_str(), &w, &h, &ch, STBI_rgb_alpha);
