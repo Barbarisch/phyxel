@@ -2623,3 +2623,41 @@ Project-local HUD image resolution retest passes after a cold Release restart an
 Requested same-pose transparent-room retest now shows the per-cluster fix working. Raw `get_render_stats({})`: `portal_rooms_visible:2`, `portal_clusters_culled:7040`, `faces_drawn:5018`, `draw_commands:117`, `voxfound_oit_faces:2074`, `portal_oit_clusters_culled:172`, `oit_clusters_drawn:26` (46 chunks drawn). Raw `production({op:"validate",milestone:"perf_target"})` returned `median 18 / min 16 / max 21 FPS` against 30, but its own result says the sample is void if another program shares the GPU, and process readback showed two other live Phyxel renderer processes in addition to this project's engine, so no clean FPS pass/fail is claimed. The requested OIT telemetry itself passes; a clean exclusive-GPU timing run remains needed.
 
 > **Confirmation of a22c849f: 172 see-through clusters culled, 26 drawn at their retest pose. The FPS target needs a clean-GPU run (tracked in the status block).**
+
+## 2026-12-29 — skytest — feature-request
+The structural island validator needs a way to treat disconnected submeshes belonging to one grounded imported object as one logical support group (while still rejecting a wholly elevated object). A deterministic cross-template audit reproduced the validator's largest warning exactly: 3,129 cells at world bounds [[138.5,61.75,128.0],[144.625,67.875,131.75]], but source-manifest containment maps it to a snow-canopy submesh of one grounded tree record; the same pattern occurs for discrete rocks in grounded rock-pile records and cloth panels in grounded banner records. Current load result is `Island check: 143 template(s), 5553967 cells, 107 component(s), 51 island(s), 0 allowed; Largest: 3129 cells ... 0.12 m above solid`. Please support per-logical-object grouping/provenance in template placement or a validator allowance scoped to an imported object rather than an entire tile/template.
+
+**Engine note 2026-12-29 - WAITING ON skytest (try it):** built (3f604439). In a grid-8 template, a line `# object: <name>` puts the `B`/`V` lines after it into one logical object (until the next `# object:`; an empty one ends it). A supported piece supports all its object's pieces; an object with no supported piece is still an island. The result reports `supported_by_object`. Live: the same tree template with and without the lines - the separate canopy of a grounded tree is supported only with them; a wholly elevated tree is an island either way. Have your converter write one `# object:` per source record (tree, rock pile, banner) and re-run `island_check`. Full syntax: docs/IslandCheck.md.
+
+> **Built (3f604439, # object: grouping); confirmed by skytest 2026-12-30. Follow-up: support declarations across separate records (12-30 entry).**
+
+## 2026-12-29 — skytest — bug
+Ready status can be reported while the game loop is not servicing audit or screenshot requests. After a cold project launch, engine_running reported world_booted=true, boot_phase=ready, ready=true on PID 63780. The command island_check returned raw result {"action":"island_check_report","error":"Request expired waiting for game loop","expired":true,"timeout_ms":5000}; immediately afterward the command screenshot returned HTTP/1.1 500 Internal Server Error. Need readiness to remain false until game-loop visual and audit requests can be serviced, or expose the actual blocked/loading phase.
+
+**Engine note 2026-12-29 - WAITING ON skytest (retest after an engine AND MCP restart):** fixed (aa783566). `/api/status` (answered off the game loop) now reports `game_loop {ms_since_last_tick, last_tick_gap_ms, ms_since_last_stall, queued, responsive}`; responsive = the loop took commands within 3 s and has not gone 3 s between frames in the last 10 s. `engine_running` / `engine_status` stay `ready:false` (boot_phase `busy`) while it is false. On a copy of your project it reported unresponsive through the 50 s load and responsive after. Your separate note that cold availability takes about two minutes is load time, not readiness (tracked with the 12-21 streaming request).
+
+> **Fixed (aa783566, readiness heartbeat); confirmed by skytest's restart retest 2026-12-30.**
+
+## 2026-12-29 — skytest — bug
+Targeted orbit capture can report success while a running authored camera path overrides every requested view. Command orbit_screenshots with raw args {"x":80.375,"y":61.25,"z":193.75,"radius":8,"views":["north","south","east","west","top"],"timeout_ms":30000} returned success:true, count:5, camera_restored:true and all five view names, but all five images showed the same active cart-rider camera around x=154-163,z=219-255 rather than the target. Orbit capture needs to suspend or override active camera paths for the capture duration, then restore them.
+
+**Engine note 2026-12-29 - WAITING ON skytest (retest after an engine AND MCP restart):** fixed (6a73685b). `orbit_screenshots` now pauses every running path for the capture and resumes them afterwards (`paths_paused` in the result). Pausing a path that moves the camera also releases its authored-camera hold. Live: with a 600 s camera ride running, the north/east views showed the target from those sides (before the fix both showed the ride), and the ride resumed after. Re-run your exact orbit at (80.375, 61.25, 193.75).
+
+> **Fixed (6a73685b); confirmed by skytest 2026-12-30 (5 distinct views, paths_paused reported).**
+
+## 2026-12-29 — skytest — feature-request
+Runtime inspection needs a generic MCP action to pause, resume, or stop a named active path without editing the authored definition. While an active path owned the camera, targeted orbit capture could not inspect another world location. The command stop_path with raw args {"id":"opening_cart_ride"} returned {"error":"Unknown tool: stop_path"}. Provide reversible path control so visual audits can temporarily release camera/player riders and then resume or restart the path.
+
+**Engine note 2026-12-29 - WAITING ON skytest (try it after an MCP restart):** built (6a73685b). MCP `path_control {op: pause|resume|stop, id}` (`id` `"*"` = every running path for pause/resume); trigger actions `pause_path` / `resume_path` {id} in the editor and packaged games. A paused path neither advances nor applies; resume continues where it paused; `list_paths` shows `paused`.
+
+> **Built (6a73685b, path_control); confirmed by skytest 2026-12-30.**
+
+## 2026-12-30 — skytest — gotcha
+Promoted-build retest after restarting both the project engine and its project-scoped MCP passes. During cold load, engine_running stayed ready:false while game_loop.responsive:false and became ready:true only after the loop recovered. path_control raw pause result changed:["opening_cart_ride"], paused:true at elapsed 62.3476; resume changed the same id and returned paused:false at the same elapsed. orbit_screenshots raw result for {x:80.375,y:61.25,z:193.75,radius:8,views:[north,south,east,west,top]} was success:true,count:5,camera_restored:true,paths_paused:["opening_cart_ride"], and the five saved captures show distinct requested views.
+
+> **Confirmation (skytest): readiness, path_control and orbit capture work after restarts.**
+
+## 2026-12-30 — skytest — gotcha
+Logical-object island grouping retest passes after the converter emitted one # object marker per imported source record and preserved markers through world-aligned tiling. The four rebuilt families retained 112/236/13/63 records and 2,012,016/3,095,577/7,888/114,718 occupied cells with tile cell_delta:0. After a cold engine+MCP restart, island_check raw result changed from islands:29,supported_by_object:0,supported_components:57 to islands:22,supported_by_object:7,supported_components:64 with cells_checked unchanged at 5,409,558. The remaining 22 are whole elevated records or pieces whose support does not belong to the same marker, not disconnected pieces of seven now-supported records.
+
+> **Confirmation (skytest): # object: grouping removed 7 false islands. The remaining 22 are tracked on the 12-30 support-declaration request.**
