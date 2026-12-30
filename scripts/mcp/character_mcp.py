@@ -106,6 +106,18 @@ def _displaced_channels(af, height: float) -> list:
                             "bind": [round(v, 3) for v in b.pos], "first_key": [round(v, 3) for v in k]})
     return out
 
+def _clip_report(stdout: str) -> dict:
+    """The converter's CLIP_REPORT line (extract_animation.py), {} if absent."""
+    import json
+    for line in stdout.splitlines():
+        if line.startswith("CLIP_REPORT "):
+            try:
+                return json.loads(line[len("CLIP_REPORT "):])
+            except ValueError:
+                return {}
+    return {}
+
+
 def _rel(project_dir: Path, p: Path) -> str:
     return p.relative_to(project_dir).as_posix()
 
@@ -151,9 +163,24 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
                 cmd += [f"--rotate_{axis}", str(float(args[f"rotate_{axis}"]))]
         if extra:
             cmd += ["--animations", *[str(p) for p in extra]]
+        bmap = args.get("bone_map")
+        if bmap is not None:
+            if not isinstance(bmap, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in bmap.items()):
+                return {"error": "'bone_map' must be an object {\"source bone name\": \"rig bone name\"}"}
+            bm_path = Path(td) / "bone_map.json"
+            import json as _json
+            bm_path.write_text(_json.dumps(bmap), encoding="utf-8")
+            cmd += ["--bone_map", str(bm_path)]
         log("converting " + src.name)
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(REPO))
         tail = (r.stdout + r.stderr).strip().splitlines()[-25:]
+        clip_report = _clip_report(r.stdout)
+        if clip_report.get("error"):
+            return {"error": "bone_map names bones the rig does not have: " + ", ".join(clip_report.get("targets", [])),
+                    "rig_bones": clip_report.get("rig_bones", [])[:120]}
+        if clip_report.get("failed_animation_files"):
+            return {"error": "animation file(s) could not be read; nothing written",
+                    "failed_animation_files": clip_report["failed_animation_files"], "output": tail}
         if r.returncode != 0 or not tmp.exists():
             return {"error": "conversion failed", "output": tail}
         af = parse(str(tmp))
@@ -201,6 +228,9 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
                        "root_motion": list(c.root_motion) if c.root_motion else None,
                        "speed": c.speed} for c in af.clips],
             "lint": lint_out[-6:],
+            # Per clip: mapped bones, the source bones with no rig bone (their channels are dropped - add them to
+            # bone_map), and the rig bones the clip never moves (feedback 2026-12-29 skytest).
+            "clip_report": clip_report.get("clips", []),
             "npc": {"animFile": f"resources/animated_characters/{name}.anim"},
         }
         displaced = _displaced_channels(af, height)

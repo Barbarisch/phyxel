@@ -158,7 +158,7 @@ def decompose_matrix(M):
         
     return pos, [qx, qy, qz, qw], scale
 
-def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxel', extra_animations=None, rotate_x=0.0, rotate_y=0.0, rotate_z=0.0, resolution='custom', voxel_size=0.05, target_height=None):
+def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxel', extra_animations=None, rotate_x=0.0, rotate_y=0.0, rotate_z=0.0, resolution='custom', voxel_size=0.05, target_height=None, source_bone_map=None):
     
     # Determine pitch
     pitch = voxel_size
@@ -366,8 +366,18 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
     # 2. Extract Animations
     animations_out = []
     used_anim_names = set()
+    # Clip import report (feedback 2026-12-29 skytest): per clip, which source bones mapped onto the rig and which did
+    # not (channels on an unmapped bone were dropped silently before). source_bone_map renames source bones first.
+    source_bone_map = source_bone_map or {}
+    clip_reports = []
+    failed_animation_files = []
+    bad_targets = sorted({dst for dst in source_bone_map.values() if dst not in bone_map})
+    if bad_targets:
+        print("CLIP_REPORT " + json.dumps({"error": "bone_map targets not in the rig", "targets": bad_targets,
+                                           "rig_bones": sorted(bone_map.keys())}))
+        sys.exit(3)
 
-    def process_gltf_animations(source_gltf, source_name_prefix=""):
+    def process_gltf_animations(source_gltf, source_name_prefix="", source_file=""):
         if not source_gltf.animations:
             return
 
@@ -394,6 +404,8 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
             
             print(f"Processing animation: {anim_name}")
             channels_out = []
+            mapped_bones = set()
+            unmapped_bones = set()
             
             for channel in anim.channels:
                 target_node_idx = channel.target.node
@@ -403,7 +415,7 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                 # We need to map by NAME.
                 
                 target_node = source_gltf.nodes[target_node_idx]
-                target_node_name = target_node.name
+                target_node_name = source_bone_map.get(target_node.name, target_node.name)
                 
                 if target_node_name not in bone_map:
                     # Try fuzzy matching or standard mixamo names
@@ -417,11 +429,14 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                                 found = True
                                 break
                         if not found:
+                            unmapped_bones.add(target_node.name)
                             continue
                     else:
+                        unmapped_bones.add(target_node.name)
                         continue
                 else:
                     bone_idx = bone_map[target_node_name]
+                mapped_bones.add(bones[bone_idx]['name'])
 
                 path = channel.target.path # translation, rotation, scale
                 
@@ -495,6 +510,12 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                 "channels": channels_out,
                 "root_motion_speed": 0.0
             })
+            unanimated = sorted(b['name'] for b in bones if b['name'] not in mapped_bones)
+            clip_reports.append({"clip": anim_name, "source": source_file or os.path.basename(gltf_path),
+                                 "channels": len(channels_out), "bones_mapped": len(mapped_bones),
+                                 "source_bones_unmapped": sorted(unmapped_bones),
+                                 "rig_bones_not_animated": len(unanimated),
+                                 "rig_bones_not_animated_names": unanimated[:40]})
 
     # Process main file animations
     process_gltf_animations(gltf)
@@ -518,9 +539,12 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                 extra_gltf = GLTF2().load(load_path)
                 # Use filename (without extension) as animation name
                 anim_name = os.path.splitext(os.path.basename(extra_file))[0]
-                process_gltf_animations(extra_gltf, anim_name)
+                process_gltf_animations(extra_gltf, anim_name, os.path.basename(extra_file))
+                if not extra_gltf.animations:
+                    failed_animation_files.append({"file": os.path.basename(extra_file), "reason": "no animations in it"})
             except Exception as e:
                 print(f"Failed to load extra animation {extra_file}: {e}")
+                failed_animation_files.append({"file": os.path.basename(extra_file), "reason": str(e)})
             
             # Cleanup temp
             if temp_extra and os.path.exists(temp_extra):
@@ -529,6 +553,8 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                     bin_file = temp_extra.replace(".gltf", ".bin")
                     if os.path.exists(bin_file): os.remove(bin_file)
                 except: pass
+
+    print("CLIP_REPORT " + json.dumps({"clips": clip_reports, "failed_animation_files": failed_animation_files}))
 
     # 1.25 Analyze and Strip Root Motion
     # We look for the "Hips" or root bone.
@@ -1362,6 +1388,7 @@ if __name__ == "__main__":
     parser.add_argument("--resolution", choices=['custom', 'cube', 'subcube', 'microcube'], default='custom', help="Voxel resolution mode")
     parser.add_argument("--voxel_size", type=float, default=0.05, help="Voxel size (pitch) when resolution is 'custom'")
     parser.add_argument("--target_height", type=float, help="Target height in world units to normalize scale (optional)")
+    parser.add_argument("--bone_map", help="JSON file {source bone name: rig bone name} applied to animation channels")
     
     args = parser.parse_args()
     
@@ -1391,7 +1418,11 @@ if __name__ == "__main__":
             print("Alternatively, convert the file to GLTF/GLB manually.")
             sys.exit(1)
             
-    extract_animation_data(input_file, output_file, scale_factor, style, extra_animations, rotate_x, rotate_y, rotate_z, resolution, voxel_size, target_height)
+    source_bone_map = None
+    if args.bone_map:
+        with open(args.bone_map, encoding="utf-8") as bf:
+            source_bone_map = json.load(bf)
+    extract_animation_data(input_file, output_file, scale_factor, style, extra_animations, rotate_x, rotate_y, rotate_z, resolution, voxel_size, target_height, source_bone_map)
     
     # Cleanup temp file if we created one
     if temp_file and os.path.exists(temp_file):

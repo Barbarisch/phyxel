@@ -156,3 +156,49 @@ def test_refusals_write_nothing(tmp_path, rig):
     again = imp(str(proj), {"path": str(rig), "name": "pole", "target_height": 2}, **quiet)
     assert "overwrite" in again["error"]
     assert imp(str(proj), {"path": str(rig), "name": "pole", "target_height": 2, "overwrite": True}, **quiet).get("ok")
+
+
+def _renamed_clip_file(tmp_path, rig) -> Path:
+    """The same skeleton exported with other bone names (a Havok-style rig): NPC Pelvis / NPC Spine1."""
+    g = pygltflib.GLTF2().load(str(rig))
+    g.nodes[0].name = "NPC Pelvis"
+    g.nodes[1].name = "NPC Spine1"
+    out = tmp_path / "skyclips.glb"
+    g.save_binary(str(out))
+    return out
+
+
+# Feedback 2026-12-29 skytest: clips from another file must be mappable onto an imported rig, with an explicit report
+# of the bones that did not map (before, every channel on an unknown bone name was dropped without a word).
+def test_clip_files_map_onto_the_rig_by_bone_map_and_report_what_did_not_map(tmp_path, rig):
+    proj = tmp_path / "Game"
+    proj.mkdir()
+    clips = _renamed_clip_file(tmp_path, rig)
+    base = {"path": str(rig), "name": "pole", "target_height": 2.0, "animations": [str(clips)], "dry_run": True}
+
+    plain = character_mcp.import_character(str(proj), dict(base), log=lambda *_: None)
+    assert plain.get("ok"), plain
+    rep = {c["clip"]: c for c in plain["clip_report"]}
+    walk = rep["skyclips_Walk"]
+    assert walk["channels"] == 0 and walk["source"] == "skyclips.glb", walk
+    assert walk["source_bones_unmapped"] == ["NPC Pelvis", "NPC Spine1"], walk
+    assert walk["rig_bones_not_animated"] >= 2
+    assert rep["Walk"]["channels"] == 2 and rep["Walk"]["source_bones_unmapped"] == []   # the model's own clip
+
+    mapped = character_mcp.import_character(
+        str(proj), dict(base, bone_map={"NPC Pelvis": "Hips", "NPC Spine1": "Spine"}), log=lambda *_: None)
+    assert mapped.get("ok"), mapped
+    walk = {c["clip"]: c for c in mapped["clip_report"]}["skyclips_Walk"]
+    assert walk["channels"] == 2 and walk["source_bones_unmapped"] == [], walk
+    assert walk["bones_mapped"] == 2
+
+    bad = character_mcp.import_character(str(proj), dict(base, bone_map={"NPC Pelvis": "Pelvis"}), log=lambda *_: None)
+    assert "Pelvis" in bad.get("error", ""), bad
+
+    junk = tmp_path / "broken.glb"
+    junk.write_bytes(b"not a gltf")
+    broken = character_mcp.import_character(str(proj), dict(base, animations=[str(junk)], dry_run=False),
+                                            log=lambda *_: None)
+    assert "could not be read" in broken.get("error", ""), broken
+    assert broken["failed_animation_files"][0]["file"] == "broken.glb"
+    assert not (proj / "resources" / "animated_characters" / "pole.anim").exists()
