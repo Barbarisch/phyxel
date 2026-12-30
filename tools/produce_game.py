@@ -158,6 +158,27 @@ def find_cmake() -> str | None:
     return str(next((path for path in candidates if path.is_file()), "")) or None
 
 
+def _vulkan_sdk_env() -> dict:
+    """os.environ plus VULKAN_SDK when it is missing but an SDK is installed.
+
+    A game session's MCP server may be started by a client whose environment lacks VULKAN_SDK, and CMake's
+    find_package(Vulkan) then fails at configure (feedback 2026-12-29 EndarSpire2). The newest installed SDK is used."""
+    env = dict(os.environ)
+    if env.get("VULKAN_SDK") and Path(env["VULKAN_SDK"]).is_dir():
+        return env
+    roots = [Path("C:/VulkanSDK")] if os.name == "nt" else [Path.home() / "VulkanSDK", Path("/opt/VulkanSDK")]
+    found = []
+    for root in roots:
+        if root.is_dir():
+            found += [d for d in root.iterdir() if d.is_dir() and (d / ("Include" if os.name == "nt" else "include")).is_dir()]
+    if found:
+        sdk = max(found, key=lambda d: [int(x) if x.isdigit() else x for x in d.name.replace("-", ".").split(".")])
+        if os.name != "nt" and (sdk / "x86_64").is_dir():
+            sdk = sdk / "x86_64"
+        env["VULKAN_SDK"] = str(sdk)
+    return env
+
+
 def _run(command: list[str], cwd: Path) -> dict:
     try:
         completed = subprocess.run(
@@ -166,6 +187,7 @@ def _run(command: list[str], cwd: Path) -> dict:
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            env=_vulkan_sdk_env(),
         )
     except OSError as exc:
         return {
