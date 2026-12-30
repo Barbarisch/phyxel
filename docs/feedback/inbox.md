@@ -88,7 +88,7 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 13. *Scene round trip (12-29):* the slow exterior rebuild after visiting the keep is fixed (cold boot of the round-tripped world ~57 s on my copy). Restart the engine and re-run the keep -> exterior retest, including the NPC/prop persistence check it blocked.
 
-14. *Island check list (12-29):* built - the `island_check` tool returns the full floating-piece list. In build 2487db03; retest once you are on 248ce510 or later, after an MCP server restart.
+14. *Island check list (12-29):* built - the `island_check` tool returns the full floating-piece list. In build 2487db03; retest after restarting your engine and your MCP server.
 
 15. *Vertex colours (12-29):* built; the converter runs from the engine repo, so re-run your exact import with `overwrite: true` and screenshot it.
 
