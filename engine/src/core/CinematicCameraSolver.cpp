@@ -146,10 +146,14 @@ CinematicCameraSolver::Result CinematicCameraSolver::solve(
         {1,0,1}, {1,0,-1}, {-1,0,1}, {-1,0,-1},
         {1,1,0}, {-1,1,0}, {0,1,1}, {0,1,-1},
     };
-    for (float distance = request.adjustmentStep;
+    // Distance 0 first: a wider lens at the authored position beats moving the camera (feedback 2026-12-30
+    // LOTR_FOFTR - in a small room the solver moved a speaker frame below the eyes and tilted it up before ever
+    // trying a wider lens where it stood).
+    for (float distance = 0.0f;
          distance <= request.maxAdjustment + kEpsilon;
          distance += request.adjustmentStep) {
         for (const glm::vec3& raw : directions) {
+            if (distance == 0.0f && &raw != &directions[0]) break;   // the authored position: one candidate
             const glm::vec3 candidate = request.position + glm::normalize(raw) * distance;
             const float lastFov = request.projection == Projection::Perspective &&
                                   request.allowFovWiden

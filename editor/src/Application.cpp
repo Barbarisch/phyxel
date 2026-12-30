@@ -1409,6 +1409,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                           : m == Graphics::CameraMode::FirstPerson ? "first_person" : "third_person";
             cam["rig"] = gameplayRigOverride_;   // a set_camera {mode:"overhead"...} override ("" = the game's own)
             cam["owner_fade_distance"] = camera->ownerFadeDistance();
+            // The camera solver's verdict on the last set_camera_pose (frame_actor search included) - why a shot moved.
+            if (!m_lastCameraValidation.is_null()) cam["last_validation"] = m_lastCameraValidation;
             cam["owner_hide_distance"] = camera->ownerHideDistance();
             cam["fov"] = camera->getZoom();   // degrees (perspective); play_camera_track keyframes drive it
             cam["feedback"] = m_playerFeedback.state();   // camera_shake / attach_effect readback (render-only shake)

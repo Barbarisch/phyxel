@@ -644,3 +644,28 @@ TEST(HostActionsTest, APinSetDuringTheSpawnGroundHoldSurvivesTheHoldAndATeleport
     EXPECT_NEAR(npc->getPosition().y, 30.8f, 1e-3f) << "the pinned actor stays at its shot position";
     EXPECT_NEAR(npc->getPosition().x, 17.2f, 1e-3f);
 }
+
+// Feedback 2026-12-30 LOTR_FOFTR: in a small room the speaker frame (2.2 m in front) lay beyond the wall, so the
+// cinematic camera filmed the speaker from outside the room. The frame is pulled in until its line is clear.
+TEST(HostActionsTest, SpeakerFrameStaysInsideASmallRoom) {
+    const glm::vec3 eye(0.0f, 1.55f, 0.0f), fwd(0.0f, 0.0f, 1.0f), right(-1.0f, 0.0f, 0.0f);
+    // Room: x in (-1, 1), z in (-1, 1.4), floor y 0, ceiling y 2.4; everything else solid.
+    auto room = [](const glm::vec3& p) {
+        return !(p.x > -1.0f && p.x < 1.0f && p.z > -1.0f && p.z < 1.4f && p.y > 0.0f && p.y < 2.4f);
+    };
+    const auto f = HostActions::findClearFrame(eye, fwd, right, 2.2f, 0.6f, room);
+    EXPECT_TRUE(f.clear);
+    EXPECT_FALSE(room(f.position));
+    EXPECT_LT(f.position.z, 1.4f - 0.15f);              // inside the far wall, with the margin
+    EXPECT_GE(f.distance, 0.6f);
+    EXPECT_GT(f.position.z, eye.z);                      // still in front of the speaker
+    // Straight on, the far wall allows at most 1.25 m: the turned (corner) view must be longer.
+    EXPECT_GT(glm::length(f.position - eye), 1.3f);
+
+    // Control: open space keeps the requested frame exactly.
+    auto open = [](const glm::vec3&) { return false; };
+    const auto g = HostActions::findClearFrame(eye, fwd, right, 2.2f, 0.6f, open);
+    EXPECT_TRUE(g.clear);
+    EXPECT_FLOAT_EQ(g.distance, 2.2f);
+    EXPECT_NEAR(glm::length(g.position - (eye + fwd * 2.2f + right * 0.6f)), 0.0f, 1e-5f);
+}

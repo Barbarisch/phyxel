@@ -22,6 +22,7 @@
 #include "ui/UISystem.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
@@ -797,6 +798,51 @@ bool playPlayerAnimation(const nlohmann::json& action, Scene::AnimatedVoxelChara
     return true;
 }
 
+FrameSearch findClearFrame(const glm::vec3& eye, const glm::vec3& fwd, const glm::vec3& right, float distance,
+                           float side, const CinematicCameraSolver::OccupancyQuery& occupied) {
+    auto clearTo = [&](const glm::vec3& to) {
+        const glm::vec3 seg = to - eye;
+        const float len = glm::length(seg);
+        const int steps = std::max(1, int(std::ceil(len / 0.0625f)));
+        for (int i = 1; i <= steps; ++i)
+            if (occupied(eye + seg * (float(i) / float(steps)))) return false;
+        static const glm::vec3 kAround[6] = {{0.15f, 0, 0}, {-0.15f, 0, 0}, {0, 0.15f, 0},
+                                              {0, -0.15f, 0}, {0, 0, 0.15f}, {0, 0, -0.15f}};
+        for (const auto& o : kAround)
+            if (occupied(to + o)) return false;
+        return true;
+    };
+    FrameSearch r{eye + fwd * distance + right * side, distance, side, false};
+    if (!occupied || clearTo(r.position)) { r.clear = static_cast<bool>(occupied); return r; }
+    // Turn the view off the speaker's facing line (toward a room corner: 15..60 degrees either way, requested side
+    // first) and pull in; keep the longest clear view (a closer camera looks down on the head in a small room).
+    const glm::vec3 want = fwd * distance + right * side;
+    const float wantLen = glm::length(want);
+    const glm::vec3 wantDir = want / wantLen;
+    const float turnSign = side >= 0.0f ? 1.0f : -1.0f;
+    const float angles[9] = {0.0f, 15.0f, -15.0f, 30.0f, -30.0f, 45.0f, -45.0f, 60.0f, -60.0f};
+    bool found = false;
+    for (const float a0 : angles) {
+        const float ang = glm::radians(a0 * turnSign);
+        // rotate wantDir about +Y
+        const glm::vec3 dir(wantDir.x * std::cos(ang) + wantDir.z * std::sin(ang), 0.0f,
+                            -wantDir.x * std::sin(ang) + wantDir.z * std::cos(ang));
+        for (float len = wantLen; len >= 0.6f - 1e-4f; len -= 0.1f) {
+            if (found && len <= glm::length(r.position - eye) + 1e-4f) break;   // cannot beat the best so far
+            const glm::vec3 c = eye + dir * len;
+            if (clearTo(c)) {
+                r = {c, glm::dot(c - eye, fwd), glm::dot(c - eye, right), true};
+                found = true;
+                break;
+            }
+        }
+        if (found && glm::length(r.position - eye) >= wantLen - 1e-4f) break;   // the full distance: done
+    }
+    if (found) return r;
+    r = {eye + fwd * distance + right * side, distance, side, false};
+    return r;   // nothing clear within reach: the requested frame, reported as not clear
+}
+
 bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, CameraPose* out,
                        nlohmann::json* report, std::string* error) {
     glm::vec3 pos;
@@ -832,9 +878,25 @@ bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, C
         const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0.0f, 1.0f, 0.0f)));
         const float height = action.value("frame_height", 1.55f);
         const glm::vec3 eye = feet + glm::vec3(0.0f, height, 0.0f);
-        pos = eye + fwd * action.value("frame_distance", 2.2f) + right * action.value("frame_side", 0.6f);
+        const float wantDist = action.value("frame_distance", 2.2f);
+        const float wantSide = action.value("frame_side", 0.6f);
+        pos = eye + fwd * wantDist + right * wantSide;
+        // Feedback 2026-12-30 (LOTR_FOFTR): in a small room the fixed frame point lay beyond the wall and the camera
+        // filmed the speaker from outside. Keep a clear line from the speaker's eyes to the camera (and a little
+        // room around the camera): try the requested side, then the other side, then straight on, pulling in
+        // until clear. The solver below still refines the result.
+        nlohmann::json frameReport = {{"requested_distance", wantDist}, {"requested_side", wantSide}};
+        if (ctx.occupied) {
+            const FrameSearch f = findClearFrame(eye, fwd, right, wantDist, wantSide, ctx.occupied);
+            pos = f.position;
+            frameReport["clear_line"] = f.clear;
+            frameReport["distance"] = f.distance;
+            frameReport["side"] = f.side;
+            frameReport["eye_distance"] = glm::length(f.position - eye);
+        }
         const glm::vec3 d = glm::normalize(eye - pos);
         framed = action;
+        framed["frame"] = frameReport;
         framed["position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
         framed["yaw"] = glm::degrees(std::atan2(d.z, d.x));
         framed["pitch"] = glm::degrees(std::asin(glm::clamp(d.y, -1.0f, 1.0f)));
@@ -842,6 +904,10 @@ bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, C
         if (!framed.contains("validation"))   // keep the frame out of walls, the speaker in view
             framed["validation"] = {{"required", false}};
         framed["actors"] = nlohmann::json::array({who});
+        // A conversation shot frames head and shoulders, not the whole body: the full 1.9 m box forced the solver
+        // high and steep in a small room (feedback 2026-12-30 LOTR_FOFTR).
+        if (!framed.contains("actor_min_y")) framed["actor_min_y"] = action.value("frame_body_from", 1.2f);
+        if (!framed.contains("actor_half_width")) framed["actor_half_width"] = 0.2f;
         framed["target"] = {{"x", eye.x}, {"y", eye.y}, {"z", eye.z}};
         return resolveCameraPose(framed, ctx, out, report, error);
     }
@@ -899,8 +965,10 @@ bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, C
                         id = "npc_" + name;
                     }
                 }
+                const float minY = std::clamp(action.value("actor_min_y", 0.0f), 0.0f, 1.8f);
+                const float hw = std::clamp(action.value("actor_half_width", 0.35f), 0.05f, 2.0f);
                 if (found)
-                    req.actors.push_back({id, feet + glm::vec3(-0.35f, 0.0f, -0.35f), feet + glm::vec3(0.35f, 1.9f, 0.35f)});
+                    req.actors.push_back({id, feet + glm::vec3(-hw, minY, -hw), feet + glm::vec3(hw, 1.9f, hw)});
             }
         }
         const auto r = validation.value("solve", true) ? CinematicCameraSolver::solve(req, ctx.occupied)
@@ -912,6 +980,7 @@ bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, C
                        {"position", {{"x", r.position.x}, {"y", r.position.y}, {"z", r.position.z}}},
                        {"yaw", r.yaw}, {"pitch", r.pitch}, {"fov", r.fovY},
                        {"actor_count", req.actors.size()}, {"errors", r.errors}};
+        if (report && action.contains("frame")) (*report)["frame"] = action["frame"];
         if (r.valid) {
             pose.position = r.position;
             pose.yaw = r.yaw;

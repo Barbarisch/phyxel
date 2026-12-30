@@ -196,6 +196,14 @@ struct CameraContext {
     float aspect = 16.0f / 9.0f;
 };
 
+/// A speaker frame (set_camera_pose "frame_actor"): the camera point distance in front of eye along fwd and side along
+/// right; if that is blocked, the view is turned off the facing line (up to 60 degrees either way) and pulled in (down
+/// to 0.6 m), keeping the longest view whose line from the eye and 0.15 m margin are clear. clear = false: nothing
+/// clear within reach (the requested point is kept).
+struct FrameSearch { glm::vec3 position; float distance; float side; bool clear; };
+FrameSearch findClearFrame(const glm::vec3& eye, const glm::vec3& fwd, const glm::vec3& right, float distance,
+                           float side, const CinematicCameraSolver::OccupancyQuery& occupied);
+
 /// {"type":"set_camera_pose","position":{x,y,z},"yaw":-90,"pitch":-10,"projection":"perspective","fov":50,
 ///  "ortho_scale":10, "validation":{...}, "target":{x,y,z}, "actors":["player","Guard"]}
 /// With a non-empty "validation" the pose goes through CinematicCameraSolver (solve by default); a rejected pose

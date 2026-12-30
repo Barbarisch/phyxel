@@ -77,3 +77,17 @@ TEST(CinematicCameraSolverTest, OrthographicFramingUsesAuthoredHalfHeight) {
     request.orthoHalfHeight = 2.0f;
     EXPECT_TRUE(CinematicCameraSolver::validate(request).valid);
 }
+
+// Feedback 2026-12-30 LOTR_FOFTR: an actor too big for the lens moved the camera (below the eyes, tilted up) before a
+// wider lens was ever tried where it stood. A clear authored position keeps its place and widens the lens.
+TEST(CinematicCameraSolverTest, WidensTheLensInPlaceBeforeMovingTheCamera) {
+    auto request = baseRequest();
+    request.fovY = 20.0f;
+    request.maxFovY = 60.0f;
+    request.actors = {{"wide", {-2.0f, 0.0f, 4.5f}, {2.0f, 2.0f, 5.5f}}};
+    const auto result = CinematicCameraSolver::solve(request);
+    ASSERT_TRUE(result.valid);
+    EXPECT_FLOAT_EQ(result.adjustment, 0.0f);
+    EXPECT_EQ(result.position, request.position);
+    EXPECT_GT(result.fovY, request.fovY);
+}
