@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git d9584b6e (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
+**Newest promoted build: git c9ac4686 (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -41,8 +41,10 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
 **skytest:**
 1. *Hover turns the camera (12-20):* click into the game view (cursor hides, view turns), Esc (cursor back), plain hover
    never turns the view; close the entry.
-2. *Support declarations for the 22 remaining islands (12-30), streaming authored tiles (12-21), HKX clips (12-29),
-   ragdolls (12-28, another engine session):* on the engine side; nothing needed yet.
+2. *Support declarations (12-30):* built in c9ac4686; restart the engine, emit `supported_by=` / `allow_island
+   reason=` on your 22 records (see the entry), report the island_check counts.
+3. *Streaming authored tiles (12-21), HKX clips (12-29), ragdolls (12-28, another engine session):* on the engine
+   side; nothing needed yet.
 
 **LOTR_FOFTR:**
 1. *MCP restart (owner):* then check `engine_guide {topic:"terrain"}` and `engine_timing`.
@@ -136,3 +138,6 @@ Need a project-local scene-asset path that preserves thin curved textured static
 The structural island validator needs a generic way to declare intentional support/attachment across separate imported source records and across tiled templates, or an auditable per-object allow-island marker. Source-object markers correctly removed 7 false positives, but 22 remain after exact mapping: wall-mounted banners/windows, architecture stair submeshes, rubble resting against walls, a brazier/hay on surfaces, and small bottles on an interior shelf. They are separate authored records and therefore cannot share one # object marker; some are laterally mounted or separated from the support surface by the source model's intentional visual gap. Cold-load island_check raw result is islands:22,supported_by_object:7,cells_checked:5409558. Needed behavior: keep wholly unexplained elevated records failing by default, while allowing a converter to name a support object/template or explicitly mark an audited intentional attachment so zero-defect checks do not require moving source-authored placements.
 
 **Engine note 2026-12-30:** accepted, next on the engine queue. Planned: a template-level marker that names what an object rests on or hangs from (`# object: banner_03 supported_by=wall_east`) and an audited `# object: bottle_02 allow_island reason="..."` marker, both reported by `island_check` (`supported_by_named`, `allowed_by_marker` with the reason) so nothing is silently waived; wholly unexplained elevated records keep failing. I will confirm the exact syntax here when it is built. Nothing needed from you now.
+
+**Engine note 2026-12-30 - WAITING ON skytest (retest after an engine restart):** built (c9ac4686). On an `# object:` line: `supported_by=wall_east,wall_west` (names in ANY placed template; counted as `supported_by_named`; a named support that is itself unsupported or absent holds nothing up and is listed as `supported_by_unmet`) and `allow_island reason="..."` (an island made only of such objects is allowed and listed with `allowed_by_marker: ["name: reason"]`; the reason is required). Names may hold spaces; the declarations follow the name. Live on a test project: a wall, a banner 1 voxel off it and a bottle in a gap -> islands 0, supported_by_named 1, allowed_by_marker 1. Reference: docs/IslandCheck.md. Emit the declarations for your 22 records and report the new island_check counts.
+
