@@ -2085,6 +2085,7 @@ nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& par
         voxFoundDefLedger[key] = {{"kind", "heightfield"}, {"def", def}, {"base_dirs", params["base_dirs"]},
                                   {"sources", spec.sources}, {"sig", sig}, {"cells", emitted}};
         if (emitted) voxFoundDefLedger[key]["box"] = {bLo.x, bLo.y, bLo.z, bHi.x, bHi.y, bHi.z};
+        if (!params.value("ledger_name", std::string()).empty()) voxFoundDefLedger[key]["name"] = params["ledger_name"];
     }
     return r;
 }
@@ -4270,6 +4271,8 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
             voxFoundDefLedger[key] = {{"kind", "template"}, {"name", p.value("name", std::string())}, {"path", path},
                                       {"sig", voxFoundFileSig(path)}, {"rotation", p.value("rotation", 0)},
                                       {"origin", o}, {"cells", response.value("template_cells", size_t(0))}};
+            // its painted box (metres), so a path clearance hit can name the object (feedback 2026-12-30 skytest)
+            if (response.contains("bounds")) voxFoundDefLedger[key]["bounds"] = response["bounds"];
         }
         return true;
     }
@@ -4396,7 +4399,8 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
     if (action == "fill_region" && !p.value("ledger_key", std::string()).empty())
         voxFoundDefLedger[p["ledger_key"].get<std::string>()] = {
             {"kind", "fill"}, {"material", material}, {"lo", {fillLo.x, fillLo.y, fillLo.z}},
-            {"hi", {fillHi.x, fillHi.y, fillHi.z}}, {"hollow", p.value("hollow", false)}};
+            {"hi", {fillHi.x, fillHi.y, fillHi.z}}, {"hollow", p.value("hollow", false)},
+            {"name", p.value("ledger_name", std::string())}};
     if (changed && npcManager && (action == "fill_region" || action == "clear_region")) {
         auto fd = [](int c) { return c >= 0 ? c / 8 : -((-c + 7) / 8); };   // voxel -> cube, floor
         npcManager->onRegionChanged(glm::ivec3(fd(fillLo.x), fd(fillLo.y), fd(fillLo.z)),

@@ -842,6 +842,27 @@ def _all_tools() -> list[Tool]:
             },
         ),
         Tool(
+            name="validate_path_clearance",
+            description=(
+                "Check an authored path against the static world BEFORE running it: sweeps a body (vertical cylinder "
+                "radius, min_y..max_y above the path point, optional offset in the target's frame, turned with the "
+                "heading) along a move_along_path definition and returns the exact time ranges it is inside solid "
+                "1/8 m voxels, the first/last hit point and the placed objects it hits (game.json templates / fills / "
+                "heightfields by name). Nothing moves; the path is never altered. A move_along_path action that carries "
+                "\"body\" is checked when it starts: a collision logs a warning and fires event path_clearance_warning "
+                "(same report) - it still runs as authored."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "object", "description": "The move_along_path action (target, points, smooth, face_motion...)"},
+                    "body": {"type": "object", "description": "{radius, min_y, max_y, offset?:{x,y,z}} metres"},
+                    "sample_hz": {"type": "number", "description": "Samples per second of path time (default 2, max 120)"},
+                },
+                "required": ["path", "body"],
+            },
+        ),
+        Tool(
             name="list_paths",
             description="List running timed paths (trigger action move_along_path: target, elapsed/duration, current position, riders, cues fired) and the game.json props (movable kinematic templates) with their current pose.",
             inputSchema={"type": "object", "properties": {}, "required": []}
@@ -5860,6 +5881,11 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "list_paths":
         return await api_get("/api/paths")
+    elif name == "validate_path_clearance":
+        body = {"path": args.get("path", {}), "body": args.get("body", {})}
+        if "sample_hz" in args:
+            body["sample_hz"] = args["sample_hz"]
+        return await api_post("/api/paths/clearance", body)
     elif name == "path_control":
         return await api_post("/api/paths/control", {"op": args.get("op", ""), "id": args.get("id", "")})
 

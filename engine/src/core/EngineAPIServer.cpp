@@ -3642,6 +3642,17 @@ void EngineAPIServer::setupRoutes() {
         try { if (!req.body.empty()) params = json::parse(req.body); } catch (...) {}
         res.set_content(queueAndWait("path_control", params).dump(), "application/json");
     });
+    // A path's static-world clearance (core/PathClearance.h): a move_along_path action + body {radius, min_y, max_y,
+    // offset?} + sample_hz -> time ranges and objects the body would hit. Nothing moves.
+    srv.Post("/api/paths/clearance", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = json::object();
+        try { if (!req.body.empty()) params = json::parse(req.body); } catch (...) {
+            res.status = 400;
+            res.set_content(json({{"success", false}, {"error", "Invalid JSON"}}).dump(), "application/json");
+            return;
+        }
+        res.set_content(queueAndWait("path_clearance", params).dump(), "application/json");
+    });
     srv.Get("/api/paths", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("list_paths", json::object()).dump(), "application/json");
     });

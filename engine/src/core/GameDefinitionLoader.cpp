@@ -1041,6 +1041,8 @@ std::vector<std::string> GameDefinitionLoader::applyLocalization(const json& def
         return L.configure(definition.value("localization", json::object()), "resources", projRes);
     return {};
 }
+bool GameDefinitionLoader::hasDeferred() { return s_deferred.has; }
+
 json GameDefinitionLoader::applyDeferred() {
     if (!s_deferred.has) return {{"deferred", false}};
     Deferred d = std::move(s_deferred);
@@ -1889,6 +1891,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
                           {"material", material.empty() ? std::string("Stone") : material},
                           {"hollow", hollow}, {"replace", replace}, {"units", fillUnits}};
                 if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
+                if (s.contains("name") && s["name"].is_string()) p["ledger_name"] = s["name"];   // path clearance names it
                 const bool ok = s_switchedEditFn && s_switchedEditFn("fill_region", p, r) && r.value("success", false);
                 if (ok) {
                     result.structuresPlaced++;
@@ -1924,6 +1927,7 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             const fs::path defRoot = sub.definitionDirectory.empty() ? fs::current_path() : fs::path(sub.definitionDirectory);
             json p = {{"def", s}, {"base_dirs", json::array({defRoot.string(), (defRoot / "resources").string()})}};
             if (!ledgerKey.empty()) p["ledger_key"] = ledgerKey;
+            if (s.contains("name") && s["name"].is_string()) p["ledger_name"] = s["name"];
             json r;
             const bool ok = s_switchedEditFn("paint_heightfield", p, r) && r.value("success", false);
             const std::string hid = s.value("id", std::string("heightfield"));

@@ -259,6 +259,8 @@ public:
     /// The problem with one "pickups" entry ("" = fine). The id it gets is written to outId.
     static std::string pickupProblem(const json& entry, std::string* outId = nullptr);
     static json applyDeferred();
+    /// True while a load's structures / doors / pickups wait for the switched world (applyDeferred not run yet).
+    static bool hasDeferred();
     /// Localization catalogs + the definition's "localization" block (docs/Localization.md). load() calls it; a
     /// multi-scene host calls it with the ROOT definition at session start. Returns warnings.
     static std::vector<std::string> applyLocalization(const json& definition);

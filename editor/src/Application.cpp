@@ -23,6 +23,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/RangedWeaponHost.h"
 #include "core/Props.h"
 #include "core/HostActions.h"
+#include "core/PathClearance.h"
 #include "ui/LootContainerHud.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
@@ -202,6 +203,63 @@ float tallBandClamp(float m) { return m <= 0.0f ? 0.0f : std::clamp(m, 4.0f * Ph
 #else
 #include <sys/stat.h> // mkdir
 #endif
+
+// Feedback 2026-12-30 (skytest): a path's static-world clearance (core/PathClearance.h) on the switched world.
+// params: a move_along_path action (or {"path": action}) + "body" {radius, min_y, max_y, offset?} + "sample_hz".
+// Objects are named from the definition ledger (template bounds, fills, heightfield boxes).
+static nlohmann::json runPathClearance(Phyxel::VoxFoundWorld* vfw, const nlohmann::json& params, std::string* error) {
+    using namespace Phyxel::Core;
+    if (!vfw) { *error = "path clearance needs the 1/8 m world"; return {}; }
+    const nlohmann::json action = params.contains("path") && params["path"].is_object() ? params["path"] : params;
+    PathDef def;
+    if (!parsePath(action, &def, error)) return {};
+    PathBody body;
+    const nlohmann::json bj = params.contains("body") ? params["body"] : action.value("body", nlohmann::json());
+    if (bj.is_null()) { *error = "path clearance needs \"body\": {radius, min_y, max_y, offset?}"; return {}; }
+    if (!parsePathBody(bj, &body, error)) return {};
+    const float hz = params.value("sample_hz", 2.0f);
+    const std::vector<uint8_t>* collides = vfw->voxFoundCollidesNow();
+    auto solid = [vfw, collides](const glm::ivec3& v) {
+        const uint8_t m = vfw->voxFoundEdit.voxelAt(v);
+        return m != 0 && (!collides || m >= collides->size() || (*collides)[m] != 0);
+    };
+    struct Box { glm::ivec3 lo, hi; std::string name; };
+    std::vector<Box> boxes;
+    for (auto it = vfw->voxFoundDefLedger.begin(); it != vfw->voxFoundDefLedger.end(); ++it) {
+        const auto& e = it.value();
+        if (!e.is_object()) continue;
+        const std::string name = e.value("name", std::string()).empty() ? it.key() : e.value("name", std::string());
+        if (e.contains("bounds") && e["bounds"].contains("min")) {   // template: metres
+            const auto& mn = e["bounds"]["min"];
+            const auto& mx = e["bounds"]["max"];
+            boxes.push_back({glm::ivec3(glm::floor(glm::vec3(mn[0].get<float>(), mn[1].get<float>(), mn[2].get<float>()) * 8.0f + 1e-3f)),
+                             glm::ivec3(glm::floor(glm::vec3(mx[0].get<float>(), mx[1].get<float>(), mx[2].get<float>()) * 8.0f - 1e-3f)),
+                             name});
+        } else if (e.contains("lo") && e.contains("hi")) {             // fill: voxels
+            boxes.push_back({glm::ivec3(e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>()),
+                             glm::ivec3(e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>()), name});
+        } else if (e.contains("box") && e["box"].is_array() && e["box"].size() == 6) {   // heightfield: voxels
+            const auto& b = e["box"];
+            boxes.push_back({glm::ivec3(b[0].get<int>(), b[1].get<int>(), b[2].get<int>()),
+                             glm::ivec3(b[3].get<int>(), b[4].get<int>(), b[5].get<int>()), name});
+        }
+    }
+    auto ownerOf = [&boxes](const glm::ivec3& v) {
+        std::string best;
+        long long bestVol = -1;
+        for (const auto& b : boxes)
+            if (glm::all(glm::greaterThanEqual(v, b.lo)) && glm::all(glm::lessThanEqual(v, b.hi))) {
+                const glm::ivec3 d = b.hi - b.lo + 1;
+                const long long vol = (long long)d.x * d.y * d.z;
+                if (bestVol < 0 || vol < bestVol) { bestVol = vol; best = b.name; }   // the smallest box holding it
+            }
+        return best;
+    };
+    nlohmann::json r = checkPathClearance(def, body, hz, solid, ownerOf);
+    r["path"] = def.id;
+    r["success"] = true;
+    return r;
+}
 
 namespace Phyxel {
 static int registerAuthoredObjectives(Core::ObjectiveTracker& tracker, const nlohmann::json& def);
@@ -1130,6 +1188,22 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             nlohmann::json track;
             const std::string pid = a.value("id", a.value("path", std::string()));
             std::vector<std::string> changedPaths;
+            // A path that declares its "body" is checked against the static world before it runs (feedback
+            // 2026-12-30 skytest): collisions are a warning + event, the authored points are never altered.
+            if (type == "move_along_path" && a.contains("body")) {
+                std::string cerr;
+                const nlohmann::json c = runPathClearance(vfw.get(), a, &cerr);
+                if (!cerr.empty()) {
+                    LOG_WARN("Paths", "path '{}': clearance not checked: {}", a.value("id", std::string()), cerr);
+                } else if (!c.value("clear", true)) {
+                    LOG_WARN("Paths", "path '{}' body hits the world in {} of {} samples: {}", c.value("path", std::string()),
+                             c.value("collision_samples", 0), c.value("samples", 0), c["ranges"].dump());
+                    nlohmann::json d = c;
+                    d["trigger"] = tid;
+                    if (gameEventLog) gameEventLog->emit("path_clearance_warning", d);
+                    triggerSystem->onEvent("path_clearance_warning", d);
+                }
+            }
             if (type == "pause_path" || type == "resume_path") {
                 changedPaths = m_paths.setPaused(pid, type == "pause_path");
                 if (type == "pause_path" && m_paths.drivesCamera(changedPaths)) releaseAuthoredCamera();
@@ -18147,6 +18221,16 @@ void Application::registerDoorCommands() {
             r = {{"success", false}, {"error", "op must be pause, resume or stop"}};
         }
         r["paths"] = m_paths.status();
+    });
+    reg.on("path_clearance", [this](const Core::APICommand& cmd, nlohmann::json& r) {   // core/PathClearance.h
+        std::string err;
+        // A level still loading would answer from a half-placed world (a wall not painted yet = "clear").
+        if (m_bootPhase.load(std::memory_order_acquire) != BootPhase::Ready || Core::GameDefinitionLoader::hasDeferred() ||
+            (vfw && vfw->voxFoundBulkLoad))
+            err = "the level is still loading (its structures are not all placed yet): retry when engine_status says ready";
+        else
+            r = runPathClearance(vfw.get(), cmd.params, &err);
+        if (!err.empty()) r = {{"success", false}, {"error", err}};
     });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
         r = {{"success", true}, {"paths", m_paths.status()}, {"seated", m_paths.seatedStatus()},
