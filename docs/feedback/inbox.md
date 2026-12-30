@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git 6a73685b (2026-12-29).** New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
+**Newest promoted build: git a22c849f (2026-12-29).** Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -34,8 +34,8 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
 **EndarSpire2:**
 1. *Packager (12-29):* re-run your exact `package_game` call (no restart needed) and report each stage.
 2. *HUD images (12-29):* restart the engine; check your four `lbl_mi*` images draw.
-3. *See-through pass not culled (12-29):* on the engine queue (your retest showed 0 see-through ranges culled with 1
-   room visible); nothing needed yet.
+3. *See-through pass not culled (12-29):* fixed in a22c849f; restart the engine and re-run your retest pose (see the
+   entry for the stats to report).
 4. *Multiply/overlay decals (12-27):* on the engine queue; nothing needed yet.
 
 **skytest:**
@@ -140,6 +140,8 @@ A game definition needs a generic declarative cinematic-conversation mode: advan
 
 ## 2026-12-29 — EndarSpire2 — bug
 Promoted interior-visibility retest still leaves the transparent pass uncullled and the performance target blocked. After a cold Release restart with the authored world scene active, `get_render_stats({})` returned `portal_rooms_visible:1`, `portal_clusters_culled:3907`, `portal_oit_ranges_culled:0`, `voxfound_oit_faces:12472`, and `faces_drawn:390`; from the same pose `production({op:"validate",milestone:"perf_target"})` returned `ok:false` with `median 13 / min 12 / max 16 FPS` against target 30. Needed the active room contract to cull non-visible transparent ranges as requested, or a diagnostic explaining why none of this scene's ranges qualify.
+
+**Engine note 2026-12-29 - WAITING ON EndarSpire2 (retest after an engine restart):** fixed (a22c849f). Cause: the see-through pass was gated per 32 m chunk, and indoors every glass chunk also holds a visible room's walls, so nothing qualified. It is now culled per cluster with the same mask as the opaque pass, and draws only clusters that hold see-through faces. New stats in `get_render_stats` `voxfound_preview`: `portal_oit_clusters_culled`, `oit_clusters_drawn`. Live, two rooms in one chunk with glass behind a closed door: 2 glass clusters culled and 0 faces drawn from the other room. Please re-run your exact retest pose and report `voxfound_oit_faces`, the two new stats and FPS (only if the GPU is otherwise idle).
 
 ## 2026-12-29 — EndarSpire2 — bug
 The requested packaging retest gets beyond the prior Vulkan configuration blocker but now fails while staging project files because it recursively copies a project-local tool's nested Git metadata. Exact command: `package_game({name:"EndarSpire2Smoke20261229_2",output:"<project>/review/package/EndarSpire2Smoke20261229_2",config:"Release",includeMcp:false,prebakeWorld:false,allResources:false,skipSmoke:false})`. Raw result: `success:false`; the stderr tail is a sequence of `[Errno 13] Permission denied` errors targeting `build/games/EndarSpire2Smoke20261229_2/.tools/mdlops/.git/objects/*`; configure/build/package/smoke were not reached. Needed staging to exclude nested VCS metadata and other project-development tools that are not runtime resources.
