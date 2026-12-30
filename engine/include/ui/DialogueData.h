@@ -52,6 +52,12 @@ struct DialogueNode {
     /// Plays when the node is entered and is cut when the conversation advances or ends; a node with audio is
     /// never TTS-spoken or AI-rephrased (the recording is the line). Needs a line player on the DialogueSystem.
     std::string audio;
+    /// Cinematic trees (DialogueTree::cinematic): seconds this line stays up when it has no recorded audio
+    /// (<= 0: a reading time from the text). "autoAdvance": false makes this one line wait for the player.
+    float duration = -1.0f;
+    int autoAdvance = -1;      ///< -1 inherit the tree's, 0 wait for input, 1 advance on its own
+    /// Who the camera frames for this line when the tree frames speakers ("" = the speaker, then the NPC).
+    std::string frame;
     std::vector<DialogueChoice> choices;  ///< Player choices (empty = linear advance)
     std::string nextNodeId;    ///< Next node if no choices (empty = end of conversation)
     /// Optional declarative actions executed when this node is ENTERED, e.g.
@@ -64,9 +70,45 @@ struct DialogueNode {
 };
 
 /// A complete dialogue tree loaded from JSON or constructed programmatically.
+/// A tree played as a cutscene ("cinematic": true or {...} on the tree): each linear line advances on its own -
+/// `holdSeconds` after its recorded audio ends, or after a reading time when it has none - and, with
+/// `frameSpeaker`, the camera frames each line's speaker and is released when the conversation ends. Choice
+/// nodes still wait for the player; Enter still skips ahead.
+struct DialogueCinematic {
+    bool on = false;
+    bool frameSpeaker = false;
+    float holdSeconds = 0.4f;      ///< after a recorded line ends
+    float secondsPerChar = 0.055f; ///< reading time for a line without audio
+    float minSeconds = 1.5f;
+    float frameDistance = 2.2f;    ///< metres in front of the speaker
+    float frameHeight = 1.55f;     ///< eye height looked at, metres above the feet
+    float frameSide = 0.6f;        ///< metres to the speaker's right (over-the-shoulder offset)
+
+    static DialogueCinematic fromJson(const nlohmann::json& v) {
+        DialogueCinematic c;
+        if (v.is_boolean()) { c.on = v.get<bool>(); return c; }
+        if (!v.is_object()) return c;
+        c.on = v.value("enabled", true);
+        c.frameSpeaker = v.value("frameSpeaker", false);
+        c.holdSeconds = v.value("holdSeconds", c.holdSeconds);
+        c.secondsPerChar = v.value("secondsPerChar", c.secondsPerChar);
+        c.minSeconds = v.value("minSeconds", c.minSeconds);
+        c.frameDistance = v.value("frameDistance", c.frameDistance);
+        c.frameHeight = v.value("frameHeight", c.frameHeight);
+        c.frameSide = v.value("frameSide", c.frameSide);
+        return c;
+    }
+    nlohmann::json toJson() const {
+        return {{"enabled", on}, {"frameSpeaker", frameSpeaker}, {"holdSeconds", holdSeconds},
+                {"secondsPerChar", secondsPerChar}, {"minSeconds", minSeconds}, {"frameDistance", frameDistance},
+                {"frameHeight", frameHeight}, {"frameSide", frameSide}};
+    }
+};
+
 struct DialogueTree {
     std::string id;            ///< Unique tree identifier
     std::string startNodeId;   ///< First node to display
+    DialogueCinematic cinematic;
     std::unordered_map<std::string, DialogueNode> nodes;
 
     /// Get a node by ID. Returns nullptr if not found.
@@ -85,6 +127,7 @@ struct DialogueTree {
         DialogueTree tree;
         tree.id = j.value("id", "");
         tree.startNodeId = j.value("startNodeId", "");
+        if (j.contains("cinematic")) tree.cinematic = DialogueCinematic::fromJson(j["cinematic"]);
 
         if (j.contains("nodes") && j["nodes"].is_array()) {
             for (const auto& nodeJson : j["nodes"]) {
@@ -94,6 +137,10 @@ struct DialogueTree {
                 node.text = nodeJson.value("text", "");
                 node.emotion = nodeJson.value("emotion", "");
                 node.audio = nodeJson.value("audio", "");
+                node.duration = nodeJson.value("duration", -1.0f);
+                if (nodeJson.contains("autoAdvance") && nodeJson["autoAdvance"].is_boolean())
+                    node.autoAdvance = nodeJson["autoAdvance"].get<bool>() ? 1 : 0;
+                node.frame = nodeJson.value("frame", "");
                 node.nextNodeId = nodeJson.value("nextNodeId", "");
                 if (nodeJson.contains("actions") && nodeJson["actions"].is_array()) {
                     node.actions = nodeJson["actions"];
@@ -135,6 +182,7 @@ struct DialogueTree {
         nlohmann::json j;
         j["id"] = id;
         j["startNodeId"] = startNodeId;
+        if (cinematic.on) j["cinematic"] = cinematic.toJson();
         nlohmann::json nodesArr = nlohmann::json::array();
         for (const auto& [nodeId, node] : nodes) {
             nlohmann::json nodeJson;
@@ -143,6 +191,9 @@ struct DialogueTree {
             nodeJson["text"] = node.text;
             nodeJson["emotion"] = node.emotion;
             if (!node.audio.empty()) nodeJson["audio"] = node.audio;
+            if (node.duration > 0.0f) nodeJson["duration"] = node.duration;
+            if (node.autoAdvance >= 0) nodeJson["autoAdvance"] = node.autoAdvance == 1;
+            if (!node.frame.empty()) nodeJson["frame"] = node.frame;
             nodeJson["nextNodeId"] = node.nextNodeId;
             if (node.actions.is_array() && !node.actions.empty()) {
                 nodeJson["actions"] = node.actions;

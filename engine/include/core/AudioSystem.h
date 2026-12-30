@@ -129,6 +129,8 @@ public:
 
     /// Loops currently playing (fading-out ones count until reaped).
     size_t activeLoopCount() const;
+    /// True while the loop/one-shot `id` is still held (a one-shot is reaped in update() when it ends).
+    bool isLoopActive(int id) const;
 
     // Preload a sound into memory (optional optimization)
     void preloadSound(const std::string& filePath);

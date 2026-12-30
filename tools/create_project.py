@@ -756,7 +756,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     return (dialogueSystem_ && dialogueSystem_->isActive() && !dialogueSystem_->isAIConversation()) ? 1.0f : 0.0f;
                 });
                 hud.setFloat("dialogue.waiting", [this]() {
-                    return (dialogueSystem_ && dialogueSystem_->getState() == Phyxel::UI::DialogueState::WaitingForInput) ? 1.0f : 0.0f;
+                    return (dialogueSystem_ && dialogueSystem_->getState() == Phyxel::UI::DialogueState::WaitingForInput &&
+                            !dialogueSystem_->isAutoAdvancing()) ? 1.0f : 0.0f;
                 });
                 hud.setText("dialogue.speaker", [this]() {
                     return dialogueSystem_ ? dialogueSystem_->getCurrentSpeaker() : std::string();

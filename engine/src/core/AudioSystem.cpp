@@ -600,6 +600,10 @@ size_t AudioSystem::activeLoopCount() const {
     return impl->activeLoops.size();
 }
 
+bool AudioSystem::isLoopActive(int id) const {
+    return impl->activeLoops.count(id) > 0;
+}
+
 void AudioSystem::playMusic(const std::string& filePath, float volume, unsigned fadeMs,
                             const std::string& eventId) {
     if (!impl->isInitialized) return;

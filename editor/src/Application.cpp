@@ -8340,7 +8340,8 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         return (dialogueSystem && dialogueSystem->isActive() && !dialogueSystem->isAIConversation()) ? 1.0f : 0.0f;
     });
     hud.setFloat("dialogue.waiting", [this] {
-        return (dialogueSystem && dialogueSystem->getState() == UI::DialogueState::WaitingForInput) ? 1.0f : 0.0f;
+        return (dialogueSystem && dialogueSystem->getState() == UI::DialogueState::WaitingForInput &&
+                !dialogueSystem->isAutoAdvancing()) ? 1.0f : 0.0f;
     });
     hud.setText("dialogue.speaker", [this] {
         return dialogueSystem ? dialogueSystem->getCurrentSpeaker() : std::string();

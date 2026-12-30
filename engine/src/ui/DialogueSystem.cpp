@@ -158,6 +158,10 @@ bool DialogueSystem::playLine(const DialogueNode& node) {
 void DialogueSystem::endConversation() {
     if (m_state == DialogueState::Inactive) return;
     stopLine();
+    m_autoTimer = 0.0f;
+    m_autoTarget = -1.0f;
+    if (m_cinematicFramed && m_actionExecutor) m_actionExecutor({{"type", "release_camera"}});
+    m_cinematicFramed = false;
 
     LOG_INFO("DialogueSystem", "Ended conversation with '{}'", m_npcName);
 
@@ -202,7 +206,36 @@ void DialogueSystem::endConversation() {
     }
 }
 
+void DialogueSystem::updateCinematic(float dt) {
+    if (!m_tree || !m_tree->cinematic.on || m_isAIMode) return;
+    if (m_state != DialogueState::WaitingForInput && m_state != DialogueState::Typing) return;
+    const auto* node = m_tree->getNode(m_currentNodeId);
+    if (!node || !node->choices.empty() || node->autoAdvance == 0) return;
+    const DialogueCinematic& c = m_tree->cinematic;
+    if (m_lineHandle >= 0) {
+        // A recorded line: wait while it plays, then hold. Without a playing query, its duration stands in.
+        if (m_lineActive) {
+            if (m_lineActive(m_lineHandle)) { m_autoTimer = 0.0f; m_autoTarget = -1.0f; return; }
+            if (m_autoTarget < 0.0f) { m_autoTimer = 0.0f; m_autoTarget = std::max(0.01f, c.holdSeconds); }
+        } else if (m_autoTarget < 0.0f) {
+            m_autoTarget = node->duration > 0.0f ? node->duration
+                                                 : std::max(c.minSeconds, c.secondsPerChar * node->text.size());
+        }
+    } else if (m_autoTarget < 0.0f) {
+        m_autoTarget = node->duration > 0.0f ? node->duration
+                                             : std::max(c.minSeconds, c.secondsPerChar * node->text.size());
+    }
+    m_autoTimer += dt;
+    if (m_autoTimer < m_autoTarget) return;
+    const std::string from = m_currentNodeId;
+    if (m_state == DialogueState::Typing) finishTyping();
+    if (m_state != DialogueState::WaitingForInput) return;   // the node turned into a choice / ended
+    emitEvent("dialogue_auto_advanced", {{"tree", m_tree->id}, {"node", from}});
+    advanceDialogue();
+}
+
 void DialogueSystem::update(float dt) {
+    updateCinematic(dt);
     // Check for pending AI response (thread-safe)
     if (m_isAIMode && m_state == DialogueState::AIWaitingForResponse) {
         applyPendingAIResponse();
@@ -244,6 +277,8 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     }
 
     stopLine();   // the previous line never talks over the next one
+    m_autoTimer = 0.0f;
+    m_autoTarget = -1.0f;
     m_currentNodeId = node->id;
     m_currentSpeaker = node->speaker;
     m_currentFullText = node->text;
@@ -259,6 +294,19 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     {
         nlohmann::json ev = {{"tree", m_tree->id}, {"node", node->id}, {"speaker", node->speaker}};
         emitEvent("dialogue_node_reached", ev);
+    }
+
+    // Cinematic speaker framing: before the node's own actions, so a node's set_camera_pose overrides it.
+    if (m_tree->cinematic.on && m_tree->cinematic.frameSpeaker && m_actionExecutor) {
+        std::string actor = !node->frame.empty() ? node->frame : node->speaker;
+        if (actor.empty()) actor = m_npcName;
+        if (!actor.empty()) {
+            const DialogueCinematic& c = m_tree->cinematic;
+            m_actionExecutor({{"type", "set_camera_pose"}, {"frame_actor", actor}, {"frame_distance", c.frameDistance},
+                              {"frame_height", c.frameHeight}, {"frame_side", c.frameSide},
+                              {"frame_fallback", m_npcName}});
+            m_cinematicFramed = true;
+        }
     }
 
     // Execute the node's declarative actions (set_story_variable /

@@ -4,6 +4,7 @@
 #include "core/DialogueSkillCheck.h"
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <functional>
 #include <glm/vec3.hpp>
 #include <mutex>
@@ -187,10 +188,24 @@ public:
     /// (dialogue_audio_failed) and the line falls back to TTS. Hosts wire this via HostActions::wireDialogueAudio.
     using LinePlayer = std::function<int(const std::string& file, const glm::vec3* position, std::string* error)>;
     using LineStopper = std::function<void(int handle)>;
-    void setLinePlayer(LinePlayer play, LineStopper stop) {
+    /// Whether a handle is still playing (cinematic auto-advance waits for it). Unset: a line counts as playing
+    /// for its node's "duration" or reading time.
+    using LineActive = std::function<bool(int handle)>;
+    void setLinePlayer(LinePlayer play, LineStopper stop, LineActive active = {}) {
         m_linePlay = std::move(play);
         m_lineStop = std::move(stop);
+        m_lineActive = std::move(active);
     }
+    /// Cinematic trees: seconds until the current line advances on its own (-1 = it waits for the player or for
+    /// its recorded line to end).
+    /// True when the current line advances on its own (a cinematic tree's linear line): hosts hide the
+    /// "[Enter] >>>" prompt then.
+    bool isAutoAdvancing() const {
+        if (!m_tree || !m_tree->cinematic.on || m_isAIMode) return false;
+        const auto* node = m_tree->getNode(m_currentNodeId);
+        return node && node->choices.empty() && node->autoAdvance != 0;
+    }
+    float autoAdvanceRemaining() const { return m_autoTarget > 0.0f ? std::max(0.0f, m_autoTarget - m_autoTimer) : -1.0f; }
     /// The handle of the recorded line now playing, or -1.
     int currentLineHandle() const { return m_lineHandle; }
 
@@ -254,7 +269,14 @@ private:
     AI::TTSService* m_tts = nullptr;
     LinePlayer m_linePlay;
     LineStopper m_lineStop;
+    LineActive m_lineActive;
     int m_lineHandle = -1;
+    // Cinematic trees (DialogueCinematic): the current line's auto-advance clock.
+    float m_autoTimer = 0.0f;
+    float m_autoTarget = -1.0f;   ///< > 0: advance when the clock reaches it (set once the line is free to end)
+    bool m_cinematicFramed = false;
+    /// The auto-advance decision for the current node, once per frame.
+    void updateCinematic(float dt);
     EventSink m_eventSink;
     void emitEvent(const std::string& type, const nlohmann::json& data);   // log + sink
     ActionExecutor m_actionExecutor;

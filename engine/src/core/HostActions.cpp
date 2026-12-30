@@ -177,7 +177,8 @@ void wireDialogueAudio(UI::DialogueSystem& dialogue, AudioSystem* audio) {
             if (handle < 0 && error) *error = "the audio system could not open '" + path + "'";
             return handle;
         },
-        [audio](int handle) { audio->stopLoop(handle, 80); });
+        [audio](int handle) { audio->stopLoop(handle, 80); },
+        [audio](int handle) { return audio->isLoopActive(handle); });
 }
 
 // ============================================================================
@@ -768,6 +769,51 @@ bool playPlayerAnimation(const nlohmann::json& action, Scene::AnimatedVoxelChara
 bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, CameraPose* out,
                        nlohmann::json* report, std::string* error) {
     glm::vec3 pos;
+    // "frame_actor": a cinematic over-the-shoulder pose in front of an NPC (or "player"), aimed at its eyes -
+    // what a cinematic dialogue tree uses to frame each speaker (DialogueCinematic::frameSpeaker).
+    nlohmann::json framed;
+    if (!action.contains("position") && action.contains("frame_actor")) {
+        auto locate = [&](std::string id, glm::vec3* feet, glm::vec3* fwd) {
+            if (id == "player" && ctx.player) {
+                *feet = ctx.player->getPosition(); *fwd = ctx.player->getForwardDirection(); return true;
+            }
+            if (id.rfind("npc_", 0) == 0) id.erase(0, 4);
+            if (!ctx.npcs) return false;
+            auto* npc = ctx.npcs->getNPC(id);
+            if (!npc) return false;
+            *feet = npc->getPosition();
+            // The entity's rotation is how the NPC is drawn (an idle NPC turns toward the player through it while
+            // its character's own yaw stays put); model-space face = +Z.
+            *fwd = npc->getRotation() * glm::vec3(0.0f, 0.0f, 1.0f);
+            return true;
+        };
+        glm::vec3 feet, fwd;
+        std::string who = action.value("frame_actor", std::string());
+        if (!locate(who, &feet, &fwd)) {
+            const std::string fb = action.value("frame_fallback", std::string());
+            if (fb.empty() || !locate(fb, &feet, &fwd))
+                return fail(error, "set_camera_pose: no NPC '" + who + "' to frame");
+            who = fb;
+        }
+        fwd.y = 0.0f;
+        if (glm::length(fwd) < 1e-3f) fwd = glm::vec3(0.0f, 0.0f, 1.0f);
+        fwd = glm::normalize(fwd);
+        const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0.0f, 1.0f, 0.0f)));
+        const float height = action.value("frame_height", 1.55f);
+        const glm::vec3 eye = feet + glm::vec3(0.0f, height, 0.0f);
+        pos = eye + fwd * action.value("frame_distance", 2.2f) + right * action.value("frame_side", 0.6f);
+        const glm::vec3 d = glm::normalize(eye - pos);
+        framed = action;
+        framed["position"] = {{"x", pos.x}, {"y", pos.y}, {"z", pos.z}};
+        framed["yaw"] = glm::degrees(std::atan2(d.z, d.x));
+        framed["pitch"] = glm::degrees(std::asin(glm::clamp(d.y, -1.0f, 1.0f)));
+        if (!framed.contains("fov")) framed["fov"] = 40.0f;
+        if (!framed.contains("validation"))   // keep the frame out of walls, the speaker in view
+            framed["validation"] = {{"required", false}};
+        framed["actors"] = nlohmann::json::array({who});
+        framed["target"] = {{"x", eye.x}, {"y", eye.y}, {"z", eye.z}};
+        return resolveCameraPose(framed, ctx, out, report, error);
+    }
     if (!readPosition(action, "position", &pos)) return fail(error, "set_camera_pose: 'position' needs numeric x, y, z");
     std::string projection = action.value("projection", std::string("perspective"));
     std::transform(projection.begin(), projection.end(), projection.begin(),

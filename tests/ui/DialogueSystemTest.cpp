@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <set>
 #include "ui/DialogueData.h"
 #include "ui/DialogueSystem.h"
 #include "ui/SpeechBubbleManager.h"
@@ -589,4 +590,68 @@ TEST_F(DialogueSystemTest, NodeAudioThatCannotPlayIsReported) {
     EXPECT_NE(events[0].value("error", "").find("missing.wav"), std::string::npos);
     EXPECT_EQ(system.currentLineHandle(), -1);
     EXPECT_TRUE(system.isActive());   // the conversation still runs (text, TTS fallback)
+}
+
+// Feedback 2026-12-29 LOTR_FOFTR: a voiced opening needed one key press per line. A "cinematic" tree advances each
+// linear line on its own: holdSeconds after its recorded line ends, or after a reading time when it has none.
+TEST_F(DialogueSystemTest, CinematicTreeAdvancesWhenTheRecordedLineEnds) {
+    const DialogueTree tree = DialogueTree::fromJson(nlohmann::json::parse(R"({
+        "id": "intro", "startNodeId": "a", "cinematic": {"holdSeconds": 0.5},
+        "nodes": [
+          {"id": "a", "speaker": "Guide", "text": "Long ago...", "audio": "voices/a.wav", "nextNodeId": "b"},
+          {"id": "b", "speaker": "Guide", "text": "0123456789", "nextNodeId": "c"},
+          {"id": "c", "speaker": "Guide", "text": "Choose", "choices": [{"text": "Go", "targetNodeId": "a"}]}
+        ]})"));
+    std::set<int> playing;
+    system.setLinePlayer(
+        [&](const std::string&, const glm::vec3*, std::string*) { playing.insert(1); return 1; },
+        [&](int h) { playing.erase(h); },
+        [&](int h) { return playing.count(h) > 0; });
+    ASSERT_TRUE(system.startConversation("Guide", &tree));
+    EXPECT_TRUE(system.isAutoAdvancing());
+
+    for (int i = 0; i < 100; ++i) system.update(0.1f);   // 10 s: the line is still playing - never advances
+    EXPECT_EQ(system.getCurrentNodeId(), "a");
+    playing.clear();                                      // the recording ends
+    system.update(0.3f);
+    EXPECT_EQ(system.getCurrentNodeId(), "a");            // inside the 0.5 s hold
+    system.update(0.3f);
+    EXPECT_EQ(system.getCurrentNodeId(), "b");
+
+    // No audio: a reading time of max(minSeconds 1.5, 0.055 s x 10 chars) = 1.5 s.
+    system.update(1.4f);
+    EXPECT_EQ(system.getCurrentNodeId(), "b");
+    system.update(0.2f);
+    EXPECT_EQ(system.getCurrentNodeId(), "c");
+
+    // A choice node waits for the player however long it is up.
+    for (int i = 0; i < 50; ++i) system.update(0.2f);
+    EXPECT_EQ(system.getCurrentNodeId(), "c");
+    EXPECT_FALSE(system.isAutoAdvancing());
+}
+
+TEST_F(DialogueSystemTest, CinematicFramingFramesEachSpeakerAndReleasesTheCamera) {
+    const DialogueTree tree = DialogueTree::fromJson(nlohmann::json::parse(R"({
+        "id": "intro", "startNodeId": "a", "cinematic": {"frameSpeaker": true},
+        "nodes": [
+          {"id": "a", "speaker": "Gandalf", "text": "Hi", "nextNodeId": "b"},
+          {"id": "b", "speaker": "Frodo", "text": "Hello", "frame": "player", "autoAdvance": false}
+        ]})"));
+    std::vector<nlohmann::json> actions;
+    system.setActionExecutor([&](const nlohmann::json& a) { actions.push_back(a); });
+    ASSERT_TRUE(system.startConversation("Gandalf", &tree));
+    ASSERT_EQ(actions.size(), 1u);
+    EXPECT_EQ(actions[0]["type"], "set_camera_pose");
+    EXPECT_EQ(actions[0]["frame_actor"], "Gandalf");
+    system.update(2.0f);   // past the reading time
+    EXPECT_EQ(system.getCurrentNodeId(), "b");
+    ASSERT_EQ(actions.size(), 2u);
+    EXPECT_EQ(actions[1]["frame_actor"], "player");   // the node's own "frame"
+    system.update(10.0f);
+    EXPECT_EQ(system.getCurrentNodeId(), "b");        // "autoAdvance": false waits for the player
+    system.advanceDialogue();
+    system.advanceDialogue();
+    EXPECT_FALSE(system.isActive());
+    ASSERT_EQ(actions.size(), 3u);
+    EXPECT_EQ(actions[2]["type"], "release_camera");
 }

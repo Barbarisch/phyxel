@@ -355,6 +355,22 @@ does not persistently overwrite wheel distance or mouse yaw/pitch.
   when the node is shown and is cut when the player advances or the conversation ends. A node with
   audio is never TTS-spoken or AI-rephrased. A file that cannot play emits
   **`dialogue_audio_failed`** `{tree, node, audio, error}` and the line falls back to TTS.
+- **Cinematic trees** (a voiced intro played as a cutscene): add `"cinematic": true` or an object to the
+  tree. Each line without choices then advances on its own - `holdSeconds` (0.4) after its recorded
+  `audio` ends, or, with no audio, after its `"duration"` or a reading time (`secondsPerChar` 0.055,
+  at least `minSeconds` 1.5). `"frameSpeaker": true` frames each line's speaker (the node's `"frame"`,
+  else its `speaker`, else the conversation's NPC; `"player"` works) with an over-the-shoulder camera
+  (`frameDistance` 2.2 m, `frameHeight` 1.55 m, `frameSide` 0.6 m), kept clear of walls, and releases
+  the camera when the conversation ends. A node's own `set_camera_pose` / `play_npc_animation` actions
+  run after the framing, so they override it. Choice nodes, and any node with `"autoAdvance": false`,
+  wait for the player; Enter still skips ahead; the `[Enter]` prompt is hidden on auto lines. Each
+  automatic step fires **`dialogue_auto_advanced`** `{tree, node}`.
+  ```json
+  "dialogue": {"id": "intro", "startNodeId": "n1",
+    "cinematic": {"frameSpeaker": true, "holdSeconds": 0.5},
+    "nodes": [{"id": "n1", "speaker": "Guide", "text": "...", "audio": "voices/intro_01.wav", "nextNodeId": "n2"},
+              {"id": "n2", "speaker": "Guide", "text": "...", "duration": 3.0}]}
+  ```
 - **Choice `condition`** hides a choice until earned: `equals` / `not_equals` / `gte` / `lte` /
   `"exists": true` against a story variable. Missing variables fail closed (choice hidden).
 - Every node shown fires a **`dialogue_node_reached`** gameplay event `{tree, node, speaker}` —
