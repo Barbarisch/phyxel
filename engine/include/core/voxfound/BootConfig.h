@@ -18,8 +18,20 @@ namespace Phyxel::Core::VoxFound {
 // world.flora: main's loader never reads this key (flora is always on for height worlds; tuning goes through
 // world.floraOverride), so a bool is honoured and anything else -- absent, or an object such as DenseForestPerf's
 // {"spacing":3,"density":0.95} -- means flora ON.
+inline bool bootEcologyOn(const nlohmann::json& world) {   // world.ecology:false = no plants AND no wildlife
+    const auto it = world.find("ecology");
+    return it == world.end() || !it->is_boolean() || it->get<bool>();
+}
 inline bool bootFloraOn(const nlohmann::json& world) {
+    if (!bootEcologyOn(world)) return false;
     const auto it = world.find("flora");
+    return it == world.end() || !it->is_boolean() || it->get<bool>();
+}
+// world.fauna:false (or ecology:false): no biome wildlife spawns (feedback 2026-12-28 LOTR_FOFTR: flora:false left
+// three wandering fauna NPCs in an authored world).
+inline bool bootFaunaOn(const nlohmann::json& world) {
+    if (!bootEcologyOn(world)) return false;
+    const auto it = world.find("fauna");
     return it == world.end() || !it->is_boolean() || it->get<bool>();
 }
 

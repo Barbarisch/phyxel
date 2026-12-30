@@ -5334,8 +5334,18 @@ void Application::update(float deltaTime) {
         if (auto* sg = chunkManager->getStreamingGenerator()) {
             if (!m_faunaConfigured) {
                 m_faunaSpawner.configure(sg, npcManager.get(), chunkManager);
-                m_faunaSpawner.setEnabled(true);
+                // world.fauna / world.ecology false: no wildlife (feedback 2026-12-28 LOTR_FOFTR)
+                m_faunaSpawner.setEnabled(!vfw || vfw->voxFoundFaunaOn);
                 m_faunaConfigured = true;
+                m_faunaPolicy = !vfw || vfw->voxFoundFaunaOn;
+            }
+            // the world's policy can resolve after the spawner was configured (the boot reads game.json later): apply
+            // a change once, so set_world_fauna-style API toggles in between are not overridden every frame
+            const bool policy = !vfw || vfw->voxFoundFaunaOn;
+            if (policy != m_faunaPolicy) {
+                m_faunaPolicy = policy;
+                m_faunaSpawner.setEnabled(policy);
+                if (!policy) m_faunaSpawner.clear();
             }
             m_faunaSpawner.update(camera->getPosition(), deltaTime);
         }
@@ -22226,6 +22236,7 @@ void Application::processAPICommands() {
                     // project "loaded" over an empty void with nothing saying so. Report the world's own state.
                     const BootPhase boot = m_bootPhase.load(std::memory_order_acquire);
                     response["world_booted"] = boot == BootPhase::Ready;
+                    if (vfw) response["ecology"] = {{"flora", vfw->voxFoundFloraOn}, {"fauna", vfw->voxFoundFaunaOn}};
                     response["boot_phase"] = boot == BootPhase::Ready ? "ready"
                                            : boot == BootPhase::Failed ? "failed" : "loading";
                     if (boot == BootPhase::Failed && vfw) {

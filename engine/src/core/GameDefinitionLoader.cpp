@@ -437,6 +437,21 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
             return {false, "render.maxPointLights must be an integer 0-32 (got " + r["maxPointLights"].dump() + ")"};
     }
 
+    // Ecology switches (feedback 2026-12-28 LOTR_FOFTR): world.ecology / world.fauna are booleans inside "world";
+    // world.flora is a boolean or a tuning object. Anywhere else they were silently ignored.
+    for (const char* k : {"ecology", "flora", "fauna"})
+        if (definition.contains(k))
+            return {false, std::string("'") + k + "' belongs inside \"world\" (world." + k +
+                               ": false); at the top level it is not read"};
+    if (definition.contains("world") && definition["world"].is_object()) {
+        const auto& w = definition["world"];
+        for (const char* k : {"ecology", "fauna"})
+            if (w.contains(k) && !w[k].is_boolean())
+                return {false, std::string("world.") + k + " must be true or false (got " + w[k].dump() + ")"};
+        if (w.contains("flora") && !w["flora"].is_boolean() && !w["flora"].is_object())
+            return {false, "world.flora must be true, false or a tuning object (got " + w["flora"].dump() + ")"};
+    }
+
     // Item weapon blocks: a bad value of an implemented key is an error (unknown keys are warnings, see
     // weaponWarnings). docs/WeaponProperties.md.
     if (definition.contains("items") && definition["items"].is_array()) {

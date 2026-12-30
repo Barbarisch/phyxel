@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "core/GameDefinitionLoader.h"
+#include "core/voxfound/BootConfig.h"
 #include "core/ChunkManager.h"
 #include "core/NPCManager.h"
 #include "core/ItemRegistry.h"
@@ -890,4 +891,26 @@ TEST(GameDefinitionTest, PreflightDryRunsEveryStaticTemplateAndReportsRefusals) 
     ASSERT_EQ(problems.size(), 1u);
     EXPECT_NE(problems[0].find("too_big"), std::string::npos);
     EXPECT_NE(problems[0].find("outside the editable region"), std::string::npos);
+}
+
+// Feedback 2026-12-28 LOTR_FOFTR: one switch turns off all ecology; misplaced or mistyped switches are refused.
+TEST(GameDefinitionTest, EcologySwitchesResolveAndAreValidated) {
+    using namespace Phyxel::Core::VoxFound;
+    EXPECT_TRUE(bootFloraOn(nlohmann::json::object()));
+    EXPECT_TRUE(bootFaunaOn(nlohmann::json::object()));
+    EXPECT_FALSE(bootFloraOn({{"ecology", false}}));
+    EXPECT_FALSE(bootFaunaOn({{"ecology", false}}));
+    EXPECT_FALSE(bootFloraOn({{"flora", false}}));
+    EXPECT_TRUE(bootFaunaOn({{"flora", false}})) << "flora alone keeps wildlife";
+    EXPECT_FALSE(bootFaunaOn({{"fauna", false}}));
+    EXPECT_TRUE(bootFloraOn({{"flora", {{"spacing", 3}}}})) << "a tuning object means flora on";
+
+    using Phyxel::Core::GameDefinitionLoader;
+    EXPECT_TRUE(GameDefinitionLoader::validate({{"world", {{"type", "Perlin"}, {"ecology", false}}}}).first);
+    auto top = GameDefinitionLoader::validate({{"world", {{"type", "Perlin"}}}, {"flora", false}});
+    EXPECT_FALSE(top.first);
+    EXPECT_NE(top.second.find("belongs inside \"world\""), std::string::npos) << top.second;
+    auto typed = GameDefinitionLoader::validate({{"world", {{"type", "Perlin"}, {"fauna", "no"}}}});
+    EXPECT_FALSE(typed.first);
+    EXPECT_NE(typed.second.find("world.fauna must be true or false"), std::string::npos) << typed.second;
 }

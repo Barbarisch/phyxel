@@ -610,6 +610,7 @@ private:
     std::unique_ptr<Core::NPCManager> npcManager;
     Core::FaunaSpawner m_faunaSpawner;   // biome-driven wildlife population
     bool m_faunaConfigured = false;
+    bool m_faunaPolicy = true;   // the booted world's world.fauna / world.ecology, as last applied
     Core::ResidentSpawner m_residentSpawner;   // settlement residents from persisted Locations
     bool m_residentSpawnerConfigured = false;
     float m_farTreeExclusionPoll = 0.0f;   ///< 1s cadence for far-tree structure exclusions

@@ -233,6 +233,7 @@ public:
     std::map<std::tuple<int, int, int>, std::vector<uint8_t>> voxFoundStreamCache;
     nlohmann::json voxFoundRegionRequest;   // the last editable region build's request
     bool voxFoundStreamOn = false, voxFoundStreamStub = false;
+    bool voxFoundFloraOn = true, voxFoundFaunaOn = true;   // the booted world's resolved ecology policy
     bool voxFoundSwitchLoadSaved = true;
     bool voxFoundTemplateStub = false;   // F7.10 (tests): spawn_template not routed
     bool voxFoundStructStub = false;     // F7.11 (tests): build_structure not routed
