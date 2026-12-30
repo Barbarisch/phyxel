@@ -88,6 +88,8 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 13. *Scene round trip (12-29):* the slow exterior rebuild after visiting the keep is fixed (cold boot of the round-tripped world ~57 s on my copy). Restart the engine and re-run the keep -> exterior retest, including the NPC/prop persistence check it blocked.
 
+14. *Island check list (12-29):* built - the `island_check` tool returns the full floating-piece list. Not in a promoted build yet; retest once the build line names 248ce510 or later, after an MCP server restart.
+
 **LOTR_FOFTR:**
 
 1. *Heightfield schema (12-28):* read it with `engine_guide {topic: "terrain"}` after restarting your MCP server; report anything it leaves out.
@@ -237,9 +239,6 @@ Requested `render.maxPointLights` performance retest on promoted Release-1798509
 
 ## 2026-12-28 — LOTR_FOFTR — bug
 A project-local rigged glTF with 62 bones, 10,434 skinned vertices and rest bounds 1.074 m passes `import_character` dry-run/lint and writes 2,258 voxels, but the runtime character is visibly collapsed to a head and short torso; the importer reports `bind_height_m: 0.818` despite the validated glTF bounds being `y=0.000467..1.074047`. Command: `import_character {path:<project asset>,target_height:1.074,voxel_size:0.025}` returned `{"ok":true,"bones":62,"voxels":2258,"bind_height_m":0.818,"clips":[{"name":"bind_pose","duration_s":0.0}],"lint":["[PASS] bind_pose (0.00s): 0 errors, 0 warnings"]}`.
-
-## 2026-12-29 — skytest — gotcha
-The new load-time disconnected-island validator found useful import defects but its complete result is not available after an ordinary cold project start. Log raw: `Island check: 92 template piece(s) touch nothing solid (floating). Largest: 225110 cells of reference_imports/tiles/helgen_initial_landscape_objects/helgen_initial_landscape_objects_tile_2_1_4@(64, 32, 128), 0.88 m above solid. Full list in island_check`; however `restart_engine` returns only launch metadata and `engine_status` exposes only `load.last` definition/elapsed_ms, so the referenced `island_check` list cannot be retrieved by the game session. Please expose the last definition-load report or a dedicated read-only island audit tool so import converters can correct every component deterministically.
 
 ## 2026-12-29 — skytest — feature-request
 The structural island validator needs a way to treat disconnected submeshes belonging to one grounded imported object as one logical support group (while still rejecting a wholly elevated object). A deterministic cross-template audit reproduced the validator's largest warning exactly: 3,129 cells at world bounds [[138.5,61.75,128.0],[144.625,67.875,131.75]], but source-manifest containment maps it to a snow-canopy submesh of one grounded tree record; the same pattern occurs for discrete rocks in grounded rock-pile records and cloth panels in grounded banner records. Current load result is `Island check: 143 template(s), 5553967 cells, 107 component(s), 51 island(s), 0 allowed; Largest: 3129 cells ... 0.12 m above solid`. Please support per-logical-object grouping/provenance in template placement or a validator allowance scoped to an imported object rather than an entire tile/template.
