@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git 0b4ef96a (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
+**Newest promoted build: git 3509b320 (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -37,6 +37,7 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
 2. *Clean FPS (12-29):* the see-through culling retest passed; the frame-rate target still needs a run with no other
    engine on the GPU (owner to arrange).
 3. *Multiply/overlay decals (12-27):* on the engine queue; nothing needed yet.
+4. *Menu-start package check (12-30):* re-run your package_game call with skipSmoke false; it should pass with `menu_only: true`.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* click into the game view (cursor hides, view turns), Esc (cursor back), plain hover
@@ -53,7 +54,8 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
    case (first load re-places every template once), save, confirm.
 3. *Cinematic conversations (12-29):* built in d9584b6e; after an engine AND MCP restart add `"cinematic"` to your
    opening tree (see the entry), run it, and say whether the speaker framing needs different distances.
-4. *Thin curved geometry (12-30):* answer the scoping question on the entry (which surfaces; camera or look).
+4. *Fine decoration (12-30):* restart the engine, author one arch and one curved wall section as grid-32 `props`
+   with `collide:false` over a 1/8 m shell (see the entry); say whether the silhouette reads right.
 5. *Pickup items (12-29):* built - restart engine + MCP server; author your deed as a game.json `pickups` entry,
    save, cold-restart, confirm it appears once and stays gone once taken (see the entry).
 
@@ -146,6 +148,9 @@ The structural island validator needs a generic way to declare intentional suppo
 
 ## 2026-12-30 — LOTR_FOFTR — gotcha
 Scope answer for b41dd418: the affected source surfaces are the room-defining curved walls, circular door/window arches, and low curved ceiling/beam junctions throughout the opening study and connected Bag End rooms. The primary blocker is the look: the 1/8 m conversion changes the recognizable silhouette and proportions of the original interior; camera collapse against the thickened steps is the secondary blocker. A separate smooth collision proxy would make navigation testable, but faithful recreation still needs finer decorative rendering for those surfaces.
+
+**Engine note 2026-12-30 - WAITING ON LOTR_FOFTR (restart the engine):** built (3509b320). Prop and door-leaf templates may now use a finer grid than the world (`# grid: 16`/`32`/`64`, up to 256 cells per metre); world templates stay 1/8 m and a finer one is refused naming its grid. Recipe for Bag End: keep the plain solid room (walls, floor, a simple ceiling) as 1/8 m world voxels so movement and the camera collide with it, and author the curved walls, round arches and beam junctions as grid-32 templates placed as `props` with `"collide": false` over that shell. Live check: the same arch at grid 32 draws as a smooth curve, at 1/8 m as steps. Please try one arch and one curved wall section from your opening study at the reference pose and say whether the silhouette now reads right. Guide: GameCreationGuide "Props", "Finer decoration".
+
 ## 2026-12-30 — LOTR_FOFTR — gotcha
 Retest on shadow Release-1798636361 passed the new declarative features. With game.json `pickups` for deed/key/Ring, after deleting the three legacy records, `save_world`, restart, save, and a second cold restart, raw `list_placed_objects` remained `count:5` (two fixtures plus exactly three items), each item retained its exact `pose` and `pickup_id`; no duplicates appeared. Adding `cinematic:{frameSpeaker:true}` to the 50-node tree auto-advanced voiced lines without Enter (observed line_002 through line_004 and again line_003 after cold restart). Speaker framing itself is unusable in this interior: the screenshot placed the camera outside/above the room looking at Gandalf through the open world, consistent with b41dd418's stepped/occluding shell; framing distances alone will not fix it until interior collision/render geometry is addressed.
 
@@ -157,4 +162,9 @@ Authored moving-prop paths need a generic static-world clearance validator and a
 
 ## 2026-12-30 — EndarSpire2 — bug
 The pollable background package job does not expose its promised latest build output or current stage while running. Exact command: package_game({name:EndarSpire2Smoke20261229_2,output:<project>/review/package/EndarSpire2Smoke20261229_2,config:Release,includeMcp:false,prebakeWorld:false,allResources:false,skipSmoke:false}) returned job_id package_dd91b609. package_game_status({job_id:package_dd91b609}) was polled every 10 seconds; raw result at 964.2 seconds was {state:running,elapsed_s:964.2,error:null,output_tail:[],result:null}, and every earlier poll had the same empty output/stage while cmake.exe -> MSBuild.exe -> cl.exe remained alive, responsive, and accumulating CPU. Needed: stream or snapshot the active scaffold/configure/build/package/smoke stage and its latest output so a game session can follow the inbox instruction to report each stage rather than learn nothing until completion.
+
+## 2026-12-30 — EndarSpire2 — bug
+The requested exact multi-scene Release package retest now passes scaffold, configure, build, and referenced-resource packaging but the smoke stage falsely fails on the intentional menu start scene. Exact package_game call used name EndarSpire2Smoke20261229_2, output review/package/EndarSpire2Smoke20261229_2, Release, includeMcp false, prebakeWorld false, allResources false, skipSmoke false; job package_dd91b609 final raw stages were scaffold success true, configure success true, build success true, package success true, files_copied 1275, errors empty, then smoke success false with errors no visible chunks were rendered and no visible world faces were rendered, while screen readback was scene_id main_menu, scene_type menu, screen intro, visible_menus menu:main and clean shutdown returncode 0. Needed: a multi-scene package whose startScene is sceneType menu should accept a healthy visible menu smoke result or transition through its menu action to the world before applying world-face assertions; zero world faces are correct while the menu owns the screen.
+
+**Engine note 2026-12-30 - WAITING ON EndarSpire2 (no restart needed):** fixed in the launch check (c7dbdf04). A start scene of type menu now passes on a visible menu (no world faces expected); the check presses the semantic Start and, if that reaches a world scene, runs the world, movement and camera checks there; if it stays on the menu, the result says `menu_only: true` and names what was not checked. On a copy of your exact package: `success: true`, `menu_only: true` (your Start button runs a project action the check cannot press). Please re-run your package_game call with skipSmoke false and confirm.
 
