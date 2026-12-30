@@ -512,6 +512,9 @@ packaged/standalone build** (can't run a standalone in this environment).
   editor (2026-12-20).
 - [x] **Player inventory** → `hud_inventory` (`UI::registerInventoryHud`, `engine/src/ui/InventoryHud.cpp`),
   packaged games and `examples/minimal_game` (2026-12-20).
+- [x] **Equipment screen** → `hud_equipment` (`UI::registerEquipmentHud`, `engine/src/ui/EquipmentHud.cpp`; state in
+  `Core::EquipmentScreen`), opened by the `show_equipment` action / `equipment_screen` MCP tool, editor and packaged
+  games (2026-12-30). A bound `image` widget now also takes an image PATH from a text provider (`equipment.portrait`).
 - [ ] **AI-conversation dialogue** — needs scrollable-container + text-input widgets to fully leave
   ImGui in the standalone (editor path migrated per §11a).
 

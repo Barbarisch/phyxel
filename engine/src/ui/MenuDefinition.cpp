@@ -603,10 +603,15 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
         case WidgetType::Button:
             if (auto s = ctx.resolveText(w->bind)) static_cast<UIButton*>(w)->text = *s;
             break;
-        case WidgetType::Image:   // a texture index from a provider (video frames)
-            if (auto v = ctx.resolveFloat(w->bind)) static_cast<UIImage*>(w)->boundTexture = static_cast<int>(*v);
-            else static_cast<UIImage*>(w)->boundTexture = -1;
+        case WidgetType::Image: {   // a texture index from a provider (video frames), or an image path (portraits)
+            auto* img = static_cast<UIImage*>(w);
+            if (auto v = ctx.resolveFloat(w->bind)) { img->boundTexture = static_cast<int>(*v); break; }
+            img->boundTexture = -1;
+            if (auto path = ctx.resolveText(w->bind)) {
+                if (img->imagePath != *path) { img->imagePath = *path; img->loadedTexture = -1; }
+            }
             break;
+        }
         default: break;
     }
 }

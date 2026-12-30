@@ -26,6 +26,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/PathClearance.h"
 #include "ui/LootContainerHud.h"
 #include "ui/InventoryHud.h"
+#include "ui/EquipmentHud.h"
+#include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
 #include "core/VideoPlayback.h"
@@ -1158,6 +1160,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 const nlohmann::json shown = {{"id", card["id"]}, {"options", card["options"]}, {"trigger", tid}};
                 if (gameEventLog) gameEventLog->emit("party_selection_shown", shown);
                 triggerSystem->onEvent("party_selection_shown", shown);
+            }
+        } else if (type == "show_equipment") {
+            // The equipment screen (EndarSpire2 2026-12-30): core/EquipmentScreen + the hud_equipment module.
+            const nlohmann::json r = showEquipmentScreen(a, tid);
+            if (!r.value("success", false)) {
+                const std::string err = r.value("error", std::string("show_equipment failed"));
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
             }
         } else if (type == "show_menu" || type == "hide_menu") {
             // A project menu opened / closed by a story beat (EndarSpire2 2026-12-27), shared with the standalone.
@@ -8408,6 +8418,37 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     UI::registerInventoryHud(hud, inventory.get(),
         [this] { return m_inventoryScreenOpen && !(lootContainers && lootContainers->activeContainer()); },
         [this] { m_inventoryScreenOpen = false; });
+    {
+        if (!m_equipmentScreen) m_equipmentScreen = std::make_unique<Core::EquipmentScreen>();
+        if (!m_playerArmor) m_playerArmor = std::make_unique<Core::EquipmentSlots>();
+        UI::EquipmentHudHost eh;
+        eh.screen = m_equipmentScreen.get();
+        eh.inventory = inventory.get();
+        eh.stats = [this] {
+            std::vector<std::vector<std::string>> rows;
+            auto f = [](float v) { char b[32]; std::snprintf(b, sizeof(b), "%g", v); return std::string(b); };
+            const auto& t = m_equipmentScreen->target();
+            if (t.id == "player") {
+                rows.push_back({"health", "Health", f(playerHealth.getHealth())});
+                rows.push_back({"max_health", "Max health", f(playerHealth.getMaxHealth())});
+            }
+            float dmg = 0.0f, reach = 0.0f;
+            for (auto s : {Core::EquipSlot::MainHand, Core::EquipSlot::OffHand}) {
+                if (const auto* d = Core::ItemRegistry::instance().getItem(m_equipmentScreen->itemIn(s))) {
+                    dmg += d->damage; reach = std::max(reach, d->reach);
+                }
+            }
+            rows.push_back({"damage", "Damage", f(dmg)});
+            rows.push_back({"reach", "Reach", f(reach)});
+            return rows;
+        };
+        eh.emit = [this](const std::string& e, const nlohmann::json& d) {
+            if (gameEventLog) gameEventLog->emit(e, d);
+            if (triggerSystem) triggerSystem->onEvent(e, d);
+        };
+        eh.onClosed = [this] { setGameLookEngaged(true); };
+        UI::registerEquipmentHud(hud, std::move(eh));
+    }
     UI::registerSubtitleHud(hud, &m_subtitles);
     UI::registerVideoHud(hud, &m_video, uiSystem ? uiSystem->getRenderer() : nullptr);
 
@@ -8822,6 +8863,7 @@ struct GameStateContext {
     ChunkManager* chunkManager;
     Core::LootContainerManager* lootContainers = nullptr;
     Core::WorldFixtures* worldFixtures = nullptr;
+    Core::EquipmentSlots* playerArmor = nullptr;   // the equipment screen's player slots
 };
 
 static nlohmann::json handleGameStateCommand(
@@ -8934,6 +8976,7 @@ static nlohmann::json handleGameStateCommand(
         if (ctx.inventory) {
             ctx.playerProfile.inventoryData = ctx.inventory->toJson();
         }
+        if (ctx.playerArmor) ctx.playerProfile.equipmentData = ctx.playerArmor->toJson();
         if (ctx.lootContainers) ctx.playerProfile.containerData = ctx.lootContainers->toJson();
         if (ctx.worldFixtures) ctx.playerProfile.fixtureData = ctx.worldFixtures->stateJson();
         auto* worldStorage = ctx.chunkManager->m_streamingManager.getWorldStorage();
@@ -8956,6 +8999,10 @@ static nlohmann::json handleGameStateCommand(
                 ctx.respawnSystem.setSpawnPoint(ctx.playerProfile.spawnPoint);
                 if (ctx.inventory && !ctx.playerProfile.inventoryData.empty()) {
                     ctx.inventory->fromJson(ctx.playerProfile.inventoryData);
+                }
+                if (ctx.playerArmor) {
+                    ctx.playerArmor->clear();
+                    if (!ctx.playerProfile.equipmentData.empty()) ctx.playerArmor->fromJson(ctx.playerProfile.equipmentData);
                 }
                 if (ctx.lootContainers && !ctx.playerProfile.containerData.empty())
                     ctx.lootContainers->fromJson(ctx.playerProfile.containerData);
@@ -20100,7 +20147,8 @@ void Application::processAPICommands() {
                         [this](bool p) { setPaused(p); },
                         playerHealth, respawnSystem, musicPlaylist,
                         playerProfile, objectiveTracker,
-                        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get()
+                        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get(),
+                        m_playerArmor.get()
                     };
                     // save_player / load_player round-trip the player's transform and the camera mode too
                     // (EndarSpire2 2026-12-26: only camera pose/health/inventory were saved, and the camera pose was
@@ -22584,6 +22632,66 @@ void Application::processAPICommands() {
                     response = {{"success", true}, {"hands", playerHandsJson()}};
                 }
 
+            } else if (cmd.action == "equipment_screen") {
+                // {open:false} closes; {pick:"head"} / {equip:<inventory index>} / {unequip:"head"} act on the open
+                // screen; anything else opens it (show_equipment's fields). Always replies with the screen state.
+                if (!m_equipmentScreen || !inventory) {
+                    response = {{"error", "equipment screen not available"}};
+                } else {
+                    std::string err;
+                    nlohmann::json changed;
+                    bool ok = true;
+                    std::string evt;
+                    if (cmd.params.contains("open") && cmd.params["open"].is_boolean() && !cmd.params["open"].get<bool>()) {
+                        if (m_equipmentScreen->isOpen()) {
+                            changed = {{"id", m_equipmentScreen->card().value("id", std::string())},
+                                       {"character", m_equipmentScreen->target().id}};
+                            m_equipmentScreen->close();
+                            setGameLookEngaged(true);
+                            evt = "equipment_closed";
+                        }
+                    } else if (cmd.params.contains("pick") || cmd.params.contains("equip") || cmd.params.contains("unequip")) {
+                        Core::EquipSlot s = m_equipmentScreen->activeSlot();
+                        if (cmd.params.contains("pick")) {
+                            ok = cmd.params["pick"].is_string() && Core::equipSlotFromKey(cmd.params["pick"].get<std::string>(), s)
+                                 && m_equipmentScreen->pickSlot(s, &err);
+                            if (!ok && err.empty()) err = "pick: unknown slot";
+                        } else if (cmd.params.contains("equip")) {
+                            ok = cmd.params["equip"].is_number_integer() &&
+                                 m_equipmentScreen->equip(*inventory, cmd.params["equip"].get<int>(), &changed, &err);
+                            if (!ok && err.empty()) err = "equip: needs an inventory index";
+                            if (ok) evt = "item_equipped";
+                        } else {
+                            ok = cmd.params["unequip"].is_string() &&
+                                 Core::equipSlotFromKey(cmd.params["unequip"].get<std::string>(), s) &&
+                                 m_equipmentScreen->unequip(*inventory, s, &changed, &err);
+                            if (!ok && err.empty()) err = "unequip: unknown slot";
+                            if (ok) evt = "item_unequipped";
+                        }
+                    } else {
+                        const nlohmann::json r = showEquipmentScreen(cmd.params, std::string());
+                        ok = r.value("success", false);
+                        err = r.value("error", std::string());
+                    }
+                    if (!evt.empty()) {
+                        if (gameEventLog) gameEventLog->emit(evt, changed);
+                        if (triggerSystem) triggerSystem->onEvent(evt, changed);
+                    }
+                    nlohmann::json slots = nlohmann::json::object();
+                    nlohmann::json cands = nlohmann::json::array();
+                    if (m_equipmentScreen->isOpen()) {
+                        for (auto s : m_equipmentScreen->shownSlots())
+                            slots[Core::equipSlotKey(s)] = m_equipmentScreen->itemIn(s);
+                        for (const auto& c : m_equipmentScreen->candidates(*inventory, m_equipmentScreen->activeSlot()))
+                            cands.push_back({{"index", c.inventoryIndex}, {"item", c.itemId}, {"name", c.name}});
+                    }
+                    response = {{"success", ok}, {"open", m_equipmentScreen->isOpen()},
+                                {"character", m_equipmentScreen->target().id},
+                                {"active", Core::equipSlotKey(m_equipmentScreen->activeSlot())},
+                                {"slots", slots}, {"candidates", cands}};
+                    if (!ok) response["error"] = err;
+                    if (!changed.empty()) response["changed"] = changed;
+                }
             } else if (cmd.action == "inventory_screen") {
                 // {open: true|false} or {toggle: true}: the player inventory screen (inventory.open).
                 if (cmd.params.value("toggle", false)) m_inventoryScreenOpen = !m_inventoryScreenOpen;
@@ -26637,6 +26745,73 @@ void Application::setGameLookEngaged(bool engaged) {
         glfwSetInputMode(win, GLFW_CURSOR, engaged ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     LOG_INFO("Application", "game look {} (cursor {})", engaged ? "engaged" : "released",
              engaged ? "locked" : "free");
+}
+
+nlohmann::json Application::showEquipmentScreen(const nlohmann::json& a, const std::string& trigger) {
+    if (!m_equipmentScreen || !inventory) return {{"success", false}, {"error", "show_equipment: no inventory"}};
+    nlohmann::json card;
+    std::string err;
+    if (!Core::EquipmentScreen::parse(a, &card, &err)) return {{"success", false}, {"error", err}};
+    Core::EquipmentScreen::Target t;
+    const std::string who = card.value("character", std::string("player"));
+    t.id = who;
+    if (who == "player") {
+        if (!m_playerArmor) m_playerArmor = std::make_unique<Core::EquipmentSlots>();
+        t.name = "Player";
+        t.slots = m_playerArmor.get();
+        t.hostSlots = {Core::EquipSlot::MainHand, Core::EquipSlot::OffHand};
+        t.handGet = [this](Core::EquipSlot s) -> std::string {
+            if (s == Core::EquipSlot::OffHand) return m_playerOffHandItem;
+            const auto st = inventory ? inventory->getSlot(inventory->getSelectedSlot()) : std::nullopt;
+            if (!st || st->itemId.empty() || st->count <= 0) return std::string();
+            const auto* d = Core::ItemRegistry::instance().getItem(st->itemId);
+            return d && d->equipSlot == Core::EquipSlot::MainHand ? st->itemId : std::string();   // a held helmet is not a weapon
+        };
+        // The player's main hand IS the selected hotbar slot: equipping selects the item's hotbar slot, or moves it
+        // into the selected one (swapping); emptying selects an empty hotbar slot. The off hand is m_playerOffHandItem.
+        t.handSet = [this](Core::EquipSlot s, const std::string& item, std::string* e) -> bool {
+            if (!inventory) return false;
+            if (s == Core::EquipSlot::OffHand) {
+                m_playerOffHandItem = item;
+                return true;
+            }
+            if (item.empty()) {
+                for (int i = 0; i < Core::Inventory::HOTBAR_SIZE; ++i) {
+                    const auto st = inventory->getSlot(i);
+                    if (!st || st->itemId.empty() || st->count <= 0) { inventory->setSelectedSlot(i); return true; }
+                }
+                if (e) *e = "no empty hotbar slot to put the main hand away";
+                return false;
+            }
+            int at = -1;
+            for (int i = 0; i < inventory->size() && at < 0; ++i) {
+                const auto st = inventory->getSlot(i);
+                if (st && st->itemId == item && st->count > 0) at = i;
+            }
+            if (at < 0) { if (e) *e = "'" + item + "' is not in the inventory"; return false; }
+            if (m_playerOffHandItem == item && inventory->countItem(item) < 2) m_playerOffHandItem.clear();
+            if (at < Core::Inventory::HOTBAR_SIZE) { inventory->setSelectedSlot(at); return true; }
+            const int sel = inventory->getSelectedSlot();
+            const auto a0 = inventory->getSlot(sel);
+            const auto b0 = inventory->getSlot(at);
+            inventory->setSlot(sel, b0);
+            inventory->setSlot(at, a0);
+            return true;
+        };
+    } else {
+        auto* npc = npcManager ? npcManager->getNPC(who) : nullptr;
+        if (!npc) return {{"success", false}, {"error", "show_equipment: no character '" + who + "' (player or an NPC id)"}};
+        t.name = who;
+        if (const auto* m = m_rpgParty.getMember(who); m && !m->name.empty()) t.name = m->name;
+        t.slots = &npc->getEquipment();
+    }
+    if (!trigger.empty()) card["trigger"] = trigger;
+    m_equipmentScreen->open(card, std::move(t));
+    setGameLookEngaged(false);
+    const nlohmann::json shown = {{"id", card["id"]}, {"character", who}, {"trigger", trigger}};
+    if (gameEventLog) gameEventLog->emit("equipment_shown", shown);
+    if (triggerSystem) triggerSystem->onEvent("equipment_shown", shown);
+    return {{"success", true}, {"open", true}, {"character", who}};
 }
 
 } // namespace Phyxel

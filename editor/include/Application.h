@@ -159,7 +159,7 @@
 namespace Phyxel {
 
 class WorldGenerator;   // 51.4 step 2
-namespace Core { struct MaterialDef; }
+namespace Core { struct MaterialDef; class EquipmentScreen; class EquipmentSlots; }
 
 /// Editor mode — Edit for development workflow, Play for game testing.
 enum class EditorMode {
@@ -782,6 +782,11 @@ private:
     // The party-selection screen a show_party_selection action put up (HostActions::partySelectionCard). The pick runs on
     // the next frame (never inside the widget callback): -2 = none pending, -1 = cancelled, >= 0 = the chosen row.
     nlohmann::json m_partySelectCard;
+    // Equipment screen (feedback EndarSpire2 2026-12-30): core/EquipmentScreen.h + UI::registerEquipmentHud. The
+    // player's armour slots live here; the hands stay the hotbar selection and m_playerOffHandItem.
+    std::unique_ptr<Core::EquipmentScreen> m_equipmentScreen;
+    std::unique_ptr<Core::EquipmentSlots> m_playerArmor;
+    nlohmann::json showEquipmentScreen(const nlohmann::json& a, const std::string& trigger);
     int m_pendingPartyPick = -2;
     bool m_partySelectKeyHeld = false;
     void closePartySelection(int pick);

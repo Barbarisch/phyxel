@@ -726,7 +726,7 @@ const std::vector<std::string>& knownActionTypes() {
         "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
         "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_pinned", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
-        "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_item", "spawn_npc",
+        "show_equipment", "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_item", "spawn_npc",
         "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
         "resume_path", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
         // packaged-game extras (the editor reports these as unsupported at run time, not unknown)

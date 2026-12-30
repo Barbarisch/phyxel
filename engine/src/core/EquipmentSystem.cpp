@@ -1,4 +1,5 @@
 #include "core/EquipmentSystem.h"
+#include "core/ItemRegistry.h"
 #include "utils/Logger.h"
 
 namespace Phyxel {
@@ -121,9 +122,21 @@ nlohmann::json EquipmentSlots::toJson() const {
 }
 
 void EquipmentSlots::fromJson(const nlohmann::json& j) {
-    // Note: caller must resolve item IDs via ItemRegistry after calling this.
-    // This method is a no-op for now — actual deserialization requires ItemRegistry.
-    // Equipment should be restored via equip() calls during game load.
+    // {"Head": "iron_helmet", ...} as toJson writes it; item ids resolve through the ItemRegistry. This was an empty
+    // stub until the equipment screen saved the player's slots (2026-12-30). Unknown ids are skipped with a warning.
+    if (!j.is_object()) return;
+    for (auto it = j.begin(); it != j.end(); ++it) {
+        const EquipSlot slot = equipSlotFromString(it.key());
+        if (slot == EquipSlot::None || !it->is_string()) continue;
+        const auto* def = ItemRegistry::instance().getItem(it->get<std::string>());
+        if (!def) {
+            LOG_WARN("Equipment", "Saved {} item '{}' is not registered; slot left empty", it.key(),
+                     it->get<std::string>());
+            continue;
+        }
+        if (slot == EquipSlot::OffHand && def->equipSlot != EquipSlot::OffHand) equipOffHand(*def);
+        else if (def->equipSlot == slot) equip(*def);
+    }
 }
 
 } // namespace Core

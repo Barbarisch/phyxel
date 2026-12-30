@@ -4458,6 +4458,17 @@ void EngineAPIServer::setupRoutes() {
         }
     });
 
+    // POST /api/equipment/screen - open / act on / close the equipment screen (core/EquipmentScreen.h).
+    srv.Post("/api/equipment/screen", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            res.set_content(queueAndWait("equipment_screen", params).dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+
     srv.Post("/api/inventory/use", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);

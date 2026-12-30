@@ -809,8 +809,26 @@ void UIImage::render(UIRenderer* renderer, const BitmapFont* /*font*/,
                      const UITheme& /*theme*/, glm::vec2 pos) {
     if (!visible) return;
     if (backColor.a > 0.0f) renderer->drawRect(pos, size, backColor);
-    if (!bind.empty()) {   // a provider-fed texture (video frames); nothing bound -> background only
-        if (boundTexture < 0) return;
+    // A provider-fed texture (video frames), or a provider-fed image PATH (portraits, set by the HUD binding);
+    // bound to nothing -> background only.
+    if (!bind.empty() && boundTexture < 0 && imagePath.empty()) return;
+    if (!bind.empty() && boundTexture < 0) {
+        if (loadedTexture == -1) {
+            const int idx = renderer->loadTexture(imagePath);
+            loadedTexture = idx >= 0 ? idx : -2;
+        }
+        if (loadedTexture < 0) return;
+        glm::vec2 at = pos, sz = size;
+        const glm::ivec2 px = renderer->textureSize(loadedTexture);
+        if (fitContain && px.x > 0 && px.y > 0 && size.x > 0 && size.y > 0) {
+            const float s = std::min(size.x / px.x, size.y / px.y);
+            sz = {px.x * s, px.y * s};
+            at = pos + (size - sz) * 0.5f;
+        }
+        renderer->drawImage(at, sz, loadedTexture, tintColor);
+        return;
+    }
+    if (!bind.empty()) {
         glm::vec2 at = pos, sz = size;
         const glm::ivec2 px = renderer->textureSize(boundTexture);
         if (fitContain && px.x > 0 && px.y > 0 && size.x > 0 && size.y > 0) {

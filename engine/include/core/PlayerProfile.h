@@ -42,6 +42,8 @@ public:
     // game.json "fixtures" state (WorldFixtures::stateJson: [{id, enabled, uses}]).
     nlohmann::json fixtureData = nlohmann::json::array();
     std::string equippedMainHand;
+    /// The player's armour/off slots the equipment screen fills (EquipmentSlots::toJson; core/EquipmentScreen.h).
+    nlohmann::json equipmentData = nlohmann::json::object();
     /// Coins (CurrencySystem::Coins as json) - gold is money, not an inventory item.
     nlohmann::json currencyData = nlohmann::json::object();
 
@@ -82,6 +84,7 @@ public:
             {"containers", containerData},
             {"fixtures", fixtureData},
             {"equippedMainHand", equippedMainHand},
+            {"equipment", equipmentData},
             {"currency", currencyData},
             {"xp", xp},
             {"level", level},
@@ -123,6 +126,8 @@ public:
             containerData = j["containers"];
         }
         if (j.contains("fixtures")) fixtureData = j["fixtures"];
+        equipmentData = j.contains("equipment") && j["equipment"].is_object() ? j["equipment"]
+                                                                               : nlohmann::json::object();
         equippedMainHand = j.value("equippedMainHand", std::string());
         if (j.contains("currency") && j["currency"].is_object())
             currencyData = j["currency"];

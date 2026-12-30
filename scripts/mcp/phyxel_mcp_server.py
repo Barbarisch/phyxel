@@ -2654,7 +2654,7 @@ def _all_tools() -> list[Tool]:
                         "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
                         "Actions (the same in the editor and standalone games unless noted): "
                         "objectives - complete_objective {id}, fail_objective {id}; "
-                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); show_party_selection {id, title?, members? (entity ids, default the whole party, max 8), allowCancel?, cancel?, setLeader?} (a blocking party roster in both hosts; a row or keys 1-8 confirm; events party_selection_confirmed {id, member, name, index} / party_selection_cancelled {id}); "
+                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); show_equipment {id, character? (player or an NPC id), title?, portrait?, slots?} (the equipment screen in both hosts; events equipment_shown, item_equipped, item_unequipped, equipment_closed); show_party_selection {id, title?, members? (entity ids, default the whole party, max 8), allowCancel?, cancel?, setLeader?} (a blocking party roster in both hosts; a row or keys 1-8 confirm; events party_selection_confirmed {id, member, name, index} / party_selection_cancelled {id}); "
                         "story - set_story_variable {name, value}; "
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
@@ -3539,6 +3539,36 @@ def _all_tools() -> list[Tool]:
                 "properties": {
                     "open": {"type": "boolean", "description": "true = open, false = close"},
                     "toggle": {"type": "boolean", "description": "true = flip the current state"},
+                },
+            },
+        ),
+        Tool(
+            name="equipment_screen",
+            description=(
+                "The equipment screen (UISystem module hud_equipment, gated by \"equipment.open\"; a project "
+                "replaces that module in its own HUD to lay it out its own way). Open it with character "
+                "(\"player\" or an NPC/party member id), optional title, portrait (image path) or portraits "
+                "{character: image}, slots [head, chest, legs, feet, main_hand, off_hand]. On the open screen: "
+                "pick (slot to choose for), equip (inventory index of a listed candidate), unequip (slot); "
+                "open:false closes. The player's main hand is the selected hotbar slot and the off hand is the "
+                "off-hand item; head/chest/legs/feet move the item out of the inventory and back, and are saved "
+                "by save_player. Replies with slots {slot: item}, the active slot and its candidates. Events: "
+                "equipment_shown, item_equipped {slot,item,previous}, item_unequipped, equipment_closed, "
+                "equipment_action_failed {reason}. Trigger action: show_equipment with the same fields."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "open": {"type": "boolean", "description": "false closes the screen"},
+                    "character": {"type": "string", "description": "player (default) or an NPC id"},
+                    "id": {"type": "string", "description": "reported in the events"},
+                    "title": {"type": "string"},
+                    "portrait": {"type": "string", "description": "image path (project resources first)"},
+                    "portraits": {"type": "object", "description": "{character id: image path}"},
+                    "slots": {"type": "array", "items": {"type": "string"}},
+                    "pick": {"type": "string", "description": "slot to list candidates for"},
+                    "equip": {"type": "integer", "description": "inventory index of a candidate"},
+                    "unequip": {"type": "string", "description": "slot to empty"},
                 },
             },
         ),
@@ -6893,6 +6923,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- Inventory ---
     elif name == "inventory_screen":
         return await api_post("/api/inventory/screen", {k: args[k] for k in ("open", "toggle") if k in args})
+    elif name == "equipment_screen":
+        return await api_post("/api/equipment/screen", dict(args))
     elif name == "get_inventory":
         return await api_get("/api/inventory")
 

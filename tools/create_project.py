@@ -158,6 +158,9 @@ def create_project(
     extra_includes.append('#include "core/HostActions.h"')
     extra_includes.append('#include "ui/LootContainerHud.h"')
     extra_includes.append('#include "ui/InventoryHud.h"')
+    extra_includes.append('#include "ui/EquipmentHud.h"')
+    extra_includes.append('#include "core/EquipmentScreen.h"')
+    extra_includes.append('#include "core/EquipmentSystem.h"')
     extra_includes.append('#include "core/WorldHealth.h"')
     extra_includes.append('#include <filesystem>')
     extra_includes.append('#include <fstream>')
@@ -395,6 +398,8 @@ def create_project(
     extra_members.append("    bool narrativeKeyHeld_ = false;        // edge guard for Enter / Space on the card")
     extra_members.append("    nlohmann::json partySelect_;           // the party-selection card shown (ScreenState::Narrative, screen party_select)")
     extra_members.append("    int pendingPartyPick_ = -2;            // -2 none, -1 cancelled, >= 0 the chosen row (run next frame)")
+    extra_members.append("    Phyxel::Core::EquipmentScreen equipScreen_;   // show_equipment (ScreenState::Inventory, module hud_equipment)")
+    extra_members.append("    Phyxel::Core::EquipmentSlots playerArmor_;   // the player's head/chest/legs/feet/off-hand slots (saved)")
     extra_members.append("    bool partySelectKeyHeld_ = false;      // edge guard for keys 1-8 on the party selection")
     extra_members.append("    bool narrativePageHeld_ = false;       // edge guard for PageUp / PageDown on the card")
 
@@ -1130,8 +1135,37 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // when no container is, Close returns to play.
                 Phyxel::UI::registerInventoryHud(hud, &inventory_,
                     [this] {{ return screen_.getState() == Phyxel::UI::ScreenState::Inventory &&
-                                     !lootContainers_.activeContainer(); }},
+                                     !lootContainers_.activeContainer() && !equipScreen_.isOpen(); }},
                     [this] {{ screen_.resume(); if (engine_) updateCursorMode(*engine_); }});
+                {
+                    // The equipment screen (core/EquipmentScreen.h), shared with the editor; opened by show_equipment.
+                    Phyxel::UI::EquipmentHudHost eh;
+                    eh.screen = &equipScreen_;
+                    eh.inventory = &inventory_;
+                    eh.stats = [this] {
+                        std::vector<std::vector<std::string>> rows;
+                        auto f = [](float v) { char b[32]; std::snprintf(b, sizeof(b), "%g", v); return std::string(b); };
+                        if (equipScreen_.target().id == "player")
+                            if (auto* hc = playerCharacter_ ? playerCharacter_->getHealthComponent() : nullptr) {
+                                rows.push_back({"health", "Health", f(hc->getHealth())});
+                                rows.push_back({"max_health", "Max health", f(hc->getMaxHealth())});
+                            }
+                        float dmg = 0.0f, reach = 0.0f;
+                        for (auto s : {Phyxel::Core::EquipSlot::MainHand, Phyxel::Core::EquipSlot::OffHand})
+                            if (const auto* d = Phyxel::Core::ItemRegistry::instance().getItem(equipScreen_.itemIn(s))) {
+                                dmg += d->damage; reach = std::max(reach, d->reach);
+                            }
+                        rows.push_back({"damage", "Damage", f(dmg)});
+                        rows.push_back({"reach", "Reach", f(reach)});
+                        return rows;
+                    };
+                    eh.emit = [this](const std::string& e, const nlohmann::json& d) {
+                        LOG_INFO("Game", "{}: {}", e, d.dump());
+                        triggers_.onEvent(e, d);
+                    };
+                    eh.onClosed = [this] { screen_.resume(); if (engine_) updateCursorMode(*engine_); };
+                    Phyxel::UI::registerEquipmentHud(hud, std::move(eh));
+                }
                 Phyxel::UI::registerSubtitleHud(hud, &subtitles_);
                 Phyxel::UI::registerVideoHud(hud, &video_, renderCoordinator_ && renderCoordinator_->getUISystem()
                                                                 ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
@@ -2336,6 +2370,65 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_INFO("{class_name}", "Narrative card shown: '{{}}' -> {{}} (trigger '{{}}')",
                                  narrative_.value("title", ""), after, tid);
                     }}
+                }} else if (type == "show_equipment") {{
+                    // The equipment screen (core/EquipmentScreen.h + module hud_equipment), shared with the editor. The
+                    // player's main hand is the selected hotbar slot; head/chest/legs/feet/off hand are playerArmor_.
+                    std::string err;
+                    nlohmann::json card;
+                    if (!Phyxel::Core::EquipmentScreen::parse(a, &card, &err)) {{
+                    }} else {{
+                        Phyxel::Core::EquipmentScreen::Target t;
+                        const std::string who = card.value("character", std::string("player"));
+                        t.id = who;
+                        if (who == "player") {{
+                            t.name = "Player";
+                            t.slots = &playerArmor_;
+                            t.hostSlots = {{Phyxel::Core::EquipSlot::MainHand}};
+                            t.handGet = [this](Phyxel::Core::EquipSlot) -> std::string {{
+                                const auto st = inventory_.getSlot(inventory_.getSelectedSlot());
+                                if (!st || st->itemId.empty() || st->count <= 0) return std::string();
+                                const auto* d = Phyxel::Core::ItemRegistry::instance().getItem(st->itemId);
+                                return d && d->equipSlot == Phyxel::Core::EquipSlot::MainHand ? st->itemId : std::string();
+                            }};
+                            t.handSet = [this](Phyxel::Core::EquipSlot, const std::string& item, std::string* e) -> bool {{
+                                if (item.empty()) {{
+                                    for (int i = 0; i < Phyxel::Core::Inventory::HOTBAR_SIZE; ++i) {{
+                                        const auto st = inventory_.getSlot(i);
+                                        if (!st || st->itemId.empty() || st->count <= 0) {{ inventory_.setSelectedSlot(i); return true; }}
+                                    }}
+                                    if (e) *e = "no empty hotbar slot to put the main hand away";
+                                    return false;
+                                }}
+                                int at = -1;
+                                for (int i = 0; i < inventory_.size() && at < 0; ++i) {{
+                                    const auto st = inventory_.getSlot(i);
+                                    if (st && st->itemId == item && st->count > 0) at = i;
+                                }}
+                                if (at < 0) {{ if (e) *e = "'" + item + "' is not in the inventory"; return false; }}
+                                if (at < Phyxel::Core::Inventory::HOTBAR_SIZE) {{ inventory_.setSelectedSlot(at); return true; }}
+                                const int sel = inventory_.getSelectedSlot();
+                                const auto a0 = inventory_.getSlot(sel);
+                                const auto b0 = inventory_.getSlot(at);
+                                inventory_.setSlot(sel, b0);
+                                inventory_.setSlot(at, a0);
+                                return true;
+                            }};
+                        }} else if (auto* npc = npcManager_ ? npcManager_->getNPC(who) : nullptr) {{
+                            t.name = who;
+                            if (const auto* m = rpgParty_.getMember(who); m && !m->name.empty()) t.name = m->name;
+                            t.slots = &npc->getEquipment();
+                        }} else {{
+                            err = "show_equipment: no character '" + who + "' (player or an NPC id)";
+                        }}
+                        if (err.empty()) {{
+                            card["trigger"] = tid;
+                            equipScreen_.open(card, std::move(t));
+                            screen_.setState(Phyxel::UI::ScreenState::Inventory);
+                            if (engine_) updateCursorMode(*engine_);
+                            triggers_.onEvent("equipment_shown", {{{{"id", card["id"]}}, {{"character", who}}, {{"trigger", tid}}}});
+                        }}
+                    }}
+                    if (!err.empty()) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "show_party_selection") {{
                     // A blocking party roster to choose from, shared with the editor (core/HostActions.h
                     // partySelectionCard). It is a Narrative-state screen ("party_select"): the world waits, the cursor is
@@ -4717,6 +4810,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
         void {class_name}::onUpdate(Phyxel::Core::EngineRuntime& engine, float dt) {{
             lastDt_ = dt;  // remembered for menu-scene animations rendered in onRender
+            if (equipScreen_.isOpen() && screen_.getState() != Phyxel::UI::ScreenState::Inventory) {{
+                const nlohmann::json d = {{{{"id", equipScreen_.card().value("id", std::string())}},
+                                          {{"character", equipScreen_.target().id}}}};
+                equipScreen_.close();
+                triggers_.onEvent("equipment_closed", d);
+            }}
 
             // Opt-in standalone test API (dev/test only, `--test`). Start it lazily on
             // the first frame — by now onInitialize has wired every subsystem the API
@@ -6475,6 +6574,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 playerProfile_.level = playerSheet_.totalLevel();
             }}
             playerProfile_.inventoryData = inventory_.toJson();
+            playerProfile_.equipmentData = playerArmor_.toJson();
             playerProfile_.storyData = storyEngine_ ? storyEngine_->saveState() : nlohmann::json();
             playerProfile_.objectiveData = objectiveTracker_.toJson();
             {{
@@ -6508,6 +6608,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             if (!playerProfile_.inventoryData.is_null() && !playerProfile_.inventoryData.empty())
                 inventory_.fromJson(playerProfile_.inventoryData);
+            playerArmor_.clear();
+            playerArmor_.fromJson(playerProfile_.equipmentData);
             if (!playerProfile_.containerData.is_null() && !playerProfile_.containerData.empty())
                 lootContainers_.fromJson(playerProfile_.containerData);
             worldFixtures_.applyState(playerProfile_.fixtureData);
