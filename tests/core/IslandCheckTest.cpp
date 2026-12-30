@@ -165,3 +165,63 @@ TEST(IslandCheck, WithoutObjectsTheSeparateCanopyIsAnIsland) {   // the control:
     ASSERT_EQ(r.islands.size(), 1u);
     EXPECT_EQ(r.islands[0].cells, 75u);
 }
+
+// Feedback 2026-12-30 skytest: separate source records that rest on or hang from each other (a banner on a wall
+// tile, bottles on a shelf) declare it: `supported_by=` names objects in any template; `allow_island reason=` is an
+// audited allowance. Both are counted and reported; an undeclared elevated record still fails.
+namespace {
+void objBox(std::vector<IslandCell>& c, glm::ivec3 lo, glm::ivec3 hi, uint32_t owner, uint16_t object) {
+    for (int x = lo.x; x <= hi.x; ++x)
+        for (int y = lo.y; y <= hi.y; ++y)
+            for (int z = lo.z; z <= hi.z; ++z) c.push_back({{x, y, z}, 1, owner, islandObjectKey(owner, object)});
+}
+IslandOwner ownerWith(const std::string& label, std::vector<IslandObject> objects) {
+    IslandOwner o{label, false};
+    objects.insert(objects.begin(), IslandObject{});
+    o.objects = std::move(objects);
+    return o;
+}
+} // namespace
+
+TEST(IslandCheck, SupportedByNamesAGroundedObjectInAnotherTemplate) {
+    std::vector<IslandCell> c;
+    objBox(c, {0, 0, 0}, {0, 20, 9}, 0, 1);    // wall tile: the wall, on the ground
+    objBox(c, {2, 10, 3}, {2, 15, 6}, 1, 1);   // banner tile: the banner, a voxel off the wall (the source's gap)
+    objBox(c, {2, 10, 30}, {2, 15, 33}, 1, 2); // a second banner that names a wall nobody placed
+    objBox(c, {9, 30, 0}, {9, 31, 1}, 1, 3);   // a record resting on the floating banner 2: no support chain
+    const std::vector<IslandOwner> owners{
+        ownerWith("walls", {{"wall_east", {}, false, ""}}),
+        ownerWith("dressing", {{"banner_1", {"wall_east"}, false, ""},
+                               {"banner_2", {"wall_north"}, false, ""},
+                               {"hanger", {"banner_2"}, false, ""}})};
+    const auto r = findIslands(c, owners, groundBelowZero());
+    EXPECT_EQ(r.supportedByNamed, 1u) << "banner_1, through wall_east";
+    ASSERT_EQ(r.islands.size(), 2u) << "banner_2 (no wall_north) and the hanger (its support floats)";
+    for (const auto& isl : r.islands) {
+        EXPECT_FALSE(isl.allowed);
+        ASSERT_EQ(isl.unmetSupport.size(), 1u);
+    }
+}
+
+TEST(IslandCheck, AllowIslandMarkerAllowsOnlyAFullyMarkedPieceAndKeepsTheReason) {
+    std::vector<IslandCell> c;
+    objBox(c, {0, 0, 0}, {5, 0, 5}, 0, 0);     // floor
+    objBox(c, {1, 6, 1}, {1, 7, 1}, 0, 1);     // bottle on the shelf's gap: allowed, with a reason
+    objBox(c, {3, 6, 3}, {3, 7, 3}, 0, 2);     // an unmarked elevated record: still fails
+    const std::vector<IslandOwner> owners{ownerWith("shelf", {{"bottle_02", {}, true, "rests in the shelf's gap"},
+                                                              {"jug", {}, false, ""}})};
+    const auto r = findIslands(c, owners, groundBelowZero());
+    ASSERT_EQ(r.islands.size(), 2u);
+    EXPECT_EQ(r.allowedByMarker, 1u);
+    size_t allowed = 0;
+    for (const auto& isl : r.islands)
+        if (isl.allowed) {
+            ++allowed;
+            ASSERT_EQ(isl.reasons.size(), 1u);
+            EXPECT_EQ(isl.reasons[0], "bottle_02: rests in the shelf's gap");
+        }
+    EXPECT_EQ(allowed, 1u);
+    const auto j = islandReportJson(r, owners, 8, nullptr, 1, 10);
+    EXPECT_EQ(j["islands"], 1) << "only the unmarked record warns";
+    EXPECT_EQ(j["allowed_by_marker"], 1);
+}

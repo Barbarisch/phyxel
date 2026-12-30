@@ -255,6 +255,38 @@ GridTemplate loadGridTemplate(const std::string& path) {
         }
         if (line.rfind("# object:", 0) == 0) {   // the boxes after this belong to one logical object
             std::string n = line.substr(9);
+            // Declarations after the name: " supported_by=a,b" and " allow_island reason=\"...\"".
+            GridTemplate::ObjectDecl decl;
+            const size_t sb = n.find(" supported_by="), ai = n.find(" allow_island");
+            const size_t cut = std::min(sb, ai);
+            if (cut != std::string::npos) {
+                const std::string tail = n.substr(cut);
+                n.erase(cut);
+                if (sb != std::string::npos) {
+                    const size_t from = tail.find("supported_by=") + 13;
+                    const size_t end = tail.find(' ', from);
+                    const std::string list = tail.substr(from, end == std::string::npos ? std::string::npos : end - from);
+                    std::istringstream ls(list);
+                    for (std::string part; std::getline(ls, part, ',');)
+                        if (!part.empty()) decl.supportedBy.push_back(part);
+                    if (decl.supportedBy.empty()) {
+                        t.error = "empty 'supported_by=' on: " + line;
+                        return t;
+                    }
+                }
+                if (ai != std::string::npos) {
+                    decl.allowIsland = true;
+                    const size_t r = tail.find("reason=\"");
+                    if (r != std::string::npos) {
+                        const size_t e = tail.find('"', r + 8);
+                        decl.reason = tail.substr(r + 8, e == std::string::npos ? std::string::npos : e - r - 8);
+                    }
+                    if (decl.reason.empty()) {
+                        t.error = "'allow_island' needs reason=\"...\" (it is an audited allowance): " + line;
+                        return t;
+                    }
+                }
+            }
             n.erase(0, n.find_first_not_of(" \t"));
             n.erase(n.find_last_not_of(" \t") + 1);
             if (n.empty()) { object = 0; continue; }
@@ -265,9 +297,13 @@ GridTemplate loadGridTemplate(const std::string& path) {
                     return t;
                 }
                 t.objects.push_back(n);
+                t.objectDecls.push_back({});
                 it = t.objects.end() - 1;
             }
             object = uint16_t(it - t.objects.begin());
+            auto& d = t.objectDecls[object];   // a repeated name adds its declarations
+            for (auto& s : decl.supportedBy) d.supportedBy.push_back(s);
+            if (decl.allowIsland) { d.allowIsland = true; d.reason = decl.reason; }
             continue;
         }
         if (line[0] == '#') continue;

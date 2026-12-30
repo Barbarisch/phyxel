@@ -21,9 +21,18 @@
 
 namespace Phyxel::Core::VoxFound {
 
+/// A template's `# object:` declarations (index = the object's index in the template; [0] = none).
+struct IslandObject {
+    std::string name;
+    std::vector<std::string> supportedBy;   ///< object names (any template): supported when one of them is
+    bool allowIsland = false;               ///< an audited allowance - reported, never silent
+    std::string reason;
+};
+
 struct IslandOwner {
     std::string label;
     bool allowIslands = false;
+    std::vector<IslandObject> objects;
 };
 
 struct IslandCell {
@@ -46,9 +55,14 @@ struct IslandReport {
         std::vector<uint32_t> owners;                          ///< templates whose cells it holds
         int gapBelow = -1;                                     ///< voxels from its lowest cells down to solid; -1 none
         bool allowed = false;
+        std::vector<std::string> objects;        ///< `# object:` names it holds
+        std::vector<std::string> reasons;        ///< allow_island reasons, when allowed by marker
+        std::vector<std::string> unmetSupport;   ///< supported_by names that did not hold it up
     };
     size_t totalCells = 0, components = 0, supported = 0;
     size_t supportedByObject = 0;   ///< components supported only through another piece of their logical object
+    size_t supportedByNamed = 0;    ///< components supported through a `supported_by=` declaration
+    size_t allowedByMarker = 0;     ///< islands allowed by an `allow_island reason=` declaration
     bool groundIsLargest = false;   ///< nothing touched outside geometry; the largest component counted as ground
     std::vector<Island> islands;    ///< largest first
 };

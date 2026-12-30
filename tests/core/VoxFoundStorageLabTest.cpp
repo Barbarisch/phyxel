@@ -1001,3 +1001,28 @@ TEST(VoxFoundStorageLab, GridTemplateObjectLinesGroupTheBoxesAfterThem) {
     for (size_t i = 0; i < want.size(); ++i) EXPECT_EQ(t.boxes[i].object, want[i]) << "box " << i;
     fs::remove_all(dir);
 }
+
+// Feedback 2026-12-30 skytest: declarations on an `# object:` line - support across records, audited allowances.
+TEST(VoxFoundStorageLab, GridTemplateObjectLinesCarrySupportAndAllowanceDeclarations) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "phyxel_object_decls";
+    fs::create_directories(dir);
+    std::ofstream(dir / "d.voxel") << "# grid: 8\n# object: banner 03 supported_by=wall_east,wall_west\nV 0 0 0 Stone\n"
+                                      "# object: bottle_02 allow_island reason=\"rests in the shelf's visual gap\"\n"
+                                      "V 1 0 0 Glass\n";
+    const auto t = Phyxel::Core::VoxFound::loadGridTemplate((dir / "d.voxel").string());
+    ASSERT_TRUE(t.error.empty()) << t.error;
+    ASSERT_EQ(t.objects.size(), 3u);
+    EXPECT_EQ(t.objects[1], "banner 03") << "a name may hold spaces; the declarations are cut off";
+    ASSERT_EQ(t.objectDecls.size(), 3u);
+    EXPECT_EQ(t.objectDecls[1].supportedBy, (std::vector<std::string>{"wall_east", "wall_west"}));
+    EXPECT_FALSE(t.objectDecls[1].allowIsland);
+    EXPECT_EQ(t.objects[2], "bottle_02");
+    EXPECT_TRUE(t.objectDecls[2].allowIsland);
+    EXPECT_EQ(t.objectDecls[2].reason, "rests in the shelf's visual gap");
+
+    std::ofstream(dir / "bad.voxel") << "# grid: 8\n# object: bottle allow_island\nV 0 0 0 Glass\n";
+    const auto bad = Phyxel::Core::VoxFound::loadGridTemplate((dir / "bad.voxel").string());
+    EXPECT_NE(bad.error.find("reason"), std::string::npos) << "an allowance without a reason is refused";
+    fs::remove_all(dir);
+}

@@ -151,17 +151,42 @@ IslandReport findIslands(std::vector<IslandCell> cells, const std::vector<Island
                 if (v.empty() || v.back() != uint32_t(c)) v.push_back(uint32_t(c));
             }
         }
+        // Declarations (feedback 2026-12-30 skytest): `supported_by=` names objects in ANY template (a banner on a
+        // wall tile); every object with that name counts.
+        auto objectOf = [&](uint64_t key) -> const IslandObject* {
+            if (!key) return nullptr;
+            const uint64_t owner = (key >> 16) - 1;
+            const uint16_t index = uint16_t(key & 0xFFFF);
+            if (owner >= owners.size() || index >= owners[owner].objects.size()) return nullptr;
+            return &owners[owner].objects[index];
+        };
+        std::map<std::string, std::vector<uint64_t>> byName;
+        for (const auto& [o, cs] : objComps)
+            if (const auto* ob = objectOf(o); ob && !ob->name.empty()) byName[ob->name].push_back(o);
+        auto objectSupported = [&](uint64_t o) {
+            for (uint32_t c : objComps[o]) if (comps[c].supported) return true;
+            return false;
+        };
         for (bool changed = true; changed;) {
             changed = false;
             for (const auto& [o, cs] : objComps) {
-                bool sup = false;
+                bool sup = false, viaName = false;
                 for (uint32_t c : cs) sup = sup || comps[c].supported;
+                if (!sup)
+                    if (const auto* ob = objectOf(o))
+                        for (const auto& n : ob->supportedBy) {
+                            auto it = byName.find(n);
+                            if (it == byName.end()) continue;
+                            for (uint64_t other : it->second)
+                                if (other != o && objectSupported(other)) { sup = viaName = true; break; }
+                            if (sup) break;
+                        }
                 if (!sup) continue;
                 for (uint32_t c : cs)
                     if (!comps[c].supported) {
                         comps[c].supported = true;
                         ++rep.supported;
-                        ++rep.supportedByObject;
+                        ++(viaName ? rep.supportedByNamed : rep.supportedByObject);
                         changed = true;
                     }
             }
@@ -207,6 +232,33 @@ IslandReport findIslands(std::vector<IslandCell> cells, const std::vector<Island
         isl.gapBelow = best;
         isl.allowed = !own.empty();
         for (uint32_t o : own) if (o >= owners.size() || !owners[o].allowIslands) isl.allowed = false;
+        // The objects it holds. Allowed by marker only when EVERY cell belongs to an object declared allow_island.
+        {
+            std::map<uint64_t, bool> held;
+            bool allMarked = true;
+            for (uint32_t i : cc.members) {
+                const uint64_t key = cells[idx[i]].object;
+                if (!key) { allMarked = false; continue; }
+                held.emplace(key, true);
+            }
+            for (const auto& kv : held) {
+                const uint64_t key = kv.first;
+                const uint64_t owner = (key >> 16) - 1;
+                const uint16_t index = uint16_t(key & 0xFFFF);
+                const IslandObject* ob = owner < owners.size() && index < owners[owner].objects.size()
+                                             ? &owners[owner].objects[index] : nullptr;
+                if (!ob) { allMarked = false; continue; }
+                if (std::find(isl.objects.begin(), isl.objects.end(), ob->name) == isl.objects.end())
+                    isl.objects.push_back(ob->name);
+                for (const auto& n : ob->supportedBy) isl.unmetSupport.push_back(n);
+                if (ob->allowIsland) isl.reasons.push_back(ob->name + ": " + ob->reason);
+                else allMarked = false;
+            }
+            if (!isl.allowed && allMarked && !held.empty()) {
+                isl.allowed = true;
+                ++rep.allowedByMarker;
+            }
+        }
         rep.islands.push_back(std::move(isl));
     }
     std::sort(rep.islands.begin(), rep.islands.end(), [](const auto& a, const auto& b) { return a.cells > b.cells; });
@@ -238,9 +290,13 @@ nlohmann::json islandReportJson(const IslandReport& r, const std::vector<IslandO
                         {"spans_templates", i.owners.size() > 1},
                         {"gap_below_m", i.gapBelow < 0 ? nlohmann::json(nullptr) : nlohmann::json(i.gapBelow * m)},
                         {"allowed", i.allowed}});
+        if (!i.objects.empty()) list.back()["objects"] = i.objects;
+        if (!i.reasons.empty()) list.back()["allowed_by_marker"] = i.reasons;
+        if (!i.unmetSupport.empty()) list.back()["supported_by_unmet"] = i.unmetSupport;
     }
     return {{"cells_checked", r.totalCells}, {"components", r.components}, {"supported_components", r.supported},
-            {"supported_by_object", r.supportedByObject},
+            {"supported_by_object", r.supportedByObject}, {"supported_by_named", r.supportedByNamed},
+            {"allowed_by_marker", r.allowedByMarker},
             {"ground_is_largest_component", r.groundIsLargest}, {"islands", warned}, {"allowed_islands", allowed},
             {"below_min_cells", small}, {"min_cells", minCells}, {"listed", list}};
 }

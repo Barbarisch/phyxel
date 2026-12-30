@@ -46,6 +46,17 @@ It never refuses anything. Islands go to the load result (`island_check`, return
   B 20 0 0 6 4 6 Stone
   B 30 6 0 3 3 3 Stone
   ```
+- **Declarations on an object line** (feedback 2026-12-30 skytest), for separate source records that rest on or hang
+  from each other, or an audited intentional gap:
+  - `# object: banner_03 supported_by=wall_east,wall_west` - the object is supported when any object NAMED
+    `wall_east` or `wall_west` (in any placed template, e.g. the wall tile next to it) is supported. Counted as
+    `supported_by_named`. A named support that is itself unsupported, or that nobody placed, holds nothing up: the
+    island is still reported, with `supported_by_unmet` listing the names.
+  - `# object: bottle_02 allow_island reason="sits in the source shelf gap"` - an island made only of objects declared
+    this way is reported as allowed (`allowed_by_marker` count; the listed island carries `allowed_by_marker` with
+    each `name: reason`). The reason is required (a template without one is refused), and an island that also holds
+    unmarked cells still warns.
+  The name is everything before ` supported_by=` / ` allow_island` (names may hold spaces).
 
 ## Cost
 

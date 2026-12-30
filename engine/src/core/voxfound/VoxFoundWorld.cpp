@@ -2089,6 +2089,26 @@ nlohmann::json VoxFoundWorld::voxFoundPaintHeightfield(const nlohmann::json& par
     return r;
 }
 
+namespace {
+/// An island-check owner for a placed template: its label, allow_islands, and its `# object:` declarations.
+Core::VoxFound::IslandOwner islandOwnerFor(const Core::VoxFound::GridTemplate& t, const std::string& label,
+                                           bool allowIslands) {
+    Core::VoxFound::IslandOwner o;
+    o.label = label;
+    o.allowIslands = allowIslands;
+    o.objects.resize(t.objects.size());
+    for (size_t i = 0; i < t.objects.size(); ++i) {
+        o.objects[i].name = t.objects[i];
+        if (i < t.objectDecls.size()) {
+            o.objects[i].supportedBy = t.objectDecls[i].supportedBy;
+            o.objects[i].allowIsland = t.objectDecls[i].allowIsland;
+            o.objects[i].reason = t.objectDecls[i].reason;
+        }
+    }
+    return o;
+}
+}   // namespace
+
 nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params) {
     // Per-step wall times, reported as timing_ms (a 20 MB composite took minutes to cold-load; skytest 2026-12-20).
     using SpawnClock = std::chrono::steady_clock;
@@ -2354,7 +2374,7 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     if (params.value("dry_run", false)) {   // the definition ledger's removal: the cells, nothing painted
         if (voxFoundIslandRecording && params.value("island_record_dry", false)) {   // already placed: still checked
             const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
-            voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
+            voxFoundIslandOwners.push_back(islandOwnerFor(t, params.value("island_label", name), params.value("allow_islands", false)));
             for (size_t i = 0; i < cells.size(); ++i)
                 voxFoundIslandCells.emplace_back(cells[i].first, cells[i].second, owner,
                                                  islandObjectKey(owner, i < localObject.size() ? localObject[i] : 0));
@@ -2398,7 +2418,7 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     r["template_cells"] = local.size();
     if (voxFoundIslandRecording && r["success"].get<bool>()) {   // island check input (IslandCheck.h)
         const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
-        voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
+        voxFoundIslandOwners.push_back(islandOwnerFor(t, params.value("island_label", name), params.value("allow_islands", false)));
         for (size_t i = 0; i < cells.size(); ++i)
             voxFoundIslandCells.emplace_back(cells[i].first, cells[i].second, owner,
                                              islandObjectKey(owner, i < localObject.size() ? localObject[i] : 0));
@@ -4285,8 +4305,7 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         return true;
     }
     if (action == "island_check") {   // report disconnected / unsupported pieces of the recorded templates
-        std::vector<Core::VoxFound::IslandOwner> owners;
-        for (const auto& [l, a] : voxFoundIslandOwners) owners.push_back({l, a});
+        const std::vector<Core::VoxFound::IslandOwner>& owners = voxFoundIslandOwners;
         std::vector<Core::VoxFound::IslandCell> cells;
         cells.reserve(voxFoundIslandCells.size());
         for (const auto& [pp, m, o, obj] : voxFoundIslandCells) cells.push_back({pp, m, o, obj});

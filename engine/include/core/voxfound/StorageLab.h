@@ -100,6 +100,16 @@ struct GridTemplate {
     /// object (a tree whose canopy does not touch its trunk, a pile of separate rocks) until the next `# object:`
     /// line; `# object:` with no name ends it. The island check counts a grounded object's pieces as supported.
     std::vector<std::string> objects{""};
+    /// Declarations on an `# object:` line (feedback 2026-12-30 skytest), parallel to `objects`:
+    ///   `# object: banner_03 supported_by=wall_east,wall_west` - supported when a named object (any template) is;
+    ///   `# object: bottle_02 allow_island reason="rests on the shelf's visual gap"` - an audited allowance.
+    /// Both are reported by the island check; nothing is waived silently.
+    struct ObjectDecl {
+        std::vector<std::string> supportedBy;
+        bool allowIsland = false;
+        std::string reason;
+    };
+    std::vector<ObjectDecl> objectDecls{ObjectDecl{}};
     int cellsPerM = 0;
     glm::ivec3 bounds{0};
     std::vector<Box> boxes;

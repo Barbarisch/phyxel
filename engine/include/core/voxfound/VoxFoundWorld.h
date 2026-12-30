@@ -10,6 +10,7 @@
 #include <functional>
 #include <future>
 #include "core/voxfound/WorldReads.h"
+#include "core/voxfound/IslandCheck.h"
 #include "core/voxfound/EmissiveLights.h"
 #include <array>
 #include <chrono>
@@ -343,7 +344,7 @@ public:
     // its label so the loader can report disconnected / unsupported pieces once the level is placed.
     bool voxFoundIslandRecording = false;
     bool voxFoundBulkLoad = false;   // a game definition is placing its structures: paints skip the undo history
-    std::vector<std::pair<std::string, bool>> voxFoundIslandOwners;   // label, allow_islands
+    std::vector<Core::VoxFound::IslandOwner> voxFoundIslandOwners;   // label, allow_islands, `# object:` declarations
     std::vector<std::tuple<glm::ivec3, uint8_t, uint32_t, uint64_t>> voxFoundIslandCells;   // cell, material, owner,
                                                                                              // logical object (0 none)
     nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
