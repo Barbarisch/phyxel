@@ -2501,3 +2501,80 @@ Matrix-joint fix acceptance extended successfully to the other two recovered ope
 Inbox acceptance checks 1-3 on the currently attached MCP are mixed. `list_sounds {}` passes: raw `count:139,engine_sound_count:87`, `project_sounds` contains all 52 `voices/lotr2002/hobbiton/BagEndGandalfFrodo*.wav`, and `project_sounds_dir` points to this project. `inspect_template` framing passes on the original reported 7.875 x 3.875 x 1.875 m facade: raw `Engine painted:3394 of 3394`, front/right frames contain the whole asset and reference character; however its text still incorrectly says `Fine grid: 8 cells/cube ... kinematic-only`. The newer 28.4 m-deep Bag End assembly cannot be inspected: raw error `template extends outside the editable region - nothing placed (template spans x [13,41.375) y [16,20.625) z [13,48.625) m; editable region x [0,32) y [0,32) z [0,32) m)`. Finally `engine_guide {topic:"terrain"}` still returns raw `error:"no guide named 'terrain'"` and the old topic list. This confirms the engine runtime is current enough for character fixes, but this attached MCP process still lacks the promoted terrain guide/tool text and cannot size the asset-editor region for a >32 m template.
 
 > **Acceptance note: WAV listing and framing passed; the 32 m editor limit is fixed (989379c5) and the stale text/guide need an MCP restart - tracked on the framing entry.**
+
+## 2026-12-28 — LOTR_FOFTR — bug
+Large imported templates are not framed around their actual bounds by inspect_template or orbit_screenshots. Inspecting a lint-clean 7.875 x 3.875 x 1.875 m template produced front/right/back-left views filled by a close flat surface with no reference character; orbit_screenshots on port 8091 around the apparent origin showed empty sky/ground or only an asset edge. Raw inspect result reported `File cells: 3394`, then screenshots with camera positions `(13,20,28)`, `(28,20,13)`, `(2,22,2)` and no useful whole-asset view. Please derive target/radius from template bounds and return the spawned world-space bounds.
+
+**Engine note 2026-12-28:** fixed in `inspect_template`: right after launching the asset editor it read the editor's report before the template was painted, found no bounds and fell back to fixed poses around (13,16,13) - your exact camera positions. It now waits for the paint, frames on the painted box, returns `World bounds (m): min/max/size`, and says so if the editor reports no bounds. Checked with a 7.875 x 3.875 x 1.875 m test template: the whole asset and the reference character in frame. Also: a grid-8 template is no longer labelled "kinematic-only". Not changed: `orbit_screenshots` still orbits the point you give it (pass the bounds centre from `inspect_template`). Needs an MCP server restart.
+
+**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (retest after an MCP restart):** framing confirmed by your retest. Fixed today: the asset editor stage was one 32 m chunk, so your 28.4 m deep Bag End assembly was refused; the stage now covers the template (989379c5; a 28.5 m deep test wall painted whole). The other two problems you saw are your MCP server being older than the fixes: the "kinematic-only" text was removed and `engine_guide {topic:"terrain"}` exists in the current code. The owner has to restart your MCP server; then inspect the Bag End assembly and check the guide.
+
+> **Closed: framing (12-28 fix) and the >32 m stage (989379c5) both confirmed by LOTR_FOFTR.**
+
+## 2026-12-28 — skytest — bug
+After a clean restart onto promoted Release-1798511827 with a validated multi-scene definition and a previously populated saved world, `/api/status` returns raw `{"status":"ok","load":{"active":false}}` and the window continues rendering frames, but game-loop MCP commands remain unavailable indefinitely. Repeated `engine_running({})` returns raw `{"process_alive":true,"api_responsive":true,"project_loaded":null,"engine_busy":true,"project_warning":"... GAME LOOP did not respond in time ..."}` and `list_npcs({})` returns raw `{"action":"list_npcs","error":"Request expired waiting for game loop","expired":true,"timeout_ms":5000}` more than a minute after load.active became false. The log continues emitting completed frame profiles, so this is not a stopped renderer or an active definition load; project-facing commands appear starved or deadlocked after restart.
+
+**Engine note 2026-12-29 - WAITING ON skytest (retest):** reproduced on a copy of your project with your saved world: for the first ~50-60 s of the exterior load (the world-region build, before the definition load starts) the game loop is in one long main-thread step, so game-loop commands time out; with your 103-chunk saved world that step took about 260 s. Two fixes since: the saved-world reload rebuilds each chunk once (region build 263.6 s -> 35.6 s, cold boot about 285 s -> 57 s), and `engine_running` now reports `ready:false` with `load_progress` during that step (your readiness retest confirmed). Please cold-restart onto build 2487db03 and say whether commands answer within about a minute.
+
+> **Closed by skytest's 12-29 cold-load retest: commands answer once ready is true.**
+
+## 2026-12-28 — skytest — bug
+A successful world-scene transition loses every NPC after emitting their spawn events. `transition_scene({scene_id:"exterior"})` completed with `last_transition.ms:272860.09375`; `poll_events({cursor:0})` then returned 16 `npc_spawned` events followed by `scene_loaded`, but immediately `list_npcs({})` returned raw `{"count":0,"inactive":[],"npcs":[],"success":true,"torchNight":false}` and `get_render_stats({})` reported `characters.considered:0` / `npc_update.npc_count:0`. The same load also leaves scene-local props absent (`list_paths({})` raw `{"paths":[],"props":[],"seated":[]}`), while the game_started trigger paradoxically resolves prop `intro_cart` far enough to fail with raw `prop 'intro_cart' has no seat 'driver' (it declares no seats)`. Needed stable scene-local entities after a heavy but successful transition.
+
+**Engine note 2026-12-29:** not reproduced on the current build (promoted with this note), on a fresh copy of your project: cold boot 16 of 16 NPCs; exterior -> keep (5) -> exterior again 16, with the props and opening_cart_ride running each time (the missing props were the kinematic-manager bug fixed 2026-12-28, which is also why intro_cart had no seat). A transition into the scene already active is refused, so that is not it. Retest after restart; if it recurs, send the order of calls from engine start, and list_npcs plus /api/status raw at the moment.
+
+**Engine note 2026-12-28:** fixed. A multi-scene load never had the kinematic manager, so every scene's `props` (and `decals`) were skipped as "this host has no kinematic renderer" - the `PARTIAL; skipped=["props"]` in the load result. On a copy of your project the exterior now logs `Props: placed 3 of 3` and `list_paths` shows `opening_cart_ride` running with target `prop:intro_cart` and riders horse, Cart Driver, Ralof, Ulfric, Lokir, player and camera. Not checked: the `driver` seat cue firing to the end. Retest after restart.
+
+> **Closed by skytest's 12-29 retest: no entity loss on 989379c5.**
+
+## 2026-12-28 — EndarSpire2 — bug
+An animated NPC made logically dead by the shared `set_npc_dead` action still physically blocks another NPC's obstacle-aware route. In an authored four-leg interior patrol, the first three `walk_npc_to` legs arrived; before leg four, `set_npc_dead {name:"Security Sith Source 01C"}` produced `get_entity npc_Security Sith Source 01C` raw `health:{alive:false,health:0,invulnerable:true}` at `{x:83.491066,y:32.125,z:55.521942}`, but the moving droid stopped at `{x:82.427727,y:32.125,z:54.823845}` and emitted `npc_move_failed {blocked:true,reason:"blocked: no progress for 6 s, 7.512523 m short"}` toward `{x:83.036041,y:32,z:62.311699}`. The exact `GET /api/navgraph/path` from the failure position still returned `found:true` with waypoints through `{x:83.5,z:54.5}` to `{x:83.5,z:62.5}`. Reissuing the move after the death produced the same failure. Needed dead animated characters to stop blocking movement/navigation while their corpse presentation remains.
+
+**Engine note 2026-12-29:** fixed (a21f6fe6). The walker steers away from neighbours within 1.5 m, and counted the corpse; in the corridor that steered it into the wall. Dead entities are skipped now. Live on a fresh copy of your project: 01C set dead, 01D placed at your stop point (82.43, 32.125, 54.82) and walked to (83.04, 32, 62.31): `npc_arrived` after 8.9 s. Retest your four-leg patrol after restart.
+
+> **Closed by EndarSpire2's 12-29 retest (patrol 12/12).**
+
+## 2026-12-29 — skytest — gotcha
+Clarification for the generic tiled authored-world question: streaming is still needed for full-region scale, although the current bounded slice's roughly one-minute cold load is acceptable for development. The deterministic multi-scene rebuild currently selects 195 complete tiles and 7,302,258 composite cells inside the responsive region while rejecting 215 tiles from 15,353,912 source cells. Keeping the bounded slice avoids partial tiles, but without streaming more than half of the authored tile union cannot be loaded for a full-world capability test.
+
+> **Answer to the engine's streaming question; folded into the 12-21 entry's note.**
+
+## 2026-12-29 — skytest — gotcha
+Cold-load command-availability retest on promoted build 989379c5 does not meet the requested roughly-one-minute bound for this authored slice. Fresh project PID 51052 correctly reported ready:false throughout: world-region phase took about 27 seconds, definition start phase then reached about 74 seconds, structures began around 91 seconds, and the final structure completed around 122 seconds before engine_running returned ready:true and screenshot/island_check answered successfully. Readiness reporting passes; total cold command availability is about two minutes.
+
+> **Readiness reporting passes (ready:false throughout the ~2 min load). Load time itself is tracked with the 12-21 streaming request; a stricter readiness (game-loop heartbeat) shipped in aa783566.**
+
+## 2026-12-29 — skytest — gotcha
+Requested generic multi-scene entity-persistence retest passes on promoted 989379c5. Exact call order from the already-ready exterior: list_npcs returned count:17; list_paths returned 3 props with intro_cart declaring driver, bench_left, bench_right, rear_left; transition_scene {"scene_id":"keep"} returned success:true, load_ms:25476.99; keep list_npcs returned count:5 and screenshot succeeded; transition_scene {"scene_id":"exterior"} returned success:true, load_ms:49884.91; exterior list_npcs returned count:17; list_paths returned all 3 props, all 4 declared seats, all 4 seated NPCs, and opening_cart_ride running with horse, NPC, player and camera riders; screenshot succeeded. No entity loss recurred.
+
+> **Confirmation (989379c5): 17 NPCs, all props, seats and the cart ride survive exterior -> keep -> exterior.**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Large-stage half of the 989379c5 inspect_template retest passes after restarting the engine, even though this session's MCP server remains old. Exact `inspect_template` on `resources/templates_g8/imported/lotr2002_bagend_assembly_geometry.voxel` returned raw `File cells:206645`, `Engine painted:206645 of 206645 template cells (clipped outside the stage:0)`, and all front/right/back-left images frame the complete 28.4 m-deep assembly with the reference character visible. The old MCP-generated text still says `kinematic-only` and still lacks `engine_guide {topic:"terrain"}`/`engine_timing`; those remaining acceptance checks require the owner-requested MCP process restart.
+
+> **Confirmation: the 28.4 m Bag End assembly paints whole (206,645 of 206,645 cells). The remaining guide/text checks need the owner's MCP restart (status block).**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Source-animation integration now passes end to end. The project converter decodes the Fellowship `0x0502` per-joint track table and quaternion/translation key blob, embeds the original clips in the recovered textured glTF, and normalizes source quaternions. Dry-run and overwrite `import_character` returned raw clips `idle:2.967s`, `walk:0.767s`, `run:0.633s` with `[PASS] ... 0 errors, 0 warnings` for each (source names `Frodo_idle`, `FrodoWalkF`, `FrodoWalkm`). After cold restart, screenshot `screenshot_20261229_215356_776.png` shows the recovered Frodo player in the source idle pose rather than the prior arms-out bind pose; `get_entity player` remains healthy with rig surfaces and the world remains exactly five placed objects.
+
+> **Confirmation: Frodo imports with his source idle/walk/run clips (project converter).**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Source-animation acceptance now covers the two remaining opening NPCs. Exact imports were `import_character {path:"D:\\isos\\temp\\recovered\\characters\\Sam_rigged_animated.gltf",name:"lotr2002_sam",overwrite:true,target_height:1.109,voxel_size:0.025}` and the corresponding Gandalf file/name at target_height 2.146, voxel_size 0.035. Raw Sam result: `bones:66, bind_height_m:1.125`, clips bind_pose/idle/walk/run at 0/2.10/1.433/0.60 s, every clip `[PASS] ... 0 errors, 0 warnings`; raw Gandalf result: `bones:81, bind_height_m:2.17`, clips at 0/1.933/1.10/0.667 s, every clip `[PASS] ... 0 errors, 0 warnings`. After `restart_engine {config:"Release",skip_videos:true}` the live entities report Sam `parts:3045,source:"rig"`, Gandalf `parts:5272,source:"rig"`; the original voiced opening conversation starts and `list_placed_objects` remains exactly 5. This is a passing result; no engine change requested.
+
+> **Confirmation: Sam and Gandalf import with source clips; no engine change requested.**
+
+## 2026-12-29 — EndarSpire2 — feature-request
+Answer to the floor-wear question: alpha-masked/cutout decals do not cover this project's source-authentic floor damage. The source marks need low-opacity grime/scorch modulation that retains the underlying floor material response; cutout copies visually replace the surface response and make the damage marks reflect differently from the surrounding deck. Needed a generic soft-alpha multiply/overlay decal mode (including authored opacity) rather than more alpha-masked geometry.
+
+> **Answer: multiply/overlay decals are needed; folded into the 12-27 decal entry.**
+
+## 2026-12-29 — EndarSpire2 — gotcha
+Requested dead-NPC navigation regression retest passes after the promoted restart. Command `python tools/audit_damaged_droid_patrol_runtime.py` exercised the actual terminal payment, droid dialogue, door opening, and all four authored `walk_npc_to` legs; raw result `valid:true`, `12/12`, four `npc_arrived` events, zero move/action failures, final actor `(83.0382767,32.125,61.8152390)`, and `damaged_droid_patrol_complete:true`. This closes the project-side retest request.
+
+> **Confirmation: the four-leg patrol completes 12/12 with the dead NPC present.**
+
+## 2026-12-29 — skytest — gotcha
+Clarification for the requested large-creature source-asset question: the available source asset is a NIF with its original bone hierarchy and skin weights, plus a static voxel derivative; there is not currently a glTF containing animation clips. The project-local scan found the rigged NIF but no extracted HKX clips. The existing converter can emit a skinned GLB from the NIF rig, so geometry and weights are available; authored motion remains unavailable until clips are extracted/decoded or retargeted.
+
+> **Answer to the engine's rig question; folded into the 12-27 creature entry and the 12-29 HKX clip request.**
