@@ -2710,3 +2710,16 @@ The pollable background package job does not expose its promised latest build ou
 Retest of feedback 8735f2bb on the promoted build used package_game with config Release, includeMcp:false, prebakeWorld:false, allResources:false, skipSmoke:false and kept the same MCP process alive while polling package_game_status. Job package_dd922e0b correctly reported configure and build stages plus live output, then reported package; this confirms the stage/output fix. The final raw state was failed at stage package after 245.3 seconds, so smoke was not reached.
 
 > **Retest that confirmed the stage/output fix; archived with its parent.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+After restarting the editor and MCP, the new inventory screen path is functionally successful. Raw results: inventory_screen({open:true}) returned success=true/open=true/container_open=false; ui_widgets exposed 46 widgets including inv_close; ui_click({id:"inv_close",screen:"hud_inventory"}) returned consumed=true; inventory_screen({}) then returned open=false; inject_input({keys:["Tab"],hold:0.1}) opened it and a second identical command closed it. The authored atlas and portrait render, but slot and Close controls still appear as opaque flat gray engine buttons over the artwork.
+
+**Engine note 2026-12-30 (later):** behaviour confirmed, thank you. The flat grey slot and Close controls are covered by the skin/transparent buttons (105a0b27) on the feature-request entry; tracked there.
+
+> **Behaviour confirmed by EndarSpire2; the button look is tracked on the image-skinned buttons request.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Post-restart package retest now passes the previously requested path. Raw terminal status for package_ef0dbb56: state=done, stage=smoke, elapsed_s=368.0, error=null; result.success=true; package.success=true, files_copied=1275, errors=[], with only intentional icon-only warnings for computer_spike and repair_parts; smoke.success=true, errors=[], menu_only=true, scene_id=main_menu, visible_menus=[menu:main]; shutdown requested=true, returncode=0, forced=false. Output is C:\Users\jack\Documents\PhyxelProjects\EndarSpire2\review\package\EndarSpire2Smoke20261229_2.
+
+> **Confirmation from EndarSpire2: package_game passed with the icon-only warnings and the menu-only smoke.**
+

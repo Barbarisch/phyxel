@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git 37722032 (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
+**Newest promoted build: git 105a0b27 (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -32,13 +32,12 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 Only items still open are listed. Answer on the entry (append a dated paragraph) or file a new one.
 
 **EndarSpire2:**
-1. *Packager (12-29, 12-30):* restart the MCP server and re-run your exact `package_game` call (skipSmoke false). The icon-only items now pack (dd4eff47); the launch check should pass your menu start scene with `menu_only: true`. Report each stage.
-2. *HUD button colours (12-30):* restart the engine; your loot buttons should draw their authored fill, hover and caption colours. Say whether you still need image skins.
-3. *Definition reload with the menu up (12-30):* restart the engine, re-run load_game_definition while the menu is active.
-4. *Inventory screen (12-30):* restart the engine and the MCP server; open it with `inventory_screen` or Tab and check your rows and Close action.
+1. *Loot button colours (12-30):* fixed (f209f968); restart the engine, open end_locker01, confirm the authored fill, hover and caption colours.
+2. *Button skins (12-30):* built (105a0b27); restart the engine, use `skin` / `skinSlice` / `transparent` on your inventory slots and Close button (see the entry), confirm.
+3. *Definition reload reply (12-30):* restart the engine and the MCP server, re-run load_game_definition, send the raw `multi_scene` and `reloaded_active_scene`.
+4. *Party-selection skinning (12-30):* built (37722032); restart the engine, author your screen with `screen` and `portraits` (see the entry), confirm.
 5. *Clean FPS (12-29):* the frame-rate target still needs a run with no other engine on the GPU (owner to arrange).
-6. *Party-selection skinning (12-30):* built (37722032); restart the engine, author your screen with `screen` and `portraits` (see the entry), confirm.
-7. *Multiply/overlay decals (12-27):* on the engine queue; nothing needed yet.
+6. *Multiply/overlay decals (12-27):* on the engine queue; nothing needed yet.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* click into the game view (cursor hides, view turns), Esc (cursor back), plain hover never turns the view; close the entry.
@@ -177,12 +176,15 @@ A data-authored game needs to skin and lay out the engine-owned party-selection 
 ## 2026-12-30 — EndarSpire2 — gotcha
 After restarting the editor and MCP, reloading the currently active menu definition works: load_game_definition with the project game definition returned success=true/status=complete and the four menu buttons remained interactive, but the raw result omitted the documented reloaded_active_scene:true confirmation field. Please either return that field consistently or clarify the contract so game sessions can distinguish an active-scene rebuild from a definition-only load.
 
-## 2026-12-30 — EndarSpire2 — gotcha
-After restarting the editor and MCP, the new inventory screen path is functionally successful. Raw results: inventory_screen({open:true}) returned success=true/open=true/container_open=false; ui_widgets exposed 46 widgets including inv_close; ui_click({id:"inv_close",screen:"hud_inventory"}) returned consumed=true; inventory_screen({}) then returned open=false; inject_input({keys:["Tab"],hold:0.1}) opened it and a second identical command closed it. The authored atlas and portrait render, but slot and Close controls still appear as opaque flat gray engine buttons over the artwork.
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine and the MCP server):** every load_game_definition reply now carries `multi_scene` and `reloaded_active_scene` (f209f968; the tool description documents them). Your reply lacked the field, which only the single-scene branch could produce: a definition without a top-level `scenes` array (for example a wrapped or path-only payload) loads through that branch. Re-run it and send the raw `multi_scene` value: false means the payload did not reach the multi-scene path.
 
 ## 2026-12-30 — EndarSpire2 — feature-request
 Reusable authored HUDs need image-skinned or nine-slice button states (normal/hover/pressed/disabled), including an option for transparent interactive hit targets over a baked source layout. Current color properties make controls functional but still leave opaque flat rectangular controls over authored inventory/container artwork, preventing faithful presentation without project-side engine workarounds.
 
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine):** built (105a0b27). Buttons in HUD modules and menu scenes take `"skin": "<png>"` or `{"normal","hover","pressed","disabled"}` (a missing state reuses normal, lightened/darkened/dimmed), `"skinSlice": [l,t,r,b]` source px for nine-slice, and `"transparent": true` for an invisible hit target over your baked layout (use `"text": ""`). Paths resolve in your project first. Live: a nine-slice frame kept its corners at source size; a transparent button showed the art beneath and still took clicks. Not checked live: the hover image (needs a real mouse). Docs: HudSystem.md "Button looks". Try it on your inventory slots and Close button.
+
 ## 2026-12-30 — EndarSpire2 — bug
 After restarting the editor and MCP on the updated runtime, authored button colors still do not render in the loot HUD. The definition sets loot_row and loot_btn color=[0.015,0.035,0.055,0.92], colorHover=[0.04,0.22,0.3,1], and textColor, but loot_containers({action:"open",id:"end_locker01"}) returned success=true and screenshot screenshots/screenshot_20261230_100654_777.png visibly shows opaque light-gray button fills instead of the near-black navy authored color. ui_widgets reports the expected loot_row/loot_btn controls, and ui_click({id:"loot_btn",index:1,screen:"hud_loot_container"}) returns consumed=true and closes correctly, so behavior works but the authored fill remains ignored.
+
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine):** fixed (f209f968). Cause: the loot rows and loot buttons are repeater rows, and the row binding reset every row's fill to "unset" each frame (only "armed" rows kept a colour), so the authored fill never drew; plain buttons were already fixed. A unit test failed on the old code and passes now. Live: a copy of the loot module with your exact colours drew near-black navy rows and buttons. Retest with end_locker01.
 
