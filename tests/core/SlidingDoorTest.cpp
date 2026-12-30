@@ -381,3 +381,22 @@ TEST(SlidingDoorTest, AClosedDoorStopsTheThirdPersonCameraBoom) {
     rig.run(1.5f);                                     // the leaves slide 1 m apart: the doorway x [9, 11) is clear
     EXPECT_NEAR(boomEnd(&rig.doors).z, 12.0f - 8.0f, 1e-3f) << "an open door lets the boom through";
 }
+
+// A grid template whose "# grid:" line sits below a long metadata header (tools/meshy_import.py writes it on line 14)
+// was not recognised: the check read only 8 lines, so LOTR_FOFTR's grid-32 props failed as "not found" (2026-12-30).
+TEST(SlidingDoorTest, AGridDeclaredBelowALongHeaderStillLoads) {
+    const auto path = std::filesystem::temp_directory_path() / "phyxel_sliding_door_test" / "long_header_g32.voxel";
+    std::filesystem::create_directories(path.parent_path());
+    {
+        std::ofstream f(path);
+        for (int i = 0; i < 13; ++i) f << "# metadata line " << i << "\n";
+        f << "# grid: 32\nV 0 0 0 Stone\nV 1 0 0 Stone\n";
+    }
+    DoorManager doors;
+    std::string err;
+    const auto voxels = doors.leafVoxels(path.string(), &err);
+    EXPECT_FALSE(voxels.empty()) << err;
+    float width = 0.0f;
+    for (const auto& v : voxels) width += v.scale.x;
+    EXPECT_NEAR(width, 2.0f / 32.0f, 1e-4f) << "two 1/32 m cells";
+}

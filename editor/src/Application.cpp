@@ -23686,8 +23686,10 @@ void Application::initAssetEditorScene() {
     if (!m_assetEditorFile.empty() && objectTemplateManager && kinematicVoxelManager) {
         std::ifstream fin(m_assetEditorFile);
         std::string line;
-        for (int i = 0; i < 64 && std::getline(fin, line); ++i)
+        while (std::getline(fin, line)) {   // the whole comment header: "# grid:" precedes all geometry
             if (line.rfind("# grid:", 0) == 0) { assetIsFine = std::atoi(line.c_str() + 7) > 8; break; }
+            if (!line.empty() && line[0] != '#' && line[0] != '\r') break;
+        }
         if (assetIsFine) {
             const std::string reg = "__asset_editor_fine__";
             const VoxelTemplate* t =

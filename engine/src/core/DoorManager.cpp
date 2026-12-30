@@ -53,10 +53,15 @@ std::string resolveGridTemplateFile(const std::string& ref) {
 }
 
 bool isGridTemplateFile(const std::string& path) {
+    // "# grid:" must precede all geometry, so read the whole comment header -- not a fixed line count: the
+    // metadata block tools/meshy_import.py writes puts it on line 14 (LOTR_FOFTR's grid-32 props, 2026-12-30).
     std::ifstream in(path);
     std::string line;
-    for (int i = 0; i < 8 && std::getline(in, line); ++i)
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.rfind("# grid:", 0) == 0) return true;
+        if (!line.empty() && line[0] != '#') return false;   // first geometry line: no grid declared
+    }
     return false;
 }
 
