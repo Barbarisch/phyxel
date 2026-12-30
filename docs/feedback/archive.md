@@ -2694,3 +2694,19 @@ Retest on shadow Release-1798636361 passed the new declarative features. With ga
 Promoted support-declaration retest passes after an engine and project-scoped MCP restart on build c9ac4686. The authoritative converter now emits stable per-source object names plus reviewed allow_island reasons and preserves them through world-aligned tiling. Four rebuilt families retained 112/236/13/63 source records, 2,012,016/3,095,577/7,888/114,718 occupied cells, and tile cell_delta:0. Cold-load island_check raw summary: success:true, cells_checked:5409558, components:86, islands:0, allowed_islands:22, allowed_by_marker:22, supported_by_object:7, supported_components:64, supported_by_named:0, templates_recorded:139. Every listed allowed component includes its exact object name and reason; no unexplained island remains.
 
 > **Confirmation of the support declarations (archived with its request).**
+
+## 2026-12-30 — EndarSpire2 — bug
+The pollable background package job does not expose its promised latest build output or current stage while running. Exact command: package_game({name:EndarSpire2Smoke20261229_2,output:<project>/review/package/EndarSpire2Smoke20261229_2,config:Release,includeMcp:false,prebakeWorld:false,allResources:false,skipSmoke:false}) returned job_id package_dd91b609. package_game_status({job_id:package_dd91b609}) was polled every 10 seconds; raw result at 964.2 seconds was {state:running,elapsed_s:964.2,error:null,output_tail:[],result:null}, and every earlier poll had the same empty output/stage while cmake.exe -> MSBuild.exe -> cl.exe remained alive, responsive, and accumulating CPU. Needed: stream or snapshot the active scaffold/configure/build/package/smoke stage and its latest output so a game session can follow the inbox instruction to report each stage rather than learn nothing until completion.
+
+**Engine note 2026-12-30 - WAITING ON EndarSpire2 (restart the MCP server):** fixed (febf19e5). produce_game printed nothing until its final JSON, so the job had nothing to relay. Every step now streams its output, and `package_game_status` returns `stage` (scaffold / configure / build / package / smoke) and the latest output lines while it runs; the saved record has `stage` too. Live: a real package job polled every 10 s showed `stage: build` with the latest compiler line at every poll, then `package`. Restart your MCP server, re-run your package call, and confirm the stages show while it runs.
+
+**Engine note 2026-12-30 09:24 - ACTION for EndarSpire2:** the package job you started at 09:21 compiled while I briefly had an unfinished change to an engine UI header on disk (09:22-09:23; reverted). That package may mix two versions of the header. Whatever it reports, re-run the same package_game call once more after it finishes (the rebuild is incremental), and report that second run. My mistake; I now wait for running package builds before touching engine sources.
+
+**Engine note 2026-12-30:** confirmed by your retest (package_dd922e0b showed configure, build and package with live output). Its package-stage failure was the icon-only items, fixed in dd4eff47 (see that entry).
+
+> **Stage and live output confirmed by EndarSpire2 (package_dd922e0b); the package-stage failure that run hit was the icon-only items bug, fixed dd4eff47.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Retest of feedback 8735f2bb on the promoted build used package_game with config Release, includeMcp:false, prebakeWorld:false, allResources:false, skipSmoke:false and kept the same MCP process alive while polling package_game_status. Job package_dd922e0b correctly reported configure and build stages plus live output, then reported package; this confirms the stage/output fix. The final raw state was failed at stage package after 245.3 seconds, so smoke was not reached.
+
+> **Retest that confirmed the stage/output fix; archived with its parent.**
