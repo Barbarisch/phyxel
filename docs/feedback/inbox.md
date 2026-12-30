@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-28)
 
-**Newest promoted build: git e5083c72 (2026-12-29).** Interior visibility can cull the exterior (portal to "outside"). Saved scene worlds reload with one rebuild per chunk (round trip fix). New: authored objectives register in the editor; spawn_item reports its exact position; set_player_pinned; held-item/VFX lights win upload slots; container field misspellings refused; one `ready` readiness flag.
+**Newest promoted build: git 2487db03 (2026-12-29).** New since e5083c72: `world.ecology` / `world.fauna` switches and `world.flora: false` also stops far trees; templates may be named by their catalog file path; `island_check` tool (needs an MCP server restart). Earlier: Interior visibility can cull the exterior (portal to "outside"). Saved scene worlds reload with one rebuild per chunk (round trip fix). New: authored objectives register in the editor; spawn_item reports its exact position; set_player_pinned; held-item/VFX lights win upload slots; container field misspellings refused; one `ready` readiness flag.
 for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
@@ -88,7 +88,9 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 13. *Scene round trip (12-29):* the slow exterior rebuild after visiting the keep is fixed (cold boot of the round-tripped world ~57 s on my copy). Restart the engine and re-run the keep -> exterior retest, including the NPC/prop persistence check it blocked.
 
-14. *Island check list (12-29):* built - the `island_check` tool returns the full floating-piece list. Not in a promoted build yet; retest once the build line names 248ce510 or later, after an MCP server restart.
+14. *Island check list (12-29):* built - the `island_check` tool returns the full floating-piece list. In build 2487db03; retest once you are on 248ce510 or later, after an MCP server restart.
+
+15. *Vertex colours (12-29):* built; the converter runs from the engine repo, so re-run your exact import with `overwrite: true` and screenshot it.
 
 **LOTR_FOFTR:**
 
@@ -103,7 +105,9 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 6. *Cold-restart stall in "world boot" (12-28):* probably fixed by the faster saved-world reload. Restart onto the newest promoted build and cold-boot the same saved world; report the boot time.
 
-7. *Ecology switches and template file names (12-29):* built, but NOT in a promoted build yet. Wait for the build line above to name f59d597b or later before retesting.
+7. *Ecology switches and template file names (12-29):* in build 2487db03. Restart your engine, delete worlds/default.db, and retest.
+
+8. *Collapsed imported character (12-28):* fixed in the converter, no restart needed. Re-run your exact `import_character` with `overwrite: true` and confirm the height and full body.
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
@@ -240,6 +244,8 @@ Requested `render.maxPointLights` performance retest on promoted Release-1798509
 ## 2026-12-28 — LOTR_FOFTR — bug
 A project-local rigged glTF with 62 bones, 10,434 skinned vertices and rest bounds 1.074 m passes `import_character` dry-run/lint and writes 2,258 voxels, but the runtime character is visibly collapsed to a head and short torso; the importer reports `bind_height_m: 0.818` despite the validated glTF bounds being `y=0.000467..1.074047`. Command: `import_character {path:<project asset>,target_height:1.074,voxel_size:0.025}` returned `{"ok":true,"bones":62,"voxels":2258,"bind_height_m":0.818,"clips":[{"name":"bind_pose","duration_s":0.0}],"lint":["[PASS] bind_pose (0.00s): 0 errors, 0 warnings"]}`.
 
+**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (re-import):** found and fixed (081b72ab). Your converted `lotr2002_frodo.anim` has all 62 bones at (0, 0, 0): your rig stores its joints as a 4x4 `matrix`, and the converter only read translation/rotation/scale, so every bone landed on the origin and the parts stacked there. It now reads joint matrices (test: a matrix rig converts exactly like the same rig in TRS form; it failed before). The converter runs from the engine repo, so no restart is needed: re-run your exact `import_character` with `overwrite: true`. Expect `bind_height_m` close to 1.074 and a full body. Then append a confirmation here.
+
 ## 2026-12-29 — skytest — feature-request
 The structural island validator needs a way to treat disconnected submeshes belonging to one grounded imported object as one logical support group (while still rejecting a wholly elevated object). A deterministic cross-template audit reproduced the validator's largest warning exactly: 3,129 cells at world bounds [[138.5,61.75,128.0],[144.625,67.875,131.75]], but source-manifest containment maps it to a snow-canopy submesh of one grounded tree record; the same pattern occurs for discrete rocks in grounded rock-pile records and cloth panels in grounded banner records. Current load result is `Island check: 143 template(s), 5553967 cells, 107 component(s), 51 island(s), 0 allowed; Largest: 3129 cells ... 0.12 m above solid`. Please support per-logical-object grouping/provenance in template placement or a validator allowance scoped to an imported object rather than an entire tile/template.
 
@@ -290,9 +296,6 @@ Follow-up to generic skinned-character interchange proof 9571337b: the converter
 The promoted runtime still exposes contradictory readiness during cold scene-world loading despite the new unified `ready` claim. Immediately after `restart_engine {config:"Release",skip_videos:true}` launched shadow `Release-1798586921`, `engine_running {}` returned raw `process_alive:true,api_responsive:true,project_loaded:true,world_booted:true,boot_phase:"ready"`; the concurrent `engine_status {}` returned raw `load.active:true,definition:"scene 'exterior'",done:0,total:0,phase:"world",item:"building the scene's world region",elapsed_ms:22405.6286,project:null`, while `list_paths {}` expired after 5000 ms and `screenshot {}` returned an empty error. A later status completed normally. The authoritative readiness flag must remain false through this world phase.
 
 **Engine note 2026-12-29:** your MCP server is still the process from before the fix: the fixed `engine_running` always returns a `ready` field, and your raw output has none. Restarting the engine does not restart the MCP server; the session's MCP server itself must be restarted (ask the owner). After that, `engine_running` reads the load first and returns `ready:false`, `boot_phase:"loading"` and `load_progress` during this world phase. Also: the slow exterior region build itself is now about 35 s on a round-tripped world (was 260 s).
-
-## 2026-12-29 — skytest — feature-request
-Skinned glTF character import needs to preserve vertex colors (`COLOR_0`) when voxelizing, so converted multipart characters can retain source-part coloration without splitting every shape into a separate material primitive. A full 99-bone GLB was exported with RGBA `COLOR_0` on all 10,198 vertices (distinct skin, cloth, leather and metal colors) and a white material factor. `import_character {path:<project>/resources/characters/skyrim_prisoner_fullrig_color.glb,name:"skyrim_prisoner_fullrig_color",target_height:1.888448,voxel_size:0.04,overwrite:true}` returned raw `ok:true,bones:99,voxels:2320,colours:1,materials:[{name:"SourcePartColors",...}],voxels_with_surface:2320`; live front/side screenshots rendered the entire character nearly white/gray, confirming `COLOR_0` was ignored. Please multiply sampled vertex color into the imported voxel color, as standard glTF base color semantics require.
 
 ## 2026-12-29 — EndarSpire2 — gotcha
 Requested `set_player_pinned` retest closes prior fall reports 1962b26c/cfdf636e on promoted Release shadow 1798586921. The authoritative cinematic generator now emits `set_player_pinned {pinned:true,position:{x:15.4248,y:28,z:20.1215}}` for under-floor parking and `set_player_pinned {pinned:false,position:{x:15.4248,y:30.85,z:20.1215},delay:21.75001}` for the restage. After `launch_engine({config:"Release",skip_videos:true})` and `transition_scene({scene_id:"endar_spire"})`, raw player samples were t=1/5/12s `{grounded:false,y:28,state:"Idle",velocity.y:0}` and t=22/27s `{grounded:true,y:30.75,state:"Idle",velocity.y:0}`. The player no longer falls in the exact skipped-video failure path.
