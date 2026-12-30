@@ -6526,11 +6526,12 @@ bool VoxFoundWorld::preInit(const std::string& gameJsonPath) {
 // docs/VoxelFoundationPlan.md step 7 D3-core part 3: the special editors' stage -- an editable region over chunk
 // (0,0,0) from the Flat generator (top at 16 m, like the old Stone floor at y 15), no flora, switched on. Today's
 // chunks are the caller's to clear.
-nlohmann::json VoxFoundWorld::buildEditorStage() {
+nlohmann::json VoxFoundWorld::buildEditorStage(glm::ivec3 toChunk) {
+    toChunk = glm::max(toChunk, glm::ivec3(0));
     Core::APICommand c;
     nlohmann::json r = nlohmann::json::object(), on = nlohmann::json::object();
     c.params = {{"type", "Flat"}, {"seed", 1}, {"flora", false}, {"editable", true}, {"hide_world", false},
-                {"region", {{"from", {0, 0, 0}}, {"to", {0, 0, 0}}}}};
+                {"region", {{"from", {0, 0, 0}}, {"to", {toChunk.x, toChunk.y, toChunk.z}}}}};
     handleVoxFoundPreview(c, r);
     if (r.contains("error")) return {{"success", false}, {"build", r}};
     c.params = {{"world_switch", true}, {"load_saved", false}};
@@ -6539,14 +6540,15 @@ nlohmann::json VoxFoundWorld::buildEditorStage() {
     // Flat surface is half a metre of Grass over 16 m) so templates stand on 16 m and the save box holds only edits
     std::vector<std::pair<glm::ivec3, uint8_t>> carve;
     constexpr int kVpm = Core::VoxFound::kVoxelsPerM, kTop = 16 * kVpm;
-    for (int x = 0; x < 32 * kVpm; ++x)
-        for (int z = 0; z < 32 * kVpm; ++z)
+    for (int x = 0; x < (toChunk.x + 1) * 32 * kVpm; ++x)
+        for (int z = 0; z < (toChunk.z + 1) * 32 * kVpm; ++z)
             for (int y = kTop; y < kTop + kVpm; ++y)
                 if (voxFoundEdit.voxelAt({x, y, z})) carve.push_back({{x, y, z}, 0});
     const nlohmann::json cr = carve.empty() ? nlohmann::json{{"voxels_changed", 0}} : voxFoundPaintCells("editor_stage", carve);
     voxFoundHistory.clear();   // the stage is not an undoable edit
     return {{"success", !on.contains("error")}, {"build_ms", r.value("build_ms", 0.0)}, {"switch", on},
-            {"carved", cr.value("voxels_changed", 0)}};
+            {"carved", cr.value("voxels_changed", 0)},
+            {"region_chunks", {{"from", {0, 0, 0}}, {"to", {toChunk.x, toChunk.y, toChunk.z}}}}};
 }
 
 nlohmann::json VoxFoundWorld::saveGrid8Template(const std::string& outPath, glm::ivec3 lo, glm::ivec3 hi,

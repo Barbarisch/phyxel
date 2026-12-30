@@ -23367,10 +23367,32 @@ void Application::initAssetEditorScene() {
     // calling it again is a safe no-op. When called at startup it's the only cleanup.
     chunkManager->cleanup();
 
-    // D3-core part 3: the stage is the switched world (1/8 m); today's chunk floor is not built
+    // D3-core part 3: the stage is the switched world (1/8 m); today's chunk floor is not built. It covers the template:
+    // a grid-8 template larger than one chunk was refused ("extends outside the editable region", LOTR_FOFTR 2026-12-29
+    // on a 28 m deep assembly), so its B/V cell extent sizes the stage (capped at 16 chunks a side).
     if (vfw) {
         vfwBind();
-        const nlohmann::json st = vfw->buildEditorStage();
+        glm::ivec3 toChunk(0);
+        if (!m_assetEditorFile.empty()) {
+            std::ifstream fin(m_assetEditorFile);
+            std::string line;
+            int grid = 8;
+            glm::ivec3 hiCell(0);
+            while (std::getline(fin, line)) {
+                if (line.rfind("# grid:", 0) == 0) { grid = std::atoi(line.c_str() + 7); continue; }
+                if (line.size() < 2 || (line[0] != 'B' && line[0] != 'V') || line[1] != ' ') continue;
+                std::istringstream ls(line.substr(2));
+                int x = 0, y = 0, z = 0, w = 1, h = 1, d = 1;
+                if (!(ls >> x >> y >> z)) continue;
+                if (line[0] == 'B' && !(ls >> w >> h >> d)) continue;
+                hiCell = glm::max(hiCell, glm::ivec3(x + w, y + h, z + d));
+            }
+            if (grid == 8 && hiCell != glm::ivec3(0)) {
+                const glm::vec3 hiM = glm::vec3(m_assetTemplateOrigin) + glm::vec3(hiCell) / 8.0f;
+                toChunk = glm::clamp(glm::ivec3(glm::floor((hiM - 0.001f) / 32.0f)), glm::ivec3(0), glm::ivec3(15));
+            }
+        }
+        const nlohmann::json st = vfw->buildEditorStage(toChunk);
         LOG_INFO("Application", "Asset Editor: switched stage " + st.dump());
     }
 

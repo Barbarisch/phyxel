@@ -159,7 +159,9 @@ public:
     void tick(float dt);                                          // D3-core: per frame (every host)
     bool preInit(const std::string& gameJsonPath);                 // D3-core: before EngineRuntime::initialize
     // D3-core part 3: the special editors (asset / anim / interaction) on the switched world
-    nlohmann::json buildEditorStage();
+    /// The special editors' stage: an editable region from chunk (0,0,0) to `toChunk` (inclusive; the asset editor
+    /// widens it to hold a template larger than one chunk).
+    nlohmann::json buildEditorStage(glm::ivec3 toChunk = glm::ivec3(0));
     // D3-scenes: multi-scene games
     bool voxFoundMultiScene = false;
     nlohmann::json defaultBootConfig(const nlohmann::json& worldOrNull) const;   // the single-scene default rule
