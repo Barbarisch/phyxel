@@ -128,7 +128,22 @@ public:
     /// Get approximate queue depth.
     size_t approximateSize() const;
 
+    /// Game-loop heartbeat, readable from any thread (feedback 2026-12-29 skytest: "ready" while game-loop calls
+    /// expired). msSinceLastDrain: how long since the loop last took commands (-1 = never); lastDrainGapMs: the
+    /// interval between the last two drains (a multi-second gap means queued calls wait that long).
+    int64_t msSinceLastDrain() const;
+    int64_t lastDrainGapMs() const { return m_lastGapMs.load(); }
+    /// ms since the loop last went kStallMs or more between drains (-1 = never). A recent stall means calls may expire
+    /// again: readiness waits kStallQuietMs after one.
+    int64_t msSinceLastStall() const;
+    /// Calls through the loop are being serviced now: it drained within kStallMs and has not stalled recently.
+    bool responsive() const;
+    static constexpr int64_t kStallMs = 3000, kStallQuietMs = 10000;
+
 private:
+    std::atomic<int64_t> m_lastDrainMs{-1};
+    std::atomic<int64_t> m_lastStallMs{-1};
+    std::atomic<int64_t> m_lastGapMs{0};
     mutable std::mutex m_mutex;
     std::queue<APICommand> m_queue;
 };

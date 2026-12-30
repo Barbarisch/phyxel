@@ -5653,7 +5653,15 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         _load = status.get("load") if isinstance(status, dict) else None
         _loading = isinstance(_load, dict) and bool(_load.get("active"))
         _perr = str(project.get("error", "")) if isinstance(project, dict) else ""
-        status["ready"] = "error" not in project and not _loading
+        # The game loop must also be servicing calls NOW (heartbeat from /api/status, off the loop): a load that has
+        # ended can still leave multi-second frames, during which game-loop calls expire (feedback 2026-12-29 skytest).
+        _gl = status.get("game_loop") if isinstance(status, dict) else None
+        _gl_busy = isinstance(_gl, dict) and _gl.get("responsive") is False
+        status["ready"] = "error" not in project and not _loading and not _gl_busy
+        if _gl_busy and not _loading:
+            status["not_ready_reason"] = (
+                f"game loop busy: {_gl.get('ms_since_last_tick')} ms since it last took commands, last gap "
+                f"{_gl.get('last_tick_gap_ms')} ms; calls through the game loop may expire. Re-check.")
         if "error" not in project:
             status["project"] = project
         elif _loading or _looks_like_busy(_perr):
@@ -9255,12 +9263,18 @@ async def _check_engine_running() -> dict:
     # state FIRST and never call the engine ready while it is loading (feedback 2026-12-29 skytest: engine_running said
     # boot_phase "ready" while engine_status showed structures 47/179 and game-loop calls expired).
     active_load = None
+    loop_busy = None
     if api_ok:
         try:
             _st = await api_get("/api/status")
             _ld = _st.get("load") if isinstance(_st, dict) else None
             if isinstance(_ld, dict) and _ld.get("active"):
                 active_load = _ld
+            _gl = _st.get("game_loop") if isinstance(_st, dict) else None
+            if isinstance(_gl, dict):
+                info["game_loop"] = _gl
+                if _gl.get("responsive") is False:
+                    loop_busy = _gl
         except Exception:
             pass
     if api_ok:
@@ -9319,8 +9333,16 @@ async def _check_engine_running() -> dict:
 
     # ONE readiness signal: true only when the engine answers, a project is loaded, no load is running and the world
     # did not fail. Everything else (fields above) explains why not.
-    info["ready"] = bool(api_ok and info.get("project_loaded") is True and not active_load
+    # ...and the game loop is taking commands now (a finished load can leave multi-second frames: feedback 2026-12-29
+    # skytest, ready=true while island_check expired and screenshot returned 500).
+    info["ready"] = bool(api_ok and info.get("project_loaded") is True and not active_load and not loop_busy
                          and info.get("boot_phase") not in ("failed", "loading"))
+    if loop_busy and info.get("project_loaded") is True and not active_load:
+        info["boot_phase"] = "busy"
+        info["project_warning"] = (
+            f"The game loop is BUSY: {loop_busy.get('ms_since_last_tick')} ms since it last took commands (last gap "
+            f"{loop_busy.get('last_tick_gap_ms')} ms). Calls that go through it (screenshot, island_check, ...) may "
+            "expire until it recovers. Re-check until ready is true.")
     if active_load and "load_progress" not in info:
         info["load_progress"] = active_load
 

@@ -198,6 +198,14 @@ void EngineAPIServer::setupRoutes() {
         };
         // A game-definition load in progress (LoadProgress.h): answered here because the game loop is busy with it.
         response["load"] = LoadProgress::instance().json();
+        // Game-loop heartbeat (answered off the loop): whether calls that go through the loop will be serviced now.
+        if (m_commandQueue) {
+            const int64_t since = m_commandQueue->msSinceLastDrain(), gap = m_commandQueue->lastDrainGapMs();
+            response["game_loop"] = {{"ms_since_last_tick", since}, {"last_tick_gap_ms", gap},
+                                     {"ms_since_last_stall", m_commandQueue->msSinceLastStall()},
+                                     {"queued", m_commandQueue->approximateSize()},
+                                     {"responsive", m_commandQueue->responsive()}};
+        }
         res.set_content(response.dump(), "application/json");
     });
 
