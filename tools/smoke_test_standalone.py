@@ -24,6 +24,11 @@ def _request(base: str, path: str, body: dict | None = None, timeout: float = 2.
         return json.loads(response.read().decode("utf-8"))
 
 
+def is_menu_scene(screen: dict) -> bool:
+    """A multi-scene game whose current scene is a menu scene (sceneType "menu"): no world is drawn there by design."""
+    return screen.get("scene_type") == "menu"
+
+
 def evaluate_probe(project: dict, screen: dict, render: dict) -> list[str]:
     """Return contract violations from one running standalone probe."""
     errors = []
@@ -39,6 +44,12 @@ def evaluate_probe(project: dict, screen: dict, render: dict) -> list[str]:
     # -- its clusters / faces count as the world; today's chunk counters are 0 there by design.
     chunks = render.get("visible_chunk_count", 0) + render.get("voxfound_clusters", 0)
     faces = render.get("total_visible_faces", 0) + render.get("voxfound_faces", 0)
+    if is_menu_scene(screen):
+        # Feedback 2026-12-30 EndarSpire2: a menu start scene owns the screen and draws no world - correct. It must
+        # show a menu instead.
+        if not screen.get("visible_menus"):
+            errors.append("the start scene is a menu scene but no menu is visible")
+        return errors
     if chunks <= 0:
         errors.append("no visible chunks were rendered")
     if faces <= 0:
@@ -225,7 +236,9 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
         # The switched world boots its region a few frames AFTER the test API answers (VoxFoundWorld's
         # deferred boot): wait for it to draw, within the same startup deadline. Same requirement --
         # a world must be drawn -- sampled once the boot has had its chance (D4 fresh-package race).
-        while (render.get("voxfound_clusters", 0) + render.get("visible_chunk_count", 0) == 0
+        # A menu start scene draws no world: nothing to wait for.
+        while (not is_menu_scene(screen)
+               and render.get("voxfound_clusters", 0) + render.get("visible_chunk_count", 0) == 0
                and time.monotonic() < deadline and process.poll() is None):
             time.sleep(0.5)
             try:   # S10: the boot frame itself runs for seconds -- a poll may time out while it builds
@@ -239,17 +252,45 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
         interaction = {}
         # Standalones may open on an intro/splash or directly on a menu. The
         # semantic Start action must make either path reach controllable play.
+        menu_start = is_menu_scene(screen)
         if not errors and screen.get("screen") != "playing":
             interaction["start"] = _request(
                 base, "/api/screen/action", {"action": "start"}
             )
             time.sleep(0.2)
             playing = _request(base, "/api/screen/state")
+            if menu_start:
+                # A menu scene's Start may transition to a world scene: give the scene load the startup deadline.
+                while (is_menu_scene(playing) or playing.get("screen") != "playing") and time.monotonic() < deadline \
+                        and process.poll() is None:
+                    time.sleep(0.5)
+                    try:
+                        playing = _request(base, "/api/screen/state", timeout=10.0)
+                    except Exception:
+                        continue
             interaction["playing"] = playing
-            if playing.get("screen") != "playing":
+            if menu_start and (is_menu_scene(playing) or playing.get("screen") != "playing"):
+                # The menu is healthy and the semantic Start did not leave it (its buttons may run project actions
+                # the smoke cannot press): pass the menu, say plainly what was not checked.
+                interaction["note"] = ("start scene is a menu scene: the visible menu passed; the world, movement and "
+                                       "camera checks did not run (the semantic Start action did not reach a world)")
+                menu_start = "menu_only"
+            elif playing.get("screen") != "playing":
                 errors.append("semantic Start action did not enter gameplay")
+            elif menu_start:
+                screen = playing
+                render = _request(base, "/api/render/stats", timeout=10.0)
+                while (render.get("voxfound_clusters", 0) + render.get("visible_chunk_count", 0) == 0
+                       and time.monotonic() < deadline and process.poll() is None):
+                    time.sleep(0.5)
+                    try:
+                        render = _request(base, "/api/render/stats", timeout=10.0)
+                    except Exception:
+                        continue
+                errors.extend(evaluate_probe(project, playing, render))   # the world scene must draw its world
 
-        if not errors:
+        if not errors and menu_start != "menu_only":
+
             before = _request(base, "/api/state")
             interaction["move"] = _request(
                 base, "/api/input/inject", {"keys": ["W"], "hold": 0.5}
@@ -282,6 +323,8 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
         result = {
             "success": not errors,
             "errors": errors,
+            # True: the start scene is a menu and only the menu was checked (no world reached).
+            "menu_only": menu_start == "menu_only",
             "startup_seconds": round(startup_seconds, 3),
             "world_wait_seconds": round(world_wait_seconds, 3),
             "first_sample": first_sample,   # S10: at API-ready; 0 clusters here = the original D4 failure

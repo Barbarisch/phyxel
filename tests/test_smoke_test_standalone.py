@@ -172,3 +172,15 @@ def test_shutdown_requires_accepted_request_clean_exit_and_no_force():
     assert any("rejected" in error for error in errors)
     assert any("forced" in error for error in errors)
     assert any("code 1" in error for error in errors)
+
+
+def test_a_menu_start_scene_passes_on_a_visible_menu_without_world_faces():
+    """Feedback 2026-12-30 EndarSpire2: a multi-scene game starting on a menu scene draws no world - correct."""
+    project = {"standalone": True, "game": "G"}
+    render = {"visible_chunk_count": 0, "voxfound_clusters": 0, "total_visible_faces": 0, "voxfound_faces": 0}
+    menu = {"screen": "intro", "scene_type": "menu", "scene_id": "main_menu", "visible_menus": ["menu:main"]}
+    assert smoke.evaluate_probe(project, menu, render) == []
+    blank = dict(menu, visible_menus=[])
+    assert smoke.evaluate_probe(project, blank, render) == ["the start scene is a menu scene but no menu is visible"]
+    world = {"screen": "playing", "scene_type": "world"}
+    assert "no visible world faces were rendered" in smoke.evaluate_probe(project, world, render)
