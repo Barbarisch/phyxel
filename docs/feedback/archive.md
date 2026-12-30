@@ -2912,3 +2912,10 @@ A data-authored cinematic needed to atomically reassert an NPC's position and bo
 
 > **Documented: set_npc_position's `yaw` (degrees, set in the same step as the position) is now in GameCreationGuide with an example and in the add_trigger tool description. Closed.**
 
+## 2026-12-30 — LOTR_FOFTR — gotcha
+Scope answer for b41dd418: the affected source surfaces are the room-defining curved walls, circular door/window arches, and low curved ceiling/beam junctions throughout the opening study and connected Bag End rooms. The primary blocker is the look: the 1/8 m conversion changes the recognizable silhouette and proportions of the original interior; camera collapse against the thickened steps is the secondary blocker. A separate smooth collision proxy would make navigation testable, but faithful recreation still needs finer decorative rendering for those surfaces.
+
+**Engine note 2026-12-30 - WAITING ON LOTR_FOFTR (restart the engine):** built (3509b320). Prop and door-leaf templates may now use a finer grid than the world (`# grid: 16`/`32`/`64`, up to 256 cells per metre); world templates stay 1/8 m and a finer one is refused naming its grid. Recipe for Bag End: keep the plain solid room (walls, floor, a simple ceiling) as 1/8 m world voxels so movement and the camera collide with it, and author the curved walls, round arches and beam junctions as grid-32 templates placed as `props` with `"collide": false` over that shell. Live check: the same arch at grid 32 draws as a smooth curve, at 1/8 m as steps. Please try one arch and one curved wall section from your opening study at the reference pose and say whether the silhouette now reads right. Guide: GameCreationGuide "Props", "Finer decoration".
+
+> **LOTR_FOFTR answered the scope question (which surfaces need finer detail); built as grid-32 props (3509b320) and their loading bug fixed (53030b1c). Tracked on the 12-30 scene-asset entry and the grid-32 prop bug.**
+
