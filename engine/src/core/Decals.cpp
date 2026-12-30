@@ -5,6 +5,7 @@
 #include "core/KinematicVoxelManager.h"
 #include "core/MaterialRegistry.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -85,6 +86,18 @@ bool parseDecal(const nlohmann::json& j, DecalDef& d, std::string& error) {
         d.depthBias = j["depthBias"].get<float>();
         if (d.depthBias < 0.0f || d.depthBias > 0.5f) return fail("'depthBias' must be in [0, 0.5] metres");
     }
+    if (j.contains("blend")) {
+        const std::string b = j["blend"].is_string() ? j["blend"].get<std::string>() : std::string();
+        if (b != "normal" && b != "multiply") return fail("'blend' must be \"normal\" or \"multiply\"");
+        d.multiply = b == "multiply";
+    }
+    if (j.contains("opacity")) {
+        if (!j["opacity"].is_number()) return fail("'opacity' must be a number in [0, 1]");
+        d.opacity = j["opacity"].get<float>();
+        if (!(d.opacity >= 0.0f && d.opacity <= 1.0f)) return fail("'opacity' must be in [0, 1]");
+        if (!d.multiply) return fail("'opacity' needs \"blend\": \"multiply\" (a normal decal's strength is its "
+                                     "material alpha)");
+    }
     return true;
 }
 
@@ -159,8 +172,13 @@ bool addDecal(KinematicVoxelManager& kvm, const DecalDef& d, std::string& error)
     // EndarSpire2 2026-12-27: decals were alpha-masked only - this bit was never set on decal faces).
     f.faceId = 0u | ((d.tint & KINEMATIC_FACE_TINT_MASK) << 3) | (md && md->emissive ? KINEMATIC_FACE_EMISSIVE_BIT : 0u)
              | (md ? (kinematicFaceAlpha4(md->alpha) << KINEMATIC_FACE_ALPHA_SHIFT) : 0u);
+    // A multiply decal's coverage word is its OPACITY (0 = full): it is drawn only by the multiply step, never by the
+    // opaque or see-through passes, so the material alpha does not apply (the texture alpha still masks it).
+    if (d.multiply)
+        f.faceId = 0u | ((d.tint & KINEMATIC_FACE_TINT_MASK) << 3)
+                 | (kinematicFaceAlpha4(std::max(d.opacity, 1.0f / 32.0f)) << KINEMATIC_FACE_ALPHA_SHIFT);
     const glm::vec3 half(d.size.x * 0.5f, d.size.y * 0.5f, 0.0f);
-    kvm.addFaces(std::string(kPrefix) + d.id, {f}, decalTransform(d), -half, half);
+    kvm.addFaces(std::string(kPrefix) + d.id, {f}, decalTransform(d), -half, half, d.multiply);
     return true;
 }
 

@@ -45,6 +45,8 @@ void KinematicVoxelPipeline::cleanup() {
     if (m_reflectionPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_reflectionPipeline, nullptr);
     if (m_oitPipeline    != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_oitPipeline, nullptr);
     m_oitPipeline = VK_NULL_HANDLE;
+    if (m_multiplyPipeline != VK_NULL_HANDLE) vkDestroyPipeline(m_device, m_multiplyPipeline, nullptr);
+    m_multiplyPipeline = VK_NULL_HANDLE;
     m_oitPass     = VK_NULL_HANDLE;
     if (m_pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(m_device, m_pipelineLayout, nullptr);
     if (m_instanceBuffer != VK_NULL_HANDLE) vkDestroyBuffer(m_device, m_instanceBuffer, nullptr);
@@ -133,6 +135,7 @@ void KinematicVoxelPipeline::rebuildBuffer(
 {
     m_objectRanges.clear();
     m_transparentObjects.clear();
+    m_multiplyObjects.clear();
     m_totalFaces = 0;
     for (auto it = m_motion.begin(); it != m_motion.end();)
         it = objects.count(it->first) ? std::next(it) : m_motion.erase(it);
@@ -159,6 +162,7 @@ void KinematicVoxelPipeline::rebuildBuffer(
 
         allFaces.insert(allFaces.end(), obj.faces.begin(), obj.faces.end());
         m_objectRanges[id] = {startFace, faceCount};
+        if (obj.multiplyBlend) { m_multiplyObjects.insert(id); continue; }   // never opaque / see-through
         for (const auto& f : obj.faces)
             if ((f.faceId >> Core::KINEMATIC_FACE_ALPHA_SHIFT) != 0u) { m_transparentObjects.insert(id); break; }
     }
@@ -215,6 +219,7 @@ void KinematicVoxelPipeline::recordDraws(
     for (const auto& [id, range] : m_objectRanges) {
         auto it = objects.find(id);
         if (it == objects.end() || !it->second.visible) continue;
+        if (m_multiplyObjects.count(id)) continue;   // renderMultiply's
         // Per-frame frustum/distance cull set (2026-08-07): null = draw all.
         if (m_visibleSet && !m_visibleSet->count(id)) { ++m_lastCulled; continue; }
         ++m_lastDrawn;
@@ -283,6 +288,33 @@ void KinematicVoxelPipeline::renderOit(
         vkCmdBindVertexBuffers(cmd, 0, 1, &m_instanceBuffer, &offset);
         vkCmdDraw(cmd, 6, rit->second.faceCount, 0, 0);   // opaque faces are discarded by the OIT frag (flags & 2)
         ++m_lastOit;
+    }
+}
+
+void KinematicVoxelPipeline::renderMultiply(
+    VkCommandBuffer cmd, const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects,
+    VkDescriptorSet uboSet)
+{
+    m_lastMultiply = 0;
+    if (m_totalFaces == 0 || m_multiplyObjects.empty() || m_multiplyPipeline == VK_NULL_HANDLE) return;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_multiplyPipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &uboSet, 0, nullptr);
+    for (const auto& id : m_multiplyObjects) {
+        auto rit = m_objectRanges.find(id);
+        auto it = objects.find(id);
+        if (rit == m_objectRanges.end() || it == objects.end() || !it->second.visible) continue;
+        if (m_visibleSet && !m_visibleSet->count(id)) continue;
+        struct PushConsts { glm::mat4 model; glm::vec4 bakedLight; glm::vec4 motion; } pc;
+        pc.model = it->second.currentTransform;
+        pc.model[3] = glm::vec4(
+            glm::vec3(glm::dvec3(glm::vec3(pc.model[3])) - glm::dvec3(m_cameraWorld)), 1.0f);
+        pc.bakedLight = glm::vec4(1.0f);
+        pc.motion = glm::vec4(0.0f);
+        vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConsts), &pc);
+        VkDeviceSize offset = rit->second.startFace * sizeof(Core::KinematicFaceData);
+        vkCmdBindVertexBuffers(cmd, 0, 1, &m_instanceBuffer, &offset);
+        vkCmdDraw(cmd, 6, rit->second.faceCount, 0, 0);
+        ++m_lastMultiply;
     }
 }
 
@@ -580,6 +612,47 @@ void KinematicVoxelPipeline::createPipeline(VkRenderPass renderPass, VkExtent2D 
     if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_reflectionPipeline)
             != VK_SUCCESS) {
         throw std::runtime_error("failed to create KinematicVoxelPipeline (reflection variant)");
+    }
+
+    // Multiply-decal variant (core/Decals.h "blend": "multiply"): same vertex stage and cull as the main pass,
+    // decal_multiply.frag, no depth write, colour = dst x src (alpha kept). Drawn after all opaque geometry.
+    {
+        auto mulCode = readShaderFile(Core::AssetManager::instance().resolveShader("decal_multiply.frag.spv"));
+        VkShaderModule mulModule = VK_NULL_HANDLE;
+        if (!mulCode.empty()) {
+            smInfo.codeSize = mulCode.size();
+            smInfo.pCode    = reinterpret_cast<const uint32_t*>(mulCode.data());
+            vkCreateShaderModule(m_device, &smInfo, nullptr, &mulModule);
+        }
+        if (mulModule != VK_NULL_HANDLE) {
+            VkPipelineShaderStageCreateInfo mulStages[2] = {stages[0], stages[1]};
+            mulStages[1].module = mulModule;
+            rasterizer.cullMode = VK_CULL_MODE_FRONT_BIT;   // as the main pass: one-sided, seen from its normal
+            VkPipelineDepthStencilStateCreateInfo mulDepth = depthStencil;
+            mulDepth.depthWriteEnable = VK_FALSE;
+            VkPipelineColorBlendAttachmentState mulBlend{};
+            mulBlend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+            mulBlend.blendEnable = VK_TRUE;
+            mulBlend.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+            mulBlend.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+            mulBlend.colorBlendOp = VK_BLEND_OP_ADD;
+            mulBlend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            mulBlend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            mulBlend.alphaBlendOp = VK_BLEND_OP_ADD;
+            VkPipelineColorBlendStateCreateInfo mulCb = colorBlend;
+            mulCb.pAttachments = &mulBlend;
+            VkGraphicsPipelineCreateInfo mulInfo = pipelineInfo;
+            mulInfo.pStages = mulStages;
+            mulInfo.pDepthStencilState = &mulDepth;
+            mulInfo.pColorBlendState = &mulCb;
+            if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &mulInfo, nullptr, &m_multiplyPipeline)
+                    != VK_SUCCESS)
+                m_multiplyPipeline = VK_NULL_HANDLE;
+            vkDestroyShaderModule(m_device, mulModule, nullptr);
+        }
+        if (m_multiplyPipeline == VK_NULL_HANDLE)
+            LOG_WARN("KinematicVoxelPipeline", "Multiply-decal pipeline unavailable (decal_multiply.frag.spv): multiply "
+                                               "decals will not draw");
     }
 
     vkDestroyShaderModule(m_device, vertModule, nullptr);

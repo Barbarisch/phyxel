@@ -3931,6 +3931,7 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
             for (const auto& [id, range] : kinematicPipeline->getObjectRanges()) {
                 auto it = m_kinematicObjects->getObjects().find(id);
                 if (it == m_kinematicObjects->getObjects().end() || !it->second.visible) continue;
+                if (it->second.multiplyBlend) continue;   // multiply decals darken a surface; they cast nothing
                 // Light-frustum cull (2026-08-07): built once per frame in
                 // buildKinematicVisibility.
                 if (!m_kinVisibleShadow.count(id)) continue;
@@ -5188,6 +5189,16 @@ void RenderCoordinator::drawFrame() {
     // (renderWaterPass(), called from drawFrame) so it can sample the scene color + depth it is
     // blending over: refraction, depth-based absorption, soft shorelines. See
     // docs/archive/Water.md Phase 1.
+
+    // Multiply decals (core/Decals.h "blend": "multiply"): they multiply the LIT colour already drawn under them, so
+    // they go after every opaque / entity draw of the scene pass and before see-through surfaces (the OIT pass).
+    if (kinematicPipeline && m_kinematicObjects && kinematicPipeline->multiplyObjectCount() > 0) {
+        GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "MultiplyDecals");
+        kinematicPipeline->setVisibleSet(&m_kinVisibleMain);
+        kinematicPipeline->renderMultiply(vulkanDevice->getCommandBuffer(currentFrame),
+                                          m_kinematicObjects->getObjects(),
+                                          vulkanDevice->getDescriptorSet(currentFrame));
+    }
 
     // Mirror surface pass (inside scene render pass, after all opaque/entity geometry)
     if (hasMirrorVoxels && renderPipeline->getMirrorPipeline() != VK_NULL_HANDLE) {

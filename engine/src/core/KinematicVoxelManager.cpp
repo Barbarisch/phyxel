@@ -503,10 +503,11 @@ glm::vec3 KinematicVoxelManager::computeHalfExtents(const std::vector<KinematicV
 
 std::string KinematicVoxelManager::addFaces(const std::string& idHint, std::vector<KinematicFaceData> faces,
                                              const glm::mat4& initialTransform, const glm::vec3& localMin,
-                                             const glm::vec3& localMax) {
+                                             const glm::vec3& localMax, bool multiplyBlend) {
     std::string id = generateId(idHint);
     KinematicVoxelObject obj;
     obj.id = id;
+    obj.multiplyBlend = multiplyBlend;
     obj.faces = std::move(faces);
     obj.currentTransform = initialTransform;
     obj.localMin = localMin;

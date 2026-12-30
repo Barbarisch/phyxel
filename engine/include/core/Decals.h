@@ -18,7 +18,10 @@
 // Blending: an opaque material is alpha-MASKED -- texels with alpha below the shared cutout threshold are not drawn
 // (voxel.frag PHX_CUTOUT_ALPHA). A see-through material (materials.json "alpha" < 1, e.g. 0.01) makes a SOFT decal:
 // drawn in the see-through pass, lit like the surface, with the texture's alpha as coverage (floor = the material
-// alpha, quantised to 1/16). No multiply/overlay modes yet. A decal is one-sided (seen from its normal side).
+// alpha, quantised to 1/16). "blend": "multiply" makes a MULTIPLY decal: it darkens/tints what is already drawn
+// under it -- result = surface x mix(1, texture x tint, texture alpha x "opacity") -- so it takes the surface's own
+// lighting, shadows and texture (wear, scorch, grime, stains). Drawn after all opaque geometry, before see-through
+// surfaces. A decal is one-sided (seen from its normal side).
 
 #include <string>
 #include <vector>
@@ -42,6 +45,8 @@ struct DecalDef {
     glm::vec2 uvScale{1.0f};
     uint32_t tint = 0xFFFFFFu;
     float depthBias = 0.004f;
+    bool multiply = false;   ///< "blend": "multiply" (default "normal")
+    float opacity = 1.0f;    ///< "opacity" 0..1: multiply strength (quantised to 1/16); multiply only
 };
 
 /// Parse and validate one decal entry. False + error (naming the field) on anything malformed.

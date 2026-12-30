@@ -99,6 +99,12 @@ public:
     void renderOit(VkCommandBuffer cmd, VkRenderPass oitPass,
                    const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects, VkDescriptorSet uboSet);
     uint32_t lastOitObjects() const { return m_lastOit; }
+    /// Multiply decals (KinematicVoxelObject::multiplyBlend): drawn inside the scene pass AFTER all opaque geometry,
+    /// blending dst x mix(1, texture x tint, coverage) -- they take the receiver's own lighting (decal_multiply.frag).
+    void renderMultiply(VkCommandBuffer cmd, const std::unordered_map<std::string, Core::KinematicVoxelObject>& objects,
+                        VkDescriptorSet uboSet);
+    size_t multiplyObjectCount() const { return m_multiplyObjects.size(); }
+    uint32_t lastMultiplyObjects() const { return m_lastMultiply; }
     size_t transparentObjectCount() const { return m_transparentObjects.size(); }
     uint32_t lastDrawnCount()  const { return m_lastDrawn; }
     uint32_t lastCulledCount() const { return m_lastCulled; }
@@ -118,6 +124,9 @@ private:
     VkPipeline       m_pipeline       = VK_NULL_HANDLE;
     VkPipeline       m_reflectionPipeline = VK_NULL_HANDLE;  // BACK_BIT variant for the mirror reflection pass
     VkPipeline       m_oitPipeline    = VK_NULL_HANDLE;      // see-through faces, OIT pass (no cull, no depth write)
+    VkPipeline       m_multiplyPipeline = VK_NULL_HANDLE;    // multiply decals, scene pass (dst x src, no depth write)
+    std::unordered_set<std::string> m_multiplyObjects;
+    uint32_t         m_lastMultiply = 0;
     VkRenderPass     m_oitPass        = VK_NULL_HANDLE;      // the pass m_oitPipeline was built against
     std::unordered_set<std::string> m_transparentObjects;    // objects with >= 1 see-through face (rebuildBuffer)
     uint32_t         m_lastOit        = 0;

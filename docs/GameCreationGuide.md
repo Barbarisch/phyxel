@@ -1029,8 +1029,14 @@ not restarted per metre), no voxels and no collision. They are lit and shadowed 
   image is upright at 0; a floor decal's top points to -Z).
 - **Hard or soft edges:** with an opaque material, texels whose alpha is under the shared cutout threshold are not
   drawn (give the PNG an alpha channel). Give the material `"alpha": 0.01` in materials.json for a **soft** decal: it
-  blends over the surface with the texture's alpha as coverage and is lit like the surface. No multiply/overlay
-  modes yet. One-sided: seen from the normal side.
+  blends over the surface with the texture's alpha as coverage and is lit like the surface. One-sided: seen from
+  the normal side.
+- **Multiply (wear, grime, scorch, stains):** `"blend": "multiply"` (default `"normal"`) and optional `"opacity"`
+  0..1 (default 1, quantised to 1/16). The decal MULTIPLIES what is already drawn under it: surface x mix(1,
+  texture x tint, texture alpha x opacity). A dark texture darkens, a coloured one tints, white or transparent
+  texels leave the surface alone, and the surface keeps its own texture, lighting and shadows. It casts no shadow.
+  `"opacity"` without multiply is refused (a normal decal's strength is its material alpha). Overlay is not
+  offered.
 - A load or reload of the definition REPLACES every decal (decals added at runtime included). Bad entries fail
   validation naming the field and index; an unknown material is refused with the reason.
 - Runtime: `GET /api/decals`, `POST /api/decals/add {decal}`, `POST /api/decals/remove {"id"}` (MCP `decals`), in the

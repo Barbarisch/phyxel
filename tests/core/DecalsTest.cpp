@@ -241,3 +241,44 @@ TEST(Decals, ASeeThroughMaterialMakesASoftDecalFace) {
         else                                      EXPECT_EQ(alpha4, 0u) << id;
     }
 }
+
+// Multiply decals (feedback EndarSpire2 2026-12-27/29): "blend": "multiply" + "opacity" mark the object for the
+// multiply step only, with the opacity in the face's coverage bits; bad values are refused by field.
+TEST(Decals, AMultiplyDecalCarriesItsOpacityAndIsMarkedForTheMultiplyStep) {
+    ensureMaterials();
+    KinematicVoxelManager kvm;
+    std::string err;
+    DecalDef wear;
+    ASSERT_TRUE(parseDecal({{"id", "wear"}, {"material", "Glass"}, {"position", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                            {"blend", "multiply"}, {"opacity", 0.5}}, wear, err)) << err;
+    EXPECT_TRUE(wear.multiply);
+    ASSERT_TRUE(addDecal(kvm, wear, err)) << err;
+    DecalDef full;
+    ASSERT_TRUE(parseDecal({{"id", "full"}, {"material", "Stone"}, {"position", {{"x", 5}, {"y", 0}, {"z", 0}}},
+                            {"blend", "multiply"}}, full, err)) << err;
+    ASSERT_TRUE(addDecal(kvm, full, err)) << err;
+    DecalDef plain;
+    ASSERT_TRUE(parseDecal({{"id", "plain"}, {"material", "Stone"}, {"position", {{"x", 9}, {"y", 0}, {"z", 0}}}}, plain, err));
+    ASSERT_TRUE(addDecal(kvm, plain, err)) << err;
+    for (const auto& [id, obj] : kvm.getObjects()) {
+        const uint32_t alpha4 = obj.faces[0].faceId >> KINEMATIC_FACE_ALPHA_SHIFT;
+        if (id.find("wear") != std::string::npos) {
+            EXPECT_TRUE(obj.multiplyBlend);
+            EXPECT_EQ(alpha4, 8u) << "opacity 0.5 = 8/16 (the see-through material's alpha does not apply)";
+        } else if (id.find("full") != std::string::npos) {
+            EXPECT_TRUE(obj.multiplyBlend);
+            EXPECT_EQ(alpha4, 0u) << "opacity 1 = full strength";
+        } else {
+            EXPECT_FALSE(obj.multiplyBlend) << id;
+        }
+    }
+    DecalDef bad;
+    EXPECT_FALSE(parseDecal({{"id", "b"}, {"material", "Stone"}, {"position", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                             {"blend", "overlay"}}, bad, err));
+    EXPECT_NE(err.find("'blend'"), std::string::npos) << err;
+    EXPECT_FALSE(parseDecal({{"id", "b"}, {"material", "Stone"}, {"position", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                             {"blend", "multiply"}, {"opacity", 1.5}}, bad, err));
+    EXPECT_FALSE(parseDecal({{"id", "b"}, {"material", "Stone"}, {"position", {{"x", 0}, {"y", 0}, {"z", 0}}},
+                             {"opacity", 0.5}}, bad, err)) << "opacity needs multiply";
+    EXPECT_NE(err.find("multiply"), std::string::npos) << err;
+}

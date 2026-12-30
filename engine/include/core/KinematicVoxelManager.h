@@ -121,6 +121,9 @@ struct KinematicVoxelObject {
     /// from pushesDebris so held weapons and animated decorative parts never
     /// become invisible walls merely because they can shove physics bodies.
     bool        blocksCharacters = false;
+    /// Drawn by MULTIPLYING the colour already in the frame (multiply decals, core/Decals.h): skipped by the opaque,
+    /// reflection and see-through passes; KinematicVoxelPipeline::renderMultiply draws it after all opaque geometry.
+    bool        multiplyBlend = false;
     glm::vec3   localMin{0.0f}, localMax{0.0f};   ///< voxel AABB in hinge-local space (at add())
     glm::mat4   moverPrevTransform{1.0f};         ///< transform at the previous syncCollidersToPhysics
     bool        moverHasPrev = false;
@@ -155,7 +158,8 @@ public:
     /// Register an object drawn from these FACES as given (no voxels; nothing collides): render-only geometry such as
     /// decals (core/Decals.h). localMin / localMax bound the faces in object space (culling).
     std::string addFaces(const std::string& idHint, std::vector<KinematicFaceData> faces,
-                         const glm::mat4& initialTransform, const glm::vec3& localMin, const glm::vec3& localMax);
+                         const glm::mat4& initialTransform, const glm::vec3& localMin, const glm::vec3& localMax,
+                         bool multiplyBlend = false);
 
     /// Remove an object and free all resources.
     void remove(const std::string& id);

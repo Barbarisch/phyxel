@@ -66,6 +66,11 @@
       "sources": "13f6d3ca3ce24f8782843a4e4d983394b033b9cfd446c99b3ade7c58bbbc7013",
       "spv_present": true
     },
+    "decal_multiply.frag": {
+      "built": true,
+      "sources": "07ddfa88818e03c4cec974c356d9fdc18c70eba3a5addd0145eddbc08708c82b",
+      "spv_present": true
+    },
     "dynamic_shadow.vert": {
       "built": true,
       "sources": "fb8820f53cfd414ce11f0ea0b020cf64c95615925108256aacb06197b74a4ee8",
