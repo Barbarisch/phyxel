@@ -26,7 +26,7 @@ from anim_format import parse  # noqa: E402
 _BONES = [("base", -1, [0.0, 0.0, 0.0]), ("top", 0, [0.0, 0.5, 0.0])]
 
 
-def _column(matrix_joints: bool) -> "pygltflib.GLTF2":
+def _column(matrix_joints: bool, vertex_colors: bool = False) -> "pygltflib.GLTF2":
     from pygltflib import (GLTF2, Accessor, Asset, Buffer, BufferView, Mesh, Node, Primitive,
                            Attributes, Scene, Skin)
     xs, zs = (-0.1, 0.1), (-0.1, 0.1)
@@ -59,6 +59,9 @@ def _column(matrix_joints: bool) -> "pygltflib.GLTF2":
     blobs = [np.array(verts, np.float32).tobytes(), np.array(joints, np.uint16).tobytes(),
              np.array(weights, np.float32).tobytes(), np.array(tris, np.uint16).flatten().tobytes(),
              np.array(ibms, np.float32).tobytes()]
+    if vertex_colors:   # lower half red, upper half blue, as normalized bytes
+        blobs.append(np.array([(255, 0, 0, 255) if y < 0.5 else (0, 0, 255, 255) for (_x, y, _z) in verts],
+                              np.uint8).tobytes())
     data, views, off = b"", [], 0
     for blob in blobs:
         views.append(BufferView(buffer=0, byteOffset=off, byteLength=len(blob)))
@@ -71,6 +74,8 @@ def _column(matrix_joints: bool) -> "pygltflib.GLTF2":
            Accessor(bufferView=2, componentType=5126, count=len(verts), type="VEC4"),
            Accessor(bufferView=3, componentType=5123, count=len(tris) * 3, type="SCALAR"),
            Accessor(bufferView=4, componentType=5126, count=2, type="MAT4")]
+    if vertex_colors:
+        acc.append(Accessor(bufferView=5, componentType=5121, normalized=True, count=len(verts), type="VEC4"))
     bone_nodes = []
     for i, (name, _parent, t) in enumerate(_BONES):
         n = Node(name=name, children=[3] if i == 0 else [])
@@ -84,7 +89,10 @@ def _column(matrix_joints: bool) -> "pygltflib.GLTF2":
     # nodes: 0 = mesh, 1 = armature, 2 = base, 3 = top
     nodes = [Node(name="column", mesh=0, skin=0), Node(name="armature", children=[2])] + bone_nodes
     nodes[2].children = [3]
-    prim = Primitive(attributes=Attributes(POSITION=0, JOINTS_0=1, WEIGHTS_0=2), indices=3)
+    attrs = Attributes(POSITION=0, JOINTS_0=1, WEIGHTS_0=2)
+    if vertex_colors:
+        attrs.COLOR_0 = 5
+    prim = Primitive(attributes=attrs, indices=3)
     return GLTF2(asset=Asset(version="2.0"), scene=0, scenes=[Scene(nodes=[0, 1])], nodes=nodes,
                  meshes=[Mesh(primitives=[prim])], skins=[Skin(joints=[2, 3], inverseBindMatrices=4, skeleton=2)],
                  accessors=acc, bufferViews=views,
@@ -92,9 +100,9 @@ def _column(matrix_joints: bool) -> "pygltflib.GLTF2":
                                  uri="data:application/octet-stream;base64," + base64.b64encode(data).decode())])
 
 
-def _convert(tmp: Path, matrix_joints: bool):
-    src = tmp / ("matrix.gltf" if matrix_joints else "trs.gltf")
-    _column(matrix_joints).save(str(src))
+def _convert(tmp: Path, matrix_joints: bool, vertex_colors: bool = False):
+    src = tmp / (("matrix" if matrix_joints else "trs") + ("_vc" if vertex_colors else "") + ".gltf")
+    _column(matrix_joints, vertex_colors).save(str(src))
     out = tmp / (src.stem + ".anim")
     r = subprocess.run([sys.executable, str(EXTRACT), str(src), str(out), "--style", "voxel",
                         "--voxel_size", "0.05"], capture_output=True, text=True, cwd=str(ROOT))
@@ -110,3 +118,16 @@ def test_matrix_joints_convert_like_trs_joints(tmp_path):
     for a, b in zip(trs.bones, mat.bones):
         assert np.allclose(a.pos, b.pos, atol=1e-4), f"bone {a.name}: trs {a.pos} vs matrix {b.pos}"
     assert len(mat.boxes) == len(trs.boxes) > 0
+
+
+def test_vertex_colors_are_kept(tmp_path):
+    """COLOR_0 (feedback 2026-12-29 skytest): the red lower half and blue upper half survive the import.
+    RED 2026-12-29: every box had no colour (the vertex colours were ignored)."""
+    af = _convert(tmp_path, False, vertex_colors=True)
+    ids = {b.name: i for i, b in enumerate(af.bones)}
+    for bone, want in (("base", (1.0, 0.0, 0.0)), ("top", (0.0, 0.0, 1.0))):
+        cols = [bx.color for bx in af.boxes if bx.bone_id == ids[bone]]
+        assert cols, f"no boxes on {bone}"
+        # voxels on the y = 0.5 seam sit on triangles spanning both colours, so check the clear majority
+        hits = sum(1 for c in cols if c is not None and np.allclose(c[:3], want, atol=0.02))
+        assert hits >= 0.75 * len(cols), f"{bone}: {hits}/{len(cols)} boxes {want}"

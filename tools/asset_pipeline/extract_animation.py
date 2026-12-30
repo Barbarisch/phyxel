@@ -708,6 +708,12 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                         prim_colors = [sample_texture(tex_img, uv[0], uv[1]) for uv in uvs]
                     else:
                         prim_colors = [material_color(gltf, prim.material)] * num_vertices
+                    # COLOR_0 (linear, glTF multiplies it into the base colour): keep per-vertex colouring, e.g. a
+                    # multipart character painted by vertex colour (feedback 2026-12-29 skytest).
+                    if prim.attributes.COLOR_0 is not None:
+                        vcols = vertex_colors_linear(gltf, gltf.accessors[prim.attributes.COLOR_0])
+                        if len(vcols) == num_vertices:
+                            prim_colors = [_combine_vertex_color(c, vc) for c, vc in zip(prim_colors, vcols)]
                     surf = material_surface(gltf, prim.material)
                     if surf is not None:   # carried as colour[3:5] into the voxel's Box line
                         prim_colors = [list(c[:3]) + [surf[0], surf[1]] if c is not None else None for c in prim_colors]
@@ -1080,6 +1086,25 @@ def read_accessor(gltf, accessor):
 def _linear_to_srgb(c):
     c = max(0.0, min(1.0, c))
     return 12.92 * c if c <= 0.0031308 else 1.055 * (c ** (1.0 / 2.4)) - 0.055
+
+
+def _srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def vertex_colors_linear(gltf, accessor):
+    """COLOR_0 as linear (r,g,b) floats: FLOAT, or normalized UNSIGNED_BYTE / UNSIGNED_SHORT; alpha dropped."""
+    raw = read_accessor(gltf, accessor)
+    div = {5126: 1.0, 5121: 255.0, 5123: 65535.0}.get(accessor.componentType)
+    if div is None:
+        return []
+    return [[float(v[0]) / div, float(v[1]) / div, float(v[2]) / div] for v in raw]
+
+
+def _combine_vertex_color(srgb, vlin):
+    """sRGB material/texture colour (or None = white) times a linear vertex colour, back to sRGB."""
+    base = [1.0, 1.0, 1.0] if srgb is None else [_srgb_to_linear(x) for x in srgb[:3]]
+    return [round(_linear_to_srgb(min(1.0, max(0.0, b * v))), 4) for b, v in zip(base, vlin)]
 
 
 def material_color(gltf, material_index):
