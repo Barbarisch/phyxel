@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "core/SceneDefinition.h"
 #include "core/SceneManager.h"
+#include "core/GameDefinitionLoader.h"
 #include <nlohmann/json.hpp>
 
 using namespace Phyxel::Core;
@@ -345,4 +346,29 @@ TEST(SceneWorldContentBox, ASceneWorldCarriesItsInteriorVisibility) {
     json dbOnly = {{"interiorVisibility", vis}};
     EXPECT_EQ(SceneManager::sceneWorldWithContentBox(dbOnly)["_visibility"], vis) << "a DB-only scene too";
     EXPECT_FALSE(SceneManager::sceneWorldWithContentBox({{"world", {{"type", "Empty"}}}}).contains("_visibility"));
+}
+
+// Feedback EndarSpire2 2026-12-30: reloading a definition whose menu start scene is already active failed with
+// "Failed to transition to start scene" (transitionTo refused the active scene). reloadIfActive rebuilds it; a plain
+// transition into the active scene still refuses, now with its reason.
+TEST(SceneManagerReload, TheActiveSceneReloadsOnlyWhenAsked) {
+    SceneManager sm;
+    sm.loadManifest(SceneManifest::fromJson(nlohmann::json::parse(R"({"startScene":"main_menu","scenes":[
+        {"id":"main_menu","sceneType":"menu"},{"id":"world","definition":{}}]})")));
+    GameSubsystems subs;   // a menu scene needs no world subsystems, only a host that has some
+    sm.setSubsystems(&subs);
+    ASSERT_TRUE(sm.adoptLoadedScene("main_menu"));
+    ASSERT_EQ(sm.getActiveSceneId(), "main_menu");
+
+    EXPECT_FALSE(sm.transitionTo("main_menu"));
+    EXPECT_NE(sm.lastTransitionError().find("already in scene 'main_menu'"), std::string::npos) << sm.lastTransitionError();
+
+    EXPECT_TRUE(sm.transitionTo("main_menu", /*reloadIfActive=*/true)) << sm.lastTransitionError();
+    for (int i = 0; i < 20 && sm.isTransitioning(); ++i) sm.update(0.016f);
+    EXPECT_FALSE(sm.isTransitioning());
+    EXPECT_EQ(sm.getActiveSceneId(), "main_menu");
+    EXPECT_TRUE(sm.getLastTransitionResult().success) << sm.getLastTransitionResult().error;
+
+    EXPECT_FALSE(sm.transitionTo("nowhere"));
+    EXPECT_NE(sm.lastTransitionError().find("not in the manifest"), std::string::npos);
 }

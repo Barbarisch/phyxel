@@ -151,7 +151,10 @@ public:
 
     /// Begin a transition to the named scene. Returns false if the scene ID
     /// is unknown or a transition is already in progress.
-    bool transitionTo(const std::string& sceneId);
+    /// reloadIfActive: a transition into the ACTIVE scene rebuilds it (a reloaded game definition whose start scene is
+    /// already up, feedback EndarSpire2 2026-12-30) instead of refusing. Why a false return happened: lastTransitionError().
+    bool transitionTo(const std::string& sceneId, bool reloadIfActive = false);
+    const std::string& lastTransitionError() const { return lastTransitionError_; }
 
     /// A single-world game that gains scenes at runtime (add_scene, skytest 2026-12-27): its already-loaded world is
     /// recorded as a manifest scene and made ACTIVE without reloading it, so the next transition unloads it like any
@@ -245,6 +248,7 @@ private:
     // State
     SceneManifest manifest_;
     std::string activeSceneId_;
+    std::string lastTransitionError_;
     std::string targetSceneId_;
     SceneState state_ = SceneState::Idle;
     SceneTransitionResult lastResult_;

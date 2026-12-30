@@ -50,19 +50,23 @@ void SceneManager::resolveScenePaths() {
 // Scene transitions
 // ============================================================================
 
-bool SceneManager::transitionTo(const std::string& sceneId) {
+bool SceneManager::transitionTo(const std::string& sceneId, bool reloadIfActive) {
+    lastTransitionError_.clear();
     if (isTransitioning()) {
+        lastTransitionError_ = "a scene transition is already running (to '" + targetSceneId_ + "')";
         LOG_WARN("SceneManager", "Cannot transition — already transitioning");
         return false;
     }
 
     const auto* target = manifest_.findScene(sceneId);
     if (!target) {
+        lastTransitionError_ = "scene '" + sceneId + "' is not in the manifest";
         LOG_ERROR("SceneManager", "Scene '{}' not found in manifest", sceneId);
         return false;
     }
 
-    if (sceneId == activeSceneId_) {
+    if (sceneId == activeSceneId_ && !reloadIfActive) {
+        lastTransitionError_ = "already in scene '" + sceneId + "'";
         LOG_WARN("SceneManager", "Already in scene '{}'", sceneId);
         return false;
     }
@@ -77,6 +81,7 @@ bool SceneManager::transitionTo(const std::string& sceneId) {
         if (!transitionGuard_(sceneId, reason)) {
             LOG_INFO("SceneManager", "Transition '{}' -> '{}' refused by the host: {}",
                      activeSceneId_, sceneId, reason.empty() ? std::string("no reason given") : reason);
+            lastTransitionError_ = "refused by the game: " + (reason.empty() ? std::string("no reason given") : reason);
             return false;
         }
     }

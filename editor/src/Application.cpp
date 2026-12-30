@@ -25,6 +25,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/HostActions.h"
 #include "core/PathClearance.h"
 #include "ui/LootContainerHud.h"
+#include "ui/InventoryHud.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
 #include "core/VideoPlayback.h"
@@ -5343,6 +5344,11 @@ void Application::update(float deltaTime) {
         const bool down = inputManager->isActionPressed("UseItem");
         if (down && !m_useItemKeyDown) usePlayerItem("");
         m_useItemKeyDown = down;
+        // ToggleInventory (Tab by default): the inventory screen, as in packaged games. Not during a conversation.
+        const bool invDown = inputManager->isActionPressed("ToggleInventory");
+        if (invDown && !m_inventoryKeyDown && !(dialogueSystem && dialogueSystem->isActive()))
+            m_inventoryScreenOpen = !m_inventoryScreenOpen;
+        m_inventoryKeyDown = invDown;
     }
 
     // Advance music playlist (plays next track when current finishes)
@@ -8397,6 +8403,11 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     hud.setFloat("hotbar.any", [this] { return (inventory && inventory->size() > 0) ? 1.0f : 0.0f; });
     // World-container screen (game.json "containers") on the UISystem, shared with the standalone shell.
     UI::registerLootContainerHud(hud, lootContainers.get(), inventory.get());
+    // The player inventory screen, as packaged games register it (feedback EndarSpire2 2026-12-30: the editor
+    // never published inventory.open, so an authored inventory screen could not be opened or tested there).
+    UI::registerInventoryHud(hud, inventory.get(),
+        [this] { return m_inventoryScreenOpen && !(lootContainers && lootContainers->activeContainer()); },
+        [this] { m_inventoryScreenOpen = false; });
     UI::registerSubtitleHud(hud, &m_subtitles);
     UI::registerVideoHud(hud, &m_video, uiSystem ? uiSystem->getRenderer() : nullptr);
 
@@ -22194,13 +22205,18 @@ void Application::processAPICommands() {
                             }
                             setupGameHud(cmd.params);
                             startMultiSceneSession(cmd.params, manifest);
-                            bool ok = sm->transitionTo(startId);
+                            // A reload while the start scene is already up rebuilds it (feedback EndarSpire2
+                            // 2026-12-30: "Failed to transition to start scene" from a valid definition).
+                            const bool reloading = sm->getActiveSceneId() == startId;
+                            bool ok = sm->transitionTo(startId, /*reloadIfActive=*/true);
                             int sceneCount = static_cast<int>(manifest.scenes.size());
                             response = {
                                 {"success", ok}, {"multi_scene", true},
-                                {"scene_count", sceneCount}, {"start_scene", startId}
+                                {"scene_count", sceneCount}, {"start_scene", startId},
+                                {"reloaded_active_scene", reloading}
                             };
-                            if (!ok) response["error"] = "Failed to transition to start scene";
+                            if (!ok) response["error"] = "Failed to transition to start scene '" + startId + "': " +
+                                                         sm->lastTransitionError();
                         }
                     }
                 } else {
@@ -22561,6 +22577,14 @@ void Application::processAPICommands() {
                     response = {{"success", true}, {"hands", playerHandsJson()}};
                 }
 
+            } else if (cmd.action == "inventory_screen") {
+                // {open: true|false} or {toggle: true}: the player inventory screen (inventory.open).
+                if (cmd.params.value("toggle", false)) m_inventoryScreenOpen = !m_inventoryScreenOpen;
+                else if (cmd.params.contains("open") && cmd.params["open"].is_boolean())
+                    m_inventoryScreenOpen = cmd.params["open"].get<bool>();
+                response = {{"success", true}, {"open", m_inventoryScreenOpen},
+                            {"container_open", lootContainers && lootContainers->activeContainer() != nullptr},
+                            {"note", "the screen shows while open and no world container is open (inventory.open)"}};
             } else if (cmd.action == "inventory_use") {
                 // POST /api/inventory/use {item?}: use an item as the UseItem key does ("" = the selected slot).
                 response = usePlayerItem(cmd.params.value("item", std::string()));
