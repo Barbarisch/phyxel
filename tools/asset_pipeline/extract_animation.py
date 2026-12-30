@@ -220,6 +220,10 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
         pos = node.translation if node.translation else [0.0, 0.0, 0.0]
         rot = node.rotation if node.rotation else [0.0, 0.0, 0.0, 1.0] # x, y, z, w
         scale = node.scale if node.scale else [1.0, 1.0, 1.0]
+        # A joint may carry its rest transform as a 4x4 "matrix" instead of TRS (glTF allows either). Reading only
+        # TRS put every such bone at the origin and the character collapsed (feedback 2026-12-28 LOTR_FOFTR).
+        if node.matrix:
+            pos, rot, scale = decompose_matrix(get_node_matrix(node))
 
         # If this is the root bone (parent_bone_idx == -1), apply accumulated parent transforms
         if parent_bone_idx == -1:
