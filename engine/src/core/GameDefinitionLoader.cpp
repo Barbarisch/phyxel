@@ -8,6 +8,8 @@
 #include <unordered_map>
 #include "core/Decals.h"
 #include "core/Props.h"
+#include "core/ItemPropManager.h"
+#include "core/PlacedObjectManager.h"
 #include "core/GameDefinitionLoader.h"
 #include "core/LoadProgress.h"
 #include <exception>
@@ -91,6 +93,9 @@ json GameDefinitionResult::toJson() const {
     j["structures_already_present"] = structuresAlreadyPresent;
     j["structures_removed"] = structuresRemoved;
     j["doors_placed"] = doorsPlaced;
+    j["pickups_placed"] = pickupsPlaced;
+    j["pickups_kept"] = pickupsKept;
+    j["pickups_removed"] = pickupsRemoved;
     j["decals_placed"] = decalsPlaced;
     j["props_placed"] = propsPlaced;
     j["npcs_spawned"] = npcsSpawned;
@@ -118,6 +123,7 @@ struct Deferred {
     json structures;
     json islandCheck;   // game.json "island_check"
     json doors;
+    json pickups;   // game.json "pickups": placed once the structures they rest on are in
     json triggers;
     // Decals are placed at load (they need no world), but their "inside solid geometry" check cannot see structures
     // that are not placed yet: re-checked once they are (feedback 2026-12-19, EndarSpire2: a project-file decal
@@ -242,6 +248,20 @@ bool intXyz(const json& j, int& x, int& y, int& z) {
     if (j.is_object() && j.value("x", json()).is_number() && j.value("y", json()).is_number() &&
         j.value("z", json()).is_number()) {
         x = j["x"].get<int>(); y = j["y"].get<int>(); z = j["z"].get<int>();
+        return true;
+    }
+    return false;
+}
+
+// A point as {x, y, z} or [x, y, z], every component a number; false otherwise (nothing defaulted).
+bool readVec3(const json& j, glm::vec3& out) {
+    if (j.is_array() && j.size() == 3 && j[0].is_number() && j[1].is_number() && j[2].is_number()) {
+        out = {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()};
+        return true;
+    }
+    if (j.is_object() && j.value("x", json()).is_number() && j.value("y", json()).is_number() &&
+        j.value("z", json()).is_number()) {
+        out = {j["x"].get<float>(), j["y"].get<float>(), j["z"].get<float>()};
         return true;
     }
     return false;
@@ -766,6 +786,18 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         }
     }
 
+    if (definition.contains("pickups")) {
+        if (!definition["pickups"].is_array()) return {false, "'pickups' must be an array"};
+        std::set<std::string> ids;
+        for (size_t i = 0; i < definition["pickups"].size(); ++i) {
+            std::string id;
+            const std::string why = pickupProblem(definition["pickups"][i], &id);
+            if (!why.empty()) return {false, "Pickup at index " + std::to_string(i) + ": " + why};
+            if (!ids.insert(id).second)
+                return {false, "Pickup at index " + std::to_string(i) + ": duplicate id '" + id + "'"};
+        }
+    }
+
     if (definition.contains("props")) {
         if (!definition["props"].is_array()) return {false, "'props' must be an array"};
         std::set<std::string> ids;
@@ -1017,6 +1049,7 @@ json GameDefinitionLoader::applyDeferred() {
     GameDefinitionResult r;
     if (d.structures.is_array() || d.structures.is_object()) loadStructures(d.structures, d.sub, r, d.islandCheck);
     if (d.doors.is_array()) loadDoors(d.doors, d.sub, r);
+    if (d.pickups.is_array()) loadPickups(d.pickups, d.sub, r);
     if (!d.triggers.is_null()) placeTransitionMarkers(d.triggers, d.sub);
     int decalsRemoved = 0;
     if (d.decals.is_array() && d.sub.kinematicVoxelManager) {
@@ -1055,7 +1088,8 @@ json GameDefinitionLoader::applyDeferred() {
         std::to_string(r.structuresPlaced) + " structures (" + std::to_string(r.structuresAlreadyPresent) +
         " already in the saved world, " + std::to_string(r.structuresRemoved) + " removed), " +
         std::to_string(r.structuresFailed) + " failed, " +
-        std::to_string(r.doorsPlaced) + " doors" +
+        std::to_string(r.doorsPlaced) + " doors, " + std::to_string(r.pickupsPlaced) + " pickups placed (" +
+        std::to_string(r.pickupsKept) + " kept)" +
         (decalsRemoved ? ", " + std::to_string(decalsRemoved) + " decal(s) removed (inside solid geometry)" : "");
     if (r.skippedSections.empty() && r.structuresFailed == 0)
         LOG_INFO("GameDefinitionLoader", deferredSummary);
@@ -1065,7 +1099,8 @@ json GameDefinitionLoader::applyDeferred() {
     return {{"deferred", true}, {"structures_placed", r.structuresPlaced}, {"characters_restaged", restaged},
             {"structures_failed", r.structuresFailed},
             {"structures_already_present", r.structuresAlreadyPresent}, {"structures_removed", r.structuresRemoved},
-            {"doors_placed", r.doorsPlaced}, {"decals_removed", decalsRemoved}, {"error", r.error},
+            {"doors_placed", r.doorsPlaced}, {"pickups_placed", r.pickupsPlaced}, {"pickups_kept", r.pickupsKept},
+            {"pickups_removed", r.pickupsRemoved}, {"decals_removed", decalsRemoved}, {"error", r.error},
             {"partial", !r.skippedSections.empty() || r.structuresFailed > 0}, {"warnings", r.warnings},
             {"skipped_sections", r.skippedSections}};
 }
@@ -1241,6 +1276,17 @@ GameDefinitionResult GameDefinitionLoader::loadImpl(const json& definition, Game
         } else {
             loadDoors(definition["doors"], subsystems, result);
             if (!result.error.empty()) return result;
+        }
+    }
+
+    if (definition.contains("pickups")) {
+        if (ChunkStreamingManager::todayWorldDisabled() && !s_switchedReady) {
+            s_deferred.has = true;
+            s_deferred.pickups = definition["pickups"];
+            s_deferred.sub = subsystems;
+            LOG_INFO("GameDefinitionLoader", "Pickups deferred until the switched world is up");
+        } else {
+            loadPickups(definition["pickups"], subsystems, result);
         }
     }
 
@@ -2137,6 +2183,105 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
 // ============================================================================
 // Authored kinematic doors
 // ============================================================================
+
+std::string GameDefinitionLoader::pickupProblem(const json& e, std::string* outId) {
+    if (!e.is_object()) return "a pickups entry must be an object";
+    if (!e.contains("item") || !e["item"].is_string() || e["item"].get<std::string>().empty())
+        return "a pickups entry needs \"item\" (an item id)";
+    const std::string item = e["item"].get<std::string>();
+    glm::vec3 p;
+    if (!readVec3(e.value("position", json()), p)) return "pickup '" + item + "' needs \"position\" {x,y,z} or [x,y,z]";
+    for (const char* k : {"id", "yaw", "snap"})
+        if (e.contains(k)) {
+            const json& v = e[k];
+            const bool ok = std::string(k) == "id" ? v.is_string() : std::string(k) == "yaw" ? v.is_number() : v.is_boolean();
+            if (!ok) return "pickup '" + item + "': \"" + k + "\" has the wrong type";
+        }
+    for (auto it = e.begin(); it != e.end(); ++it) {
+        static const std::set<std::string> known{"id", "item", "position", "yaw", "snap"};
+        if (!known.count(it.key()))
+            return "pickup '" + item + "': unknown field \"" + it.key() + "\" (fields: id, item, position, yaw, snap)";
+    }
+    if (outId) {
+        *outId = e.value("id", std::string());
+        if (outId->empty()) {
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "@%.3f,%.3f,%.3f", p.x, p.y, p.z);
+            *outId = item + buf;
+        }
+    }
+    return "";
+}
+
+void GameDefinitionLoader::loadPickups(const json& pickups, GameSubsystems& sub, GameDefinitionResult& result) {
+    if (!pickups.is_array()) {
+        result.warnings.push_back("\"pickups\" must be an array");
+        LOG_WARN("GameDefinitionLoader", "{}", result.warnings.back());
+        appendUnique(result.skippedSections, "pickups");
+        return;
+    }
+    if (!sub.itemPropManager || !sub.placedObjectManager) {
+        result.warnings.push_back("\"pickups\" skipped: this host has no item props");
+        LOG_WARN("GameDefinitionLoader", "{}", result.warnings.back());
+        appendUnique(result.skippedSections, "pickups");
+        return;
+    }
+    auto& pom = *sub.placedObjectManager;
+    // The prop placed for each pickup id (metadata "pickup_id").
+    auto propFor = [&](const std::string& pid) -> std::string {
+        for (const auto& [oid, obj] : pom.getAllObjects())
+            if (obj.metadata.is_object() && obj.metadata.value("pickup_id", std::string()) == pid) return oid;
+        return std::string();
+    };
+    std::set<std::string> wanted;
+    for (const auto& e : pickups) {
+        std::string pid;
+        const std::string why = pickupProblem(e, &pid);
+        if (!why.empty()) {
+            result.warnings.push_back("Pickup not placed: " + why);
+            LOG_WARN("GameDefinitionLoader", "{}", result.warnings.back());
+            appendUnique(result.skippedSections, "pickups");
+            continue;
+        }
+        if (!wanted.insert(pid).second) {
+            result.warnings.push_back("Pickup not placed: id '" + pid + "' is used twice");
+            LOG_WARN("GameDefinitionLoader", "{}", result.warnings.back());
+            appendUnique(result.skippedSections, "pickups");
+            continue;
+        }
+        const std::string sig = e.dump();   // any edit to the entry places it again
+        const std::string had = pom.pickupLedgerSig(pid);
+        if (had == sig) { ++result.pickupsKept; continue; }   // in the saved world, or the player took it
+        if (!had.empty()) {   // edited: the old prop goes, the new one is placed
+            const std::string old = propFor(pid);
+            if (!old.empty() && sub.itemPropManager->removeProp(old)) ++result.pickupsRemoved;
+        }
+        glm::vec3 p;
+        readVec3(e["position"], p);
+        const std::string item = e["item"].get<std::string>();
+        const std::string propId =
+            sub.itemPropManager->spawnProp(item, p, e.value("yaw", 0.0f), e.value("snap", true));
+        if (propId.empty()) {
+            result.warnings.push_back("Pickup '" + pid + "' not placed: unknown or not holdable item '" + item +
+                                      "', or its template is missing");
+            LOG_WARN("GameDefinitionLoader", "{}", result.warnings.back());
+            appendUnique(result.skippedSections, "pickups");
+            continue;
+        }
+        pom.setMetadata(propId, "pickup_id", pid);
+        pom.setPickupLedger(pid, sig);
+        ++result.pickupsPlaced;
+    }
+    // Pickups an earlier load placed that the definition no longer has: their props go.
+    for (const auto& pid : pom.pickupLedgerIds()) {
+        if (wanted.count(pid)) continue;
+        const std::string old = propFor(pid);
+        if (!old.empty() && sub.itemPropManager->removeProp(old)) ++result.pickupsRemoved;
+        pom.erasePickupLedger(pid);
+    }
+    LOG_INFO("GameDefinitionLoader", "Pickups: {} placed, {} kept (saved world or taken), {} removed",
+             result.pickupsPlaced, result.pickupsKept, result.pickupsRemoved);
+}
 
 void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
                                      GameDefinitionResult& result) {

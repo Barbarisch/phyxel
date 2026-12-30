@@ -250,7 +250,7 @@ def scan_game_definition(definition: dict) -> dict:
     # structure directly names it. Walk all declarative action containers.
     def collect_action_items(value) -> None:
         if isinstance(value, dict):
-            if value.get("type") == "equip_npc_item":
+            if value.get("type") in ("equip_npc_item", "spawn_item"):
                 item_id = value.get("item") or value.get("item_id")
                 if isinstance(item_id, str) and item_id:
                     needs["items"].add(item_id)
@@ -312,6 +312,11 @@ def scan_game_definition(definition: dict) -> dict:
             name = door.get("template", "")
             if name:
                 needs["templates"].add(name)
+
+    # game.json "pickups": item props lying in the world at boot - their item and its held template ship.
+    for pickup in definition.get("pickups", []) if isinstance(definition.get("pickups"), list) else []:
+        if isinstance(pickup, dict) and isinstance(pickup.get("item"), str) and pickup["item"]:
+            needs["items"].add(pickup["item"])
 
     # A container's contents can become equipped through the standard loot UI.
     # Their visual templates are therefore package dependencies even when the

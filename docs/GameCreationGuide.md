@@ -1114,6 +1114,30 @@ interaction point at a position whose use runs actions from the trigger vocabula
 - A bad entry (no id, no position, no dialogue or actions, an action without a `type`, a duplicate id) is skipped with
   a warning naming it.
 
+## Pickups lying in the world (`"pickups"`, `spawn_item`)
+
+A pickup is an item lying in the world as a prop ([E] picks it up into the inventory). The item needs a `held`
+template (any engine weapon/tool, or a project item with one):
+
+```json
+"pickups": [
+  {"id": "deed", "item": "bag_end_deed", "position": {"x": 405.35, "y": 99.69, "z": 143.55}, "yaw": 90},
+  {"item": "iron_axe", "position": [22, 17, 20], "snap": false}
+]
+```
+
+- `snap` (default true) rests it on the first solid surface below `position`; false keeps the exact height.
+- Each entry is placed **once per world**: the world remembers it (saved by `save_world`), so on the next load it is
+  neither placed again over the saved prop nor brought back after the player took it. Editing an entry (any field)
+  places it again; deleting it removes its prop. Without `id`, the id is `item@x,y,z` (so moving it counts as an edit).
+- `validate_game_definition` names a bad entry (no item, no position, an unknown field, a duplicate id). An item the
+  registry does not know is reported at load ("Pickup '...' not placed").
+- From a trigger: `{"type": "spawn_item", "item": "...", "position": {x,y,z}, "yaw"?: 0, "snap"?: true, "id"?: "..."}`
+  places one each time it runs. Event `item_spawned {item, prop_id, id}`; picking one up fires `item_picked_up`.
+- `list_placed_objects` shows each prop (category `item`) with its `pickup_id`.
+- **Packaged games** place pickups and run `spawn_item` the same way, but do not yet keep the world's props across a
+  restart (a packaged game's placed objects come from game.json on each boot): a taken pickup is back in a new session.
+
 ## Doors (`"doors"`)
 
 A door is a kinematic object the engine animates; locks, keys (`"locked"`, `"keyItemId"`), `"npcAutoOpen"` and

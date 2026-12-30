@@ -19,6 +19,8 @@ namespace Core {
 
 class NPCManager;
 class DoorManager;
+class ItemPropManager;
+class PlacedObjectManager;
 class AudioSystem;
 class SoundRegistry;
 class EntityRegistry;
@@ -150,6 +152,11 @@ bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
 /// world (the same world-core edit as the API's fill_region / clear_region: collision and NPC navigation follow; the
 /// change is a world edit, kept by save_world like any other). `changed` = voxels changed.
 bool regionEdit(const nlohmann::json& action, Phyxel::VoxFoundWorld* world, size_t* changed, std::string* error);
+/// {"type":"spawn_item","item":"deed","position":{x,y,z} | [x,y,z] (or x, y, z), "yaw"?:0, "snap"?:true, "id"?:"deed_1"}
+/// places a pickup item prop (feedback 2026-12-29 LOTR_FOFTR). "id" tags it (placed-object metadata pickup_id).
+/// Event item_spawned {item, prop_id, id}. The prop is kept by save_world like any placed object.
+bool spawnItem(const nlohmann::json& action, ItemPropManager* props, PlacedObjectManager* placed,
+               std::string* propId, std::string* error);
 /// {"type":"set_hud_visible","visible":false,"keep"?:["hud_subtitle"]} hides the whole gameplay HUD (every non-modal
 /// HUD screen + world labels) until {"visible":true}; `keep` lists screens that stay (default: captions). Modal
 /// windows still show. Restoring is exact (each panel's visibleWhen decides again). Event hud_visibility {visible}.

@@ -637,3 +637,13 @@ def test_undefined_container_only_item_is_a_warning(tmp_path, monkeypatch):
     definition["triggers"] = [{"then": [{"type": "equip_npc_item", "name": "A", "item": "spare_parts"}]}]
     result = package_game.package_game("BoxGame", tmp_path / "dist2", definition=definition, project_dir=project)
     assert not result["success"]
+
+
+def test_pickups_and_spawn_item_ship_their_items():
+    """Feedback 2026-12-29 LOTR_FOFTR: game.json "pickups" and the spawn_item action name items whose held templates
+    must ship (a packaged game placed none: the templates were not in the package)."""
+    needs = package_game.scan_game_definition({
+        "pickups": [{"id": "deed", "item": "bag_end_deed", "position": [0, 0, 0]}],
+        "triggers": [{"id": "t", "then": [{"type": "spawn_item", "item": "iron_pickaxe", "position": [1, 2, 3]}]}],
+    })
+    assert {"bag_end_deed", "iron_pickaxe"} <= needs["items"], needs["items"]

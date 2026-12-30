@@ -978,6 +978,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "spawn_item") {
+            // Shared with the standalone shell (Core::HostActions::spawnItem) - feedback 2026-12-29 LOTR_FOFTR.
+            std::string err, propId;
+            if (Core::HostActions::spawnItem(a, itemPropManager.get(), placedObjectManager.get(), &propId, &err)) {
+                const nlohmann::json d = {{"item", a.value("item", std::string())}, {"prop_id", propId},
+                                          {"id", a.value("id", std::string())}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit("item_spawned", d);
+                triggerSystem->onEvent("item_spawned", d);
+            } else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "spawn_effect") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-17: a transient story effect.
             std::string err;
@@ -4672,6 +4684,7 @@ void Application::refreshSceneSubsystems() {
     m_sceneSubsystems.placedObjectManager = placedObjectManager.get();
     m_sceneSubsystems.doorManager         = doorManager.get();
     m_sceneSubsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // props + decals (scene loads skipped them:
+    m_sceneSubsystems.itemPropManager = itemPropManager.get();   // game.json "pickups"
                                                                          // feedback 2026-12-28 skytest)
     m_sceneSubsystems.gameEventLog        = gameEventLog.get();
     m_sceneSubsystems.triggerSystem       = triggerSystem.get();
@@ -8159,6 +8172,7 @@ Core::GameSubsystems Application::buildGameSubsystems() {
     subsystems.placedObjectManager   = placedObjectManager.get();
     subsystems.doorManager           = doorManager.get();
     subsystems.kinematicVoxelManager = kinematicVoxelManager.get();
+    subsystems.itemPropManager = itemPropManager.get();   // game.json "pickups"
     subsystems.gameEventLog          = gameEventLog.get();
     subsystems.triggerSystem         = triggerSystem.get();
     subsystems.locationRegistry      = locationRegistry;
@@ -8492,6 +8506,7 @@ void Application::autoLoadGameDefinition() {
         subsystems.placedObjectManager = placedObjectManager.get();
         subsystems.doorManager      = doorManager.get();
         subsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // core/Decals.h
+        subsystems.itemPropManager = itemPropManager.get();   // game.json "pickups"
         subsystems.gameEventLog     = gameEventLog.get();
         subsystems.triggerSystem    = triggerSystem.get();
         subsystems.locationRegistry = locationRegistry;
@@ -20437,6 +20452,7 @@ void Application::processAPICommands() {
                             subsystems.placedObjectManager = placedObjectManager.get();
                             subsystems.doorManager = doorManager.get();
                             subsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // core/Decals.h
+                            subsystems.itemPropManager = itemPropManager.get();   // game.json "pickups"
                             subsystems.gameEventLog = gameEventLog.get();
                             subsystems.triggerSystem = triggerSystem.get();
                             subsystems.locationRegistry = locationRegistry;
@@ -22111,6 +22127,7 @@ void Application::processAPICommands() {
                 subsystems.placedObjectManager = placedObjectManager.get();
                 subsystems.doorManager = doorManager.get();
                 subsystems.kinematicVoxelManager = kinematicVoxelManager.get();   // core/Decals.h
+                subsystems.itemPropManager = itemPropManager.get();   // game.json "pickups"
                 subsystems.gameEventLog = gameEventLog.get();
                 subsystems.triggerSystem = triggerSystem.get();
                 subsystems.locationRegistry = locationRegistry;

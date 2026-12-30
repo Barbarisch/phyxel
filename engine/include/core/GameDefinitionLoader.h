@@ -30,6 +30,7 @@ class PlacedObjectManager;
 class TriggerSystem;
 class DoorManager;
 class KinematicVoxelManager;
+class ItemPropManager;
 }
 
 namespace Graphics {
@@ -137,6 +138,9 @@ struct GameDefinitionResult {
     /// Structures the saved world held that game.json no longer has - their cells went back to the generated world.
     int structuresRemoved = 0;
     int doorsPlaced = 0;
+    int pickupsPlaced = 0;    ///< game.json "pickups" placed by this load
+    int pickupsKept = 0;      ///< already in the saved world, or taken by the player (not placed again)
+    int pickupsRemoved = 0;   ///< placed by an earlier load, no longer in the definition (or edited: re-placed)
     int decalsPlaced = 0;
     int propsPlaced = 0;
     int npcsSpawned = 0;
@@ -187,6 +191,8 @@ struct GameSubsystems {
     Core::DoorManager* doorManager = nullptr;
     /// Render-only decals (core/Decals.h) are one-face kinematic objects. Null: a "decals" section is skipped (counted).
     Core::KinematicVoxelManager* kinematicVoxelManager = nullptr;
+    /// Pickup item props (core/ItemPropManager.h). Null: a "pickups" section is skipped (counted).
+    Core::ItemPropManager* itemPropManager = nullptr;
     Core::GameEventLog* gameEventLog = nullptr;
     Core::TriggerSystem* triggerSystem = nullptr;
     Core::LocationRegistry* locationRegistry = nullptr;
@@ -250,6 +256,8 @@ public:
     /// The last load's island check (feedback 2026-12-29 skytest: a cold boot only logged it). null = none ran yet.
     /// Read through GET /api/world/island_check (main thread).
     static json lastIslandCheck();
+    /// The problem with one "pickups" entry ("" = fine). The id it gets is written to outId.
+    static std::string pickupProblem(const json& entry, std::string* outId = nullptr);
     static json applyDeferred();
     /// Localization catalogs + the definition's "localization" block (docs/Localization.md). load() calls it; a
     /// multi-scene host calls it with the ROOT definition at session start. Returns warnings.
@@ -326,6 +334,8 @@ private:
     /// game.json "island_check": false | {min_cells, max_listed}. Returns "" or the reason it is malformed.
     static std::string validateIslandCheck(const json& v);
     static void loadDoors(const json& doors, GameSubsystems& sub, GameDefinitionResult& result);
+    /// game.json "pickups": [{id?, item, position, yaw?, snap?}] - pickup item props placed once per world.
+    static void loadPickups(const json& pickups, GameSubsystems& sub, GameDefinitionResult& result);
     /// Every transition trigger's visible marker (factored out of load(); deferred with the structures, D3c-1).
     static void placeTransitionMarkers(const json& triggers, GameSubsystems& sub);
     static void loadPlayer(const json& playerDef, GameSubsystems& sub, GameDefinitionResult& result);

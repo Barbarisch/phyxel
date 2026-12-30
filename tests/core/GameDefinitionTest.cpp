@@ -977,3 +977,24 @@ TEST(GameDefinitionTest, EcologySwitchesResolveAndAreValidated) {
     EXPECT_FALSE(typed.first);
     EXPECT_NE(typed.second.find("world.fauna must be true or false"), std::string::npos) << typed.second;
 }
+
+// game.json "pickups" (feedback 2026-12-29 LOTR_FOFTR): checked by validate, each named by index.
+TEST(GameDefinitionTest, PickupsAreValidatedWithTheirProblemNamed) {
+    auto ok = GameDefinitionLoader::validate(json::parse(
+        R"({"pickups":[{"id":"deed","item":"bag_end_deed","position":{"x":1,"y":2,"z":3}},
+                       {"item":"key","position":[4,5,6],"yaw":90,"snap":false}]})"));
+    EXPECT_TRUE(ok.first) << ok.second;
+    auto noPos = GameDefinitionLoader::validate(json::parse(R"({"pickups":[{"item":"key"}]})"));
+    EXPECT_FALSE(noPos.first);
+    EXPECT_NE(noPos.second.find("position"), std::string::npos) << noPos.second;
+    auto typo = GameDefinitionLoader::validate(json::parse(R"({"pickups":[{"item":"key","position":[0,0,0],"count":2}]})"));
+    EXPECT_FALSE(typo.first);
+    EXPECT_NE(typo.second.find("count"), std::string::npos) << typo.second;
+    auto dup = GameDefinitionLoader::validate(json::parse(
+        R"({"pickups":[{"id":"a","item":"k","position":[0,0,0]},{"id":"a","item":"k","position":[1,0,0]}]})"));
+    EXPECT_FALSE(dup.first);
+    EXPECT_NE(dup.second.find("duplicate"), std::string::npos) << dup.second;
+    std::string id;
+    EXPECT_EQ(GameDefinitionLoader::pickupProblem(json::parse(R"({"item":"key","position":[1,2,3]})"), &id), "");
+    EXPECT_EQ(id, "key@1.000,2.000,3.000") << "no id: one from the item and position";
+}

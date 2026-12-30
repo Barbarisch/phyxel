@@ -334,6 +334,7 @@ def create_project(
     extra_includes.append('#include "core/InteractionHandler.h"')
     extra_includes.append('#include "core/interactions/DoorInteractionHandler.h"')
     extra_includes.append('#include "core/interactions/NPCInteractionHandler.h"')
+    extra_includes.append('#include "core/interactions/PickupInteractionHandler.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/ItemPropManager.h"')
     extra_includes.append('#include "core/Decals.h"')
@@ -344,6 +345,7 @@ def create_project(
     extra_includes.append('#include <glm/gtx/euler_angles.hpp>')   # eulerAngleYXZ for grip rotation
     extra_members.append("    std::unique_ptr<Phyxel::Core::KinematicVoxelManager> kinematicVoxelManager_;  // holds NPC weapon meshes")
     extra_members.append("    std::unique_ptr<Phyxel::Core::DoorManager> doorManager_;  // authored kinematic doors")
+    extra_members.append("    std::unique_ptr<Phyxel::Core::ItemPropManager> itemProps_;  // game.json pickups + spawn_item")
     extra_members.append("    Phyxel::Core::InteractionHandlerRegistry interactionHandlers_;  // NPC + placed-object interaction dispatch")
     extra_members.append("    std::unique_ptr<Phyxel::ObjectTemplateManager> weaponTemplates_;  // loads the weapon .voxel models on demand")
     extra_members.append("    std::unique_ptr<Phyxel::ObjectTemplateManager> templates_;        // the whole template library (game.json templates, transition markers)")
@@ -1333,6 +1335,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 return reads && reads->voxel(glm::ivec3(glm::floor(p * 8.0f))) != 0;
             }});
             kinematicVoxelManager_->setPhysicsWorld(engine.getPhysicsWorld());
+            // Pickup item props (game.json "pickups", the spawn_item action): static until picked up.
+            itemProps_ = std::make_unique<Phyxel::Core::ItemPropManager>();
+            itemProps_->setDependencies(placedObjects_.get(), templates_.get(), kinematicVoxelManager_.get(),
+                                        engine.getChunkManager());
             doorManager_ = std::make_unique<Phyxel::Core::DoorManager>();
             doorManager_->setEventSink([this](const std::string& event, const nlohmann::json& data) {{
                 triggers_.onEvent(event, data);   // door_locked / door_unlocked
@@ -1463,6 +1469,34 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // game.json "fixtures": a use runs its actions through the trigger vocabulary (editor parity).
             interactionHandlers_.registerHandler("fixture",
                 std::make_unique<Phyxel::Core::FixtureInteractionHandler>(&worldFixtures_));
+            {{
+                // [E] on a pickup item prop: into the inventory (editor parity, Application's pickup handler).
+                auto pickupHandler = std::make_unique<Phyxel::Core::PickupInteractionHandler>();
+                pickupHandler->setPickupCallback([this](const std::string& objectId) {{
+                    if (!itemProps_) return;
+                    glm::vec3 at(0.0f);
+                    if (const auto* prop = itemProps_->get(objectId)) at = glm::vec3(prop->lastTransform[3]);
+                    std::string instanceUuid;
+                    const std::string itemId = itemProps_->pickupProp(objectId, &instanceUuid);
+                    if (itemId.empty()) return;
+                    bool full;
+                    if (!instanceUuid.empty()) {{
+                        Phyxel::Core::ItemStack st;
+                        st.itemId = itemId;
+                        st.instanceUuid = instanceUuid;
+                        if (const auto* d = Phyxel::Core::ItemRegistry::instance().getItem(itemId)) st.maxStack = d->maxStack;
+                        full = !inventory_.addItemStack(st);
+                    }} else {{
+                        full = inventory_.addItem(itemId, 1) > 0;
+                    }}
+                    if (full) {{   // inventory full: the prop goes back where it was
+                        itemProps_->spawnProp(itemId, at, 0.0f, true, instanceUuid);
+                        return;
+                    }}
+                    triggers_.onEvent("item_picked_up", {{{{"itemId", itemId}}, {{"objectId", objectId}}}});
+                }});
+                interactionHandlers_.registerHandler("pickup", std::move(pickupHandler));
+            }}
             worldFixtures_.setActionRunner([this](const nlohmann::json& a, const std::string& src) {{
                 triggers_.executeHostAction(a, src);
             }});
@@ -2365,6 +2399,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
                     }}
+                }} else if (type == "spawn_item") {{
+                    // Shared with the editor (Core::HostActions::spawnItem): a pickup item prop.
+                    std::string err, propId;
+                    if (Phyxel::Core::HostActions::spawnItem(a, itemProps_.get(), placedObjects_.get(), &propId, &err))
+                        triggers_.onEvent("item_spawned", {{{{"item", a.value("item", std::string())}}, {{"prop_id", propId}},
+                                                           {{"id", a.value("id", std::string())}}, {{"trigger", tid}}}});
+                    else {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "spawn_effect") {{
                     // Shared with the editor (Core::HostActions): {{"type":"spawn_effect","effect":"explosion",
                     //   "position":{{x,y,z}}}} (+ optional "scale", "duration" seconds).
@@ -3349,6 +3390,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 subsystems.placedObjectManager = placedObjects_.get();
                 subsystems.doorManager = doorManager_.get();
                 subsystems.kinematicVoxelManager = kinematicVoxelManager_.get();   // core/Decals.h
+                subsystems.itemPropManager = itemProps_.get();   // game.json "pickups"
                 // game.json and the packaged structural library are rooted at
                 // the executable's working directory. Make this explicit so
                 // definition loading never depends on the engine repository CWD.

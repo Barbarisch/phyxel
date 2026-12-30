@@ -405,6 +405,14 @@ public:
 
     size_t count() const;
 
+    /// game.json "pickups" (feedback 2026-12-29 LOTR_FOFTR): the ids a definition has placed, each with the
+    /// signature of the entry that placed it. Saved with the registry, so a pickup the player took is not placed again
+    /// on the next cold load, and an edited entry is. "" = never placed.
+    std::string pickupLedgerSig(const std::string& pickupId) const;
+    void setPickupLedger(const std::string& pickupId, const std::string& sig);
+    void erasePickupLedger(const std::string& pickupId);
+    std::vector<std::string> pickupLedgerIds() const;
+
     /// Get read-only access to all placed objects.
     const std::unordered_map<std::string, PlacedObject>& getAllObjects() const { return m_objects; }
 
@@ -418,6 +426,7 @@ public:
     void setPreRemoveCallback(PreRemoveCallback cb) { m_preRemove = std::move(cb); }
 
 private:
+    std::map<std::string, std::string> m_pickupLedger;   // pickup id -> signature of the entry that placed it
     /// Generate a unique ID for a template/structure placement.
     std::string generateId(const std::string& baseName);
 

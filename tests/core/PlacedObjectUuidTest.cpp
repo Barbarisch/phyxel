@@ -118,3 +118,25 @@ TEST(PlacedObjectUuidTest, FromJsonRebuildsUuidIndexAndBackfills) {
     ASSERT_NE(byUuid, nullptr) << "uuid index not rebuilt on fromJson";
     EXPECT_EQ(byUuid->id, "well_1");
 }
+
+// game.json "pickups" (feedback 2026-12-29 LOTR_FOFTR): the record of what a definition placed is saved with the
+// registry, as one id-less entry an older build skips, so a taken pickup is not placed again on the next cold load.
+TEST(PlacedObjectManager, PickupLedgerRoundTripsThroughTheSavedRegistry) {
+    PlacedObjectManager mgr(nullptr, nullptr, nullptr);
+    mgr.setPickupLedger("deed_1", "{\"item\":\"deed\"}");
+    mgr.setPickupLedger("key_2", "sig2");
+    const nlohmann::json saved = mgr.toJson();
+    ASSERT_TRUE(saved.is_array());
+
+    PlacedObjectManager back(nullptr, nullptr, nullptr);
+    back.fromJson(saved);
+    EXPECT_EQ(back.pickupLedgerSig("deed_1"), "{\"item\":\"deed\"}");
+    EXPECT_EQ(back.pickupLedgerSig("key_2"), "sig2");
+    EXPECT_EQ(back.pickupLedgerSig("never"), "");
+    EXPECT_EQ(back.count(), 0u) << "the ledger entry is not a placed object";
+    back.erasePickupLedger("key_2");
+    EXPECT_EQ(back.pickupLedgerIds(), (std::vector<std::string>{"deed_1"}));
+
+    PlacedObjectManager empty(nullptr, nullptr, nullptr);
+    EXPECT_EQ(empty.toJson().size(), 0u) << "no ledger: the saved registry is unchanged";
+}

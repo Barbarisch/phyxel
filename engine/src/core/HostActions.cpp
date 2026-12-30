@@ -1,5 +1,7 @@
 #include "core/DoorManager.h"
 #include "core/HostActions.h"
+#include "core/ItemPropManager.h"
+#include "core/PlacedObjectManager.h"
 #include "core/Party.h"
 #include "core/VfxSystem.h"
 #include "core/voxfound/VoxFoundWorld.h"
@@ -589,6 +591,35 @@ bool setNpcActive(const nlohmann::json& action, NPCManager* npcs,
     return true;
 }
 
+bool spawnItem(const nlohmann::json& a, ItemPropManager* props, PlacedObjectManager* placed, std::string* propId,
+               std::string* error) {
+    auto fail = [&](const std::string& m) { if (error) *error = m; return false; };
+    const std::string item = a.value("item", std::string());
+    if (item.empty()) return fail("spawn_item needs \"item\" (an item id)");
+    auto num3 = [](const nlohmann::json& j, glm::vec3& out) {
+        if (j.is_array() && j.size() == 3 && j[0].is_number() && j[1].is_number() && j[2].is_number()) {
+            out = {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()};
+            return true;
+        }
+        if (j.is_object() && j.value("x", nlohmann::json()).is_number() && j.value("y", nlohmann::json()).is_number() &&
+            j.value("z", nlohmann::json()).is_number()) {
+            out = {j["x"].get<float>(), j["y"].get<float>(), j["z"].get<float>()};
+            return true;
+        }
+        return false;
+    };
+    glm::vec3 p(0.0f);
+    if (!num3(a.value("position", nlohmann::json()), p) && !num3(a, p))
+        return fail("spawn_item needs \"position\" {x,y,z} / [x,y,z] (or x, y, z)");
+    if (!props) return fail("this host has no item props");
+    const std::string id = props->spawnProp(item, p, a.value("yaw", 0.0f), a.value("snap", true));
+    if (id.empty()) return fail("spawn_item: unknown or not holdable item '" + item + "', or its template is missing");
+    const std::string tag = a.value("id", std::string());
+    if (!tag.empty() && placed) placed->setMetadata(id, "pickup_id", tag);
+    if (propId) *propId = id;
+    return true;
+}
+
 bool regionEdit(const nlohmann::json& action, VoxFoundWorld* world, size_t* changed, std::string* error) {
     const std::string type = action.value("type", std::string());
     glm::vec3 a(0.0f), b(0.0f);
@@ -694,7 +725,7 @@ const std::vector<std::string>& knownActionTypes() {
         "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
         "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_pinned", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
-        "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",
+        "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_item", "spawn_npc",
         "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
         "resume_path", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
         // packaged-game extras (the editor reports these as unsupported at run time, not unknown)

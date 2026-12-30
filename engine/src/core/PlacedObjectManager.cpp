@@ -1169,6 +1169,27 @@ void PlacedObjectManager::clear() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_objects.clear();
     m_uuidToId.clear();
+    m_pickupLedger.clear();
+}
+
+std::string PlacedObjectManager::pickupLedgerSig(const std::string& pickupId) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    auto it = m_pickupLedger.find(pickupId);
+    return it == m_pickupLedger.end() ? std::string() : it->second;
+}
+void PlacedObjectManager::setPickupLedger(const std::string& pickupId, const std::string& sig) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_pickupLedger[pickupId] = sig;
+}
+void PlacedObjectManager::erasePickupLedger(const std::string& pickupId) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_pickupLedger.erase(pickupId);
+}
+std::vector<std::string> PlacedObjectManager::pickupLedgerIds() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    std::vector<std::string> ids;
+    for (const auto& kv : m_pickupLedger) ids.push_back(kv.first);
+    return ids;
 }
 
 nlohmann::json PlacedObjectManager::toJson() const {
@@ -1177,6 +1198,8 @@ nlohmann::json PlacedObjectManager::toJson() const {
     for (const auto& [id, obj] : m_objects) {
         arr.push_back(obj.toJson());
     }
+    // The pickup ledger rides as one id-less record: a build without ledger support skips it (no id).
+    if (!m_pickupLedger.empty()) arr.push_back({{"pickup_ledger", m_pickupLedger}});
     return arr;
 }
 
@@ -1184,9 +1207,15 @@ void PlacedObjectManager::fromJson(const nlohmann::json& j) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_objects.clear();
     m_uuidToId.clear();
+    m_pickupLedger.clear();
 
     if (!j.is_array()) return;
     for (const auto& item : j) {
+        if (item.is_object() && item.contains("pickup_ledger") && item["pickup_ledger"].is_object()) {
+            for (auto it = item["pickup_ledger"].begin(); it != item["pickup_ledger"].end(); ++it)
+                if (it.value().is_string()) m_pickupLedger[it.key()] = it.value().get<std::string>();
+            continue;
+        }
         PlacedObject obj = PlacedObject::fromJson(item);
         if (!obj.id.empty()) {
             // Restore ID counter so future IDs don't collide
