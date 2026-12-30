@@ -976,6 +976,13 @@ void EngineAPIServer::setupRoutes() {
                 return;
             }
 
+            // A running path that carries the camera (a cutscene, a cart ride) re-places it every frame and every
+            // view showed the ride (feedback 2026-12-29 skytest). Pause running paths for the orbit, resume after.
+            json pausedPaths = json::array();
+            if (!views.empty()) {
+                const json pc = queueAndWait("path_control", json{{"op", "pause"}, {"id", "*"}}, 3000);
+                if (pc.contains("changed")) pausedPaths = pc["changed"];
+            }
             // Warm-up: two ticks at the first view so chunk buffers are uploaded before capture.
             if (!views.empty()) {
                 step("warm-up 1", "set_camera", camFor(views[0]), 5000);
@@ -1002,6 +1009,8 @@ void EngineAPIServer::setupRoutes() {
 
             // Put the camera back (its own short wait, outside the orbit budget).
             bool restored = false;
+            for (const auto& pid : pausedPaths)
+                queueAndWait("path_control", json{{"op", "resume"}, {"id", pid}}, 3000);
             if (original.is_object() && original.contains("position")) {
                 json back = {{"position", original["position"]}};
                 if (original.contains("yaw")) back["yaw"] = original["yaw"];
@@ -1020,7 +1029,7 @@ void EngineAPIServer::setupRoutes() {
                                      {"error", "orbit stopped at '" + failedStep + "': " + failedDetail},
                                      {"screenshots", screenshots},
                                      {"captured", screenshots.size()}, {"requested", views.size()},
-                                     {"timeout_ms", budgetMs}, {"camera_restored", restored}}.dump(),
+                                     {"timeout_ms", budgetMs}, {"camera_restored", restored}, {"paths_paused", pausedPaths}}.dump(),
                                 "application/json");
                 return;
             }
@@ -1029,7 +1038,7 @@ void EngineAPIServer::setupRoutes() {
                 {"screenshots", screenshots},
                 {"target",      {{"x", ax}, {"y", ay}, {"z", az}}},
                 {"radius",      r},
-                {"camera_restored", restored}
+                {"camera_restored", restored}, {"paths_paused", pausedPaths}
             };
             res.set_content(result.dump(), "application/json");
 
@@ -3627,6 +3636,11 @@ void EngineAPIServer::setupRoutes() {
     });
     srv.Get("/api/subtitle", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("subtitle_state", json::object()).dump(), "application/json");
+    });
+    srv.Post("/api/paths/control", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = json::object();
+        try { if (!req.body.empty()) params = json::parse(req.body); } catch (...) {}
+        res.set_content(queueAndWait("path_control", params).dump(), "application/json");
     });
     srv.Get("/api/paths", [this](const httplib::Request&, httplib::Response& res) {
         res.set_content(queueAndWait("list_paths", json::object()).dump(), "application/json");

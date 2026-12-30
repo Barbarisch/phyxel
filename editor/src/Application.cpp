@@ -1112,11 +1112,19 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->onEvent(evt, data);
             }
         } else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat" ||
-                   type == "play_camera_track") {
+                   type == "play_camera_track" || type == "pause_path" || type == "resume_path") {
             // Timed routes and seats (core/PathMotion.h), shared with the standalone shell.
             std::string err;
             nlohmann::json track;
-            const bool ok = type == "play_camera_track"
+            const std::string pid = a.value("id", a.value("path", std::string()));
+            std::vector<std::string> changedPaths;
+            if (type == "pause_path" || type == "resume_path") {
+                changedPaths = m_paths.setPaused(pid, type == "pause_path");
+                if (type == "pause_path" && m_paths.drivesCamera(changedPaths)) releaseAuthoredCamera();
+            }
+            const bool ok = (type == "pause_path" || type == "resume_path")
+                    ? (!changedPaths.empty() || (err = type + ": no running path '" + pid + "' to change", false))
+                : type == "play_camera_track"
                     ? (Core::cameraTrackToPath(a, &track, &err) && m_paths.start(track, &err))
                 : type == "move_along_path" ? m_paths.start(a, &err)
                 : type == "take_seat"                 ? m_paths.takeSeat(a, &err)
@@ -18099,6 +18107,26 @@ void Application::registerDoorCommands() {
     reg.on("npc_moves", [this](const Core::APICommand&, nlohmann::json& r) {   // core/NpcMoveOrders.h
         r = m_npcMoves.status(npcManager.get());
         r["success"] = true;
+    });
+    // path_control {op: pause|resume|stop, id ("*" = all for pause/resume)}: reversible control of running paths
+    // for inspection (feedback 2026-12-29 skytest: no MCP way to release a camera path's hold).
+    reg.on("path_control", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        const std::string op = cmd.params.value("op", std::string()), id = cmd.params.value("id", std::string());
+        if (id.empty()) { r = {{"success", false}, {"error", "path_control needs an id (\"*\" = every running path)"}}; return; }
+        if (op == "pause" || op == "resume") {
+            const auto changed = m_paths.setPaused(id, op == "pause");
+            // the path's authored-camera hold keeps the camera where the path left it: release it with the pause
+            if (op == "pause" && m_paths.drivesCamera(changed)) releaseAuthoredCamera();
+            r = {{"success", !changed.empty()}, {"op", op}, {"changed", changed}};
+            if (changed.empty()) r["error"] = "no running path '" + id + "' that is " + (op == "pause" ? "not paused" : "paused");
+        } else if (op == "stop") {
+            const bool ok = id != "*" && m_paths.stop(id);
+            r = {{"success", ok}, {"op", op}, {"changed", ok ? nlohmann::json::array({id}) : nlohmann::json::array()}};
+            if (!ok) r["error"] = id == "*" ? "stop needs one path id" : "no running path '" + id + "'";
+        } else {
+            r = {{"success", false}, {"error", "op must be pause, resume or stop"}};
+        }
+        r["paths"] = m_paths.status();
     });
     reg.on("list_paths", [this](const Core::APICommand&, nlohmann::json& r) {   // core/PathMotion.h + core/Props.h
         r = {{"success", true}, {"paths", m_paths.status()}, {"seated", m_paths.seatedStatus()},

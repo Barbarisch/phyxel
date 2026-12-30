@@ -2770,12 +2770,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (npcMoves_.stop(key, npcManager_.get()) ? true : (err = "stop_npc_walk: no move order '" + key + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else if (type == "move_along_path" || type == "stop_path" || type == "take_seat" || type == "leave_seat" ||
-                           type == "play_camera_track") {{
+                           type == "play_camera_track" || type == "pause_path" || type == "resume_path") {{
                     // Timed routes and seats (core/PathMotion.h), shared with the editor.
                     std::string err;
                     nlohmann::json track;
                     const std::string pid = a.value("id", a.value("path", std::string()));
-                    const bool ok = type == "play_camera_track"
+                    std::vector<std::string> changedPaths;
+                    if (type == "pause_path" || type == "resume_path") {{
+                        changedPaths = pathMotion_.setPaused(pid, type == "pause_path");
+                        if (type == "pause_path" && pathMotion_.drivesCamera(changedPaths)) setDetachedCamera(false);
+                    }}
+                    const bool ok = (type == "pause_path" || type == "resume_path")
+                            ? (!changedPaths.empty() || (err = type + ": no running path '" + pid + "' to change", false))
+                        : type == "play_camera_track"
                             ? (Phyxel::Core::cameraTrackToPath(a, &track, &err) && pathMotion_.start(track, &err))
                         : type == "move_along_path" ? pathMotion_.start(a, &err)
                         : type == "take_seat"                 ? pathMotion_.takeSeat(a, &err)

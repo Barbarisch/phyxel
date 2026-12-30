@@ -422,6 +422,26 @@ bool PathMotion::stop(const std::string& id) {
     return true;
 }
 
+std::vector<std::string> PathMotion::setPaused(const std::string& id, bool paused) {
+    std::vector<std::string> changed;
+    for (auto& a : active_)
+        if ((id == "*" || a.def.id == id) && a.paused != paused) {
+            a.paused = paused;
+            changed.push_back(a.def.id);
+        }
+    return changed;
+}
+
+bool PathMotion::drivesCamera(const std::vector<std::string>& ids) const {
+    for (const auto& a : active_) {
+        if (std::find(ids.begin(), ids.end(), a.def.id) == ids.end()) continue;
+        if (a.def.target.kind == "camera") return true;
+        for (const auto& r : a.def.riders)
+            if (r.target.kind == "camera") return true;
+    }
+    return false;
+}
+
 const PathMotion::Seated* PathMotion::seatHolder(const std::string& prop, const std::string& seat) const {
     for (const auto& s : seated_)
         if (s.prop == prop && s.seat == seat) return &s;
@@ -528,6 +548,7 @@ void PathMotion::tick(float dt) {
     std::vector<std::pair<std::string, nlohmann::json>> events;
     std::vector<std::string> done, failed;
     for (auto& a : active_) {
+        if (a.paused) continue;   // neither advances nor applies: its target and riders are free until resume
         a.elapsed += std::max(0.0f, dt);
         const float t = std::min(a.elapsed, a.def.duration());
         std::string e;
@@ -574,7 +595,8 @@ nlohmann::json PathMotion::status() const {
                        {"position", {{"x", pose.position.x}, {"y", pose.position.y}, {"z", pose.position.z}}},
                        {"riders", riders},
                        {"cues_fired", a.nextCue},
-                       {"cues", a.def.cues.size()}});
+                       {"cues", a.def.cues.size()},
+                       {"paused", a.paused}});
     }
     return out;
 }

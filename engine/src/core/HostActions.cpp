@@ -686,7 +686,7 @@ const std::vector<std::string>& knownActionTypes() {
         "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
         "fill_region", "complete_objective", "equip_npc_item",
         "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
-        "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_camera_track",
+        "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "pause_path", "play_camera_track",
         "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",
         "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
         "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
@@ -695,7 +695,7 @@ const std::vector<std::string>& knownActionTypes() {
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
         "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_npc",
         "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
-        "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
+        "resume_path", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
         // packaged-game extras (the editor reports these as unsupported at run time, not unknown)
         "cancel_cinematic", "cinematic_event", "equip_item", "exit_semantic_pose", "give_item", "long_rest",
         "play_semantic_pose", "remove_item", "save_game", "start_cinematic"};

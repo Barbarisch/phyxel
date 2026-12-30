@@ -98,6 +98,14 @@ public:
     bool start(const nlohmann::json& action, std::string* error);
     /// Stop a path where it is (no on_complete). False when it is not running.
     bool stop(const std::string& id);
+    /// Pause / resume a running path (feedback 2026-12-29 skytest: a camera path overrode every orbit capture and
+    /// there was no way to release it). A paused path neither advances nor applies its poses, so its target and riders
+    /// (the camera included) are free until resume, which continues from where it paused. `id` "*" = every running
+    /// path. Returns the ids changed (empty: none running / already in that state).
+    std::vector<std::string> setPaused(const std::string& id, bool paused);
+    /// Does any of these running paths move the camera (as its target or a rider)? A host releases its authored-camera
+    /// hold when such a path is paused (the hold, not the path, kept the camera in place).
+    bool drivesCamera(const std::vector<std::string>& ids) const;
     void clear() {
         active_.clear();
         seated_.clear();
@@ -122,6 +130,7 @@ private:
         PathDef def;
         float elapsed = 0.0f;
         size_t nextCue = 0;
+        bool paused = false;
         std::vector<float> arcT, arcD;       ///< distance along the path at sample times (lead riders)
         std::vector<glm::vec3> arcP;
     };

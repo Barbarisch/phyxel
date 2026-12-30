@@ -373,3 +373,36 @@ TEST(PathMotion, CameraTrackBecomesACameraPathWithFieldOfView) {
     EXPECT_FALSE(parsePath(path, &def, &err)) << "a zero fov is refused";
     EXPECT_NE(err.find("fov"), std::string::npos) << err;
 }
+
+// Feedback 2026-12-29 skytest: a running camera path held the camera through every orbit capture, with no way to
+// release it. A paused path neither advances nor applies; resume continues from where it paused.
+TEST(PathMotion, APausedPathNeitherAdvancesNorAppliesAndResumesWhereItPaused) {
+    PathMotion m;
+    int applies = 0;
+    m.setApply([&](const PathTarget&, const PathPose&, std::string*) { ++applies; return true; });
+    std::string err;
+    nlohmann::json a = straight("prop:cart", 10.0f);
+    a["id"] = "ride";
+    ASSERT_TRUE(m.start(a, &err)) << err;
+    m.tick(2.0f);
+    EXPECT_FLOAT_EQ(m.status()[0]["elapsed"].get<float>(), 2.0f);
+    EXPECT_EQ(m.setPaused("*", true), std::vector<std::string>{"ride"});
+    EXPECT_TRUE(m.setPaused("ride", true).empty()) << "already paused: nothing changes";
+    const int before = applies;
+    m.tick(3.0f);
+    EXPECT_EQ(applies, before) << "a paused path does not hold its target";
+    EXPECT_FLOAT_EQ(m.status()[0]["elapsed"].get<float>(), 2.0f);
+    EXPECT_TRUE(m.status()[0]["paused"].get<bool>());
+    EXPECT_EQ(m.setPaused("ride", false), std::vector<std::string>{"ride"});
+    m.tick(1.0f);
+    EXPECT_GT(applies, before);
+    EXPECT_FLOAT_EQ(m.status()[0]["elapsed"].get<float>(), 3.0f) << "continues from where it paused";
+    EXPECT_TRUE(m.setPaused("nope", true).empty());
+    // A host releases its authored-camera hold only for paths that move the camera.
+    EXPECT_FALSE(m.drivesCamera({"ride"}));
+    nlohmann::json cam = straight("camera", 10.0f);
+    cam["id"] = "cam";
+    ASSERT_TRUE(m.start(cam, &err)) << err;
+    EXPECT_TRUE(m.drivesCamera({"cam"}));
+    EXPECT_TRUE(m.drivesCamera({"ride", "cam"}));
+}

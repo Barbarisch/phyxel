@@ -824,6 +824,24 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="path_control",
+            description=(
+                "Pause, resume or stop a RUNNING path (move_along_path / play_camera_track) without editing the "
+                "definition. A paused path neither advances nor applies its poses, so its target and riders (the camera "
+                "included) are free - inspect elsewhere, then resume to continue from where it paused. id \"*\" = every "
+                "running path (pause/resume). Returns the ids changed and every path's state (paused flag). "
+                "orbit_screenshots pauses running paths for its capture and resumes them itself."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "op": {"type": "string", "enum": ["pause", "resume", "stop"]},
+                    "id": {"type": "string", "description": "Path id, or \"*\" for every running path (pause/resume)"},
+                },
+                "required": ["op", "id"],
+            },
+        ),
+        Tool(
             name="list_paths",
             description="List running timed paths (trigger action move_along_path: target, elapsed/duration, current position, riders, cues fired) and the game.json props (movable kinematic templates) with their current pose.",
             inputSchema={"type": "object", "properties": {}, "required": []}
@@ -5822,6 +5840,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "list_paths":
         return await api_get("/api/paths")
+    elif name == "path_control":
+        return await api_post("/api/paths/control", {"op": args.get("op", ""), "id": args.get("id", "")})
 
     elif name == "list_doors":
         return await api_get("/api/doors")
@@ -7869,6 +7889,7 @@ async def _orbit_screenshots(args: dict) -> dict:
         "screenshots": result.get("screenshots", []),
         "count":       len(result.get("screenshots", [])),
         "camera_restored": result.get("camera_restored"),
+        "paths_paused": result.get("paths_paused", []),
     }
 
 
