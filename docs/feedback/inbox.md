@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git a22c849f (2026-12-29).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
+**Newest promoted build: git 1d65ff55 (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -51,8 +51,9 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
 
 **LOTR_FOFTR:**
 1. *MCP restart (owner):* then check `engine_guide {topic:"terrain"}` and `engine_timing`.
-2. *Pickup items in game.json (12-29), cinematic conversations (12-29), template re-placement on file change (12-29):*
-   on the engine queue; nothing needed yet.
+2. *Template re-placement on file change (12-29):* fixed in 1d65ff55; restart the engine, re-run your correction
+   case (first load re-places every template once), save, confirm.
+3. *Pickup items in game.json (12-29), cinematic conversations (12-29):* on the engine queue; nothing needed yet.
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
@@ -130,6 +131,8 @@ Generic source-character workflows need an engine-supported way to convert or re
 A source-authored template correction exposed the definition-ledger workflow. Replacing the mesh and position under the same template identity, then `remove_placed_object` + `restart_engine`, restored the old saved fixture; removing it and `save_world {all:false}` left the ledger considering that identity fulfilled, so the next load had 3 items and no fixture. Giving the corrected asset a new generic template identity caused the declarative loader to place it correctly. Final raw `list_placed_objects`: `count:5`; corrected shell bounds `[375,96,122]..[412,101,151]`, furnishings `[374,97,123]..[410,101,153]`, plus the three existing items. If same-identity source replacement is intended to rebuild automatically, the current game-session workflow/documentation needs a generic explicit ledger invalidate/reapply operation.
 
 **Engine note 2026-12-29:** confirmed gap, queued. The definition ledger records a template by identity and pose, not by its file contents, so an edited file under the same identity is never re-placed. Planned fix: the ledger also keeps the template file's content hash, and a changed hash removes the old cells and places the new ones on the next load. Until then a new template identity (what you did) is the right workaround. Nothing needed from you now.
+
+**Engine note 2026-12-30 - WAITING ON LOTR_FOFTR (retest after an engine restart):** fixed (1d65ff55). The definition ledger's key for a template entry now also carries the template file's contents, so editing the .voxel under the same game.json entry removes the old cells and places the new ones on the next load; an unchanged file is still left alone. Live on a test project: a Stone block, saved; file edited to Wood; restart -> 1 removed, 512 Wood voxels; saved, restart -> 1 already present. Note: the first load after this build places every saved-world template once more (the key format changed), and the world must be saved for the new placement to persist. You can go back to your original template identity if you like; re-run your correction case and confirm.
 
 ## 2026-12-29 — EndarSpire2 — bug
 A project-facing Release package operation now passes the prior immediate staging/configuration failures and reaches the real build, but the MCP tool expires before the build can finish. Exact command: `package_game({name:"EndarSpire2Smoke20261229_2",output:"<project>/review/package/EndarSpire2Smoke20261229_2",config:"Release",includeMcp:false,prebakeWorld:false,allResources:false,skipSmoke:false})`; raw result after 300 seconds was `tool call failed ... timed out awaiting tools/call after 300s`, while readback immediately afterward showed the staged project present and `cmake`, `MSBuild`, and `cl` child processes still alive and compiling. Please make long package work a pollable background job or let this tool wait through the full build and return its per-stage result.
