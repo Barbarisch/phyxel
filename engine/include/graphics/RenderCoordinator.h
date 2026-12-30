@@ -735,6 +735,8 @@ public:
     }
     uint32_t voxFoundPortalClustersCulled() const { return m_voxFoundPortalClustersCulled; }
     uint32_t voxFoundOitRangesPortalCulled() const { return m_voxFoundOitRangesPortalCulled; }
+    uint32_t voxFoundOitClustersPortalCulled() const { return m_voxFoundOitClustersPortalCulled; }
+    uint32_t voxFoundOitClustersDrawn() const { return m_voxFoundOitClustersDrawn; }
     uint32_t voxFoundPortalRoomsVisible() const { return m_voxFoundPortalRoomsVisible; }
     void setEmissiveCircuitStoryResolver(std::function<bool(const std::string&)> resolver) {
         m_emissiveCircuitStoryResolver = std::move(resolver);
@@ -1889,6 +1891,15 @@ private:
     }
     bool m_voxFoundPortalChunksValid = false;
     uint32_t m_voxFoundOitRangesPortalCulled = 0;
+    // Interior visibility in the see-through pass, per cluster (feedback 2026-12-29 EndarSpire2: a range is a whole
+    // 32 m chunk, so indoors every glass range shared its chunk with a visible room and none was ever culled).
+    // m_voxFoundPortalKeep = this frame's per-cluster keep mask (m_voxFoundCullOrder order); m_voxFoundClusterClear =
+    // which clusters hold see-through faces (recomputed per preview revision; all 1 when the faces are device-only).
+    std::vector<uint32_t> m_voxFoundPortalKeep;
+    std::vector<uint8_t> m_voxFoundClusterClear;
+    uint64_t m_voxFoundClusterClearRevision = UINT64_MAX;
+    uint32_t m_voxFoundOitClustersPortalCulled = 0;
+    uint32_t m_voxFoundOitClustersDrawn = 0;
     uint32_t m_voxFoundPortalRoomsVisible = 0;
     /// F2.9: the ranges that pass today's per-chunk distance + frustum test (all ranges with the cull off).
     std::vector<Core::VoxFound::PreviewChunk> voxFoundVisibleRanges() const;

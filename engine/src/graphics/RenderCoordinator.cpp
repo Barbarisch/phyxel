@@ -1991,6 +1991,45 @@ void RenderCoordinator::renderTransparentGeometryOIT(uint32_t frameIndex) {
     vulkanDevice->bindDescriptorSets(frameIndex, renderPipeline->getGraphicsLayout());
     renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer);
     m_voxFoundOitRangesPortalCulled = 0;
+    m_voxFoundOitClustersPortalCulled = 0;
+    m_voxFoundOitClustersDrawn = 0;
+    const auto& pvo = *m_voxFoundPreview;
+    // Interior visibility, per cluster: the keep mask already folds in the chunk frustum/occlusion test and the
+    // rooms; draw only kept level-0 clusters that hold see-through faces.
+    if (m_voxFoundPortalChunksValid && m_voxFoundPortalKeep.size() == m_voxFoundCullOrder.size() &&
+        !m_voxFoundCullOrder.empty()) {
+        if (m_voxFoundClusterClearRevision != pvo.revision || m_voxFoundClusterClear.size() != m_voxFoundCullOrder.size()) {
+            m_voxFoundClusterClear.assign(m_voxFoundCullOrder.size(), 1u);
+            if (!pvo.faces.empty()) {
+                for (size_t i = 0; i < m_voxFoundCullOrder.size(); ++i) {
+                    const auto& c = m_voxFoundCullOrder[i];
+                    bool clear = false;
+                    for (uint32_t f = c.firstFace; f < c.firstFace + c.count && f < pvo.faces.size() && !clear; ++f) {
+                        const auto q = Core::VoxFound::unpackFace(pvo.faces[f]);
+                        const uint32_t base = uint32_t(q.material) * 6u;
+                        for (uint32_t k = 0; k < 6u && !clear; ++k)
+                            if (base + k < pvo.faceTex.size() && (pvo.faceTex[base + k] & (2u << 16))) clear = true;
+                    }
+                    m_voxFoundClusterClear[i] = clear ? 1u : 0u;
+                }
+            }
+            m_voxFoundClusterClearRevision = pvo.revision;
+        }
+        for (size_t i = 0; i < m_voxFoundCullOrder.size(); ++i) {
+            const auto& c = m_voxFoundCullOrder[i];
+            if (c.level != 0 || c.count == 0 || !m_voxFoundClusterClear[i] || c.chunk >= pvo.chunks.size()) continue;
+            if (!m_voxFoundPortalKeep[i]) { ++m_voxFoundOitClustersPortalCulled; continue; }
+            const glm::dvec3 origin = pvo.chunks[c.chunk].originMetres;
+            vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), camera->relativeTo(origin), 0u,
+                                        glm::vec3(origin));
+            const VkDeviceSize off = VkDeviceSize(c.firstFace) * sizeof(Core::VoxFound::PackedFace);
+            vkCmdBindVertexBuffers(cmd, 1, 1, &m_voxFoundBuffer, &off);
+            vulkanDevice->drawIndexed(frameIndex, vulkanDevice->chunkIndexCount(), c.count, 0);
+            lastFrameStats.voxFoundOitFaces += c.count;
+            ++m_voxFoundOitClustersDrawn;
+        }
+        return;
+    }
     for (const auto& r : voxFoundVisibleRanges()) {
         if (r.faceCount == 0) continue;
         // interior visibility: a chunk none of whose clusters a visible room keeps draws no glass either
@@ -2748,6 +2787,7 @@ void RenderCoordinator::recordVoxFoundCull(VkCommandBuffer cmd) {
                 m_voxFoundPortalChunks.insert(portalChunkKey(pv.chunks[c.chunk].chunk));
             } else ++m_voxFoundPortalClustersCulled;
         }
+        m_voxFoundPortalKeep = mask;
         m_voxFoundPortalChunksValid = true;
     }
     m_voxFoundCull->setChunkVisible(uint32_t(currentFrame), mask);

@@ -10867,6 +10867,8 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                 {"portal_rooms_visible", renderCoordinator->voxFoundPortalRoomsVisible()},
                 {"portal_clusters_culled", renderCoordinator->voxFoundPortalClustersCulled()},
                 {"portal_oit_ranges_culled", renderCoordinator->voxFoundOitRangesPortalCulled()},
+                {"portal_oit_clusters_culled", renderCoordinator->voxFoundOitClustersPortalCulled()},
+                {"oit_clusters_drawn", renderCoordinator->voxFoundOitClustersDrawn()},
                 {"faces_resident", renderCoordinator->voxFoundPreviewFacesResident()},
                 {"faces_drawn", vfFaces},
                 {"clusters", vf[0]},
