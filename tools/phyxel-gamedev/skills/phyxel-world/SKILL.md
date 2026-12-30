@@ -11,9 +11,9 @@ Types: **Flat** (indoor/arenas/custom builds), **Perlin** (natural terrain), **M
 32³ blocks): `from {-1,0,-1}` to `{1,0,1}` = 3×3 chunks (small); `{-2..2}` = 5×5 (medium);
 `{-3..3}` = 7×7 (large). `seed` makes it deterministic. Base terrain sits around Y=16.
 
-> An empty void: omit the `"world"` block entirely (a `--project` load regenerates terrain
-> from that block on top of `default.db` every launch; `"Empty"` is NOT a valid type and
-> aborts the load).
+> An empty world for authored interiors: `"type": "Empty"` with a `from`/`to` chunk region (up to 4096
+> chunks). No terrain is generated; the region still exists for templates, fills, NPCs, collision and
+> navigation. New projects are scaffolded this way.
 
 ## Structures (the `"structures"` array, or live edits)
 - **fill** — solid/`"hollow": true` box of a material:
