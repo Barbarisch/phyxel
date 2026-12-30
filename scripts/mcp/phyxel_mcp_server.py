@@ -1202,6 +1202,11 @@ def _all_tools() -> list[Tool]:
         ),
 
         Tool(
+            name="engine_timing",
+            description="Whole-frame timing of the running engine: FPS, CPU and GPU frame time, per-pass GPU times, physics time, draw calls, culling and body counts. Use it to find what a slow scene spends its frame on (pair with get_render_stats for face/light counts). FPS is only meaningful when no other engine shares the GPU.",
+            inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
             name="get_render_stats",
             description=(
                 "Get last-frame rendering statistics. Shows whether each render pass ran, "
@@ -5398,7 +5403,7 @@ _NO_PROJECT_TOOLS = {
     "package_game",
     # Diagnostics — work in any engine mode (asset editor, anim editor, no project)
     "screenshot", "get_visual_diagnostic", "get_engine_logs",
-    "get_render_stats", "set_log_level", "set_debug_overlay", "orbit_screenshots",
+    "get_render_stats", "engine_timing", "set_log_level", "set_debug_overlay", "orbit_screenshots",
     # Asset generation pipeline — purely Python-side or uses asset editor (port 8091), no project needed
     "generate_template", "generate_asset",
     "launch_asset_editor", "close_asset_editor", "reload_asset_editor",
@@ -5996,6 +6001,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "get_render_stats":
         return await api_get("/api/render/stats")
+
+    elif name == "engine_timing":
+        return await api_get("/api/debug/engine_timing")
 
     # --- Region Scan ---
     elif name == "scan_region":
