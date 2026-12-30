@@ -2574,6 +2574,56 @@ nlohmann::json VoxFoundWorld::voxFoundPlaceCanvas(const Core::MicroCanvas& canva
     return r;
 }
 
+// The interiorVisibility block (rooms + portals) -> voxFoundPortalVisibility, handed to the renderer. Called at project
+// load with game.json's block and on every scene load with the scene's (else the root's); null clears it.
+void VoxFoundWorld::voxFoundApplyVisibility(const nlohmann::json& visibility) {
+    voxFoundPortalVisibility = {};
+    auto vec3 = [](const nlohmann::json& j, glm::vec3& out) {
+        if (!j.is_array() || j.size() != 3 || !j[0].is_number() ||
+            !j[1].is_number() || !j[2].is_number()) return false;
+        out = {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()};
+        return true;
+    };
+    if (visibility.is_object()) {
+        std::set<std::string> roomIds;
+        for (const auto& rj : visibility.value("rooms", nlohmann::json::array())) {
+            Core::VoxFound::VisibilityRoom room;
+            glm::vec3 a, b;
+            room.id = rj.value("id", std::string());
+            if (room.id.empty() || !rj.contains("min") || !rj.contains("max") ||
+                !vec3(rj["min"], a) || !vec3(rj["max"], b) || !roomIds.insert(room.id).second)
+                continue;
+            room.lo = glm::min(a, b);
+            room.hi = glm::max(a, b);
+            voxFoundPortalVisibility.rooms.push_back(std::move(room));
+        }
+        for (const auto& pj : visibility.value("portals", nlohmann::json::array())) {
+            Core::VoxFound::VisibilityPortal portal;
+            glm::vec3 a, b;
+            if (pj.contains("rooms") && pj["rooms"].is_array() && pj["rooms"].size() == 2 &&
+                pj["rooms"][0].is_string() && pj["rooms"][1].is_string()) {
+                portal.a = pj["rooms"][0].get<std::string>();
+                portal.b = pj["rooms"][1].get<std::string>();
+            } else {
+                portal.a = pj.value("a", std::string());
+                portal.b = pj.value("b", std::string());
+            }
+            auto known = [&](const std::string& id) {
+                return roomIds.count(id) || id == Core::VoxFound::PortalVisibility::kOutside;
+            };
+            if (!known(portal.a) || !known(portal.b) || portal.a == portal.b ||
+                !pj.contains("min") || !pj.contains("max") ||
+                !vec3(pj["min"], a) || !vec3(pj["max"], b))
+                continue;
+            portal.lo = glm::min(a, b);
+            portal.hi = glm::max(a, b);
+            portal.open = pj.value("open", true);
+            voxFoundPortalVisibility.portals.push_back(std::move(portal));
+        }
+    }
+    if (renderCoordinator) renderCoordinator->setVoxFoundPortalVisibility(voxFoundPortalVisibility);
+}
+
 // F7.16: game.json world.voxfound = the switched world as a boot mode (read at project load, startup or runtime)
 void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
     try {
@@ -2581,7 +2631,6 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
         // world, as main opens it -- not "no boot"
         nlohmann::json g = ::Phyxel::Core::VoxFound::readBootGameDefinition(gameJsonPath);
         if (g.is_null()) return;
-        voxFoundPortalVisibility = {};
         const nlohmann::json* visibility = nullptr;
         for (const char* key : {"interiorVisibility", "visibility"}) {
             if (g.contains(key) && g[key].is_object()) { visibility = &g[key]; break; }
@@ -2591,50 +2640,8 @@ void VoxFoundWorld::voxFoundReadBootConfig(const std::string& gameJsonPath) {
                 break;
             }
         }
-        auto vec3 = [](const nlohmann::json& j, glm::vec3& out) {
-            if (!j.is_array() || j.size() != 3 || !j[0].is_number() ||
-                !j[1].is_number() || !j[2].is_number()) return false;
-            out = {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()};
-            return true;
-        };
-        if (visibility) {
-            std::set<std::string> roomIds;
-            for (const auto& rj : visibility->value("rooms", nlohmann::json::array())) {
-                Core::VoxFound::VisibilityRoom room;
-                glm::vec3 a, b;
-                room.id = rj.value("id", std::string());
-                if (room.id.empty() || !rj.contains("min") || !rj.contains("max") ||
-                    !vec3(rj["min"], a) || !vec3(rj["max"], b) || !roomIds.insert(room.id).second)
-                    continue;
-                room.lo = glm::min(a, b);
-                room.hi = glm::max(a, b);
-                voxFoundPortalVisibility.rooms.push_back(std::move(room));
-            }
-            for (const auto& pj : visibility->value("portals", nlohmann::json::array())) {
-                Core::VoxFound::VisibilityPortal portal;
-                glm::vec3 a, b;
-                if (pj.contains("rooms") && pj["rooms"].is_array() && pj["rooms"].size() == 2 &&
-                    pj["rooms"][0].is_string() && pj["rooms"][1].is_string()) {
-                    portal.a = pj["rooms"][0].get<std::string>();
-                    portal.b = pj["rooms"][1].get<std::string>();
-                } else {
-                    portal.a = pj.value("a", std::string());
-                    portal.b = pj.value("b", std::string());
-                }
-                auto known = [&](const std::string& id) {
-                    return roomIds.count(id) || id == Core::VoxFound::PortalVisibility::kOutside;
-                };
-                if (!known(portal.a) || !known(portal.b) || portal.a == portal.b ||
-                    !pj.contains("min") || !pj.contains("max") ||
-                    !vec3(pj["min"], a) || !vec3(pj["max"], b))
-                    continue;
-                portal.lo = glm::min(a, b);
-                portal.hi = glm::max(a, b);
-                portal.open = pj.value("open", true);
-                voxFoundPortalVisibility.portals.push_back(std::move(portal));
-            }
-        }
-        if (renderCoordinator) renderCoordinator->setVoxFoundPortalVisibility(voxFoundPortalVisibility);
+        voxFoundRootVisibility = visibility ? *visibility : nlohmann::json();
+        voxFoundApplyVisibility(voxFoundRootVisibility);
         voxFoundLightCircuits.clear();
         const nlohmann::json* circuitDefs = nullptr;
         if (g.contains("lightCircuits") && g["lightCircuits"].is_array()) circuitDefs = &g["lightCircuits"];
@@ -6613,6 +6620,13 @@ void VoxFoundWorld::sceneSave() {
 void VoxFoundWorld::sceneLoad(const nlohmann::json& world) {
     nlohmann::json w = world;
     nlohmann::json box;
+    // the scene's own rooms/portals, else the game root's (SceneManager passes them as "_visibility")
+    nlohmann::json vis = voxFoundRootVisibility;
+    if (w.is_object() && w.contains("_visibility")) { vis = w["_visibility"]; w.erase("_visibility"); }
+    else if (w.is_object())
+        for (const char* key : {"interiorVisibility", "visibility"})
+            if (w.contains(key) && w[key].is_object()) { vis = w[key]; break; }
+    voxFoundApplyVisibility(vis);
     if (w.is_object() && w.contains("_content_box")) { box = w["_content_box"]; w.erase("_content_box"); }
     if (w.is_object() && w.empty()) w = nlohmann::json();   // a DB-only scene stays DB-only
     voxFoundBootConfig = defaultBootConfig(w);

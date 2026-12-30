@@ -734,6 +734,7 @@ public:
         m_voxFoundCullRevision = UINT64_MAX;
     }
     uint32_t voxFoundPortalClustersCulled() const { return m_voxFoundPortalClustersCulled; }
+    uint32_t voxFoundOitRangesPortalCulled() const { return m_voxFoundOitRangesPortalCulled; }
     uint32_t voxFoundPortalRoomsVisible() const { return m_voxFoundPortalRoomsVisible; }
     void setEmissiveCircuitStoryResolver(std::function<bool(const std::string&)> resolver) {
         m_emissiveCircuitStoryResolver = std::move(resolver);
@@ -1879,6 +1880,15 @@ private:
     mutable uint32_t m_voxFoundRangesOccluded = 0;
     Core::VoxFound::PortalVisibility m_voxFoundPortalVisibility;
     uint32_t m_voxFoundPortalClustersCulled = 0;
+    // Interior visibility for the see-through (OIT) pass (feedback 2026-12-29 EndarSpire2): the chunks that keep at
+    // least one room-visible cluster this frame. Valid only when this frame's cull computed it.
+    std::unordered_set<uint64_t> m_voxFoundPortalChunks;   // packed chunk coordinates (portalChunkKey)
+    static uint64_t portalChunkKey(const glm::ivec3& c) {
+        return (uint64_t(uint32_t(c.x + (1 << 20)) & 0x1FFFFFu) << 42) | (uint64_t(uint32_t(c.y + (1 << 20)) & 0x1FFFFFu) << 21) |
+               uint64_t(uint32_t(c.z + (1 << 20)) & 0x1FFFFFu);
+    }
+    bool m_voxFoundPortalChunksValid = false;
+    uint32_t m_voxFoundOitRangesPortalCulled = 0;
     uint32_t m_voxFoundPortalRoomsVisible = 0;
     /// F2.9: the ranges that pass today's per-chunk distance + frustum test (all ranges with the cull off).
     std::vector<Core::VoxFound::PreviewChunk> voxFoundVisibleRanges() const;

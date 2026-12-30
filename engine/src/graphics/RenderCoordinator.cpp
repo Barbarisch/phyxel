@@ -1990,8 +1990,14 @@ void RenderCoordinator::renderTransparentGeometryOIT(uint32_t frameIndex) {
     vulkanDevice->bindIndexBuffer(frameIndex);
     vulkanDevice->bindDescriptorSets(frameIndex, renderPipeline->getGraphicsLayout());
     renderPipeline->bindVoxFoundFaceTex(cmd, m_voxFoundTexBuffer);
+    m_voxFoundOitRangesPortalCulled = 0;
     for (const auto& r : voxFoundVisibleRanges()) {
         if (r.faceCount == 0) continue;
+        // interior visibility: a chunk none of whose clusters a visible room keeps draws no glass either
+        if (m_voxFoundPortalChunksValid && !m_voxFoundPortalChunks.count(portalChunkKey(r.chunk))) {
+            ++m_voxFoundOitRangesPortalCulled;
+            continue;
+        }
         vulkanDevice->pushConstants(frameIndex, renderPipeline->getGraphicsLayout(), camera->relativeTo(r.originMetres), 0u,
                                     glm::vec3(r.originMetres));
         const VkDeviceSize off = VkDeviceSize(r.firstFace) * sizeof(Core::VoxFound::PackedFace);
@@ -2601,6 +2607,7 @@ void RenderCoordinator::releaseVoxFoundCull() {
 }
 
 void RenderCoordinator::recordVoxFoundCull(VkCommandBuffer cmd) {
+    m_voxFoundPortalChunksValid = false;
     m_voxFoundCullRecorded = false;
     m_voxFoundCompactRecorded = false;
     if (!m_voxFoundMdi || m_voxFoundCullFailed || !m_voxFoundPreview || !m_voxFoundPreview->shown ||
@@ -2729,15 +2736,19 @@ void RenderCoordinator::recordVoxFoundCull(VkCommandBuffer cmd) {
         const auto visibleRooms = m_voxFoundPortalVisibility.visibleRooms(
             cameraWorld, cachedProjectionMatrix * worldView);
         m_voxFoundPortalRoomsVisible = uint32_t(std::count(visibleRooms.begin(), visibleRooms.end(), char(1)));
+        m_voxFoundPortalChunks.clear();
         mask.resize(srcClusters.size(), 0u);
         for (size_t i = 0; i < srcClusters.size(); ++i) {
             const auto& c = srcClusters[i];
             if (c.chunk >= chunkMask.size() || !chunkMask[c.chunk]) continue;
             const glm::vec3 lo = glm::vec3(pv.anchorMetres) + c.lo;
             const glm::vec3 hi = glm::vec3(pv.anchorMetres) + c.hi;
-            if (m_voxFoundPortalVisibility.clusterVisible(lo, hi, visibleRooms)) mask[i] = 1u;
-            else ++m_voxFoundPortalClustersCulled;
+            if (m_voxFoundPortalVisibility.clusterVisible(lo, hi, visibleRooms)) {
+                mask[i] = 1u;
+                m_voxFoundPortalChunks.insert(portalChunkKey(pv.chunks[c.chunk].chunk));
+            } else ++m_voxFoundPortalClustersCulled;
         }
+        m_voxFoundPortalChunksValid = true;
     }
     m_voxFoundCull->setChunkVisible(uint32_t(currentFrame), mask);
     // the camera frustum in anchor space (the boxes are relative to pv.anchorMetres)

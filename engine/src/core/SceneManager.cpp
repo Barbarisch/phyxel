@@ -99,7 +99,24 @@ bool SceneManager::transitionTo(const std::string& sceneId) {
     return true;
 }
 
+// A scene's interiorVisibility (rooms/portals) sits beside its "world" block; the switched world only receives the
+// world block, so it rides along as "_visibility" (feedback 2026-12-29 EndarSpire2: it was ignored in a scene).
+static nlohmann::json withSceneVisibility(nlohmann::json w, const nlohmann::json& definition) {
+    if (!definition.is_object()) return w;
+    for (const char* key : {"interiorVisibility", "visibility"})
+        if (definition.contains(key) && definition[key].is_object()) {
+            if (!w.is_object()) w = nlohmann::json::object();
+            w["_visibility"] = definition[key];
+            break;
+        }
+    return w;
+}
+
 nlohmann::json SceneManager::sceneWorldWithContentBox(const nlohmann::json& definition) {
+    return withSceneVisibility(sceneWorldContentBoxOnly(definition), definition);
+}
+
+nlohmann::json SceneManager::sceneWorldContentBoxOnly(const nlohmann::json& definition) {
     nlohmann::json w = (definition.is_object() && definition.contains("world") && definition["world"].is_object())
                            ? definition["world"] : nlohmann::json();
     // A scene's region also covers its authored content (structures, player, NPCs) - as a single-world boot does. A
@@ -339,7 +356,8 @@ void SceneManager::executeLoad() {
             cm->disconnectWorldStorage();
             const bool opened = cm->initializeWorldStorage(scene->resolvedWorldPath);
             if (callbacks_.onWorldStorageChanged) callbacks_.onWorldStorageChanged();
-            if (opened && callbacks_.switchedWorldLoad) callbacks_.switchedWorldLoad(scene->definition["world"]);   // D3-scenes
+            if (opened && callbacks_.switchedWorldLoad)   // D3-scenes
+                callbacks_.switchedWorldLoad(withSceneVisibility(scene->definition["world"], scene->definition));
             if (opened) {
                 subsystems_->activeSceneIdForLoad = scene->id;   // G-171: for the slain ledger
                 auto result = GameDefinitionLoader::load(scene->definition, *subsystems_);

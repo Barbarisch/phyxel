@@ -313,6 +313,9 @@ public:
     // F7.16: game.json world.voxfound -- the switched world as a boot mode
     nlohmann::json voxFoundBootConfig;   // the world block (type, seed, flora) + its "voxfound" object
     Core::VoxFound::PortalVisibility voxFoundPortalVisibility;
+    nlohmann::json voxFoundRootVisibility;   // game.json's root/world interiorVisibility (a scene without one uses it)
+    /// Parse an interiorVisibility block (null = none) into voxFoundPortalVisibility and hand it to the renderer.
+    void voxFoundApplyVisibility(const nlohmann::json& visibility);
     bool voxFoundBootPending = false;
     int voxFoundBootFrames = 0;
     nlohmann::json voxFoundBootReport;

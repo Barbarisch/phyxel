@@ -332,3 +332,17 @@ TEST(SceneWorldContentBox, ASceneWorldCarriesItsAuthoredContentBoxUnlessItStream
     EXPECT_FALSE(d.contains("type"));
     EXPECT_TRUE(SceneManager::sceneWorldWithContentBox(json::object()).is_null()) << "nothing authored: unchanged";
 }
+
+// EndarSpire2 2026-12-29: interiorVisibility inside a scene's definition was ignored - the switched world only receives
+// the scene's "world" block. It now rides along as "_visibility" (streaming or not, DB-only too).
+TEST(SceneWorldContentBox, ASceneWorldCarriesItsInteriorVisibility) {
+    const json vis = {{"rooms", json::array({{{"id", "hall"}, {"min", {0, 0, 0}}, {"max", {8, 4, 8}}}})},
+                      {"portals", json::array()}};
+    json def = {{"world", {{"type", "Empty"}}}, {"interiorVisibility", vis}};
+    EXPECT_EQ(SceneManager::sceneWorldWithContentBox(def)["_visibility"], vis);
+    def["world"]["streaming"] = true;
+    EXPECT_EQ(SceneManager::sceneWorldWithContentBox(def)["_visibility"], vis) << "a streaming scene keeps it too";
+    json dbOnly = {{"interiorVisibility", vis}};
+    EXPECT_EQ(SceneManager::sceneWorldWithContentBox(dbOnly)["_visibility"], vis) << "a DB-only scene too";
+    EXPECT_FALSE(SceneManager::sceneWorldWithContentBox({{"world", {{"type", "Empty"}}}}).contains("_visibility"));
+}
