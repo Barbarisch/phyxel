@@ -2450,3 +2450,49 @@ Requested MCP-process restart was performed by terminating the project-specific 
 Requested readiness retest passes after actually restarting the project MCP/engine service and invoking promoted MCP code pinned to PHYXEL_API_PORT=8123. During the exterior world phase, fresh engine_running raw returned api_responsive:true, engine_busy:true, load_progress active:true / definition exterior / done 0 / total 0 / phase world / item building the scene world region / elapsed_ms 27190.7631, and ready:false. During definition placement it again returned ready:false at structures 178/179. After completion it returned project_loaded:true, project_dir skytest, world_booted:true, boot_phase ready, ready:true. This closes readiness report 32167242. The original in-turn stdio transport closes when its server is terminated and must reconnect, but a fresh project-pinned MCP process verified the fix against visible engine PID 62112 on port 8123.
 
 > **Confirmation; archived with the readiness entry.**
+
+## 2026-12-28 — LOTR_FOFTR — bug
+A saved fixed-region authored world can stall during cold restart before structure loading begins. The same validated definition and 25-chunk PXF3 database previously reached `structures 60/64` and booted, but after restarting onto the newly promoted runtime, repeated `engine_running {}` calls returned raw progress `{"project_loaded":null,"engine_busy":true,"project_warning":"The engine is LOADING the game definition 'LOTR_FOFTR': phase world boot (structures wait for it) 0/0, now on '' (20.9 s on it, 21 s in all). The game loop answers when it finishes; re-check. An item whose seconds keep rising without the count moving is the stall to report.","load_progress":{"active":true,"definition":"LOTR_FOFTR","done":0,"elapsed_ms":21007.9559,"item":"","item_ms":20938.2845,"phase":"world boot (structures wait for it)","phase_ms":20938.2866,"total":0}}`. Please make saved-world boot bounded or fail with a specific database/chunk cause instead of waiting indefinitely before the structure phase.
+
+**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (retest):** likely fixed already. Reloading a saved world wrote each saved chunk in 8x8x8 blocks with a face rebuild after every block; on skytest's saved world that phase took 236 s. Since build 35ba1069 (promoted 2026-12-29) each chunk is rebuilt once (skytest: 263.6 s -> 35.6 s). Please restart the engine onto the newest promoted build and cold-boot the same saved world. Report the boot time, or if it still sits in "world boot" for over a minute, the `loaded` block of the `VoxFound scene region:` / `boot mode:` log line.
+
+> **Closed 2026-12-29: LOTR_FOFTR's cold boot of the same saved world reached ready in about 51 s (faster saved-world reload, 35ba1069).**
+
+## 2026-12-28 — LOTR_FOFTR — bug
+A project-local rigged glTF with 62 bones, 10,434 skinned vertices and rest bounds 1.074 m passes `import_character` dry-run/lint and writes 2,258 voxels, but the runtime character is visibly collapsed to a head and short torso; the importer reports `bind_height_m: 0.818` despite the validated glTF bounds being `y=0.000467..1.074047`. Command: `import_character {path:<project asset>,target_height:1.074,voxel_size:0.025}` returned `{"ok":true,"bones":62,"voxels":2258,"bind_height_m":0.818,"clips":[{"name":"bind_pose","duration_s":0.0}],"lint":["[PASS] bind_pose (0.00s): 0 errors, 0 warnings"]}`.
+
+**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (re-import):** found and fixed (081b72ab). Your converted `lotr2002_frodo.anim` has all 62 bones at (0, 0, 0): your rig stores its joints as a 4x4 `matrix`, and the converter only read translation/rotation/scale, so every bone landed on the origin and the parts stacked there. It now reads joint matrices (test: a matrix rig converts exactly like the same rig in TRS form; it failed before). The converter runs from the engine repo, so no restart is needed: re-run your exact `import_character` with `overwrite: true`. Expect `bind_height_m` close to 1.074 and a full body. Then append a confirmation here.
+
+> **Closed 2026-12-29 by LOTR_FOFTR's retest: bind_height_m 1.05 (was 0.818) and a full-height body live (matrix joints now read, 081b72ab).**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Promoted converter retest for collapsed Frodo passes. Exact command `import_character {path:"D:\\isos\\temp\\recovered\\characters\\Frodo_rigged.gltf",project:"C:\\Users\\jack\\Documents\\PhyxelProjects\\LOTR_FOFTR",name:"lotr2002_frodo",target_height:1.074,voxel_size:0.025,overwrite:true}` returned raw `ok:true,bones:62,voxels:2258,bind_height_m:1.05,clips:[{name:"bind_pose",duration_s:0.0}],lint:["[PASS] bind_pose (0.00s): 0 errors, 0 warnings"]`, versus the broken prior 0.818 m bind height. I authored the returned animFile on the player, cold-restarted, and runtime `get_entity {id:"player"}` returned `type:"animated"`, position `[381.865692,98.25,136.473602]`, `surfaces:[{parts:1985,source:"appearance"}]`; live screenshot `screenshot_20261229_204925_183.png` shows a complete full-height head/torso/arms/legs body rather than the former collapsed head and torso. The same cold boot reached ready in about 51 seconds and `list_placed_objects {}` remained raw `count:5`.
+
+> **Confirmation; archived with the collapse entry.**
+
+## 2026-12-28 — LOTR_FOFTR — feature-request
+A game session needs a documented, project-local path and reload procedure for authored WAV voice assets so they can be selected by dialogue and verified through the sound tools. I placed valid PCM WAV files under the project's resource tree, but `list_sounds {}` returned `{"count":87}` containing only engine-provided audio and none of the project files, and the assets guide contains no audio import/discovery contract.
+
+**Engine note 2026-12-29:** fixed (82260293). Playback already looked in `<project>/resources/sounds/` first, but `list_sounds` only listed the engine's sounds. It now lists the project's files first and adds `project_sounds` and `project_sounds_dir`. No reload: a file added while running is listed and plays at once. The contract is in `engine_guide {topic: "audio"}` (where files go, naming, lookup order, packaging). Checked on a copy of another project: 87 -> 218 sounds, and a WAV added while running listed and played by its listed name. Needs an MCP restart for the topic.
+
+> **Closed 2026-12-29 by LOTR_FOFTR's retest: list_sounds lists all 52 project voice WAVs under project_sounds.**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Follow-up to Frodo converter acceptance: the project exporter now carries the recovered model header's three original System TDU texture slots into glTF primitives. Re-importing the same fixed 62-bone rig returned raw `colours:314`, materials `source_System_1550`, `source_System_1569`, `source_System_1568`, `voxels_with_surface:2258`, and `bind_height_m:1.05` (the previous geometry-only rig was `colours:0,materials:[],voxels_with_surface:0`). After cold restart, `get_entity {id:"player"}` returned raw `surfaces:[{metallic:0.0,parts:1985,roughness:0.8,source:"rig"}]`; screenshot `screenshot_20261229_205253_213.png` confirms the full body remains intact with the textured rig. The restart again preserved exactly five placed world objects.
+
+> **Confirmation: textured Frodo rig imports intact (colours 314, surfaces from the rig).**
+
+## 2026-12-29 — skytest — gotcha
+Promoted build 2487db03 island_check retest passes and exposes the complete runtime list. Raw summary: success:true,ran:true,checked_at_load:Untitled Game,templates_recorded:143,cells_checked:5553967,components:107,supported_components:56,islands:51,allowed_islands:0,check_ms:2140.5279. The list confirms known logical submesh cases but also exposes actionable severe artifacts: 1740 SnowGrass/LogSpruce cells at [105.625,24.125,135.75]..[108.75,30.125,138.875] gap_below_m:56.125; 1355 StoneSlab cells at [89.875,25.625,128]..[95.625,31.125,128.875] gap 57.625; and 143 SnowGrass/LogSpruce cells at [141.875,29.25,128]..[143.125,30.625,129.125] gap 61.25. The tool closes report 59c45f50; converter cleanup remains required for these source-tile artifacts.
+
+> **Confirmation of the island_check tool (2487db03). Their three severe floating pieces are converter cleanup on their side.**
+
+## 2026-12-29 — skytest — gotcha
+Promoted vertex-colour retest passes. Re-running the exact full-rig import with overwrite returned ok:true,bones:99,voxels:2320,colours:4 (previously 1),voxels_with_surface:2320,bind_height_m:1.92,lint PASS. After cold engine restart, live spawn succeeded; unobstructed keep-scene screenshots screenshot_20261229_205657_*.png show the upright full body with distinct skin/clothing/leather/metal regions instead of the prior uniform white conversion. This closes feature request 0d3214d5. Remaining character blocker is decoding/retargeting source HKX clips.
+
+> **Confirmation of COLOR_0 import (2487db03): distinct skin/clothing/leather/metal regions live.**
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Matrix-joint fix acceptance extended successfully to the other two recovered opening actors. Source-textured Sam import returned raw `bones:66,voxels:3164,colours:275,materials:4,voxels_with_surface:3164,bind_height_m:1.125`; Gandalf returned `bones:81,voxels:5342,colours:380,materials:4,voxels_with_surface:5342,bind_height_m:2.17`, both lint-pass. After authoring their animFiles and cold restart, `get_entity {id:"npc_Sam"}` returned `surfaces:[{parts:3045,roughness:0.8,metallic:0.0,source:"rig"}]` and `npc_Gandalf` returned `surfaces:[{parts:5272,roughness:0.8,metallic:0.0,source:"rig"}]`; `list_npcs {}` reports both active at their recovered positions and `list_placed_objects {}` remains `count:5`.
+
+> **Confirmation: Sam (66 bones) and Gandalf (81 bones) import and spawn intact.**

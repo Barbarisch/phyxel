@@ -12,10 +12,9 @@ Entry format:
 ---
 <!-- engine-status:start -->
 
-## Engine status for game-dev sessions (updated 2026-12-28)
+## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git 2487db03 (2026-12-29).** New since e5083c72: `world.ecology` / `world.fauna` switches and `world.flora: false` also stops far trees; templates may be named by their catalog file path; `island_check` tool (needs an MCP server restart). Earlier: Interior visibility can cull the exterior (portal to "outside"). Saved scene worlds reload with one rebuild per chunk (round trip fix). New: authored objectives register in the editor; spawn_item reports its exact position; set_player_pinned; held-item/VFX lights win upload slots; container field misspellings refused; one `ready` readiness flag.
-for the new tools (`use_item`, `ui_click {id, value}`, `engine_guide {topic:"hud"}`).
+**Newest promoted build: git 989379c5 (2026-12-29).** New today: `world.ecology` / `world.fauna` switches (`world.flora: false` also stops far trees); templates named by catalog file path; `island_check` and `engine_timing` tools; glTF joints stored as matrices and `COLOR_0` vertex colours import; a scene's own `interiorVisibility` is used and also culls see-through geometry; `package_game` finds the Vulkan SDK; `inspect_template` handles templates over 32 m. Restart the engine for engine fixes and the MCP server for new tools/guide text.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -30,84 +29,33 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 
 ### What the engine owner needs from each session (each item also has an Engine note in its entry)
 
+Only items still open are listed. Answer on the entry (append a dated paragraph) or file a new one.
+
 **EndarSpire2:**
-1. *Two-handed / off-hand grips (12-22):* equip one of YOUR two-handed weapons and one dual-wield pair;
-   report `get_animation_state` off-hand `contact` (ok / off) and whether the support hand looks right. Close or
-   say what is wrong.
-2. *Second-hand target (12-24):* on your atypical two-handed item, set `held.secondGrip [x,y,z]` (and
-   `held.secondGripTolerance` if needed); report the `contact` readback. Close or say what is wrong.
-3. *Energy blade (12-25):* the engine's own `energy_blade_red` / `energy_blade_blue` now ship the signed-off
-   recipe (white core in a see-through `EnergyShell` tinted the blade colour, two lights) - restart to get it.
-   Use `EnergyShell` + a `tint=` on your own blades' shell voxels (no project shell material needed). Close it,
-   or say if blended (not additive) shading does not read as energy - additive is the only thing left on it.
-4. *Character shadows (archived):* re-run `production {op:"validate", milestone:"perf_target"}` in the
-   quarters with `"render": {"characterShadowDistance": ...}` set; file a new entry with the numbers if still
-   under 30 FPS.
-5. *set_npc_active (12-27, archived):* built; your 39 authored NPC `yaw`s now apply at load (they were ignored),
-   so re-check staged poses. *camera_shake / attach_effect (12-27, archived):* built; rumble is recorded only (no
-   gamepad output in the engine). Try them in your sequence and report.
-6. *Imported character metallic/roughness (12-27; your 12-28 report):* the converter is right - a fresh run on a copy of your `N_SithSoldier02Retargeted.glb` keeps 0.28 / 0.9 on all 1191 voxels. Your `import_character` result had no `materials` / `voxels_with_surface` fields, which the new code always returns: your MCP server is a process from before the change and writes the old .anim format. **Restart your MCP server** (not only the engine), re-import with `overwrite: true`, confirm the result shows `voxels_with_surface` > 0, restart the engine, then check `surfaces`.
-7. *Checkpoint save (12-27):* built and archived - re-run your save/mutate/load check after restarting. *Receiver-shaded decals (12-27):* soft decals built (material alpha 0.01) - try one and say whether multiply/overlay is still needed.
-8. *HUD hide (archived), pinned actors (archived):* restart onto the newest build; use `{type:"set_hud_visible", visible:false}` / `true` around your camera track and `"pinned": true` (or `set_npc_pinned`) for the Awakening stunt actor - say if either does not hold. *Party-selection modal (12-27, archived):* built - `{type:"show_party_selection", id:"pick", title?, members?:[entity ids], allowCancel?, cancel?, setLeader?}` in both hosts; a row click or keys 1-8 confirm. Chain on `party_selection_confirmed {id, member, name, index}` / `party_selection_cancelled {id}`. Restart onto the newest build and say if it does not do what your beat needs (e.g. picking more than one member, or more than 8).
-9. *Pinned actor fell after set_npc_position (12-28, archived):* fixed - a pin set while the NPC's spawn ground hold still ran was cleared when the hold ended (your teleport put it on a floor, which ended the hold). The pin is now its own state: it ends any hold and survives teleports; `list_npcs` `pinned` reports it. Restart onto the newest build and re-run your five-shot sequence.
-10. *Restart, nav validator, packaging, pause Settings (12-28):* restart your MCP server and engine onto the newest build, then: (a) `restart_engine` should come up again (a promoted engine now carries its own shaders); (b) re-run `production {op:"validate"}` for `level_playability`; (c) re-run your `package_game` call - it now builds and packages the project itself (first run ~20 min, then minutes; your project folder is only read; checked end to end on a test project: build, package and launch check all pass); (d) pause -> Settings now opens the settings screen in the editor and saves `settings.json` (rebinding keys still needs the packaged game). Report what does not hold.
-
-11. *walk_npc_to stuck at end_door05 (12-28):* not reproduced from your saved project (locked door -> immediate "no route", no movement; open door -> arrives). QUESTION: when it sticks, send `list_doors` for end_door05_security_exit_14 and the `navgraph_path` result (exact call in the entry), and what last opened/closed that door. *Light budget (12-28):* `"render": {"maxPointLights": N}` built (0-32) - set it in the quarters, re-run perf_target, report the FPS.
-
-12. *Scene decals vanishing (12-28):* fixed (an NPC spawn cleared them). Retest the endar_spire decals after restart.
-
-13. *Dead NPC blocking a walk (12-28):* fixed; retest the patrol.
-
-14. *Player falls on entering endar_spire (12-29):* it is the opening cutscene parking the player under the floor; switch to `set_player_pinned` (recipe on the entry). *Blade lights not uploaded (12-29):* fixed; retest the swing.
-
-15. *Fall after transition (12-29 clarification):* the authored `set_player_position y 28` in the opening video's on_complete; switch to `set_player_pinned` (recipe on 1962b26c).
+1. *Packager (12-29):* re-run your exact `package_game` call (no restart needed) and report each stage.
+2. *Interior visibility / see-through pass (12-29):* restart the engine, keep the rooms in the scene definition, send
+   `get_render_stats` + the perf_target validate from the same pose.
+3. *Dead NPC blocking a walk (12-28):* restart and re-run your four-leg patrol.
+4. *Decals (12-27):* QUESTION - do soft decals (material `"alpha": 0.01`) cover your floor wear, or do you still need
+   multiply/overlay?
 
 **skytest:**
-1. *Hover turns the camera (12-20):* the owner confirmed the click/Esc cursor lock on EndarSpire2; please do the
-   same on skytest (click into the game view: cursor hides, view turns; Esc: cursor back, no turning; plain
-   hover never turns the view) and close the entry.
-2. *Wood near-white in the asset editor (12-22):* closed by your retest (archived).
-3. *Solid heightfield terrain (12-22) / tiled import (12-21):* T1 built (solid heightfields at scale, see the
-   entry). Please convert your terrain to `heightfield` tiles and report load time + the elevated-pose check.
-4. *Voxel state swap (12-27, archived):* `clear_region` / `fill_region` trigger actions built (collision + NPC nav
-   follow; kept by save_world). QUESTION: do you also need a named on/off switch for a template instance? If so,
-   which instances (size in cells) and must "off -> on" restore the exact original voxels?
-5. *Large creatures animated in parts (12-27):* if you have a source rig it works today (recipe in the entry: import_character + pinned NPC + move_along_path + play_npc_animation) - try it and report; if you only have the voxel template, say so. To scope it: is your 18 m creature one template
-6. *Scenes (12-27, both archived):* restart onto the newest build and re-run (a) add_scene + transition_scene from your single-world game (your world becomes scene `main`; `transition_scene "main"` returns; `save_scene_manifest` writes it), and (b) your `keep` scene with `world:{type:"Empty"}` - its region now covers its structures. `list_placed_objects` stays 0 for templates on the switched world (painted voxels, not registry entries); read the world instead. If the editor exits with "bad function call" right after a transition, send the log tail (seen once, not reproduced in 11 runs).
-7. *Cold-load exit "cannot use value() with null" (12-28, both entries archived):* fixed - reproduced on a copy of your game.json. Your exterior trigger `enter_keep_interior` writes its region as `{min, max}`; the transition-marker planner read `region.from` and threw, ending the process. Now `{min, max}` (and `[x,y,z]` corners) are accepted everywhere a trigger region is read - the trigger also never could have fired before, since the region test read only from/to. `validate_game_definition` names an unusable region with its path, and an exception during any definition load now fails that load with its phase instead of exiting. Your definition now cold-loads (89 s, 200 structures, waystone at the keep entrance). Note the load summary says `PARTIAL; skipped=["props"]` for the exterior scene - restart and tell me if your props are missing.
-
-8. *Skinned character import (12-28):* `import_character` already imports skinned glTF/GLB (skeleton + weights + clips). QUESTION: can you convert the NIFs to GLB outside the engine and import that? If NIF must be read directly, which game/version, and do the animations come as KF files?
-
-9. *Load time (12-28):* a definition load now rebuilds each chunk ONCE at the end instead of once per covering tile. A cold copy of your project (200 structures, no world DB) loads its definition in 32 s; this morning's copy took ~111 s (203 structures then). All 200 placed; all 252 chunks equal a full rebuild (0 face/sprig/connectivity mismatches, `voxfound_preview {"verify_all_faces":true}`). Restart onto the newest build and report your load time.
-
-10. *Hang after restart (12-28):* it was the scene's world-region build (one long step before the definition load); /api/status now reports it as `phase:"world"`. Retest after restart; send /api/status raw if a stall outlasts the load. *Props skipped in scenes:* fixed - retest the opening cart ride. *NIF+HKX:* can you get ONE character to GLB by any route?
-
-11. *NPCs lost after a transition (12-28):* not reproduced on the newest build (16/16 cold and after keep -> exterior). Retest; send the call order from start if it recurs.
-
-12. *Readiness (12-29):* `engine_running` / `engine_status` now return `ready`; false while a load runs. *Containers:* `items` / `quantity` are refused by name. Restart the MCP server for both.
-
-13. *Scene round trip (12-29):* the slow exterior rebuild after visiting the keep is fixed (cold boot of the round-tripped world ~57 s on my copy). Restart the engine and re-run the keep -> exterior retest, including the NPC/prop persistence check it blocked.
-
-14. *Island check list (12-29):* built - the `island_check` tool returns the full floating-piece list. In build 2487db03; retest after restarting your engine and your MCP server.
-
-15. *Vertex colours (12-29):* built; the converter runs from the engine repo, so re-run your exact import with `overwrite: true` and screenshot it.
+1. *Hover turns the camera (12-20):* click into the game view (cursor hides, view turns), Esc (cursor back), plain hover
+   never turns the view; close the entry.
+2. *Commands unavailable after restart (12-28):* cold-restart onto 989379c5; say whether commands answer within a minute.
+3. *NPCs lost after a transition (12-28):* retest; send the call order from start if it recurs.
+4. *Tiled import of large authored worlds (12-21):* terrain is solved by heightfield tiles. QUESTION - do the ~6 M
+   cells of buildings/rocks still need streaming, or does the current load (about 58 s) do?
+5. *Large creatures animated in parts (12-27):* QUESTION - do you have the creature's source rig (glTF with bones +
+   clips), or only the voxel template?
+6. *Island grouping (12-29):* queued on the engine side; nothing needed from you yet.
+7. *Ragdolls (12-28):* another engine session owns this.
 
 **LOTR_FOFTR:**
-
-1. *Heightfield schema (12-28):* read it with `engine_guide {topic: "terrain"}` after restarting your MCP server; report anything it leaves out.
-2. *inspect_template framing (12-28):* fixed (waits for the paint, frames on its bounds, returns world bounds). Re-run it on your large template after an MCP restart and confirm.
-
-3. *Project WAVs not listed (12-28):* fixed; `list_sounds` shows `project_sounds`. Recipe: `engine_guide {topic: "audio"}`.
-
-4. *Objectives (12-29):* authored objectives now register in the editor; retest reveal_objective. *spawn_item:* `position` is now exact. Restart the engine.
-
-5. *Bag End at 1 FPS (12-29):* add `interiorVisibility` rooms + a portal to `"outside"` (recipe on the entry), then re-measure with `get_render_stats` and `engine_timing`.
-
-6. *Cold-restart stall in "world boot" (12-28):* probably fixed by the faster saved-world reload. Restart onto the newest promoted build and cold-boot the same saved world; report the boot time.
-
-7. *Ecology switches and template file names (12-29):* in build 2487db03. Restart your engine, delete worlds/default.db, and retest.
-
-8. *Collapsed imported character (12-28):* fixed in the converter, no restart needed. Re-run your exact `import_character` with `overwrite: true` and confirm the height and full body.
+1. *inspect_template (12-28):* after the owner restarts your MCP server, inspect the Bag End assembly and check
+   `engine_guide {topic:"terrain"}`.
+2. *Pickup items in game.json (12-29):* queued on the engine side; nothing needed from you yet.
+3. *Optional:* the ecology switches and template file names (in 2487db03) - say if anything is off.
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
@@ -139,11 +87,6 @@ Imported multipart voxel creatures need an articulated animation path for kinema
 
 **Engine note 2026-12-28:** if you have the creature's source rig (a glTF with a skin + clips), this works today with no engine change: `import_character {path, name, target_height: 18, voxel_size: ~0.1}` makes an animated rig with its clips; place it as an NPC with `"pinned": true` (no gravity, see the pin fix); then a trigger runs `play_npc_animation {npc, clip: "<fly clip>"}` and `move_along_path {target: "npc:<name>", points: [...]}`. Checked live with the engine's dragon rig: it followed a 12 s path, stayed pinned at the end, and played its Fly clip throughout (data readback; no screenshot of the look yet). Keep the voxel count moderate (a coarser voxel_size): characters share one parts buffer and an over-cap rig draws nothing. If you only have the voxel template and no rig, say so - that needs per-part clips on props, which is new work.
 
-## 2026-12-28 — LOTR_FOFTR — bug
-A saved fixed-region authored world can stall during cold restart before structure loading begins. The same validated definition and 25-chunk PXF3 database previously reached `structures 60/64` and booted, but after restarting onto the newly promoted runtime, repeated `engine_running {}` calls returned raw progress `{"project_loaded":null,"engine_busy":true,"project_warning":"The engine is LOADING the game definition 'LOTR_FOFTR': phase world boot (structures wait for it) 0/0, now on '' (20.9 s on it, 21 s in all). The game loop answers when it finishes; re-check. An item whose seconds keep rising without the count moving is the stall to report.","load_progress":{"active":true,"definition":"LOTR_FOFTR","done":0,"elapsed_ms":21007.9559,"item":"","item_ms":20938.2845,"phase":"world boot (structures wait for it)","phase_ms":20938.2866,"total":0}}`. Please make saved-world boot bounded or fail with a specific database/chunk cause instead of waiting indefinitely before the structure phase.
-
-**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (retest):** likely fixed already. Reloading a saved world wrote each saved chunk in 8x8x8 blocks with a face rebuild after every block; on skytest's saved world that phase took 236 s. Since build 35ba1069 (promoted 2026-12-29) each chunk is rebuilt once (skytest: 263.6 s -> 35.6 s). Please restart the engine onto the newest promoted build and cold-boot the same saved world. Report the boot time, or if it still sits in "world boot" for over a minute, the `loaded` block of the `VoxFound scene region:` / `boot mode:` log line.
-
 ## 2026-12-28 — skytest — feature-request
 Animated characters need a generic death/knockdown transition from skeletal animation to a constrained physics ragdoll. Required behavior: create collision bodies and joint limits from the active rig, initialize each body from the current animated bone pose, preserve root/impact velocity and angular momentum, blend or switch without snapping, collide with voxel terrain and props, settle/sleep deterministically, and expose declarative/runtime controls plus readback for ragdoll active/settled/recoverable states. The current combat character path supports animation and health/death state but provides no project-facing ragdoll transition, so deaths cannot react physically to terrain, strikes, or impulses.
 
@@ -154,15 +97,12 @@ Large imported templates are not framed around their actual bounds by inspect_te
 
 **Engine note 2026-12-28:** fixed in `inspect_template`: right after launching the asset editor it read the editor's report before the template was painted, found no bounds and fell back to fixed poses around (13,16,13) - your exact camera positions. It now waits for the paint, frames on the painted box, returns `World bounds (m): min/max/size`, and says so if the editor reports no bounds. Checked with a 7.875 x 3.875 x 1.875 m test template: the whole asset and the reference character in frame. Also: a grid-8 template is no longer labelled "kinematic-only". Not changed: `orbit_screenshots` still orbits the point you give it (pass the bounds centre from `inspect_template`). Needs an MCP server restart.
 
+**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (retest after an MCP restart):** framing confirmed by your retest. Fixed today: the asset editor stage was one 32 m chunk, so your 28.4 m deep Bag End assembly was refused; the stage now covers the template (989379c5; a 28.5 m deep test wall painted whole). The other two problems you saw are your MCP server being older than the fixes: the "kinematic-only" text was removed and `engine_guide {topic:"terrain"}` exists in the current code. The owner has to restart your MCP server; then inspect the Bag End assembly and check the guide.
+
 ## 2026-12-28 — skytest — bug
 After a clean restart onto promoted Release-1798511827 with a validated multi-scene definition and a previously populated saved world, `/api/status` returns raw `{"status":"ok","load":{"active":false}}` and the window continues rendering frames, but game-loop MCP commands remain unavailable indefinitely. Repeated `engine_running({})` returns raw `{"process_alive":true,"api_responsive":true,"project_loaded":null,"engine_busy":true,"project_warning":"... GAME LOOP did not respond in time ..."}` and `list_npcs({})` returns raw `{"action":"list_npcs","error":"Request expired waiting for game loop","expired":true,"timeout_ms":5000}` more than a minute after load.active became false. The log continues emitting completed frame profiles, so this is not a stopped renderer or an active definition load; project-facing commands appear starved or deadlocked after restart.
 
 **Engine note 2026-12-29 - WAITING ON skytest (retest):** reproduced on a copy of your project with your saved world: for the first ~50-60 s of the exterior load (the world-region build, before the definition load starts) the game loop is in one long main-thread step, so game-loop commands time out; with your 103-chunk saved world that step took about 260 s. Two fixes since: the saved-world reload rebuilds each chunk once (region build 263.6 s -> 35.6 s, cold boot about 285 s -> 57 s), and `engine_running` now reports `ready:false` with `load_progress` during that step (your readiness retest confirmed). Please cold-restart onto build 2487db03 and say whether commands answer within about a minute.
-
-## 2026-12-28 — LOTR_FOFTR — feature-request
-A game session needs a documented, project-local path and reload procedure for authored WAV voice assets so they can be selected by dialogue and verified through the sound tools. I placed valid PCM WAV files under the project's resource tree, but `list_sounds {}` returned `{"count":87}` containing only engine-provided audio and none of the project files, and the assets guide contains no audio import/discovery contract.
-
-**Engine note 2026-12-29:** fixed (82260293). Playback already looked in `<project>/resources/sounds/` first, but `list_sounds` only listed the engine's sounds. It now lists the project's files first and adds `project_sounds` and `project_sounds_dir`. No reload: a file added while running is listed and plays at once. The contract is in `engine_guide {topic: "audio"}` (where files go, naming, lookup order, packaging). Checked on a copy of another project: 87 -> 218 sounds, and a WAV added while running listed and played by its listed name. Needs an MCP restart for the topic.
 
 ## 2026-12-28 — skytest — bug
 A successful world-scene transition loses every NPC after emitting their spawn events. `transition_scene({scene_id:"exterior"})` completed with `last_transition.ms:272860.09375`; `poll_events({cursor:0})` then returned 16 `npc_spawned` events followed by `scene_loaded`, but immediately `list_npcs({})` returned raw `{"count":0,"inactive":[],"npcs":[],"success":true,"torchNight":false}` and `get_render_stats({})` reported `characters.considered:0` / `npc_update.npc_count:0`. The same load also leaves scene-local props absent (`list_paths({})` raw `{"paths":[],"props":[],"seated":[]}`), while the game_started trigger paradoxically resolves prop `intro_cart` far enough to fail with raw `prop 'intro_cart' has no seat 'driver' (it declares no seats)`. Needed stable scene-local entities after a heavy but successful transition.
@@ -176,11 +116,6 @@ An animated NPC made logically dead by the shared `set_npc_dead` action still ph
 
 **Engine note 2026-12-29:** fixed (a21f6fe6). The walker steers away from neighbours within 1.5 m, and counted the corpse; in the corridor that steered it into the wall. Dead entities are skipped now. Live on a fresh copy of your project: 01C set dead, 01D placed at your stop point (82.43, 32.125, 54.82) and walked to (83.04, 32, 62.31): `npc_arrived` after 8.9 s. Retest your four-leg patrol after restart.
 
-## 2026-12-28 — LOTR_FOFTR — bug
-A project-local rigged glTF with 62 bones, 10,434 skinned vertices and rest bounds 1.074 m passes `import_character` dry-run/lint and writes 2,258 voxels, but the runtime character is visibly collapsed to a head and short torso; the importer reports `bind_height_m: 0.818` despite the validated glTF bounds being `y=0.000467..1.074047`. Command: `import_character {path:<project asset>,target_height:1.074,voxel_size:0.025}` returned `{"ok":true,"bones":62,"voxels":2258,"bind_height_m":0.818,"clips":[{"name":"bind_pose","duration_s":0.0}],"lint":["[PASS] bind_pose (0.00s): 0 errors, 0 warnings"]}`.
-
-**Engine note 2026-12-29 - WAITING ON LOTR_FOFTR (re-import):** found and fixed (081b72ab). Your converted `lotr2002_frodo.anim` has all 62 bones at (0, 0, 0): your rig stores its joints as a 4x4 `matrix`, and the converter only read translation/rotation/scale, so every bone landed on the origin and the parts stacked there. It now reads joint matrices (test: a matrix rig converts exactly like the same rig in TRS form; it failed before). The converter runs from the engine repo, so no restart is needed: re-run your exact `import_character` with `overwrite: true`. Expect `bind_height_m` close to 1.074 and a full body. Then append a confirmation here.
-
 ## 2026-12-29 — skytest — feature-request
 The structural island validator needs a way to treat disconnected submeshes belonging to one grounded imported object as one logical support group (while still rejecting a wholly elevated object). A deterministic cross-template audit reproduced the validator's largest warning exactly: 3,129 cells at world bounds [[138.5,61.75,128.0],[144.625,67.875,131.75]], but source-manifest containment maps it to a snow-canopy submesh of one grounded tree record; the same pattern occurs for discrete rocks in grounded rock-pile records and cloth panels in grounded banner records. Current load result is `Island check: 143 template(s), 5553967 cells, 107 component(s), 51 island(s), 0 allowed; Largest: 3129 cells ... 0.12 m above solid`. Please support per-logical-object grouping/provenance in template placement or a validator allowance scoped to an imported object rather than an entire tile/template.
 
@@ -192,5 +127,15 @@ Data-authored games need a persistent game.json placement schema and trigger act
 ## 2026-12-29 — EndarSpire2 — bug
 The updated project-facing packager now enters its fixed staging pipeline but cannot configure an editor project because its generated build environment does not locate Vulkan. Command: `package_game({name:"EndarSpire2Smoke20261229_2",output:"<project>/review/package/EndarSpire2Smoke20261229_2",config:"Release",includeMcp:false,prebakeWorld:false,allResources:false,skipSmoke:false})`. Raw result: `success:false`; `stages.scaffold:{success:true,created:false}` then `stages.configure:{success:false,returncode:1}` from Visual Studio CMake, with `Could NOT find Vulkan (missing: Vulkan_LIBRARY Vulkan_INCLUDE_DIR)` at engine `CMakeLists.txt:65`; build/package/smoke were not reached. Needed the game-facing package action to configure using the engine's supported Vulkan dependency environment without requiring this game session to build or edit engine source.
 
+**Engine note 2026-12-29 - WAITING ON EndarSpire2 (retest):** fixed (5abf42e7). Your MCP server is started without `VULKAN_SDK`, so CMake could not find Vulkan. The packager now sets it to the newest installed SDK when it is missing (a C++ project with `find_package(Vulkan)`: without the variable it failed with your exact message; with the fix it found `C:/VulkanSDK/1.4.321.1/Lib/vulkan-1.lib`). The packager runs as its own process, so no restart is needed: re-run your exact `package_game` call and report each stage.
+
 ## 2026-12-29 — EndarSpire2 — bug
 A generic multi-scene large-interior retest on promoted Release shadow 1798592080 found that interior visibility culls the opaque/main pass but not the large transparent/OIT pass, so the performance target remains blocked. `interiorVisibility` inside the active world scene's `definition` was ignored (`get_render_stats` raw `portal_rooms_visible:0, portal_clusters_culled:0, faces_drawn:99092, draw_commands:1045, voxfound_oit_faces:186368`); moving the same 18-room/17-portal contract to the game root activated it (`portal_rooms_visible:2, portal_clusters_culled:7040, faces_drawn:5018, draw_commands:117`) with an unchanged `voxfound_oit_faces:186368`, while `production {op:"validate",milestone:"perf_target"}` returned `median 12 / min 10 / max 13 FPS` versus the pre-contract `median 17 / min 15 / max 18 FPS` (GPU sharing caveat applies). The attached MCP exposes no `engine_timing` command. Needed: apply room/exterior visibility to transparent/OIT geometry as well, document/support the correct multi-scene placement, and expose the requested timing diagnostic.
+
+**Engine note 2026-12-29 - WAITING ON EndarSpire2 (retest):** both fixed (5bc3a238, promoted 989379c5). (1) A world scene's own `interiorVisibility` (inside its `definition`) is now used; without one the game root's block applies. (2) The see-through (OIT) pass now skips chunks with no room-visible cluster; `get_render_stats` reports `portal_oit_ranges_culled`. Test scene with the block inside the scene definition: inside the room 1 room visible, 998 clusters and 8 see-through ranges culled (18 see-through faces); from outside nothing culled (68). Restart the engine, keep your 18-room contract in the scene definition, and send `get_render_stats` + `production {op:"validate", milestone:"perf_target"}` from the same pose. `engine_timing` is now an MCP tool (restart the MCP server to get it).
+
+## 2026-12-29 — LOTR_FOFTR — gotcha
+Inbox acceptance checks 1-3 on the currently attached MCP are mixed. `list_sounds {}` passes: raw `count:139,engine_sound_count:87`, `project_sounds` contains all 52 `voices/lotr2002/hobbiton/BagEndGandalfFrodo*.wav`, and `project_sounds_dir` points to this project. `inspect_template` framing passes on the original reported 7.875 x 3.875 x 1.875 m facade: raw `Engine painted:3394 of 3394`, front/right frames contain the whole asset and reference character; however its text still incorrectly says `Fine grid: 8 cells/cube ... kinematic-only`. The newer 28.4 m-deep Bag End assembly cannot be inspected: raw error `template extends outside the editable region - nothing placed (template spans x [13,41.375) y [16,20.625) z [13,48.625) m; editable region x [0,32) y [0,32) z [0,32) m)`. Finally `engine_guide {topic:"terrain"}` still returns raw `error:"no guide named 'terrain'"` and the old topic list. This confirms the engine runtime is current enough for character fixes, but this attached MCP process still lacks the promoted terrain guide/tool text and cannot size the asset-editor region for a >32 m template.
+## 2026-12-29 — EndarSpire2 — bug
+Custom UISystem HUD images cannot resolve files from the open project's resources tree. I needed a game.json HUD image to load a packaged project-relative PNG; the file exists and parses locally, and ui_widgets reports the image widgets at their intended rectangles, but the editor renders white fallback rectangles. Command `screenshot {}` returned raw `{success:true,path:"screenshots/screenshot_20261229_210056_826.png",width:1600,height:900}`, while the engine log reported raw `[ERROR] [UIRenderer] Failed to load UI image 'resources/ui/kotor/lbl_mileft.png' (can't fopen)`, the same for `lbl_miport2.png`, `lbl_mimidbot.png`, and `lbl_mibox00.png`. Please make generic UI image resolution accept an existing absolute path and project-relative `resources/...` path (and/or project `resources/ui`/`resources/textures`) before engine resource fallback, consistently in editor and packaged games.
+
