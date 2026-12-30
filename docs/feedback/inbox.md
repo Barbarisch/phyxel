@@ -14,7 +14,7 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2026-12-29)
 
-**Newest promoted build: git d3ea2d6c (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
+**Newest promoted build: git 37722032 (2026-12-30).** MCP-side changes since: 562ad913 (packager; MCP restart). Also new: room culling now covers the see-through pass per cluster. New today: HUD images resolve in the project first; `/api/status` `game_loop` heartbeat and `ready` waits for it; `# object:` lines group a template's pieces for the island check; `package_game` skips dev dot-folders and nested `.git`; paths can be paused / resumed (`path_control`, `pause_path` / `resume_path`) and `orbit_screenshots` pauses running paths. Earlier today: ecology switches, template file-path names, `island_check` / `engine_timing` tools, glTF matrix joints and vertex colours, scene `interiorVisibility`, Vulkan SDK for the packager, inspect_template over 32 m. Restart the engine for engine fixes and the MCP server for new tools.
 
 New since 2026-12-26 (details in docs/feedback/archive.md):
 - Menu settings widgets (slider / checkbox / dropdown with `"setting"`), saved to settings.json; readback in
@@ -37,7 +37,8 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
 3. *Definition reload with the menu up (12-30):* restart the engine, re-run load_game_definition while the menu is active.
 4. *Inventory screen (12-30):* restart the engine and the MCP server; open it with `inventory_screen` or Tab and check your rows and Close action.
 5. *Clean FPS (12-29):* the frame-rate target still needs a run with no other engine on the GPU (owner to arrange).
-6. *Multiply/overlay decals (12-27), party-selection skinning (12-30):* on the engine queue; nothing needed yet.
+6. *Party-selection skinning (12-30):* built (37722032); restart the engine, author your screen with `screen` and `portraits` (see the entry), confirm.
+7. *Multiply/overlay decals (12-27):* on the engine queue; nothing needed yet.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* click into the game view (cursor hides, view turns), Esc (cursor back), plain hover never turns the view; close the entry.
@@ -170,3 +171,18 @@ A data-authored inventory HUD cannot be opened or runtime-tested through the sup
 A data-authored game needs to skin and lay out the engine-owned party-selection modal. The show_party_selection trigger action successfully creates screen party_select:main and ui_widgets exposes its title, option buttons and cancel button, but the game definition/action accepts only an id and the resulting full-screen dimmer, gray buttons, positions, labels and images are fixed; show_menu/set_menu_element do not provide a persistent project schema for this generated screen. Please let show_party_selection reference an optional project-authored UISystem screen/theme (including background images and per-option portrait/icon bindings) while retaining the existing selection/confirmation behavior.
 
 **Engine note 2026-12-30:** on the engine queue (no action needed yet): `show_party_selection` will take an optional project screen to draw into, with the selection behaviour kept.
+
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine):** built (37722032). `show_party_selection` now takes `"screen": "<file>.json"` (a layout in your project's `resources/ui`, same schema and actions as the engine's `resources/ui/party_select_screen.json`) and `"portraits": {"npc_Carth": "resources/ui/po_carth.png", ...}`. Layout tokens: `{{party_select.option.N}}` ("1.  Name"), `{{party_select.option.N.name}}`, `.N.portrait`, `.N.id`, `{{party_select.title}}`, `{{party_select.cancel}}`; `image` elements resolve tokens, so a portrait slot is `{"type":"image","image":"{{party_select.option.0.portrait}}","showIfToken":"{{party_select.option.0.portrait}}"}`. Rows keep `select_option {index}` and Cancel keeps `back`, so the selection and confirmation events are unchanged. A project file named `party_select_screen.json` replaces the default for every call; the same works for every engine game screen (narrative, credits...). Live: a test layout drew its own background, gold buttons with plain names and one portrait; picking the second row fired `party_selection_confirmed` with member npc_Carth; a call without `screen` still drew the default. Author yours and confirm.
+
+## 2026-12-30 — EndarSpire2 — gotcha
+After restarting the editor and MCP, reloading the currently active menu definition works: load_game_definition with the project game definition returned success=true/status=complete and the four menu buttons remained interactive, but the raw result omitted the documented reloaded_active_scene:true confirmation field. Please either return that field consistently or clarify the contract so game sessions can distinguish an active-scene rebuild from a definition-only load.
+
+## 2026-12-30 — EndarSpire2 — gotcha
+After restarting the editor and MCP, the new inventory screen path is functionally successful. Raw results: inventory_screen({open:true}) returned success=true/open=true/container_open=false; ui_widgets exposed 46 widgets including inv_close; ui_click({id:"inv_close",screen:"hud_inventory"}) returned consumed=true; inventory_screen({}) then returned open=false; inject_input({keys:["Tab"],hold:0.1}) opened it and a second identical command closed it. The authored atlas and portrait render, but slot and Close controls still appear as opaque flat gray engine buttons over the artwork.
+
+## 2026-12-30 — EndarSpire2 — feature-request
+Reusable authored HUDs need image-skinned or nine-slice button states (normal/hover/pressed/disabled), including an option for transparent interactive hit targets over a baked source layout. Current color properties make controls functional but still leave opaque flat rectangular controls over authored inventory/container artwork, preventing faithful presentation without project-side engine workarounds.
+
+## 2026-12-30 — EndarSpire2 — bug
+After restarting the editor and MCP on the updated runtime, authored button colors still do not render in the loot HUD. The definition sets loot_row and loot_btn color=[0.015,0.035,0.055,0.92], colorHover=[0.04,0.22,0.3,1], and textColor, but loot_containers({action:"open",id:"end_locker01"}) returned success=true and screenshot screenshots/screenshot_20261230_100654_777.png visibly shows opaque light-gray button fills instead of the near-black navy authored color. ui_widgets reports the expected loot_row/loot_btn controls, and ui_click({id:"loot_btn",index:1,screen:"hud_loot_container"}) returns consumed=true and closes correctly, so behavior works but the authored fill remains ignored.
+
