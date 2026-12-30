@@ -1645,3 +1645,36 @@ TEST(HudModalOverlay, HiddenHudHidesEveryNonModalHudPanelButKeepsCaptionsModalsA
     EXPECT_NE(err.find("hud_nope"), std::string::npos) << err;
     EXPECT_FALSE(Phyxel::Core::HostActions::setHudVisible({{"visible", "no"}}, &ui, &err));
 }
+
+// Feedback 2026-12-30 (EndarSpire2): a HUD button authored with the menu-scene colour names (color = fill,
+// colorHover, textColor) kept the theme grey. Both schemes are now read; the old HUD meaning (color = caption, bg /
+// bgHover = fill) stays for buttons without a text colour key. colorPressed is the click fill.
+TEST(UIWidgetTest, HudButtonsReadEitherColourScheme) {
+    const auto menuNames = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"button","id":"loot_row","text":"Take","size":[534,54],
+        "color":[0.015,0.035,0.055,0.92],"colorHover":[0.04,0.22,0.3,1.0],"colorPressed":[0.5,0.1,0.1,1.0],
+        "textColor":[0.95,1.0,0.95,1.0]})"));
+    ASSERT_NE(menuNames, nullptr);
+    const auto* a = static_cast<const Phyxel::UI::UIButton*>(menuNames.get());
+    EXPECT_FLOAT_EQ(a->customBg.r, 0.015f);   EXPECT_FLOAT_EQ(a->customBg.a, 0.92f);
+    EXPECT_FLOAT_EQ(a->customBgHover.g, 0.22f);
+    EXPECT_FLOAT_EQ(a->customBgPressed.r, 0.5f);
+    EXPECT_FLOAT_EQ(a->customColor.r, 0.95f);
+
+    const auto hudNames = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"button","id":"old","text":"Old","color":[1,0,0,1],"bg":[0,0,1,1],"bgHover":[0,1,0,1]})"));
+    const auto* b = static_cast<const Phyxel::UI::UIButton*>(hudNames.get());
+    EXPECT_FLOAT_EQ(b->customColor.r, 1.0f) << "without a text colour key, color stays the caption";
+    EXPECT_FLOAT_EQ(b->customBg.b, 1.0f);
+    EXPECT_FLOAT_EQ(b->customBgHover.g, 1.0f);
+}
+
+TEST(UIWidgetTest, AClickShowsThePressedFillBriefly) {
+    Phyxel::UI::UIButton btn;
+    btn.size = {100, 30};
+    btn.onClick = [] {};
+    EXPECT_EQ(btn.pressedFrames, 0);
+    Phyxel::UI::UITheme theme;
+    EXPECT_TRUE(btn.handleClick({10, 10}, {0, 0}, theme));
+    EXPECT_GT(btn.pressedFrames, 0);
+}

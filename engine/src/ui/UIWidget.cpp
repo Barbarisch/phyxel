@@ -502,6 +502,10 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
                                         customBg.a))
                      : customBg;
     }
+    if (pressedFrames > 0) {
+        --pressedFrames;
+        bg = customBgPressed.a > 0.0f ? customBgPressed : glm::vec4(glm::vec3(bg) * 0.8f, bg.a);
+    }
     if (!enabled) bg = theme.panelBg;
 
     float textW = font->measureText(text, textScaleFor(theme));
@@ -549,6 +553,7 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
 bool UIButton::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme& /*theme*/) {
     if (!visible || !enabled) return false;
     if (hitTest(mousePos, widgetPos, size)) {
+        pressedFrames = 8;   // the pressed fill for a few frames: the click reads
         if (onClick) onClick();
         return true;
     }

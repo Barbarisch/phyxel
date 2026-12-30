@@ -365,6 +365,9 @@ public:
     glm::vec4 customColor   = {0, 0, 0, 0};
     glm::vec4 customBg      = {0, 0, 0, 0};
     glm::vec4 customBgHover = {0, 0, 0, 0};
+    /// "bgPressed" / "colorPressed": the fill shown briefly when clicked (unset = the hover fill darkened 20%).
+    glm::vec4 customBgPressed = {0, 0, 0, 0};
+    int pressedFrames = 0;   ///< > 0: drawn pressed (set on click, counts down per drawn frame)
     /// JSON "scale": the label's text scale (as a label's "scale"); 0 = the theme's body scale. For dense grids (the
     /// inventory's 77 px slots) whose captions cannot fit at body size.
     float customScale = 0.0f;

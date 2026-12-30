@@ -4,6 +4,7 @@
 #include "ui/HudDataContext.h"
 #include "ui/UISystem.h"
 #include "ui/DialogueSystem.h"
+#include <set>
 #include "utils/Logger.h"
 #include <stdexcept>
 #include <cstdio>
@@ -82,9 +83,32 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         if (j.contains("position") && j["position"].is_array() && j["position"].size() >= 2) {
             w->position = {j["position"][0].get<float>(), j["position"][1].get<float>()};
         }
-        w->customColor   = parseElemColor(j, "color");
-        w->customBg      = parseElemColor(j, "bg");
-        w->customBgHover = parseElemColor(j, "bgHover");
+        // Colours. HUD modules said "color" = caption, "bg"/"bgHover" = fill; menu scenes say "color" = fill,
+        // "color_hover", "text_color". A HUD button authored with the menu names (color/colorHover/textColor) kept
+        // the theme grey (feedback EndarSpire2 2026-12-30). Both schemes are read: with a text colour key present,
+        // "color" is the fill (menu meaning); without one it stays the caption (old HUD meaning).
+        auto firstColor = [&](std::initializer_list<const char*> keys) {
+            for (const char* k : keys) if (j.contains(k)) return parseElemColor(j, k);
+            return glm::vec4(0.0f);
+        };
+        const bool menuNames = j.contains("textColor") || j.contains("text_color");
+        w->customColor   = menuNames ? firstColor({"textColor", "text_color"}) : parseElemColor(j, "color");
+        w->customBg      = menuNames ? firstColor({"bg", "color"}) : parseElemColor(j, "bg");
+        w->customBgHover = firstColor({"bgHover", "colorHover", "color_hover"});
+        w->customBgPressed = firstColor({"bgPressed", "colorPressed", "color_pressed"});
+        static const char* kButtonKeys[] = {"type", "id", "text", "bind", "actionBind", "scale", "visible", "enabled",
+            "size", "position", "color", "bg", "bgHover", "colorHover", "color_hover", "bgPressed", "colorPressed",
+            "color_pressed", "textColor", "text_color", "fitText", "icon", "iconBind", "iconPadding", "frame",
+            "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick",
+            "action", "keyHint", "drag", "dragBind", "dropBind", "showIfToken", "font", "animation",
+            "animation_delay", "animation_duration"};
+        static std::set<std::string> warned;   // repeater rows are rebuilt from the same JSON: say it once
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            bool known = false;
+            for (const char* k : kButtonKeys) if (it.key() == k) { known = true; break; }
+            if (!known && warned.insert(w->id + "/" + it.key()).second) LOG_WARN("UI", "button '{}': unknown field '{}' ignored (colours: color/bg, colorHover/bgHover, "
+                                       "colorPressed/bgPressed, textColor)", w->id, it.key());
+        }
         w->fitText       = j.value("fitText", false);
         // G-148: an icon button. "icon" is a fixed PNG path, "iconBind" pulls one per
         // repeater row ("item.icon"). With an icon the label is not drawn.
@@ -932,7 +956,8 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         // (feedback EndarSpire2 2026-12-26). "bg" / "bgHover" stay accepted (HUD-module names).
         w->customBg      = parseElemColor(el, el.contains("color") ? "color" : "bg");
         w->customBgHover = parseElemColor(el, el.contains("color_hover") ? "color_hover" : "bgHover");
-        w->customColor   = parseElemColor(el, "text_color");
+        w->customBgPressed = parseElemColor(el, el.contains("color_pressed") ? "color_pressed" : "bgPressed");
+        w->customColor   = parseElemColor(el, el.contains("text_color") ? "text_color" : "textColor");
         return w;
     }
     // Settings widgets — slider / checkbox / dropdown carrying a "setting" key are
