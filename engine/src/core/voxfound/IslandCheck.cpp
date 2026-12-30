@@ -135,6 +135,39 @@ IslandReport findIslands(std::vector<IslandCell> cells, const std::vector<Island
     }
     if (!any && !comps.empty()) { comps[largest].supported = true; rep.groundIsLargest = true; ++rep.supported; }
 
+    // Logical objects (`# object:` in a template, feedback 2026-12-29 skytest): a grounded object's separate pieces --
+    // a canopy that does not touch its trunk, the rocks of a pile, a banner's cloth panels -- are supported through
+    // it. A component is supported when any object it holds has a supported piece; repeat until nothing changes. An
+    // object none of whose pieces is supported stays an island.
+    {
+        std::map<uint64_t, std::vector<uint32_t>> objComps;
+        for (size_t c = 0; c < comps.size(); ++c) {
+            uint64_t last = 0;
+            for (uint32_t i : comps[c].members) {
+                const uint64_t o = cells[idx[i]].object;
+                if (!o || o == last) continue;
+                last = o;
+                auto& v = objComps[o];
+                if (v.empty() || v.back() != uint32_t(c)) v.push_back(uint32_t(c));
+            }
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (const auto& [o, cs] : objComps) {
+                bool sup = false;
+                for (uint32_t c : cs) sup = sup || comps[c].supported;
+                if (!sup) continue;
+                for (uint32_t c : cs)
+                    if (!comps[c].supported) {
+                        comps[c].supported = true;
+                        ++rep.supported;
+                        ++rep.supportedByObject;
+                        changed = true;
+                    }
+            }
+        }
+    }
+
     for (size_t c = 0; c < comps.size(); ++c) {
         const Comp& cc = comps[c];
         if (cc.supported) continue;
@@ -207,6 +240,7 @@ nlohmann::json islandReportJson(const IslandReport& r, const std::vector<IslandO
                         {"allowed", i.allowed}});
     }
     return {{"cells_checked", r.totalCells}, {"components", r.components}, {"supported_components", r.supported},
+            {"supported_by_object", r.supportedByObject},
             {"ground_is_largest_component", r.groundIsLargest}, {"islands", warned}, {"allowed_islands", allowed},
             {"below_min_cells", small}, {"min_cells", minCells}, {"listed", list}};
 }

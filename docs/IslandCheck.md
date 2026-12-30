@@ -29,6 +29,23 @@ It never refuses anything. Islands go to the load result (`island_check`, return
 - `game.json "island_check"`: `false` turns the check off; `{ "min_cells": N, "max_listed": M }` hides islands smaller
   than N cells (default 1) and caps the list (default 50). Checked by `validate_game_definition`.
 - `allow_floating` is unchanged: it only governs the per-template grounding/snap check.
+- **Logical objects** (feedback 2026-12-29 skytest): in a grid-8 template, a line `# object: <name>` puts the `B`/`V`
+  lines after it into one object until the next `# object:` line (`# object:` with no name ends it; the same name may
+  appear again later in the file). A converter writes one per source object: a tree whose canopy does not touch its
+  trunk, the separate rocks of a pile, a banner's cloth panels. When any piece of an object is supported, all its
+  pieces are; an object none of whose pieces is supported is still an island. The result reports
+  `supported_by_object` (components supported only that way). Objects are per placed template: the same name in two
+  templates (or two placements) is two objects. The paint reply reports the template's `objects` count.
+
+  ```
+  # grid: 8
+  # object: spruce_014
+  B 0 0 0 2 24 2 LogSpruce
+  B -6 30 -6 14 20 14 LeafSpruce
+  # object: rock_pile_003
+  B 20 0 0 6 4 6 Stone
+  B 30 6 0 3 3 3 Stone
+  ```
 
 ## Cost
 

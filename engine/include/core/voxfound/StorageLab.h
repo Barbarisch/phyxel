@@ -94,7 +94,12 @@ struct GridTemplate {
     struct Box {
         glm::ivec3 pos, size;
         std::string material;
+        uint16_t object = 0;   ///< index into `objects` (0 = none): the `# object:` the box was written under
     };
+    /// Logical objects (feedback 2026-12-29 skytest): a `# object: <name>` line puts the boxes after it into one
+    /// object (a tree whose canopy does not touch its trunk, a pile of separate rocks) until the next `# object:`
+    /// line; `# object:` with no name ends it. The island check counts a grounded object's pieces as supported.
+    std::vector<std::string> objects{""};
     int cellsPerM = 0;
     glm::ivec3 bounds{0};
     std::vector<Box> boxes;

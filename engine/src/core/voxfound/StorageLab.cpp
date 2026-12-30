@@ -234,6 +234,7 @@ GridTemplate loadGridTemplate(const std::string& path) {
         return t;
     }
     std::string line;
+    uint16_t object = 0;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
@@ -250,6 +251,23 @@ GridTemplate loadGridTemplate(const std::string& path) {
             }
             t.hasAnchor = true;
             t.anchor = a;
+            continue;
+        }
+        if (line.rfind("# object:", 0) == 0) {   // the boxes after this belong to one logical object
+            std::string n = line.substr(9);
+            n.erase(0, n.find_first_not_of(" \t"));
+            n.erase(n.find_last_not_of(" \t") + 1);
+            if (n.empty()) { object = 0; continue; }
+            auto it = std::find(t.objects.begin() + 1, t.objects.end(), n);
+            if (it == t.objects.end()) {
+                if (t.objects.size() >= 65535) {
+                    t.error = "more than 65534 '# object:' names";
+                    return t;
+                }
+                t.objects.push_back(n);
+                it = t.objects.end() - 1;
+            }
+            object = uint16_t(it - t.objects.begin());
             continue;
         }
         if (line[0] == '#') continue;
@@ -276,6 +294,7 @@ GridTemplate loadGridTemplate(const std::string& path) {
         }
         t.bounds = glm::max(t.bounds, b.pos + b.size);
         t.cells += size_t(b.size.x) * size_t(b.size.y) * size_t(b.size.z);
+        b.object = object;
         t.boxes.push_back(std::move(b));
     }
     if (t.cellsPerM != kVoxelsPerM && t.error.empty())

@@ -982,3 +982,22 @@ TEST(VoxFoundStorageLab, AGridTemplateCarriesItsDeclaredAnchorAndRefusesAMalform
     EXPECT_NE(c.error.find("anchor"), std::string::npos) << c.error;
     fs::remove_all(dir);
 }
+
+// Feedback 2026-12-29 skytest: `# object: <name>` groups the boxes after it into one logical object (island check).
+TEST(VoxFoundStorageLab, GridTemplateObjectLinesGroupTheBoxesAfterThem) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "phyxel_object_lines";
+    fs::create_directories(dir);
+    std::ofstream(dir / "o.voxel") << "# grid: 8\nB 0 0 0 1 1 1 Stone\n# object: tree_1\nB 0 1 0 1 4 1 Log\n"
+                                      "V 0 8 0 Leaf\n# object:   rock_2  \nV 4 0 4 Stone\n# object: tree_1\n"
+                                      "V 1 8 0 Leaf\n# object:\nV 9 0 9 Stone\n";
+    const auto t = Phyxel::Core::VoxFound::loadGridTemplate((dir / "o.voxel").string());
+    ASSERT_TRUE(t.error.empty()) << t.error;
+    ASSERT_EQ(t.objects.size(), 3u);   // "", tree_1, rock_2
+    EXPECT_EQ(t.objects[1], "tree_1");
+    EXPECT_EQ(t.objects[2], "rock_2") << "the name is trimmed";
+    ASSERT_EQ(t.boxes.size(), 6u);
+    const std::vector<uint16_t> want{0, 1, 1, 2, 1, 0};   // before any object, tree_1 x2, rock_2, tree_1 again, ended
+    for (size_t i = 0; i < want.size(); ++i) EXPECT_EQ(t.boxes[i].object, want[i]) << "box " << i;
+    fs::remove_all(dir);
+}

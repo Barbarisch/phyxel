@@ -2156,6 +2156,7 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
         return p;
     };
     std::vector<std::pair<glm::ivec3, uint8_t>> local;
+    std::vector<uint16_t> localObject;   // each local cell's `# object:` index (0 none), same order as `local`
     // Face-variant boxes (material#hide=/#show=) take a palette slot per distinct name. Normalize each cell's name
     // first (Core::normalizeMaterialVariant): one spelling per mask, and mask bits on faces covered by an opaque solid
     // cell of this template dropped -- they never draw. Plain templates skip all of this.
@@ -2168,7 +2169,10 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
             if (m < 0) return {{"success", false}, {"world", "voxfound"}, {"error", err}};
             for (int x = 0; x < b.size.x; ++x)
                 for (int y = 0; y < b.size.y; ++y)
-                    for (int z = 0; z < b.size.z; ++z) local.push_back({rotate(b.pos + glm::ivec3(x, y, z)), uint8_t(m)});
+                    for (int z = 0; z < b.size.z; ++z) {
+                        local.push_back({rotate(b.pos + glm::ivec3(x, y, z)), uint8_t(m)});
+                        localObject.push_back(b.object);
+                    }
         }
     } else {
         auto key = [](glm::ivec3 p) {
@@ -2191,6 +2195,7 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
                     for (int z = 0; z < b.size.z; ++z) {
                         const glm::ivec3 p = rotate(b.pos + glm::ivec3(x, y, z));
                         named.push_back({p, &b.material});
+                        localObject.push_back(b.object);
                         if (opaque) covers.insert(key(p));
                     }
         }
@@ -2350,7 +2355,9 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
         if (voxFoundIslandRecording && params.value("island_record_dry", false)) {   // already placed: still checked
             const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
             voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
-            for (const auto& [p, m] : cells) voxFoundIslandCells.emplace_back(p, m, owner);
+            for (size_t i = 0; i < cells.size(); ++i)
+                voxFoundIslandCells.emplace_back(cells[i].first, cells[i].second, owner,
+                                                 islandObjectKey(owner, i < localObject.size() ? localObject[i] : 0));
         }
         voxFoundDryCells = std::move(cells);
         return {{"success", true}, {"dry_run", true}, {"cells", voxFoundDryCells.size()},
@@ -2392,8 +2399,11 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     if (voxFoundIslandRecording && r["success"].get<bool>()) {   // island check input (IslandCheck.h)
         const uint32_t owner = uint32_t(voxFoundIslandOwners.size());
         voxFoundIslandOwners.push_back({params.value("island_label", name), params.value("allow_islands", false)});
-        for (const auto& [p, m] : cells) voxFoundIslandCells.emplace_back(p, m, owner);
+        for (size_t i = 0; i < cells.size(); ++i)
+            voxFoundIslandCells.emplace_back(cells[i].first, cells[i].second, owner,
+                                             islandObjectKey(owner, i < localObject.size() ? localObject[i] : 0));
     }
+    if (!t.objects.empty() && t.objects.size() > 1) r["objects"] = t.objects.size() - 1;
     if (!cells.empty()) {   // the painted box, so a viewer can frame the template (feedback 2026-12-18, inspect_template)
         glm::ivec3 lo = cells.front().first, hi = lo;
         for (const auto& c : cells) { lo = glm::min(lo, c.first); hi = glm::max(hi, c.first); }
@@ -4279,7 +4289,7 @@ bool VoxFoundWorld::voxFoundApiEdit(const std::string& action, const nlohmann::j
         for (const auto& [l, a] : voxFoundIslandOwners) owners.push_back({l, a});
         std::vector<Core::VoxFound::IslandCell> cells;
         cells.reserve(voxFoundIslandCells.size());
-        for (const auto& [pp, m, o] : voxFoundIslandCells) cells.push_back({pp, m, o});
+        for (const auto& [pp, m, o, obj] : voxFoundIslandCells) cells.push_back({pp, m, o, obj});
         Core::VoxFound::IslandQuery q;
         // Support = a COLLIDING cell: a lamp hanging in a bush's leaves is still floating (plants are passable).
         const std::vector<uint8_t> collides = Core::VoxFound::collidesTable(voxFoundPalette);

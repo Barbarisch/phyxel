@@ -30,7 +30,13 @@ struct IslandCell {
     glm::ivec3 p;
     uint8_t material;
     uint32_t owner;
+    uint64_t object = 0;   ///< logical object (islandObjectKey; 0 = none): a supported object supports all its pieces
 };
+
+/// One key per (placed template, `# object:` index); 0 when the cell has no object.
+inline uint64_t islandObjectKey(uint32_t owner, uint16_t object) {
+    return object ? ((uint64_t(owner) + 1) << 16) | object : 0;
+}
 
 struct IslandReport {
     struct Island {
@@ -42,6 +48,7 @@ struct IslandReport {
         bool allowed = false;
     };
     size_t totalCells = 0, components = 0, supported = 0;
+    size_t supportedByObject = 0;   ///< components supported only through another piece of their logical object
     bool groundIsLargest = false;   ///< nothing touched outside geometry; the largest component counted as ground
     std::vector<Island> islands;    ///< largest first
 };

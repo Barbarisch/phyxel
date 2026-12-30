@@ -344,7 +344,8 @@ public:
     bool voxFoundIslandRecording = false;
     bool voxFoundBulkLoad = false;   // a game definition is placing its structures: paints skip the undo history
     std::vector<std::pair<std::string, bool>> voxFoundIslandOwners;   // label, allow_islands
-    std::vector<std::tuple<glm::ivec3, uint8_t, uint32_t>> voxFoundIslandCells;
+    std::vector<std::tuple<glm::ivec3, uint8_t, uint32_t, uint64_t>> voxFoundIslandCells;   // cell, material, owner,
+                                                                                             // logical object (0 none)
     nlohmann::json voxFoundDefinitionPrune(const nlohmann::json& keep);
     /// A game.json "heightfield" structure (core/voxfound/Heightfield.h): params {def, base_dirs, ledger_key, dry_run}.
     /// dry_run fills voxFoundDryCells instead of painting.

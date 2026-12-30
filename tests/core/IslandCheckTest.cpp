@@ -133,3 +133,35 @@ TEST(IslandCheck, ManyCellsAcrossBricksStayConsistent) {
     EXPECT_EQ(r.islands[0].cells, 40u * 40u * 2u);
     EXPECT_EQ(r.islands[0].gapBelow, 2);
 }
+
+// Feedback 2026-12-29 skytest: a grounded tree's canopy that does not touch its trunk, a grounded pile's separate
+// rocks -- pieces of ONE imported object -- were reported as floating. A `# object:` groups them: a supported piece
+// supports the rest; an object with no supported piece is still reported.
+TEST(IslandCheck, AGroundedObjectSupportsItsSeparatePiecesButAWhollyElevatedObjectIsStillAnIsland) {
+    std::vector<IslandCell> c;
+    auto obj = [&](glm::ivec3 lo, glm::ivec3 hi, uint8_t mat, uint32_t owner, uint16_t object) {
+        for (int x = lo.x; x <= hi.x; ++x)
+            for (int y = lo.y; y <= hi.y; ++y)
+                for (int z = lo.z; z <= hi.z; ++z) c.push_back({{x, y, z}, mat, owner, islandObjectKey(owner, object)});
+    };
+    obj({0, 0, 0}, {0, 5, 0}, 1, 0, 1);       // tree 1: trunk on the ground
+    obj({-2, 8, -2}, {2, 10, 2}, 2, 0, 1);    // tree 1: canopy, 2 voxels above the trunk top
+    obj({20, 12, 0}, {20, 14, 0}, 1, 0, 2);   // tree 2: trunk floating
+    obj({18, 17, -2}, {22, 18, 2}, 2, 0, 2);  // tree 2: canopy floating
+    obj({40, 9, 0}, {41, 9, 1}, 3, 0, 0);     // a loose piece with no object: still an island
+    const auto r = findIslands(c, {{"forest", false}}, groundBelowZero());
+    EXPECT_EQ(r.components, 5u);
+    EXPECT_EQ(r.supportedByObject, 1u) << "tree 1's canopy, through its trunk";
+    EXPECT_EQ(r.islands.size(), 3u) << "tree 2's two pieces and the loose piece";
+    for (const auto& isl : r.islands) EXPECT_GE(isl.lo.x, 18) << "no piece of tree 1 is an island";
+}
+
+TEST(IslandCheck, WithoutObjectsTheSeparateCanopyIsAnIsland) {   // the control: same cells, no `# object:`
+    std::vector<IslandCell> c;
+    box(c, {0, 0, 0}, {0, 5, 0}, 1, 0);
+    box(c, {-2, 8, -2}, {2, 10, 2}, 2, 0);
+    const auto r = findIslands(c, {{"forest", false}}, groundBelowZero());
+    EXPECT_EQ(r.supportedByObject, 0u);
+    ASSERT_EQ(r.islands.size(), 1u);
+    EXPECT_EQ(r.islands[0].cells, 75u);
+}
