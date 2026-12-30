@@ -1,6 +1,7 @@
 """Contract tests for the one-command production orchestrator."""
 
 import json
+import os
 import struct
 import sys
 from pathlib import Path
@@ -381,3 +382,33 @@ def test_a_package_ships_only_the_engine_texture_arrays():
     assert keep(Path("voxel_bc7_albedo_1024.bin")) and keep(Path("voxel_bc7_nr_512.bin"))
     assert not keep(Path("voxel_bc7_albedo_1024_p388578d714c947b9.bin"))
     assert not keep(Path("notes.txt"))
+
+
+def test_stage_from_project_skips_dev_folders_and_nested_git(tmp_path):
+    # Feedback 2026-12-29 (EndarSpire2): a project-local tool `.tools/mdlops` with its own `.git` failed staging on
+    # read-only git objects ([Errno 13]). Dot-folders are tooling, not game content: skipped, and a stale copy from an
+    # earlier run is removed; a nested `.git` inside a content folder is skipped too.
+    import stat as _stat
+    src = tmp_path / "MyGame"
+    (src / "resources" / "vendor" / ".git").mkdir(parents=True)
+    (src / "resources" / "vendor" / "art.png").write_bytes(b"png")
+    (src / "resources" / "vendor" / ".git" / "HEAD").write_text("ref", encoding="utf-8")
+    obj = src / ".tools" / "mdlops" / ".git" / "objects" / "ab"
+    obj.mkdir(parents=True)
+    (obj / "cdef").write_bytes(b"blob")
+    os.chmod(obj / "cdef", _stat.S_IREAD)                     # git objects are read-only
+    (src / "game.json").write_text(json.dumps({"name": "MyGame"}), encoding="utf-8")
+    staging = tmp_path / "stage"
+    # an earlier run's copy of the tool, read-only object included (what made the retry fail)
+    stale = staging / ".tools" / "mdlops" / ".git" / "objects" / "ab"
+    stale.mkdir(parents=True)
+    (stale / "cdef").write_bytes(b"blob")
+    os.chmod(stale / "cdef", _stat.S_IREAD)
+
+    r = produce_game.stage_from_project("MyGame", src, staging)
+    assert r["success"], r
+    assert r.get("skipped_dev_folders") == [".tools"]
+    assert not (staging / ".tools").exists()
+    assert (staging / "resources" / "vendor" / "art.png").is_file()
+    assert not (staging / "resources" / "vendor" / ".git").exists()
+    os.chmod(obj / "cdef", _stat.S_IWRITE)

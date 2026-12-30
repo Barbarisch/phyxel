@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -459,6 +460,12 @@ _STAGE_SKIP = {"build", "dist", "review", ".git", ".phyxel", ".claude", "__pycac
                "node_modules", ".vs", "out"}
 
 
+def _force_remove(func, path, _exc):
+    """rmtree helper: git object files are read-only on Windows; clear the flag and retry."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def stage_from_project(name: str, source_dir: Path, staging_dir: Path) -> dict:
     """Make a buildable game project from an EDITOR project without touching it (feedback 2026-12-28 EndarSpire2:
     a game session could not package, because its project has no C++ build and scaffolding one into it would
@@ -481,18 +488,28 @@ def stage_from_project(name: str, source_dir: Path, staging_dir: Path) -> dict:
     captured = io.StringIO()
     with contextlib.redirect_stdout(captured):
         create_project.create_project(name, staging_dir, root, definition, link=False)
-    copied = []
+    copied, skipped = [], []
     for entry in sorted(source_dir.iterdir()):
         if entry.name in _STAGE_SKIP or entry.name.endswith(".log"):
             continue
         target = staging_dir / entry.name
+        # Dot-folders are development tooling, never game content (feedback 2026-12-29 EndarSpire2: a project-local
+        # `.tools/mdlops` with its own `.git` failed the copy on read-only git objects). Skip them, and remove a copy
+        # an earlier run left in the staging folder.
+        if entry.is_dir() and entry.name.startswith("."):
+            skipped.append(entry.name)
+            if target.exists():
+                shutil.rmtree(target, onerror=_force_remove)
+            continue
         if entry.is_dir():
             shutil.copytree(entry, target, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("__pycache__", "*.log"))
+                            ignore=shutil.ignore_patterns("__pycache__", "*.log", ".git", ".svn", ".hg"))
         else:
             shutil.copy2(entry, target)
         copied.append(entry.name)
     out["copied"] = copied
+    if skipped:
+        out["skipped_dev_folders"] = skipped
     return out
 
 
