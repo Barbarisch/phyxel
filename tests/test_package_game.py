@@ -647,3 +647,42 @@ def test_pickups_and_spawn_item_ship_their_items():
         "triggers": [{"id": "t", "then": [{"type": "spawn_item", "item": "iron_pickaxe", "position": [1, 2, 3]}]}],
     })
     assert {"bag_end_deed", "iron_pickaxe"} <= needs["items"], needs["items"]
+
+
+def test_icon_only_items_package_but_world_items_still_need_a_template(tmp_path, monkeypatch):
+    """Feedback 2026-12-30 EndarSpire2: stackable icon-only inventory items (no templateFile) failed packaging with
+    "Referenced item has no templateFile". They now pack with a warning; an item placed in the world or held still
+    needs its 3D template."""
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", ["world.vert.spv"])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCES", ["resources/materials.json", "resources/items.json"])
+    _write(engine_root / "shaders" / "world.vert.spv")
+    _write(engine_root / "resources" / "materials.json", b"{}")
+    _write(engine_root / "resources" / "items.json", b'{"items": []}')
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(project / "build" / "Debug" / "IconGame.exe", b"binary")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll", b"python-runtime")
+    _write(project / "build" / "CMakeCache.txt",
+           f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode("utf-8"))
+    _write(project / "worlds" / "default.db", b"sqlite")
+    _write(project / "engine.json", b"{}")
+    icon_item = {"id": "repair_parts", "name": "Parts", "stackable": True, "maxStack": 9999, "icon": "x.png"}
+    definition = {"name": "Icon Game", "world": {"type": "Flat"}, "items": [icon_item],
+                  "containers": [{"id": "crate", "contents": [{"item": "repair_parts", "count": 3}]}]}
+    _write(project / "game.json", json.dumps(definition).encode("utf-8"))
+
+    ok = package_game.package_game(name="IconGame", output_dir=tmp_path / "dist", project_dir=project)
+    assert ok["success"], ok["errors"]
+    assert any("repair_parts" in w and "icon-only" in w for w in ok["warnings"]), ok["warnings"]
+
+    definition["pickups"] = [{"id": "p", "item": "repair_parts", "position": [0, 0, 0]}]
+    _write(project / "game.json", json.dumps(definition).encode("utf-8"))
+    bad = package_game.package_game(name="IconGame", output_dir=tmp_path / "dist2", project_dir=project)
+    assert not bad["success"]
+    assert any("repair_parts" in e and "placed in the world or held" in e for e in bad["errors"]), bad["errors"]

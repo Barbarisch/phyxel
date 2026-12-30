@@ -240,6 +240,9 @@ def scan_game_definition(definition: dict) -> dict:
         # undefined one (a plain, non-stackable inventory entry), so a missing
         # definition is a warning, not a packaging failure.
         "container_items": set(),
+        # Items that appear in the world or in a hand (pickups, spawn_item, equip_npc_item, NPC / player weapons):
+        # these need their 3D template. Others (inventory / container / icon-only) may have none.
+        "world_items": set(),
     }
     for authored in definition.get("items", []) if isinstance(definition.get("items"), list) else []:
         if isinstance(authored, dict) and authored.get("id"):
@@ -254,6 +257,7 @@ def scan_game_definition(definition: dict) -> dict:
                 item_id = value.get("item") or value.get("item_id")
                 if isinstance(item_id, str) and item_id:
                     needs["items"].add(item_id)
+                    needs["world_items"].add(item_id)
             for child in value.values():
                 collect_action_items(child)
         elif isinstance(value, list):
@@ -274,6 +278,7 @@ def scan_game_definition(definition: dict) -> dict:
             sub = scan_game_definition(scene_def)
             needs["authored_items"].update(sub["authored_items"])
             needs["container_items"] |= sub["container_items"]
+            needs["world_items"] |= sub["world_items"]
             needs["templates"] |= sub["templates"]
             needs["items"] |= sub["items"]
             needs["anim_files"] |= sub["anim_files"]
@@ -317,6 +322,7 @@ def scan_game_definition(definition: dict) -> dict:
     for pickup in definition.get("pickups", []) if isinstance(definition.get("pickups"), list) else []:
         if isinstance(pickup, dict) and isinstance(pickup.get("item"), str) and pickup["item"]:
             needs["items"].add(pickup["item"])
+            needs["world_items"].add(pickup["item"])
 
     # A container's contents can become equipped through the standard loot UI.
     # Their visual templates are therefore package dependencies even when the
@@ -347,6 +353,7 @@ def scan_game_definition(definition: dict) -> dict:
         weapon = npc.get("weapon", "")
         if isinstance(weapon, str) and weapon:
             needs["items"].add(weapon)
+            needs["world_items"].add(weapon)
         if npc.get("storyCharacter"):
             needs["has_story"] = True
 
@@ -366,6 +373,7 @@ def scan_game_definition(definition: dict) -> dict:
         weapon = player.get("weapon", "")
         if isinstance(weapon, str) and weapon:
             needs["items"].add(weapon)
+            needs["world_items"].add(weapon)
 
     # Check story
     if definition.get("story"):
@@ -922,9 +930,16 @@ def package_game(
                 continue
             template_file = item.get("templateFile", "")
             if not isinstance(template_file, str) or not template_file:
-                result["errors"].append(
-                    f"Referenced item has no templateFile: {item_id}"
-                )
+                if item_id in needs.get("world_items", set()):
+                    result["errors"].append(
+                        f"Referenced item has no templateFile: {item_id} (it is placed in the world or held, "
+                        "which needs its 3D template)"
+                    )
+                else:
+                    result["warnings"].append(
+                        f"Item '{item_id}' has no templateFile: it packs as an icon-only inventory item "
+                        "(it cannot be held or dropped into the world)"
+                    )
                 continue
             needs["templates"].add(template_file)
             item_template_files.add(template_file)
