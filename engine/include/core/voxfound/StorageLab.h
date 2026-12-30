@@ -119,6 +119,10 @@ struct GridTemplate {
     glm::ivec3 anchor{0};
 };
 GridTemplate loadGridTemplate(const std::string& path);
+/// A template that is NOT baked into the world (a prop, a door leaf): any grid from 8 to 256 cells per metre is
+/// accepted, so curved decoration can be finer than the 1/8 m world (feedback 2026-12-30 LOTR_FOFTR). A world template
+/// still uses loadGridTemplate, which refuses a grid other than the world's.
+GridTemplate loadKinematicGridTemplate(const std::string& path);
 
 /// Step 7 D3a: a LEGACY template (today's C / S / M lines) on the 1/8 m grid -- cubes whole (512 voxels), subdivided
 /// cubes through the same ninths -> eighths resampler as convertPxb2. Tints / states are dropped (the 1/8 m palette

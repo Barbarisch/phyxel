@@ -40,7 +40,7 @@ bool parseProp(const nlohmann::json& j, PropDef& d, std::string& error) {
         return false;
     };
     d.templateRef = j.value("template", std::string());
-    if (d.templateRef.empty()) return fail("needs a 'template' (a 1/8 m template)");
+    if (d.templateRef.empty()) return fail("needs a 'template' (a grid template: 1/8 m or finer)");
     if (!j.contains("position")) return fail("needs a 'position'");
     const auto& p = j["position"];
     if (!p.is_object() || !p.contains("x") || !p.contains("y") || !p.contains("z") || !p["x"].is_number() ||

@@ -1026,3 +1026,22 @@ TEST(VoxFoundStorageLab, GridTemplateObjectLinesCarrySupportAndAllowanceDeclarat
     EXPECT_NE(bad.error.find("reason"), std::string::npos) << "an allowance without a reason is refused";
     fs::remove_all(dir);
 }
+
+// Feedback 2026-12-30 LOTR_FOFTR: curved decoration finer than the 1/8 m world. A prop / door leaf template (not
+// baked into the world) may use a finer grid; a world template still may not.
+TEST(VoxFoundStorageLab, KinematicTemplatesMayBeFinerThanTheWorldGridButWorldTemplatesMayNot) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "phyxel_fine_props";
+    fs::create_directories(dir);
+    std::ofstream(dir / "arch32.voxel") << "# grid: 32\nB 0 0 0 2 40 8 Stone\nV 1 40 0 Stone\n";
+    std::ofstream(dir / "coarse4.voxel") << "# grid: 4\nB 0 0 0 1 1 1 Stone\n";
+    const auto fine = Phyxel::Core::VoxFound::loadKinematicGridTemplate((dir / "arch32.voxel").string());
+    EXPECT_TRUE(fine.error.empty()) << fine.error;
+    EXPECT_EQ(fine.cellsPerM, 32);
+    EXPECT_EQ(fine.boxes.size(), 2u);
+    const auto world = Phyxel::Core::VoxFound::loadGridTemplate((dir / "arch32.voxel").string());
+    EXPECT_NE(world.error.find("not the world grid"), std::string::npos) << world.error;
+    const auto coarse = Phyxel::Core::VoxFound::loadKinematicGridTemplate((dir / "coarse4.voxel").string());
+    EXPECT_NE(coarse.error.find("outside"), std::string::npos) << "coarser than the world is refused: " << coarse.error;
+    fs::remove_all(dir);
+}

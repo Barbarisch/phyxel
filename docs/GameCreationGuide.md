@@ -940,6 +940,13 @@ a cart, a lift, a barge.
 metres; `yaw` is facing degrees (0 = the template's +Z forward); `collide` (default true) blocks characters like a
 door leaf. A reload replaces every prop. A bad entry is a load warning naming the field.
 
+**Finer decoration (curved walls, arches, mouldings).** A prop or door-leaf template may use a finer grid than the
+world's 1/8 m: `# grid: 16`, `32`, `64` ... up to 256 cells per metre (a grid-32 arch draws as a smooth curve where
+the same arch at 1/8 m steps). The world itself stays 1/8 m: a world template (`structures`, `place_template`) with
+a finer grid is refused, naming the grid. For walkable rooms, keep the simple solid shape (walls, floor) as 1/8 m
+world voxels and lay the fine decoration over it as props with `"collide": false`, so movement and the camera
+collide with the plain shape and the fine surface is only drawn.
+
 **Seats.** A prop can name the places a character rides: `"seats": [{"id": "driver", "offset": {"x": 0.5, "y": 1.0,
 "z": 1.25}, "yaw": 0, "clip": "sitting_idle"}]`. `offset` is in the prop's frame (+Z = its forward), turned with it;
 `yaw` is the rider's facing relative to the prop; `clip` is what a rider in that seat holds. Seats are listed by

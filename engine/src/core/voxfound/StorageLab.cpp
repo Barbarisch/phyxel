@@ -226,7 +226,13 @@ VoxelArea buildTerrainArea(WorldGenerator& gen, glm::ivec3 o, glm::ivec3 sz) {
     return a;
 }
 
-GridTemplate loadGridTemplate(const std::string& path) {
+namespace { GridTemplate loadGridTemplateAt(const std::string& path, bool anyGrid); }
+
+GridTemplate loadGridTemplate(const std::string& path) { return loadGridTemplateAt(path, false); }
+GridTemplate loadKinematicGridTemplate(const std::string& path) { return loadGridTemplateAt(path, true); }
+
+namespace {
+GridTemplate loadGridTemplateAt(const std::string& path, bool anyGrid) {
     GridTemplate t;
     std::ifstream in(path);
     if (!in) {
@@ -333,10 +339,17 @@ GridTemplate loadGridTemplate(const std::string& path) {
         b.object = object;
         t.boxes.push_back(std::move(b));
     }
-    if (t.cellsPerM != kVoxelsPerM && t.error.empty())
-        t.error = "grid " + std::to_string(t.cellsPerM) + " is not the world grid (" + std::to_string(kVoxelsPerM) + ")";
+    if (anyGrid) {
+        if ((t.cellsPerM < kVoxelsPerM || t.cellsPerM > 256) && t.error.empty())
+            t.error = "grid " + std::to_string(t.cellsPerM) + " is outside " + std::to_string(kVoxelsPerM) +
+                      "..256 cells per metre";
+    } else if (t.cellsPerM != kVoxelsPerM && t.error.empty()) {
+        t.error = "grid " + std::to_string(t.cellsPerM) + " is not the world grid (" + std::to_string(kVoxelsPerM) +
+                  "); a finer grid is for props and door leaves (not baked into the world)";
+    }
     return t;
 }
+}  // namespace
 
 GridTemplate loadCsmTemplate(const std::string& path, CsmTemplateStats* stats) {
     GridTemplate t;

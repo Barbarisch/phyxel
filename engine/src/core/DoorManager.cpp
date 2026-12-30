@@ -73,7 +73,7 @@ std::vector<KinematicVoxel> DoorManager::leafVoxels(const std::string& templateR
     std::vector<KinematicVoxel> out;
     const std::string file = resolveGridTemplateFile(templateRef);
     if (!file.empty() && isGridTemplateFile(file)) {
-        const VoxFound::GridTemplate t = VoxFound::loadGridTemplate(file);
+        const VoxFound::GridTemplate t = VoxFound::loadKinematicGridTemplate(file);   // a prop may be finer than 1/8 m
         if (!t.error.empty() || t.cellsPerM <= 0) {
             if (err) *err = "leaf template '" + templateRef + "': " + (t.error.empty() ? "no grid" : t.error);
             return out;
