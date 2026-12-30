@@ -4376,6 +4376,11 @@ def _all_tools() -> list[Tool]:
             }
         ),
         Tool(
+            name="island_check",
+            description="Read the last game-definition load's island check: every template piece that touches nothing solid (floating), with its cells, templates, position and gap below. This is the full list the load log only summarises ('Full list in island_check'). Read-only; ran:false if no load has placed grid-8 templates since the engine started.",
+            inputSchema={"type": "object", "properties": {}}
+        ),
+        Tool(
             name="get_terrain_height",
             description="Query the terrain top at a world (x, z) in metres (fractional values read the 1/8 m voxel column that contains them). Returns top_y (exact top of the highest solid voxel, metres), top_voxel, column_voxel, spawn_y (= top_y) and surface_y (the whole metre holding that voxel). Useful for placing entities on terrain.",
             inputSchema={
@@ -7072,6 +7077,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_post("/api/game/reload", {
             "definition": args["definition"]
         })
+
+    elif name == "island_check":
+        return await api_get("/api/world/island_check")
 
     elif name == "get_terrain_height":
         params = {"x": str(args["x"]), "z": str(args["z"])}

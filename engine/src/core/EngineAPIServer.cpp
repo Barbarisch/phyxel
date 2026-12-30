@@ -2493,6 +2493,12 @@ void EngineAPIServer::setupRoutes() {
     // GET /api/world/terrain_height — Query surface Y at (x, z)
     // Query: ?x=16&z=16&max_y=255&min_y=0
     // ====================================================================
+    // GET /api/world/island_check -- the last game-definition load's island check (floating template pieces), the
+    // full list that the load log only summarises (feedback 2026-12-29 skytest)
+    srv.Get("/api/world/island_check", [this](const httplib::Request&, httplib::Response& res) {
+        res.set_content(queueAndWait("island_check_report", json::object()).dump(), "application/json");
+    });
+
     srv.Get("/api/world/terrain_height", [this](const httplib::Request& req, httplib::Response& res) {
         json params = json::object();
         // Metres; fractional values resolve to the 1/8 m voxel column that contains them (skytest 2026-12-27).

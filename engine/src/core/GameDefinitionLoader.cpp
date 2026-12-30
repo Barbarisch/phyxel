@@ -1638,6 +1638,10 @@ std::string GameDefinitionLoader::validateIslandCheck(const json& v) {
     return {};
 }
 
+static json s_lastIslandCheck;   // the last load's island check (GET /api/world/island_check)
+
+json GameDefinitionLoader::lastIslandCheck() { return s_lastIslandCheck; }
+
 void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems& sub, GameDefinitionResult& result,
                                           const json& islandCfg) {
     if (!sub.chunkManager) {
@@ -1661,6 +1665,10 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
             if (!s_switchedEditFn("island_check", p, r) || !r.value("success", false)) return;
             if (r.value("templates_recorded", 0) == 0) return;
             res.islandCheck = r;
+            s_lastIslandCheck = r;
+            s_lastIslandCheck["checked_at_load"] = LoadProgress::instance().active()
+                                                       ? LoadProgress::instance().json().value("definition", std::string())
+                                                       : std::string();
             const int n = r.value("islands", 0);
             LOG_INFO("GameDefinitionLoader", "Island check: {} template(s), {} cells, {} component(s), {} island(s), "
                      "{} allowed ({} ms)", r.value("templates_recorded", 0), r.value("cells_checked", 0),

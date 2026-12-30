@@ -247,6 +247,9 @@ public:
     /// (a switched boot that is not up yet DEFERS structures + transition markers); applyDeferred places them.
     static void setSwitchedEdit(std::function<bool(const std::string&, const json&, json&)> fn);
     static void setSwitchedReady(bool ready);
+    /// The last load's island check (feedback 2026-12-29 skytest: a cold boot only logged it). null = none ran yet.
+    /// Read through GET /api/world/island_check (main thread).
+    static json lastIslandCheck();
     static json applyDeferred();
     /// Localization catalogs + the definition's "localization" block (docs/Localization.md). load() calls it; a
     /// multi-scene host calls it with the ROOT definition at session start. Returns warnings.

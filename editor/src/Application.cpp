@@ -22209,6 +22209,17 @@ void Application::processAPICommands() {
             // ================================================================
             // PROJECT BUILD (engine-as-editor workflow)
             // ================================================================
+            } else if (cmd.action == "island_check_report") {
+                const nlohmann::json r = Core::GameDefinitionLoader::lastIslandCheck();
+                if (r.is_null())
+                    response = {{"ran", false},
+                                {"note", "no island check has run since the engine started: it runs when a game "
+                                         "definition load places grid-8 templates (game.json island_check: false "
+                                         "turns it off)"}};
+                else {
+                    response = r;
+                    response["ran"] = true;
+                }
             } else if (cmd.action == "project_info") {
                 auto projDir = runtime->getConfig().projectDir;
                 if (projDir.empty()) {
