@@ -3523,6 +3523,22 @@ def _all_tools() -> list[Tool]:
         # ================================================================
 
         Tool(
+            name="inventory_screen",
+            description=(
+                "Open, close or toggle the player inventory screen (the UISystem module gated by visibleWhen "
+                "\"inventory.open\"; Tab / the ToggleInventory action does the same in play). Returns open, and "
+                "whether a world container is open (the inventory screen hides while one is). Use ui_widgets after "
+                "opening to check the authored inventory widgets and their Close action."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "open": {"type": "boolean", "description": "true = open, false = close"},
+                    "toggle": {"type": "boolean", "description": "true = flip the current state"},
+                },
+            },
+        ),
+        Tool(
             name="get_inventory",
             description=(
                 "Get the player's inventory state: all slots, hotbar contents, selected slot, "
@@ -6871,6 +6887,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_post(f"/api/job/{job_id}/cancel", {})
 
     # --- Inventory ---
+    elif name == "inventory_screen":
+        return await api_post("/api/inventory/screen", {k: args[k] for k in ("open", "toggle") if k in args})
     elif name == "get_inventory":
         return await api_get("/api/inventory")
 

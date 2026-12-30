@@ -4448,6 +4448,16 @@ void EngineAPIServer::setupRoutes() {
     // POST /api/inventory/select — Set selected hotbar slot
     // POST /api/inventory/use {item?} - use an item (drink a potion) exactly as the UseItem key does; empty item =
     // the selected slot. Refusals come back with the reason (core/ItemUse.h).
+    srv.Post("/api/inventory/screen", [this](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json params = req.body.empty() ? json::object() : json::parse(req.body);
+            res.set_content(queueAndWait("inventory_screen", params).dump(), "application/json");
+        } catch (const json::exception& e) {
+            res.status = 400;
+            res.set_content(json{{"error", "Invalid JSON"}, {"detail", e.what()}}.dump(), "application/json");
+        }
+    });
+
     srv.Post("/api/inventory/use", [this](const httplib::Request& req, httplib::Response& res) {
         try {
             json params = req.body.empty() ? json::object() : json::parse(req.body);

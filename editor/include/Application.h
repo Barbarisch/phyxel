@@ -899,6 +899,10 @@ private:
     nlohmann::json usePlayerItem(const std::string& itemId);   // core/ItemUse.h: UseItem key + use_item API
     Core::ItemUseCooldowns m_itemUseCooldowns;
     bool m_useItemKeyDown = false;
+    // The player inventory screen (UISystem "hud_inventory", provider inventory.open): Tab / ToggleInventory or the
+    // inventory_screen API. Packaged games keep it in their ScreenState::Inventory.
+    bool m_inventoryScreenOpen = false;
+    bool m_inventoryKeyDown = false;
     void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();
