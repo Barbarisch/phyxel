@@ -242,6 +242,15 @@ Mechanics worth knowing before authoring with it:
   the shipped `--test` host) drives a whole press-move-release and returns
   `{picked, dropped, payload}`.
 
+**Button looks (2026-12-30, EndarSpire2).** Colours: `color`/`bg` (fill), `colorHover`, `colorPressed`
+(shown ~8 frames after a click; default = the fill x0.8), `textColor`. Repeater rows keep their authored
+colours (only an `armed` row overrides them). Images: `"skin": "<png>"` or `{"normal","hover","pressed",
+"disabled"}` draws the state's image as the background (a missing state uses `normal`, lightened for hover,
+darkened for pressed, dimmed for disabled); `"skinSlice": [l,t,r,b]` source px makes it a nine-slice (corners
+keep their size, edges and centre stretch; `nineSliceQuads`). `"transparent": true` draws no background at
+all: an invisible, still clickable hit target over baked artwork (give it `"text": ""`). Paths resolve in the
+open project first. Both the HUD and the menu-scene schemas read these keys.
+
 **Two things the first play session asked for (same day).** A button can draw a `"frame"`
 (border + inset fill, like a panel's `showBackground`): an EMPTY action-bar slot renders the
 disabled background, which is near-identical to the bar's own plate, so without it the grid of

@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include "ui/UIWidget.h"
+#include "ui/UIRenderer.h"
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
 #include "core/HostActions.h"
@@ -1705,4 +1706,52 @@ TEST(UIActionBarTest, RepeaterRowsKeepTheirAuthoredColours) {
     EXPECT_FLOAT_EQ(b0->customBgHover.g, 0.22f);
     EXPECT_FLOAT_EQ(b0->customColor.r, 0.95f);
     EXPECT_FLOAT_EQ(b1->customBg.r, 0.85f) << "an armed row still glows";
+}
+
+// Image-skinned / nine-slice / transparent buttons (feedback EndarSpire2 2026-12-30).
+TEST(UIButtonSkinTest, ButtonsReadSkinsSliceAndTransparency) {
+    auto w = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"button","id":"slot","size":[64,64],
+        "skin":{"normal":"ui/slot.png","hover":"ui/slot_hot.png","disabled":"ui/slot_off.png"},
+        "skinSlice":[6,6,6,6]})"));
+    auto* b = dynamic_cast<Phyxel::UI::UIButton*>(w.get());
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ(b->skin[0], "ui/slot.png");
+    EXPECT_EQ(b->skin[1], "ui/slot_hot.png");
+    EXPECT_EQ(b->skin[2], "") << "no pressed image: the normal one is drawn darker";
+    EXPECT_EQ(b->skin[3], "ui/slot_off.png");
+    EXPECT_FLOAT_EQ(b->skinSlice.x, 6.0f);
+    EXPECT_FALSE(b->transparent);
+    EXPECT_EQ(b->backgroundState(), 0);
+    b->hovered = true;   EXPECT_EQ(b->backgroundState(), 1);
+    b->pressedFrames = 3; EXPECT_EQ(b->backgroundState(), 2);
+    b->enabled = false;  EXPECT_EQ(b->backgroundState(), 3);
+
+    auto t = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(
+        R"({"type":"button","id":"hit","text":"","size":[80,40],"transparent":true,"skin":"ui/x.png"})"));
+    auto* tb = dynamic_cast<Phyxel::UI::UIButton*>(t.get());
+    ASSERT_NE(tb, nullptr);
+    EXPECT_TRUE(tb->transparent);
+    EXPECT_EQ(tb->skin[0], "ui/x.png") << "the string form sets the normal state";
+}
+
+TEST(UIButtonSkinTest, NineSliceKeepsCornersAndStretchesTheMiddle) {
+    using Phyxel::UI::nineSliceQuads;
+    // 32x32 source, 8 px borders, drawn into a 200x100 box at (10,20).
+    auto q = nineSliceQuads({10, 20}, {200, 100}, {32, 32}, {8, 8, 8, 8});
+    ASSERT_EQ(q.size(), 9u);
+    EXPECT_FLOAT_EQ(q[0].size.x, 8.0f);  EXPECT_FLOAT_EQ(q[0].size.y, 8.0f);   // top-left corner keeps its px
+    EXPECT_FLOAT_EQ(q[0].uvMax.x, 0.25f);
+    EXPECT_FLOAT_EQ(q[4].pos.x, 18.0f);  EXPECT_FLOAT_EQ(q[4].size.x, 184.0f); // centre stretches
+    EXPECT_FLOAT_EQ(q[4].uvMin.x, 0.25f); EXPECT_FLOAT_EQ(q[4].uvMax.x, 0.75f);
+    EXPECT_FLOAT_EQ(q[8].pos.x + q[8].size.x, 210.0f);                       // bottom-right meets the box edge
+    EXPECT_FLOAT_EQ(q[8].pos.y + q[8].size.y, 120.0f);
+    // Box smaller than the two corners: corners scale down to meet, no negative middle.
+    auto s = nineSliceQuads({0, 0}, {10, 10}, {32, 32}, {8, 8, 8, 8});
+    float area = 0; for (auto& x : s) { EXPECT_GT(x.size.x, 0.0f); EXPECT_GT(x.size.y, 0.0f); area += x.size.x * x.size.y; }
+    EXPECT_FLOAT_EQ(area, 100.0f);
+    // No insets: one stretched quad.
+    auto one = nineSliceQuads({0, 0}, {50, 20}, {32, 32}, {0, 0, 0, 0});
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_FLOAT_EQ(one[0].uvMax.x, 1.0f);
 }

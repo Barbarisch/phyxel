@@ -510,7 +510,27 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
 
     float textW = font->measureText(text, textScaleFor(theme));
     if (fitText) size.x = std::max(size.x, textW + 2.0f * theme.padding);
-    if (drawFrame) {
+    // Skin: the state's image (or the normal one) replaces the fill; a failed load falls back to the fill.
+    int skinIdx = -2;
+    {
+        const int st = backgroundState();
+        const int use = !skin[st].empty() ? st : (!skin[0].empty() ? 0 : -1);
+        if (use >= 0) {
+            if (loadedSkin[use] == -1) {
+                const int idx = renderer->loadTexture(skin[use]);
+                loadedSkin[use] = idx >= 0 ? idx : -2;
+            }
+            skinIdx = loadedSkin[use];
+            if (skinIdx >= 0) {
+                // A state without its own image still reads: hover lightens, pressed darkens, disabled dims.
+                const float k = use == st ? 1.0f : st == 1 ? 1.2f : st == 2 ? 0.8f : st == 3 ? 0.5f : 1.0f;
+                renderer->drawImageNineSlice(pos, size, skinIdx, skinSlice, {k, k, k, 1.0f});
+            }
+        }
+    }
+    if (skinIdx >= 0 || transparent) {
+        // no flat fill
+    } else if (drawFrame) {
         // Border then inset fill, matching UIPanel's showBackground so a framed button
         // reads as the same kind of surface (G-150).
         const float bw = std::max(1.0f, theme.borderWidth * 0.5f);

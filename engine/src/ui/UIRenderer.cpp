@@ -506,6 +506,36 @@ void UIRenderer::drawRect(glm::vec2 pos, glm::vec2 size, glm::vec4 color) {
     drawQuad(pos, size, whitePixelUV_, whitePixelUV_, color);
 }
 
+std::vector<NineSliceQuad> nineSliceQuads(glm::vec2 pos, glm::vec2 size, glm::ivec2 texSize, glm::vec4 inset) {
+    std::vector<NineSliceQuad> out;
+    if (texSize.x <= 0 || texSize.y <= 0 || size.x <= 0.0f || size.y <= 0.0f) return out;
+    inset = glm::max(inset, glm::vec4(0.0f));
+    if (inset == glm::vec4(0.0f)) { out.push_back({pos, size, {0, 0}, {1, 1}}); return out; }
+    // Source insets as UV, clamped so opposite insets never cross in the image.
+    float l = std::min(inset.x, texSize.x * 0.5f), r = std::min(inset.z, texSize.x * 0.5f);
+    float t = std::min(inset.y, texSize.y * 0.5f), b = std::min(inset.w, texSize.y * 0.5f);
+    // Screen insets keep the source pixel size, scaled down when the box is smaller than the two corners.
+    const float sx = (l + r) > size.x ? size.x / (l + r) : 1.0f;
+    const float sy = (t + b) > size.y ? size.y / (t + b) : 1.0f;
+    const float xs[4] = {pos.x, pos.x + l * sx, pos.x + size.x - r * sx, pos.x + size.x};
+    const float ys[4] = {pos.y, pos.y + t * sy, pos.y + size.y - b * sy, pos.y + size.y};
+    const float us[4] = {0.0f, l / texSize.x, 1.0f - r / texSize.x, 1.0f};
+    const float vs[4] = {0.0f, t / texSize.y, 1.0f - b / texSize.y, 1.0f};
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i) {
+            const glm::vec2 p{xs[i], ys[j]}, sz{xs[i + 1] - xs[i], ys[j + 1] - ys[j]};
+            if (sz.x <= 0.0f || sz.y <= 0.0f) continue;   // a zero inset leaves no corner/edge
+            out.push_back({p, sz, {us[i], vs[j]}, {us[i + 1], vs[j + 1]}});
+        }
+    return out;
+}
+
+void UIRenderer::drawImageNineSlice(glm::vec2 pos, glm::vec2 size, int textureIndex, glm::vec4 inset, glm::vec4 tint) {
+    if (textureIndex < 0 || textureIndex >= static_cast<int>(textures_.size())) { drawRect(pos, size, tint); return; }
+    for (const auto& q : nineSliceQuads(pos, size, textureSize(textureIndex), inset))
+        pushQuad(q.pos, q.size, q.uvMin, q.uvMax, tint, textures_[textureIndex].set, 1.0f);
+}
+
 void UIRenderer::drawImage(glm::vec2 pos, glm::vec2 size, int textureIndex, glm::vec4 tint) {
     if (textureIndex < 0 || textureIndex >= static_cast<int>(textures_.size())) {
         drawRect(pos, size, tint);  // fallback placeholder

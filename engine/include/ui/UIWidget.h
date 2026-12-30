@@ -386,6 +386,17 @@ public:
     std::string iconPath;
     std::string iconBind;
     int  loadedIcon = -1;    ///< UIRenderer texture index (-1 untried, -2 failed)
+    /// JSON "skin": images drawn as the button's background instead of a flat fill, per state
+    /// (0 normal, 1 hover, 2 pressed, 3 disabled; an empty state uses normal). "skinSlice" [l,t,r,b]
+    /// source px = nine-slice borders (corners keep their size). Feedback EndarSpire2 2026-12-30.
+    std::string skin[4];
+    int loadedSkin[4] = {-1, -1, -1, -1};
+    glm::vec4 skinSlice = {0, 0, 0, 0};
+    /// JSON "transparent": no background at all (still clickable, hovered, focusable) - a hit target over
+    /// baked artwork. A skin still draws; the label still draws unless the text is empty.
+    bool transparent = false;
+    /// The background state drawn this frame: 0 normal, 1 hover, 2 pressed, 3 disabled.
+    int backgroundState() const { return !enabled ? 3 : pressedFrames > 0 ? 2 : hovered ? 1 : 0; }
     /// Inset of the icon inside the button box, in px per side.
     float iconPadding = 4.0f;
     /// JSON "frame": draw a border around the box (theme.panelBorder) with the fill inset

@@ -10,6 +10,13 @@ namespace Phyxel {
     namespace Vulkan { class VulkanDevice; }
 namespace UI {
 
+/// One quad of a nine-slice image: screen rect + texture UV rect.
+struct NineSliceQuad { glm::vec2 pos, size, uvMin, uvMax; };
+/// Split an image of texSize px into up to 9 quads filling (pos, size): corners keep their pixel size
+/// (inset = left, top, right, bottom in source px), edges stretch along one axis, the centre along both.
+/// Insets that do not fit are scaled down so the corners meet. All-zero insets = one stretched quad.
+std::vector<NineSliceQuad> nineSliceQuads(glm::vec2 pos, glm::vec2 size, glm::ivec2 texSize, glm::vec4 inset);
+
 /// Per-vertex data for UI quads.
 struct UIVertex {
     glm::vec2 pos;
@@ -67,6 +74,9 @@ public:
     /// from loadTexture(). Falls back to a tint-colored rect if the index is invalid.
     void drawImage(glm::vec2 pos, glm::vec2 size, int textureIndex,
                    glm::vec4 tint = glm::vec4(1.0f));
+    /// drawImage as a nine-slice (see nineSliceQuads); inset all zero = drawImage.
+    void drawImageNineSlice(glm::vec2 pos, glm::vec2 size, int textureIndex, glm::vec4 inset,
+                            glm::vec4 tint = glm::vec4(1.0f));
 
     /// Flush the batch: upload vertices and record draw commands.
     /// Must be called inside an active render pass.

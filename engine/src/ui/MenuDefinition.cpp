@@ -16,6 +16,27 @@
 
 namespace Phyxel {
 namespace UI {
+// "skin": "<png>" or {"normal","hover","pressed","disabled"}, "skinSlice": [l,t,r,b] px, "transparent": bool
+// (feedback EndarSpire2 2026-12-30: image-skinned / nine-slice states and invisible hit targets over baked art).
+static void readButtonSkin(UIButton& w, const nlohmann::json& j) {
+    if (j.contains("skin")) {
+        const auto& k = j["skin"];
+        if (k.is_string()) w.skin[0] = k.get<std::string>();
+        else if (k.is_object()) {
+            const char* names[4] = {"normal", "hover", "pressed", "disabled"};
+            for (int i = 0; i < 4; ++i)
+                if (k.contains(names[i]) && k[names[i]].is_string()) w.skin[i] = k[names[i]].get<std::string>();
+        }
+    }
+    if (j.contains("skinSlice") && j["skinSlice"].is_array() && j["skinSlice"].size() == 4) {
+        const auto& a = j["skinSlice"];
+        bool ok = true;
+        for (const auto& v : a) ok = ok && v.is_number();
+        if (ok) w.skinSlice = {a[0].get<float>(), a[1].get<float>(), a[2].get<float>(), a[3].get<float>()};
+    }
+    w.transparent = j.value("transparent", false);
+}
+
 
 // Defined further down with the other element parsers; used by both build paths.
 static glm::vec4 parseElemColor(const nlohmann::json& el, const char* key);
@@ -99,12 +120,13 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->customBgHover = firstColor({"bgHover", "colorHover", "color_hover"});
         w->customBgPressed = firstColor({"bgPressed", "colorPressed", "color_pressed"});
         w->authoredBg      = w->customBg;
+        readButtonSkin(*w, j);
         static const char* kButtonKeys[] = {"type", "id", "text", "bind", "actionBind", "scale", "visible", "enabled",
             "size", "position", "color", "bg", "bgHover", "colorHover", "color_hover", "bgPressed", "colorPressed",
             "color_pressed", "textColor", "text_color", "fitText", "icon", "iconBind", "iconPadding", "frame",
             "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick",
             "action", "keyHint", "drag", "dragBind", "dropBind", "showIfToken", "font", "animation",
-            "animation_delay", "animation_duration"};
+            "animation_delay", "animation_duration", "skin", "skinSlice", "transparent"};
         static std::set<std::string> warned;   // repeater rows are rebuilt from the same JSON: say it once
         for (auto it = j.begin(); it != j.end(); ++it) {
             bool known = false;
@@ -933,6 +955,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         auto w = std::make_unique<UIButton>();
         w->text = resolveTokens(el.value("text", ""), actions);
         w->position = posv; w->size = sizev;
+        readButtonSkin(*w, el);
         if (el.contains("action") && el["action"].is_object()) {
             const auto& a = el["action"];
             std::string at = a.value("type", "");
