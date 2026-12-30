@@ -200,6 +200,23 @@ def prebake_world(engine_url: str = "http://localhost:8090") -> Path:
     return db_path
 
 
+def _item_needed_beyond_containers(item_id: str, definition) -> bool:
+    """True when an item id is also equipped or wielded (anything but a
+    container's contents): such a reference needs its template."""
+    probe = json.loads(json.dumps(definition))
+    def strip(v):
+        if isinstance(v, dict):
+            if isinstance(v.get("containers"), list):
+                v["containers"] = []
+            for c in v.values():
+                strip(c)
+        elif isinstance(v, list):
+            for c in v:
+                strip(c)
+    strip(probe)
+    return item_id in scan_game_definition(probe)["items"]
+
+
 def scan_game_definition(definition: dict) -> dict:
     """Analyze a game definition to determine which resources are needed."""
     needs = {
@@ -214,7 +231,19 @@ def scan_game_definition(definition: dict) -> dict:
         "has_audio": False,
         "is_multi_scene": False,
         "scene_databases": [],
+        # Item definitions authored in the definition itself ("items": [...]),
+        # top level or inside a scene's definition. The engine registers them
+        # at load (ItemRegistry::applyProjectItems), so they are as real as the
+        # packaged items.json entries.
+        "authored_items": {},
+        # Items only named as container contents. The engine accepts an
+        # undefined one (a plain, non-stackable inventory entry), so a missing
+        # definition is a warning, not a packaging failure.
+        "container_items": set(),
     }
+    for authored in definition.get("items", []) if isinstance(definition.get("items"), list) else []:
+        if isinstance(authored, dict) and authored.get("id"):
+            needs["authored_items"][authored["id"]] = authored
 
     # Trigger/dialogue host actions can equip a registry item long after boot.
     # Its voxel template remains a hard package dependency even though no
@@ -237,10 +266,14 @@ def scan_game_definition(definition: dict) -> dict:
     if "scenes" in definition:
         needs["is_multi_scene"] = True
         for scene in definition["scenes"]:
-            db = scene.get("worldDatabase", f"worlds/{scene.get('id', 'unknown')}.db")
-            needs["scene_databases"].append(db)
+            # A menu scene has no world: never demand a database for it.
+            if scene.get("sceneType", scene.get("type")) != "menu":
+                db = scene.get("worldDatabase", f"worlds/{scene.get('id', 'unknown')}.db")
+                needs["scene_databases"].append(db)
             scene_def = scene.get("definition", {})
             sub = scan_game_definition(scene_def)
+            needs["authored_items"].update(sub["authored_items"])
+            needs["container_items"] |= sub["container_items"]
             needs["templates"] |= sub["templates"]
             needs["items"] |= sub["items"]
             needs["anim_files"] |= sub["anim_files"]
@@ -292,6 +325,7 @@ def scan_game_definition(definition: dict) -> dict:
             item_id = stack.get("item") or stack.get("id")
             if isinstance(item_id, str) and item_id:
                 needs["items"].add(item_id)
+                needs["container_items"].add(item_id)
 
     # Check NPCs
     npcs = definition.get("npcs", [])
@@ -864,8 +898,18 @@ def package_game(
             result["errors"].append(
                 f"Could not read packaged item registry {registry_path}: {exc}"
             )
+        # Items the definition authors itself override registry entries, as
+        # they do at runtime.
+        item_defs.update(needs.get("authored_items", {}))
         for item_id in sorted(needs["items"]):
             item = item_defs.get(item_id)
+            if item is None and item_id in needs.get("container_items", set()) \
+                    and not _item_needed_beyond_containers(item_id, definition):
+                result["warnings"].append(
+                    f"Container item '{item_id}' is not defined in items.json or the "
+                    "definition's \"items\"; it packs as a plain inventory entry"
+                )
+                continue
             if item is None:
                 result["errors"].append(
                     f"Referenced item not found in registry: {item_id}"
@@ -928,8 +972,15 @@ def package_game(
         anim_files_to_copy.add(DEFAULT_ANIM_FILE)
 
     for af in anim_files_to_copy:
-        # Animation files can be at root or in resources/animated_characters/
+        # Animation files can be at root or in resources/animated_characters/;
+        # a project's own rigs take precedence over the engine's.
         src = PHYXEL_ROOT / af
+        if is_game_project and project_dir:
+            for candidate in (project_dir / af,
+                              project_dir / "resources" / "animated_characters" / af):
+                if candidate.is_file():
+                    src = candidate
+                    break
         if not src.exists():
             src = PHYXEL_ROOT / "resources" / "animated_characters" / af
         if not src.exists():

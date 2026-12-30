@@ -549,3 +549,91 @@ def test_package_refuses_a_project_material_whose_texture_is_missing(tmp_path, m
     result = package_game.package_game("MatGame", tmp_path / "dist", project_dir=project)
     assert not result["success"]
     assert any("SnowNeedles" in e and "snow_needles_top.png" in e for e in result["errors"]), result["errors"]
+
+
+def test_package_resolves_scene_authored_items_and_project_rigs(tmp_path, monkeypatch):
+    """Feedback 2026-12-29 EndarSpire2: items authored inside a scene's
+    definition and rigs in the project's animated_characters were reported
+    missing, and a menu scene was asked for a world database."""
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    output = tmp_path / "dist"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(
+        package_game, "REQUIRED_RESOURCES", ["resources/items.json"],
+    )
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "animated_characters" / "humanoid.anim")
+    _write(engine_root / "resources" / "items.json", b'{"items": []}')
+    _write(
+        project / "resources" / "templates" / "weapons" / "scene_blade.voxel",
+        b"# project blade\n",
+    )
+    _write(
+        project / "resources" / "animated_characters" / "droid.anim",
+        b"# project rig\n",
+    )
+    _write(project / "worlds" / "deck.db")
+    _write(project / "build" / "Debug" / "SceneGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(
+        project / "build" / "CMakeCache.txt",
+        f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode(),
+    )
+
+    result = package_game.package_game(
+        "SceneGame",
+        output,
+        definition={"startScene": "menu", "scenes": [
+            {"id": "menu", "sceneType": "menu", "menuLayout": {}},
+            {"id": "deck", "worldDatabase": "worlds/deck.db", "definition": {
+                "items": [{"id": "scene_blade",
+                           "templateFile": "weapons/scene_blade.voxel"}],
+                "npcs": [{"name": "Droid",
+                          "animFile": "resources/animated_characters/droid.anim"}],
+                "triggers": [{"then": [{
+                    "type": "equip_npc_item", "name": "Droid", "item": "scene_blade",
+                }]}],
+            }},
+        ]},
+        project_dir=project,
+    )
+
+    assert result["success"], result
+    assert (output / "resources" / "templates" / "weapons" / "scene_blade.voxel").exists()
+    assert (output / "resources" / "animated_characters" / "droid.anim").read_bytes() == b"# project rig\n"
+    assert not any("menu.db" in w for w in result["warnings"]), result["warnings"]
+
+
+def test_undefined_container_only_item_is_a_warning(tmp_path, monkeypatch):
+    engine_root = tmp_path / "engine"
+    project = tmp_path / "project"
+    monkeypatch.setattr(package_game, "PHYXEL_ROOT", engine_root)
+    monkeypatch.setattr(package_game, "REQUIRED_SHADERS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCE_DIRS", [])
+    monkeypatch.setattr(package_game, "REQUIRED_RESOURCES", ["resources/items.json"])
+    _write(engine_root / "resources" / "textures" / "source" / "stone.png")
+    _write(engine_root / "resources" / "items.json", b'{"items": []}')
+    _write(project / "build" / "Debug" / "BoxGame.exe")
+    python_root = tmp_path / "python"
+    python_lib = python_root / "libs" / "python312.lib"
+    _write(python_lib)
+    _write(python_root / "python312.dll")
+    _write(
+        project / "build" / "CMakeCache.txt",
+        f"PYTHON_LIBRARIES:INTERNAL={python_lib.as_posix()}\n".encode(),
+    )
+    definition = {"containers": [{"id": "locker", "contents": [{"item": "spare_parts", "count": 2}]}]}
+    result = package_game.package_game("BoxGame", tmp_path / "dist", definition=definition, project_dir=project)
+    assert result["success"], result
+    assert any("spare_parts" in w for w in result["warnings"])
+
+    # The same id also equipped from a trigger still needs its template.
+    definition["triggers"] = [{"then": [{"type": "equip_npc_item", "name": "A", "item": "spare_parts"}]}]
+    result = package_game.package_game("BoxGame", tmp_path / "dist2", definition=definition, project_dir=project)
+    assert not result["success"]

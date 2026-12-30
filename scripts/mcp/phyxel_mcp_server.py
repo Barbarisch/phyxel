@@ -3305,7 +3305,9 @@ def _all_tools() -> list[Tool]:
                 "An editor project (game.json, no CMakeLists.txt) - the loaded one by default - is PRODUCED: copied "
                 "into a staging build project (engine build/games/<name>; the project itself is only read), its game "
                 "exe built, packaged to `output` (default <project>/dist/<name>) and smoke-launched. That takes "
-                "minutes; the result lists each stage. `name` must be a C++ identifier. "
+                "many minutes, longer than a tool call may wait: by default (background=true) it returns a job_id at "
+                "once -- poll package_game_status {job_id} for progress and the per-stage result (also written to "
+                "build/games/<name>/package_job.json, so it survives an MCP restart). `name` must be a C++ identifier. "
                 "Use prebakeWorld to save the engine's current world to SQLite for instant startup."
             ),
             inputSchema={
@@ -3320,9 +3322,26 @@ def _all_tools() -> list[Tool]:
                     "allResources": {"type": "boolean", "description": "Include all resources, not just those referenced (default: false)"},
                     "includeMcp": {"type": "boolean", "description": "Include MCP server for AI iteration (default: false)"},
                     "title": {"type": "string", "description": "Window title (default: game name)"},
-                    "skipSmoke": {"type": "boolean", "description": "Producing an editor project: skip the launch check of the packaged game (default: false)"}
+                    "skipSmoke": {"type": "boolean", "description": "Producing an editor project: skip the launch check of the packaged game (default: false)"},
+                    "background": {"type": "boolean", "description": "Producing an editor project: run as a background job and return a job_id at once (default: true). false waits in the call, which the client may time out."}
                 },
                 "required": ["name"]
+            }
+        ),
+        Tool(
+            name="package_game_status",
+            description=(
+                "Progress and result of a background package_game job: state (running / done / failed), elapsed "
+                "seconds, the last lines of build output and, once finished, the full result with each stage "
+                "(scaffold / configure / build / package / smoke). Without job_id lists this server's jobs. A job "
+                "from before an MCP restart is read back from build/games/<name>/package_job.json: pass name."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "string", "description": "The job_id package_game returned"},
+                    "name": {"type": "string", "description": "Game name: reads the saved record when the job is not in this server"}
+                }
             }
         ),
 
@@ -5418,7 +5437,7 @@ _NO_PROJECT_TOOLS = {
     "engine_status", "engine_running", "show_engine_window", "build_project", "build_status", "launch_engine",
     "stop_engine", "restart_engine", "clear_engine_logs",
     "project_info", "list_projects", "create_project", "open_project",
-    "package_game",
+    "package_game", "package_game_status",
     # Diagnostics — work in any engine mode (asset editor, anim editor, no project)
     "screenshot", "get_visual_diagnostic", "get_engine_logs",
     "get_render_stats", "engine_timing", "set_log_level", "set_debug_overlay", "orbit_screenshots",
@@ -6764,6 +6783,9 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     elif name == "package_game":
         return await _package_game(args)
+
+    elif name == "package_game_status":
+        return _package_game_status(args.get("job_id"), args.get("name"))
 
     # --- In-Engine Project Build / Run ---
 
@@ -9394,9 +9416,11 @@ async def _package_game(args: dict) -> dict:
     source_project = project_dir_path or (None if definition else await _resolve_project_dir({}))
     if source_project and not (Path(source_project) / "CMakeLists.txt").exists() \
             and (Path(source_project) / "game.json").is_file():
-        return await _produce_from_project(name, Path(source_project), output_path,
-                                           args.get("config", "Release"), bool(args.get("skipSmoke", False)),
-                                           bool(prebake))
+        produce = (name, Path(source_project), output_path, args.get("config", "Release"),
+                   bool(args.get("skipSmoke", False)), bool(prebake))
+        if args.get("background", True):
+            return _start_package_job(*produce)
+        return await _produce_from_project(*produce)
 
     # If no definition provided, export from running engine
     if not definition:
@@ -9450,8 +9474,71 @@ async def _package_game(args: dict) -> dict:
     return result
 
 
+_PACKAGE_JOBS: dict = {}
+
+
+def _package_job_record_path(name: str) -> Path:
+    return PROJECT_ROOT / "build" / "games" / name / "package_job.json"
+
+
+def _write_package_job_record(job_id: str, job: dict) -> None:
+    rec = {k: v for k, v in job.items() if k not in ("task", "lines")}
+    rec["job_id"] = job_id
+    rec["output_tail"] = job["lines"][-40:]
+    try:
+        path = _package_job_record_path(job["name"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rec, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _start_package_job(name: str, project: Path, output_path, config: str, skip_smoke: bool,
+                       prebake: bool) -> dict:
+    """Feedback 2026-12-29 (EndarSpire2): producing an editor project outlived the client's 300 s tool timeout,
+    the build finished orphaned and its stage results were lost. Run it as a job and keep the record."""
+    import time as _time, uuid as _uuid
+    job_id = "package_" + _uuid.uuid4().hex[:8]
+    job = {"name": name, "state": "running", "started": _time.time(), "lines": [], "result": None, "error": None}
+
+    async def _run():
+        try:
+            job["result"] = await _produce_from_project(name, project, output_path, config, skip_smoke, prebake,
+                                                        sink=job["lines"])
+            job["state"] = "done" if job["result"].get("success") else "failed"
+        except Exception as e:  # report, never lose the progress so far
+            job["state"], job["error"] = "failed", f"{type(e).__name__}: {e}"
+        job["finished"] = _time.time()
+        _write_package_job_record(job_id, job)
+
+    job["task"] = asyncio.get_event_loop().create_task(_run())
+    _PACKAGE_JOBS[job_id] = job
+    _write_package_job_record(job_id, job)
+    return {"job_id": job_id, "state": "running", "name": name,
+            "note": "poll package_game_status {job_id}; a first Release build of a game takes 5-15 minutes"}
+
+
+def _package_game_status(job_id, name=None) -> dict:
+    import time as _time
+    job = _PACKAGE_JOBS.get(job_id) if job_id else None
+    if job is None and (name or not job_id):
+        if not name:
+            return {"jobs": [{"job_id": k, "name": j["name"], "state": j["state"]} for k, j in _PACKAGE_JOBS.items()]}
+        path = _package_job_record_path(name)
+        if path.is_file():
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            rec["note"] = "read from the saved record; a 'running' record from a stopped MCP server never finished"
+            return rec
+    if job is None:
+        return {"error": f"no package_game job '{job_id}' in this MCP server; pass name to read its saved record"}
+    end = job.get("finished", _time.time())
+    return {"job_id": job_id, "name": job["name"], "state": job["state"],
+            "elapsed_s": round(end - job["started"], 1), "error": job["error"],
+            "output_tail": job["lines"][-25:], "result": job["result"]}
+
+
 async def _produce_from_project(name: str, project: Path, output_path: str | None, config: str,
-                                skip_smoke: bool, prebake: bool) -> dict:
+                                skip_smoke: bool, prebake: bool, sink: list | None = None) -> dict:
     """Run tools/produce_game.py --from-project (build + package + smoke) off the event loop."""
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name or ""):
         return {"success": False, "error": f"name '{name}' must be a C++ identifier (letters, digits, _) - it "
@@ -9466,12 +9553,24 @@ async def _produce_from_project(name: str, project: Path, output_path: str | Non
         cmd.append("--prebake-world")
     proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(PROJECT_ROOT),
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    chunks: list = []
+
+    async def _pump():
+        while True:
+            line = await proc.stdout.readline()
+            if not line:
+                break
+            chunks.append(line)
+            if sink is not None:
+                sink.append(line.decode("utf-8", "replace").rstrip()[:300])
+
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=3600)
+        _, err = await asyncio.wait_for(asyncio.gather(_pump(), proc.stderr.read()), timeout=3600)
+        await proc.wait()
     except asyncio.TimeoutError:
         proc.kill()
         return {"success": False, "error": "produce_game ran over an hour and was stopped", "command": cmd}
-    text = out.decode("utf-8", "replace").replace("\r\n", "\n")
+    text = b"".join(chunks).decode("utf-8", "replace").replace("\r\n", "\n")
     # The launch check's game log shares stdout; the result is the last thing printed, an indented JSON object.
     start = 0 if text.startswith("{\n") else (text.rfind("\n{\n") + 1 if "\n{\n" in text else -1)
     try:
