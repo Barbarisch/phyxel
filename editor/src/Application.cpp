@@ -22273,6 +22273,10 @@ void Application::processAPICommands() {
         renderCoordinator->getWeather().apply(loadResult.weather);
 
                 response = loadResult.toJson();
+                // Same reply shape as the multi-scene path (feedback EndarSpire2 2026-12-30): a single-scene load has
+                // no start scene to rebuild, so the field is false rather than missing.
+                response["multi_scene"] = false;
+                response["reloaded_active_scene"] = false;
                 if (loadResult.success) debrisAfterDefinitionLoad(cmd.params, loadResult.chunksGenerated);   // 58.6 follow-up
 
                 // Render distance + far-terrain LOD from the world block (parity with

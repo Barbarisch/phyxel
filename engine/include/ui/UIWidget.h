@@ -367,6 +367,8 @@ public:
     glm::vec4 customBgHover = {0, 0, 0, 0};
     /// "bgPressed" / "colorPressed": the fill shown briefly when clicked (unset = the hover fill darkened 20%).
     glm::vec4 customBgPressed = {0, 0, 0, 0};
+    /// The fill as authored: a repeater row's binding restores it each frame after any state colour (armed rows).
+    glm::vec4 authoredBg = {0, 0, 0, 0};
     int pressedFrames = 0;   ///< > 0: drawn pressed (set on click, counts down per drawn frame)
     /// JSON "scale": the label's text scale (as a label's "scale"); 0 = the theme's body scale. For dense grids (the
     /// inventory's 77 px slots) whose captions cannot fit at body size.

@@ -98,6 +98,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->customBg      = menuNames ? firstColor({"bg", "color"}) : parseElemColor(j, "bg");
         w->customBgHover = firstColor({"bgHover", "colorHover", "color_hover"});
         w->customBgPressed = firstColor({"bgPressed", "colorPressed", "color_pressed"});
+        w->authoredBg      = w->customBg;
         static const char* kButtonKeys[] = {"type", "id", "text", "bind", "actionBind", "scale", "visible", "enabled",
             "size", "position", "color", "bg", "bgHover", "colorHover", "color_hover", "bgPressed", "colorPressed",
             "color_pressed", "textColor", "text_color", "fitText", "icon", "iconBind", "iconPadding", "frame",
@@ -649,8 +650,9 @@ static void applyRecord(UIWidget* w, const HudRecord& rec, const HudDataContext*
         btn->enabled = (en == rec.floats.end()) || en->second > 0.5f;
         // "armed" rows glow ember (a spell waiting for its target); the theme colour otherwise
         auto armed = rec.floats.find("armed");
+        // (EndarSpire2 2026-12-30: this reset every row to "unset", so authored row colours never drew)
         btn->customBg = (armed != rec.floats.end() && armed->second > 0.5f) ? glm::vec4(0.85f, 0.45f, 0.15f, 1.0f)
-                                                                            : glm::vec4(0, 0, 0, 0);
+                                                                            : btn->authoredBg;
         if (ctx && !w->actionBind.empty()) {
             if (auto h = ctx->resolveAction(w->actionBind)) {
                 auto handler = *h; HudRecord copy = rec;

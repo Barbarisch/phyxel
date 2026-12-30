@@ -2406,7 +2406,11 @@ def _all_tools() -> list[Tool]:
                 "object (same format as single-scene). The engine loads the scene manifest and transitions "
                 "to the startScene (or first scene). Menu-type scenes display the GameMenuRenderer. "
                 "Use transition_scene to move between scenes. "
-                "See samples/game_definitions/menu_demo.json for a complete example."
+                "See samples/game_definitions/menu_demo.json for a complete example.\n\n"
+                "REPLY: success, status 'complete', multi_scene (bool) and reloaded_active_scene (bool, always "
+                "present): true when the start scene was already active and was rebuilt from this definition; "
+                "false for a first load, a load into another scene, or any single-scene load. Multi-scene "
+                "replies also carry scene_count and start_scene; a failed transition carries error."
             ),
             inputSchema={
                 "type": "object",

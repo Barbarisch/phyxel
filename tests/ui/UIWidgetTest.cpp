@@ -1678,3 +1678,31 @@ TEST(UIWidgetTest, AClickShowsThePressedFillBriefly) {
     EXPECT_TRUE(btn.handleClick({10, 10}, {0, 0}, theme));
     EXPECT_GT(btn.pressedFrames, 0);
 }
+
+// Feedback EndarSpire2 2026-12-30 (retest): authored colours on a REPEATER's row buttons (hud_loot_container) still
+// drew theme grey: the row binding reset every row's fill to "unset" each frame unless the row was armed.
+TEST(UIActionBarTest, RepeaterRowsKeepTheirAuthoredColours) {
+    const auto rep = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"repeater","id":"loot_items","bind":"loot.rows","size":[534,200],
+        "item":{"type":"button","id":"loot_row","bind":"item.label","actionBind":"loot.take","size":[534,54],
+                "color":[0.015,0.035,0.055,0.92],"colorHover":[0.04,0.22,0.3,1.0],"textColor":[0.95,1.0,0.95,1.0]}})"));
+    ASSERT_NE(rep, nullptr);
+    Phyxel::UI::HudDataContext ctx;
+    ctx.setList("loot.rows", [] {
+        std::vector<Phyxel::UI::HudRecord> rows;
+        Phyxel::UI::HudRecord a; a.texts["label"] = "Spike"; rows.push_back(a);
+        Phyxel::UI::HudRecord b; b.texts["label"] = "Armed"; b.floats["armed"] = 1.0f; rows.push_back(b);
+        return rows;
+    });
+    for (int frame = 0; frame < 3; ++frame) Phyxel::UI::applyHudBindings(rep.get(), ctx);   // every frame rebinds
+    auto* r = static_cast<Phyxel::UI::UIRepeater*>(rep.get());
+    ASSERT_EQ(r->generated.size(), 2u);
+    auto* b0 = dynamic_cast<Phyxel::UI::UIButton*>(r->generated[0].get());
+    auto* b1 = dynamic_cast<Phyxel::UI::UIButton*>(r->generated[1].get());
+    ASSERT_NE(b0, nullptr); ASSERT_NE(b1, nullptr);
+    EXPECT_FLOAT_EQ(b0->customBg.r, 0.015f) << "the authored fill survives the row binding";
+    EXPECT_FLOAT_EQ(b0->customBg.a, 0.92f);
+    EXPECT_FLOAT_EQ(b0->customBgHover.g, 0.22f);
+    EXPECT_FLOAT_EQ(b0->customColor.r, 0.95f);
+    EXPECT_FLOAT_EQ(b1->customBg.r, 0.85f) << "an armed row still glows";
+}
