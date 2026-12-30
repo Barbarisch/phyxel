@@ -9486,6 +9486,7 @@ def _write_package_job_record(job_id: str, job: dict) -> None:
     rec = {k: v for k, v in job.items() if k not in ("task", "lines")}
     rec["job_id"] = job_id
     rec["output_tail"] = job["lines"][-40:]
+    rec["stage"] = _package_job_stage(job["lines"])
     try:
         path = _package_job_record_path(job["name"])
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -9533,9 +9534,17 @@ def _package_game_status(job_id, name=None) -> dict:
     if job is None:
         return {"error": f"no package_game job '{job_id}' in this MCP server; pass name to read its saved record"}
     end = job.get("finished", _time.time())
-    return {"job_id": job_id, "name": job["name"], "state": job["state"],
+    return {"job_id": job_id, "name": job["name"], "state": job["state"], "stage": _package_job_stage(job["lines"]),
             "elapsed_s": round(end - job["started"], 1), "error": job["error"],
             "output_tail": job["lines"][-25:], "result": job["result"]}
+
+
+def _package_job_stage(lines: list) -> str | None:
+    """The latest "[stage] <name>" progress line produce_game printed: the stage running now (or last run)."""
+    for line in reversed(lines):
+        if line.startswith("[stage] "):
+            return line[len("[stage] "):].strip()
+    return None
 
 
 async def _produce_from_project(name: str, project: Path, output_path: str | None, config: str,
@@ -9555,18 +9564,22 @@ async def _produce_from_project(name: str, project: Path, output_path: str | Non
     proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(PROJECT_ROOT),
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     chunks: list = []
+    err_chunks: list = []
 
-    async def _pump():
+    async def _pump(stream, store):
         while True:
-            line = await proc.stdout.readline()
+            line = await stream.readline()
             if not line:
                 break
-            chunks.append(line)
+            store.append(line)
             if sink is not None:
                 sink.append(line.decode("utf-8", "replace").rstrip()[:300])
 
     try:
-        _, err = await asyncio.wait_for(asyncio.gather(_pump(), proc.stderr.read()), timeout=3600)
+        # stderr carries produce_game's live progress ("[stage] <name>" + each step's output, feedback 2026-12-30)
+        await asyncio.wait_for(asyncio.gather(_pump(proc.stdout, chunks), _pump(proc.stderr, err_chunks)),
+                               timeout=3600)
+        err = b"".join(err_chunks)
         await proc.wait()
     except asyncio.TimeoutError:
         proc.kill()

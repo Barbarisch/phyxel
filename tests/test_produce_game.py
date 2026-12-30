@@ -412,3 +412,14 @@ def test_stage_from_project_skips_dev_folders_and_nested_git(tmp_path):
     assert (staging / "resources" / "vendor" / "art.png").is_file()
     assert not (staging / "resources" / "vendor" / ".git").exists()
     os.chmod(obj / "cdef", _stat.S_IWRITE)
+
+
+def test_steps_relay_their_output_and_stage_live_on_stderr(capsys, tmp_path):
+    """Feedback 2026-12-30 EndarSpire2: a package job showed no stage or output until the end. Each step's output
+    goes to stderr as it arrives; stdout stays free for the one JSON result."""
+    produce_game.stage("build")
+    result = produce_game._run([sys.executable, "-c", "print('compiling a.cpp'); print('linking')"], tmp_path)
+    captured = capsys.readouterr()
+    assert result["success"] and "linking" in result["output_tail"]
+    assert "[stage] build" in captured.err and "compiling a.cpp" in captured.err
+    assert captured.out == ""

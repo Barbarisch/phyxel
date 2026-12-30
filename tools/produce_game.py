@@ -180,12 +180,31 @@ def _vulkan_sdk_env() -> dict:
     return env
 
 
-def _run(command: list[str], cwd: Path) -> dict:
+def progress(message: str) -> None:
+    """Feedback 2026-12-30 (EndarSpire2): a package job showed no stage or output until it finished. Progress goes
+    to stderr as it happens (stdout stays the one JSON result); the MCP package job relays it."""
     try:
-        completed = subprocess.run(
+        sys.stderr.write(message.rstrip() + "\n")
+        sys.stderr.flush()
+    except (OSError, ValueError, UnicodeError):
+        pass
+
+
+def stage(name: str) -> None:
+    progress(f"[stage] {name}")
+
+
+def _run(command: list[str], cwd: Path) -> dict:
+    """Run a step, relaying each output line to stderr as it arrives; keep the tail for the result."""
+    tail: list[str] = []
+    size = 0
+    try:
+        process = subprocess.Popen(
             command,
             cwd=str(cwd),
             text=True,
+            encoding="utf-8",
+            errors="replace",
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env=_vulkan_sdk_env(),
@@ -197,11 +216,18 @@ def _run(command: list[str], cwd: Path) -> dict:
             "command": command,
             "output_tail": str(exc),
         }
+    for line in process.stdout:
+        progress("  " + line)
+        tail.append(line)
+        size += len(line)
+        while size > 6000 and len(tail) > 1:
+            size -= len(tail.pop(0))
+    process.wait()
     return {
-        "success": completed.returncode == 0,
-        "returncode": completed.returncode,
+        "success": process.returncode == 0,
+        "returncode": process.returncode,
         "command": command,
-        "output_tail": completed.stdout[-6000:],
+        "output_tail": "".join(tail)[-6000:],
     }
 
 
@@ -314,6 +340,7 @@ def produce(
     output_dir = output_dir.resolve()
     result = {"success": False, "name": name, "stages": {}}
 
+    stage("scaffold")
     if not (project_dir / "CMakeLists.txt").exists():
         if definition_path is None:
             result["stages"]["scaffold"] = {
@@ -374,11 +401,13 @@ def produce(
         }
         return result
 
+    stage("configure")
     configure = _run([cmake, "-B", "build", "-S", "."], project_dir)
     result["stages"]["configure"] = configure
     if not configure["success"]:
         return result
 
+    stage("build")
     build = _run(
         [cmake, "--build", "build", "--config", config, "--target", name],
         project_dir,
@@ -387,6 +416,7 @@ def produce(
     if not build["success"]:
         return result
 
+    stage("package")
     packaged = package_game.package_game(
         name=name,
         output_dir=output_dir,
@@ -406,6 +436,7 @@ def produce(
         ) as temp_root:
             bake_dir = Path(temp_root) / name
             shutil.copytree(output_dir, bake_dir)
+            stage("prebake")
             prebake = prebake_standalone(
                 bake_dir / f"{name}.exe", smoke_port, startup_timeout
             )
@@ -417,6 +448,7 @@ def produce(
             worlds_dir.mkdir(exist_ok=True)
             shutil.copy2(baked_db, worlds_dir / "default.db")
             try:
+                stage("atlas_cache")
                 cache = promote_gpu_ready_atlas_cache(bake_dir, output_dir)
             except (OSError, ValueError) as exc:
                 result["stages"]["atlas_cache"] = {
@@ -441,6 +473,7 @@ def produce(
         ) as temp_root:
             smoke_dir = Path(temp_root) / name
             shutil.copytree(output_dir, smoke_dir)
+            stage("smoke")
             smoke = smoke_test_standalone.smoke_test(
                 smoke_dir / f"{name}.exe", smoke_port, startup_timeout
             )
@@ -536,6 +569,7 @@ def main() -> int:
 
     if args.from_project is not None:
         staging = args.project_dir or (Path(__file__).resolve().parent.parent / "build" / "games" / args.name)
+        stage("stage (copy the project)")
         staged = stage_from_project(args.name, args.from_project, staging)
         if not staged["success"]:
             print(json.dumps({"success": False, "name": args.name, "stages": {"stage": staged}}, indent=2))
