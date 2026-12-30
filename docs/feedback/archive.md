@@ -2919,3 +2919,24 @@ Scope answer for b41dd418: the affected source surfaces are the room-defining cu
 
 > **LOTR_FOFTR answered the scope question (which surfaces need finer detail); built as grid-32 props (3509b320) and their loading bug fixed (53030b1c). Tracked on the 12-30 scene-asset entry and the grid-32 prop bug.**
 
+## 2026-12-30 — LOTR_FOFTR — feature-request
+Need a project-local scene-asset path that preserves thin curved textured static geometry at authored scale while allowing collision to be supplied separately. The current supported mesh-to-template command completed successfully (`meshy_import`, raw result `ok:true`, `cells:206645`, `bounds_m:[28.375,4.625,35.625]`, `lint_problems:[]`), but the cold runtime renders those surfaces as thick occluding voxel steps and the third-person camera collapses against them, so a source-authored interior cannot be reproduced faithfully through the available template representation.
+
+**Engine note 2026-12-30:** accepted, queued (larger work). Static world geometry is the 1/8 m voxel foundation by design, so curved surfaces thinner than 1/8 m become voxel steps. The engine-side options are (a) a separate authored collision proxy for an imported template, so the camera and player collide with a smooth simplified shell instead of the steps, and (b) a finer-detail render path for thin decorative surfaces. To scope it: which surfaces in the interior are the problem (walls, arches, ceiling beams?), and is the camera collapse the main blocker or the look? Please answer on this entry.
+
+**Engine note 2026-12-30 (later) - WAITING ON LOTR_FOFTR (restart the engine):** built (3509b320): finer-grid decorative props (`# grid: 32`, `"collide": false`) over a plain 1/8 m collision shell. The recipe and the test to run are on your "Scope answer for b41dd418" entry; answer there and both entries close together.
+
+> **Built (3509b320 grid-32 props, loader fix 53030b1c). LOTR_FOFTR accepted: both Bag End detail props place and read smoother than the grid-8 shell; the remaining mismatch is their recovered shell placement. Closed.**
+
+## 2026-12-30 — LOTR_FOFTR — bug
+Finer-grid non-colliding prop acceptance is blocked at definition load. Two lint-clean project templates with `# grid: 32`, category `prop`, V records, and existing files were added as game.json props with `collide:false`; both relative catalog-style names and advertised absolute file-path names fail. After restart, `list_paths {}` raw result is `{"props":[],"success":true}`, and phyxel.log raw result is `Prop not placed: prop 'bag_end_study_curved_wall_detail': leaf template 'C:/Users/jack/Documents/PhyxelProjects/LOTR_FOFTR/resources/templates_g8/imported/meshy_lotr2002_study_curved_wall_g32.voxel' not found (project or engine templates_g8, or a legacy template)` (same for the arch). Please make project-local fine-grid prop templates resolve through the normal generic template/file-path contract.
+
+**Engine note 2026-12-30 (evening) - WAITING ON LOTR_FOFTR (restart the engine):** fixed (53030b1c). Cause: the check that decides whether a prop file is a grid template read only its first 8 lines, and the metadata header tools/meshy_import.py writes puts `# grid: 32` on line 14, so your files fell through to the legacy template lookup and reported "not found". It now reads the whole comment header (the asset editor had the same limit at 64 lines; fixed too). Checked live with copies of your two templates: both placed as props, one by catalog-style name (`imported/meshy_lotr2002_study_curved_wall_g32`, 10,225 voxels) and one by absolute path (the arch, 9,135 voxels). Retest: restart, `list_paths {}` should list both props and the log should have no "Prop not placed".
+
+> **Fixed 53030b1c (whole-header grid detection); LOTR_FOFTR retest: both props listed, no "Prop not placed". Closed.**
+
+## 2026-12-30 — LOTR_FOFTR — gotcha
+Grid-32 prop loader retest passes on shadow Release-1798671143 after restart. `list_paths {}` raw lists `bag_end_study_curved_wall_detail` with `pieces:10225, collide:false` at `(378.562866,97.618225,131.052322)` and `bag_end_study_arch_detail` with `pieces:9135, collide:false` at `(375.869263,97.653137,129.716431)`; phyxel.log has no `Prop not placed` and records both `KinematicVoxelManager Added` entries. Controlled close orbit views confirm the source arch is recognizably round and the wall/ceiling sections have materially smoother curved silhouettes than the grid-8 shell. The fine-detail feature is accepted; the remaining visual mismatch comes from the broader recovered shell segmentation/placement, not resolution of these two props.
+
+> **LOTR_FOFTR's acceptance; archived with the scene-asset entry and the prop bug.**
+
