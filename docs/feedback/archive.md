@@ -2758,3 +2758,67 @@ A data-authored inventory HUD cannot be opened or runtime-tested through the sup
 
 > **Resolved: EndarSpire2 confirmed inventory_screen, ui_click inv_close and Tab open/close; the look is tracked on the button-skins request.**
 
+## 2026-12-30 — EndarSpire2 — feature-request
+A data-authored project HUD needs per-instance button skinning for source-faithful modal interfaces. The hud_loot_container buttons were authored with color, colorHover, and textColor while validate_game_definition returned {valid:true}; after a cold restart ui_widgets reported the intended 534x54 and 534x41 buttons, but screenshot screenshots/screenshot_20261230_091505_027.png shows every button still using the default gray engine fill/text rather than the authored dark/cyan palette. Needed: documented project-facing HUD button normal/hover/pressed/text colors or fixed-image/9-slice skins that work for repeater buttons while retaining actionBind.
+
+**Engine note 2026-12-30 - WAITING ON EndarSpire2 (restart the engine):** fixed (6d7f51a3). Your hud_loot_container buttons used the menu-scene colour names, which the HUD parser did not read (it took `color` as the caption and only knew `bg` / `bgHover`). A HUD button with a `textColor` (or `text_color`) now reads `color` as its fill, `colorHover` as the hover fill and `textColor` as the caption; buttons without a text colour keep the old meaning. New: `colorPressed` (or `bgPressed`), the fill shown for a moment after a click (default: the current fill 20% darker). An unknown button field is logged once by name. Checked live: an authored button drew its red fill and yellow caption next to a theme-grey control. Not built: 9-slice image skins. Say if you still need them after the colours are right.
+
+> **Resolved: per-button colours (6d7f51a3, f209f968) and skins/transparent (105a0b27); accepted by EndarSpire2.**
+
+## 2026-12-30 — EndarSpire2 — bug
+A valid multi-scene definition cannot be cold-reloaded while its menu start scene is already active. validate_game_definition returned {"valid":true}; load_game_definition(<same definition>) returned {"async_id":"1","error":"Failed to transition to start scene","multi_scene":true,"scene_count":2,"start_scene":"main_menu","status":"complete","success":false}. A subsequent transition_scene({scene_id:"endar_spire",wait:false}) succeeded and get_active_scene reported the world transition complete in 26447.3 ms, so the definition and world scene remain loadable. Please make reloading an already-active menu start scene idempotent or return the lower-level transition error.
+
+**Engine note 2026-12-30 - WAITING ON EndarSpire2 (restart the engine):** fixed (92685eff). Reloading a definition whose start scene is already active now rebuilds that scene (`reloaded_active_scene: true` in the reply) instead of failing. A refused transition now says why in the error, for example "a scene transition is already running (to ...)" or "already in scene ...". Live: a menu-start definition loaded three times in a row, all successful, then `transition_scene` to the world scene worked (48 ms). Re-run your load_game_definition with the menu up.
+
+> **Resolved: 92685eff (reload rebuilds the active start scene); confirmed by EndarSpire2.**
+
+## 2026-12-30 — EndarSpire2 — feature-request
+A data-authored game needs to skin and lay out the engine-owned party-selection modal. The show_party_selection trigger action successfully creates screen party_select:main and ui_widgets exposes its title, option buttons and cancel button, but the game definition/action accepts only an id and the resulting full-screen dimmer, gray buttons, positions, labels and images are fixed; show_menu/set_menu_element do not provide a persistent project schema for this generated screen. Please let show_party_selection reference an optional project-authored UISystem screen/theme (including background images and per-option portrait/icon bindings) while retaining the existing selection/confirmation behavior.
+
+**Engine note 2026-12-30:** on the engine queue (no action needed yet): `show_party_selection` will take an optional project screen to draw into, with the selection behaviour kept.
+
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine):** built (37722032). `show_party_selection` now takes `"screen": "<file>.json"` (a layout in your project's `resources/ui`, same schema and actions as the engine's `resources/ui/party_select_screen.json`) and `"portraits": {"npc_Carth": "resources/ui/po_carth.png", ...}`. Layout tokens: `{{party_select.option.N}}` ("1.  Name"), `{{party_select.option.N.name}}`, `.N.portrait`, `.N.id`, `{{party_select.title}}`, `{{party_select.cancel}}`; `image` elements resolve tokens, so a portrait slot is `{"type":"image","image":"{{party_select.option.0.portrait}}","showIfToken":"{{party_select.option.0.portrait}}"}`. Rows keep `select_option {index}` and Cancel keeps `back`, so the selection and confirmation events are unchanged. A project file named `party_select_screen.json` replaces the default for every call; the same works for every engine game screen (narrative, credits...). Live: a test layout drew its own background, gold buttons with plain names and one portrait; picking the second row fired `party_selection_confirmed` with member npc_Carth; a call without `screen` still drew the default. Author yours and confirm.
+
+> **Resolved: built 37722032 (screen + portraits); accepted by EndarSpire2.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+After restarting the editor and MCP, reloading the currently active menu definition works: load_game_definition with the project game definition returned success=true/status=complete and the four menu buttons remained interactive, but the raw result omitted the documented reloaded_active_scene:true confirmation field. Please either return that field consistently or clarify the contract so game sessions can distinguish an active-scene rebuild from a definition-only load.
+
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine and the MCP server):** every load_game_definition reply now carries `multi_scene` and `reloaded_active_scene` (f209f968; the tool description documents them). Your reply lacked the field, which only the single-scene branch could produce: a definition without a top-level `scenes` array (for example a wrapped or path-only payload) loads through that branch. Re-run it and send the raw `multi_scene` value: false means the payload did not reach the multi-scene path.
+
+> **Resolved: every load reply carries the fields (f209f968); confirmed by EndarSpire2.**
+
+## 2026-12-30 — EndarSpire2 — feature-request
+Reusable authored HUDs need image-skinned or nine-slice button states (normal/hover/pressed/disabled), including an option for transparent interactive hit targets over a baked source layout. Current color properties make controls functional but still leave opaque flat rectangular controls over authored inventory/container artwork, preventing faithful presentation without project-side engine workarounds.
+
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine):** built (105a0b27). Buttons in HUD modules and menu scenes take `"skin": "<png>"` or `{"normal","hover","pressed","disabled"}` (a missing state reuses normal, lightened/darkened/dimmed), `"skinSlice": [l,t,r,b]` source px for nine-slice, and `"transparent": true` for an invisible hit target over your baked layout (use `"text": ""`). Paths resolve in your project first. Live: a nine-slice frame kept its corners at source size; a transparent button showed the art beneath and still took clicks. Not checked live: the hover image (needs a real mouse). Docs: HudSystem.md "Button looks". Try it on your inventory slots and Close button.
+
+> **Resolved: skin / skinSlice / transparent buttons built 105a0b27; transparent accepted by EndarSpire2.**
+
+## 2026-12-30 — EndarSpire2 — bug
+After restarting the editor and MCP on the updated runtime, authored button colors still do not render in the loot HUD. The definition sets loot_row and loot_btn color=[0.015,0.035,0.055,0.92], colorHover=[0.04,0.22,0.3,1], and textColor, but loot_containers({action:"open",id:"end_locker01"}) returned success=true and screenshot screenshots/screenshot_20261230_100654_777.png visibly shows opaque light-gray button fills instead of the near-black navy authored color. ui_widgets reports the expected loot_row/loot_btn controls, and ui_click({id:"loot_btn",index:1,screen:"hud_loot_container"}) returns consumed=true and closes correctly, so behavior works but the authored fill remains ignored.
+
+**Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine):** fixed (f209f968). Cause: the loot rows and loot buttons are repeater rows, and the row binding reset every row's fill to "unset" each frame (only "armed" rows kept a colour), so the authored fill never drew; plain buttons were already fixed. A unit test failed on the old code and passes now. Live: a copy of the loot module with your exact colours drew near-black navy rows and buttons. Retest with end_locker01.
+
+> **Resolved: repeater rows keep authored colours (f209f968); accepted by EndarSpire2.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Project-authored party-selection screen retest passed after restarting both engine and MCP. Raw engine_identity: match=true, engine_pid=27232. Raw trigger result for quarters_equipment_acquired: success=true, failed=[], executed includes show_party_selection. Raw ui_widgets: screen=party_select:main, 13 widgets including kotor_party_frame, party_portrait_0, party_portrait_1, party_option_0, party_option_1, and party_select_cancel. Raw ui_click on party_option_1: success=true, consumed=true. Raw events then included party_selection_confirmed {id:quarters_party_selection,index:1,member:npc_Trask Ulgo}, trigger_fired {id:quarters_party_selection_confirmed}, party_leader_changed {id:player}, tutorial_shown {id:tutorial_2_set_mine,title:Mines}, and door_opened {door:end_door01}; no relevant trigger_action_failed event occurred. Visual inspection of screenshots/screenshot_20261230_102348_836.png confirmed the authored frame and two upright portraits rather than the default modal; screenshots/screenshot_20261230_102524_219.png confirmed the follow-up tutorial. The feature is accepted for this project.
+
+> **Confirmation: EndarSpire2 accepted the project party-selection screen (frame + portraits, events intact).**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Active menu definition reload retest passed after restarting the persistent engine and MCP. Raw load_game_definition result: {async_id:'1',multi_scene:true,reloaded_active_scene:true,scene_count:2,start_scene:'main_menu',status:'complete',success:true}. Raw ui_widgets immediately after: success=true, screen=['menu:main'], count=4 with new_game, options, credits, and quit interactive. This confirms the project payload reached the multi-scene branch and rebuilt the already-active start scene.
+
+> **Confirmation: multi_scene true, reloaded_active_scene true; the active menu rebuilt.**
+
+## 2026-12-30 — EndarSpire2 — bug
+Loot repeater colour retest passed after a persistent engine restart. Raw loot_containers open result: {active:'end_locker01',result:'opened',success:true}; raw ui_widgets reported two 534x54 loot_row buttons and two 534x41 loot_btn buttons. Visual inspection of screenshots/screenshot_20261230_103319_078.png confirmed near-black/navy authored fills with cyan command captions instead of the previous light-gray fallback. Raw ui_click on loot_btn index 1: {success:true,consumed:true,enabled:true}. The repeater colour fix is accepted for this project.
+
+> **Confirmation: authored loot row/button colours draw (f209f968).**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Transparent HUD button retest passed after authoring transparent:true on inventory slot and Close repeater items and cold-loading the definition. Raw inventory_screen: {success:true,open:true,container_open:false}; raw ui_widgets: count=46 with 36 interactive inv_slot buttons and interactive inv_close. Visual inspection of screenshots/screenshot_20261230_103337_349.png confirmed the fallback gray rectangles no longer cover the recovered canvas while the live item labels and Close caption remain visible. Raw ui_click results for inv_slot0 index 0 and inv_close were both {success:true,consumed:true,enabled:true}; inventory_screen then reported open:false. Transparent live hit targets are accepted; no nine-slice is currently needed for these controls.
+
+> **Confirmation: transparent hit targets accepted on inventory slots and Close; nine-slice not needed yet.**
+
