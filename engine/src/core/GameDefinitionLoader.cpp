@@ -69,6 +69,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 
 namespace Phyxel {
 namespace Core {
@@ -1700,10 +1701,35 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
     std::unordered_set<std::string> ledgerPresent;
     if (ChunkStreamingManager::todayWorldDisabled() && s_switchedEditFn) {
         std::unordered_map<std::string, int> seen;
+        // A template entry's key also carries its file's contents: an edited template under the same entry is a
+        // different placement - the old cells are removed and the new ones placed (feedback 2026-12-29 LOTR_FOFTR:
+        // a corrected mesh at the same identity was never re-placed).
+        std::unordered_map<std::string, uint64_t> fileHash;
+        auto templateFileHash = [&](const json& st) -> uint64_t {
+            if (!st.contains("template") || !st["template"].is_string()) return 0;
+            const std::string path = resolveGrid8TemplatePath(st, sub);
+            if (path.empty()) return 0;
+            if (auto it = fileHash.find(path); it != fileHash.end()) return it->second;
+            uint64_t h = 0;
+            std::ifstream f(path, std::ios::binary);
+            if (f) {
+                h = 1469598103934665603ull;
+                char buf[1 << 16];
+                while (f.read(buf, sizeof buf) || f.gcount() > 0) {
+                    for (std::streamsize i = 0; i < f.gcount(); ++i)
+                        h = (h ^ static_cast<unsigned char>(buf[i])) * 1099511628211ull;
+                    if (!f) break;
+                }
+            }
+            fileHash[path] = h;
+            return h;
+        };
         json keep = json::array();
         for (const auto& s : structures) {
             uint64_t hsh = 1469598103934665603ull;
             for (unsigned char ch : s.dump()) hsh = (hsh ^ ch) * 1099511628211ull;
+            if (const uint64_t fh = templateFileHash(s))
+                for (int b = 0; b < 8; ++b) hsh = (hsh ^ ((fh >> (8 * b)) & 0xFF)) * 1099511628211ull;
             const std::string base = std::to_string(hsh);
             ledgerKeys.push_back(base + "#" + std::to_string(seen[base]++));
             keep.push_back(ledgerKeys.back());

@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <set>
 #include "core/GameDefinitionLoader.h"
 #include "core/voxfound/BootConfig.h"
 #include "core/ChunkManager.h"
@@ -427,6 +428,68 @@ TEST(GameDefinitionTest, StaticTemplateUsesProjectLocalGrid8RootWithoutAuthoredP
     EXPECT_EQ(result.structuresPlaced, 1);
     EXPECT_EQ(fs::path(captured["path"].get<std::string>()).lexically_normal(),
               fs::absolute(templatePath).lexically_normal());
+}
+
+
+// Feedback 2026-12-29 LOTR_FOFTR: an edited template file under the same game.json entry was never re-placed,
+// because the definition ledger keyed the entry by its JSON only. The key now carries the file's contents.
+TEST(GameDefinitionTest, EditedTemplateFileChangesItsLedgerKeySoItIsPlacedAgain) {
+    namespace fs = std::filesystem;
+    Phyxel::ChunkManager chunks;
+    GameSubsystems subs;
+    subs.chunkManager = &chunks;
+    const fs::path projectRoot = fs::temp_directory_path() /
+        ("phyxel_ledger_hash_" + std::to_string(reinterpret_cast<std::uintptr_t>(&subs)));
+    const fs::path templatePath = projectRoot / "resources/templates_g8/bag_end.voxel";
+    fs::create_directories(templatePath.parent_path());
+    { std::ofstream(templatePath) << "# grid: 8\nC 0 0 0 Stone\n"; }
+    subs.definitionDirectory = projectRoot.string();
+    subs.grid8TemplateRoot = (projectRoot / "resources/templates_g8").string();
+
+    // A fake switched world with a persistent ledger: placing records the key, prune drops keys not kept.
+    std::set<std::string> ledger;
+    int placements = 0;
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(true);
+    GameDefinitionLoader::setSwitchedReady(true);
+    GameDefinitionLoader::setSwitchedEdit(
+        [&](const std::string& a, const json& p, json& response) {
+            response = {{"success", true}};
+            if (a == "definition_prune") {
+                std::set<std::string> keep;
+                for (const auto& k : p["keep"]) keep.insert(k.get<std::string>());
+                json removed = json::array();
+                for (auto it = ledger.begin(); it != ledger.end();)
+                    if (!keep.count(*it)) { removed.push_back(*it); it = ledger.erase(it); } else ++it;
+                response["removed"] = removed;
+            } else if (a == "definition_ledger") {
+                response["keys"] = json(std::vector<std::string>(ledger.begin(), ledger.end()));
+            } else if (a == "spawn_template" && !p.value("dry_run", false)) {
+                ++placements;
+                if (p.contains("ledger_key")) ledger.insert(p["ledger_key"].get<std::string>());
+            }
+            return true;
+        });
+
+    const json def = {{"structures", json::array({
+        {{"type", "template"}, {"template", "bag_end"},
+         {"position", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"snap", false}}
+    })}};
+    const auto first = GameDefinitionLoader::load(def, subs);
+    const auto again = GameDefinitionLoader::load(def, subs);   // unchanged file: already present
+    { std::ofstream(templatePath, std::ios::trunc) << "# grid: 8\nC 0 0 0 Wood\n"; }
+    const auto edited = GameDefinitionLoader::load(def, subs);  // edited file: pruned, placed again
+
+    GameDefinitionLoader::setSwitchedEdit({});
+    GameDefinitionLoader::setSwitchedReady(false);
+    Phyxel::ChunkStreamingManager::setTodayWorldDisabled(false);
+    fs::remove_all(projectRoot);
+
+    ASSERT_TRUE(first.success) << first.error;
+    EXPECT_EQ(again.structuresAlreadyPresent, 1);
+    EXPECT_EQ(edited.structuresRemoved, 1);
+    EXPECT_EQ(edited.structuresAlreadyPresent, 0);
+    EXPECT_EQ(placements, 2);
+    EXPECT_EQ(ledger.size(), 1u);
 }
 
 // --- Export Tests ---
