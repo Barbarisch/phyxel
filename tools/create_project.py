@@ -5377,7 +5377,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                         ? std::function<void()>([this]() {{ pendingPartyPick_ = -1; }}) : std::function<void()>();
                                 }}
                                 if (want == "pause") Phyxel::UI::loadPauseMenuInto(*ui, a);
-                                else                 Phyxel::UI::loadGameScreenInto(*ui, want, a);
+                                else                 Phyxel::UI::loadGameScreenInto(*ui, want, a,
+                                    want == "party_select" ? partySelect_.value("screen", std::string()) : std::string());
                             }}
                             activeDataScreen_ = want;
                         }}

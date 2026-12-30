@@ -26615,7 +26615,7 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
     };
     a.onMainMenu = [this]() { m_pendingGameScreenClose = true; };
     a.onQuit = [this]() { quit(); };
-    UI::loadGameScreenInto(*ui, name, a);
+    UI::loadGameScreenInto(*ui, name, a, name == "party_select" ? card.value("screen", std::string()) : std::string());
     m_editorGameScreen = name;
     LOG_INFO("TriggerSystem", "Showing the '{}' screen (trigger '{}')", name, trigger);
     if (gameEventLog) gameEventLog->emit("game_screen_shown", {{"screen", name}, {"trigger", trigger}});

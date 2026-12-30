@@ -1160,10 +1160,32 @@ bool partySelectionCard(const nlohmann::json& a, const Party* party, nlohmann::j
         return fail(error, "show_party_selection: \"allowCancel\" must be true or false");
     if (a.contains("setLeader") && !a["setLeader"].is_boolean())
         return fail(error, "show_party_selection: \"setLeader\" must be true or false");
+    // "screen": a layout file (resources/ui, project first) drawn instead of party_select_screen.json, same tokens
+    // and actions; "portraits": {member id: image path} -> {{party_select.option.N.portrait}} (EndarSpire2 2026-12-30).
+    std::string screen;
+    if (a.contains("screen")) {
+        if (!a["screen"].is_string()) return fail(error, "show_party_selection: \"screen\" must be a file name");
+        screen = a["screen"].get<std::string>();
+        if (screen.empty() || screen.find("..") != std::string::npos || screen.find('/') != std::string::npos ||
+            screen.find('\\') != std::string::npos || screen.size() < 6 || screen.substr(screen.size() - 5) != ".json")
+            return fail(error, "show_party_selection: \"screen\" must be a .json file name in resources/ui (no folders)");
+    }
+    if (a.contains("portraits")) {
+        if (!a["portraits"].is_object()) return fail(error, "show_party_selection: \"portraits\" must be {member id: image}");
+        for (auto it = a["portraits"].begin(); it != a["portraits"].end(); ++it) {
+            if (!it->is_string()) return fail(error, "show_party_selection: portrait of '" + it.key() + "' must be a path");
+            bool found = false;
+            for (auto& o : options)
+                if (o.value("id", std::string()) == it.key()) { o["portrait"] = it->get<std::string>(); found = true; }
+            if (!found && !party->getMember(it.key()))
+                return fail(error, "show_party_selection: portrait for '" + it.key() + "', who is not in the party");
+        }
+    }
     if (card) *card = {{"kind", "party_selection"}, {"id", id},
                        {"title", a.value("title", std::string("Choose a party member"))},
                        {"options", options}, {"allowCancel", a.value("allowCancel", true)},
-                       {"cancel", a.value("cancel", std::string("Cancel"))}, {"setLeader", a.value("setLeader", false)}};
+                       {"cancel", a.value("cancel", std::string("Cancel"))}, {"setLeader", a.value("setLeader", false)},
+                       {"screen", screen}};
     return true;
 }
 
@@ -1178,6 +1200,14 @@ std::optional<std::string> partySelectionToken(const nlohmann::json& card, const
         int i = -1;
         try { i = std::stoi(k.substr(7)); } catch (...) { return std::string(); }
         if (i < 0 || i >= static_cast<int>(opts.size())) return std::string();
+        const auto dot = k.find('.', 7);   // option.N.name / option.N.portrait / option.N.id
+        if (dot != std::string::npos) {
+            const std::string f = k.substr(dot + 1);
+            if (f == "name") return opts[i].value("name", std::string());
+            if (f == "portrait") return opts[i].value("portrait", std::string());
+            if (f == "id") return opts[i].value("id", std::string());
+            return std::string();
+        }
         return std::to_string(i + 1) + ".  " + opts[i].value("name", std::string());
     }
     return std::nullopt;

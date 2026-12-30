@@ -669,3 +669,27 @@ TEST(HostActionsTest, SpeakerFrameStaysInsideASmallRoom) {
     EXPECT_FLOAT_EQ(g.distance, 2.2f);
     EXPECT_NEAR(glm::length(g.position - (eye + fwd * 2.2f + right * 0.6f)), 0.0f, 1e-5f);
 }
+
+// show_party_selection skinning (EndarSpire2 2026-12-30): a project layout file and per-member portraits.
+TEST(HostActionsTest, PartySelectionTakesAProjectScreenAndPortraits) {
+    using namespace Phyxel::Core;
+    Party party;
+    party.addMember("npc_Trask", "Trask", 1);
+    party.addMember("npc_Carth", "Carth", 1);
+    std::string err;
+    nlohmann::json card;
+    ASSERT_TRUE(HostActions::partySelectionCard({{"id", "p"}, {"screen", "es2_party_select.json"},
+        {"portraits", {{"npc_Carth", "resources/ui/po_carth.png"}}}}, &party, &card, &err)) << err;
+    EXPECT_EQ(card["screen"], "es2_party_select.json");
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.1.portrait").value(), "resources/ui/po_carth.png");
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.0.portrait").value(), "") << "no portrait given";
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.1.name").value(), "Carth");
+    EXPECT_EQ(HostActions::partySelectionToken(card, "party_select.option.1").value(), "2.  Carth") << "unchanged";
+
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"screen", "../secret.json"}}, &party, &card, &err));
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"screen", "ui/x.json"}}, &party, &card, &err));
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"screen", "x.png"}}, &party, &card, &err));
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"portraits", {{"npc_Nobody", "a.png"}}}}, &party, &card, &err));
+    EXPECT_NE(err.find("npc_Nobody"), std::string::npos) << err;
+    EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"portraits", {{"npc_Carth", 3}}}}, &party, &card, &err));
+}

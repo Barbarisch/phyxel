@@ -157,7 +157,9 @@ void unloadPauseMenuFrom(UISystem& ui);
 /// Opaque background (covers the view). Dynamic text ({{title}}/{{tagline}}/…) is
 /// resolved via actions.onResolveVariable; buttons use action types
 /// "main_menu" / "show_credits" / "quit_game". Call unloadGameScreenFrom to remove.
-void loadGameScreenInto(UISystem& ui, const std::string& name, const MenuActions& actions);
+/// file: the layout to load instead of "<name>_screen.json" (show_party_selection "screen"). Either is looked up in the
+/// open project's resources/ui first, then the engine's.
+void loadGameScreenInto(UISystem& ui, const std::string& name, const MenuActions& actions, const std::string& file = "");
 
 /// Remove the "<name>:*" screens added by loadGameScreenInto.
 void unloadGameScreenFrom(UISystem& ui, const std::string& name);

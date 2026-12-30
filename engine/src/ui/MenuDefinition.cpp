@@ -5,6 +5,8 @@
 #include "ui/UISystem.h"
 #include "ui/DialogueSystem.h"
 #include <set>
+#include "core/AssetManager.h"
+#include <filesystem>
 #include "utils/Logger.h"
 #include <stdexcept>
 #include <cstdio>
@@ -897,7 +899,8 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
     }
     if (type == "image") {
         auto w = std::make_unique<UIImage>();
-        w->imagePath = el.value("image", el.value("imagePath", ""));
+        // tokens resolve ("{{party_select.option.0.portrait}}"): a list screen's per-row picture
+        w->imagePath = resolveTokens(el.value("image", el.value("imagePath", std::string())), actions);
         w->position = posv; w->size = sizev;
         return w;
     }
@@ -1231,7 +1234,15 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
                                 glm::vec4 defaultBg) {
     removeScreensWithPrefix(ui, nsPrefix);  // idempotent — never stack overlays
 
-    const std::string path = "resources/ui/" + file;
+    // The open project's resources/ui/<file> first: a game restyles any engine screen (party selection, narrative,
+    // credits...) by shipping a file of the same name (feedback EndarSpire2 2026-12-30).
+    std::string path = "resources/ui/" + file;
+    {
+        const std::string proj = Core::AssetManager::instance().projectResourcesDir();
+        std::error_code ec;
+        if (!proj.empty() && std::filesystem::is_regular_file(std::filesystem::path(proj) / "ui" / file, ec))
+            path = (std::filesystem::path(proj) / "ui" / file).string();
+    }
     std::ifstream f(path);
     if (!f.is_open()) {
         LOG_WARN("UI", "Overlay not found at {} — '{}' screen not shown", path, nsPrefix);
@@ -1482,11 +1493,11 @@ void unloadGameScreenFrom(UISystem& ui, const std::string& name) {
     for (const auto& [sn, vis] : ui.getScreenList()) ui.showScreen(sn);
 }
 
-void loadGameScreenInto(UISystem& ui, const std::string& name, const MenuActions& actions) {
+void loadGameScreenInto(UISystem& ui, const std::string& name, const MenuActions& actions, const std::string& file) {
     // Full-screen cover (intro / victory / credits replace the view; the character
     // sheet is a translucent scrim over the frozen world). The file's own
     // background_color wins over this default when it sets one.
-    loadOverlayFromFile(ui, name + ":", name + "_screen.json", actions, {0.05f, 0.05f, 0.10f, 1.0f});
+    loadOverlayFromFile(ui, name + ":", file.empty() ? name + "_screen.json" : file, actions, {0.05f, 0.05f, 0.10f, 1.0f});
     // Suppress the gameplay HUD underneath, as the pause overlay does: the character
     // sheet's title sat on the compass strip and its columns over the objectives
     // panel (probe L4 2026-09-16). unloadGameScreenFrom restores them.
