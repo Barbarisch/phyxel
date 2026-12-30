@@ -2105,16 +2105,21 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     if (name.empty()) return {{"error", "Template name required"}};
     // A library, by stem or relative path: the open project's resources/<lib> first, then the engine's
     const std::string projRes = Core::AssetManager::instance().projectResourcesDir();
+    // template_search returns both a catalog name ("tree_oak_l") and a file ("nature/tree_oak_l.voxel"); either is
+    // accepted (feedback 2026-12-28 LOTR_FOFTR: the file form passed validation, then every placement failed)
+    std::string rel = name;
+    if (rel.size() > 6 && rel.compare(rel.size() - 6, 6, ".voxel") == 0) rel.erase(rel.size() - 6);
+    const std::string stem = fs::path(rel).filename().string();
     auto findIn = [&](const std::string& lib) -> std::string {
         std::vector<fs::path> roots;
         if (!projRes.empty()) roots.push_back(fs::path(projRes) / lib);
         roots.push_back(fs::path("resources") / lib);
         std::error_code ec;
         for (const auto& root : roots) {
-            if (fs::is_regular_file(root / (name + ".voxel"), ec)) return (root / (name + ".voxel")).string();
+            if (fs::is_regular_file(root / (rel + ".voxel"), ec)) return (root / (rel + ".voxel")).string();
             if (!fs::is_directory(root, ec)) continue;
             for (const auto& e : fs::recursive_directory_iterator(root, ec))
-                if (e.is_regular_file() && e.path().stem().string() == name && e.path().extension() == ".voxel")
+                if (e.is_regular_file() && e.path().stem().string() == stem && e.path().extension() == ".voxel")
                     return e.path().string();
         }
         return {};
@@ -2822,6 +2827,11 @@ void VoxFoundWorld::voxFoundBoot() {
     }
     const bool fromToday = v.value("source", std::string()) == "today" || !dbFallback.empty();
     (void)fromToday;   // F7.27: the box of today's resident chunks -- none since D4 (the Chunk store was deleted)
+    // The world's ecology policy. Far trees are drawn by their own tier from the flora planner, so flora:false must
+    // switch that tier off too (feedback 2026-12-28 LOTR_FOFTR: 91 far trees on a flora:false streaming world).
+    voxFoundFloraOn = ::Phyxel::Core::VoxFound::bootFloraOn(w);
+    voxFoundFaunaOn = ::Phyxel::Core::VoxFound::bootFaunaOn(w);
+    if (renderCoordinator) renderCoordinator->setFarTreesEnabled(voxFoundFloraOn);
     nlohmann::json req = {{"type", w.value("type", std::string("Perlin"))}, {"seed", w.value("seed", 0)},
                           {"flora", ::Phyxel::Core::VoxFound::bootFloraOn(w)}, {"editable", true}, {"hide_world", false},
                           {"flora_window", "open"},
@@ -2870,6 +2880,7 @@ void VoxFoundWorld::voxFoundBoot() {
     const auto t2 = std::chrono::steady_clock::now();
     auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
     voxFoundBootReport = {{"booted", !r.contains("error") && !on.contains("error")}, {"region_request", req},
+                          {"ecology", {{"flora", voxFoundFloraOn}, {"fauna", voxFoundFaunaOn}}},
                           {"build_error", r.value("error", std::string())}, {"build_ms", ms(t0, t1)},
                           {"switch_ms", ms(t1, t2)}, {"total_ms", ms(t0, t2)}, {"loaded", on.value("loaded", nlohmann::json())},
                           {"stream", st.value("stream", false)}, {"camera", {cam.x, cam.y, cam.z}},

@@ -98,6 +98,13 @@ regenerated deterministically and never saved; the region's saved chunks always 
 templates, fills, NPCs, collision, and navigation can be added normally without a hidden ground
 plane beneath an interior.
 
+**Plants and wildlife (`world.ecology`, `world.flora`, `world.fauna`).** Generated terrain grows trees and
+plants and, in streaming worlds, spawns wandering wildlife NPCs (`fauna_0`, ...). For an authored world turn them off
+inside `"world"`: `"ecology": false` turns off both; `"flora": false` turns off plants and the far-tree layer;
+`"fauna": false` turns off wildlife. `validate_game_definition` refuses these keys at the top level and any
+non-boolean value; `project_info` reports the resolved `ecology: {flora, fauna}`. Delete `worlds/default.db` after
+changing them, so saved chunks do not keep old trees.
+
 ### Step 3: Add Structures
 
 Structures are placed after terrain generation. Two types — **use fills for shells/terrain,
@@ -117,6 +124,8 @@ occupied voxels (e.g. carving windows into an existing wall with Glass).
 ```json
 {"type": "template", "name": "tree.voxel", "position": {"x":15,"y":17,"z":15}}
 ```
+A template is named by its catalog name (`"tree_oak_l"`) or by the `file` that `search_templates`
+returns (`"nature/tree_oak_l.voxel"`); both resolve to the same template.
 
 **Grounding.** A template drops onto the ground under its **anchor**: the template's lowest layer (a tree's trunk
 base), or the cell named by a `# anchor: x y z` line in the template (template-local cells). The ground is searched
