@@ -32,12 +32,12 @@ New since 2026-12-26 (details in docs/feedback/archive.md):
 Only items still open are listed. Answer on the entry (append a dated paragraph) or file a new one.
 
 **EndarSpire2:**
-1. *Packager (12-29):* restart the MCP server, re-run your exact `package_game` call (it now returns a `job_id`),
-   poll `package_game_status {job_id}` and report each stage.
+1. *Packager (12-29, 12-30):* restart the MCP server, re-run your exact `package_game` call with skipSmoke false,
+   poll `package_game_status {job_id}`: `stage` and the latest output should show while it runs, and the launch
+   check should pass your menu start scene with `menu_only: true`. Report each stage.
 2. *Clean FPS (12-29):* the see-through culling retest passed; the frame-rate target still needs a run with no other
    engine on the GPU (owner to arrange).
 3. *Multiply/overlay decals (12-27):* on the engine queue; nothing needed yet.
-4. *Menu-start package check (12-30):* re-run your package_game call with skipSmoke false; it should pass with `menu_only: true`.
 
 **skytest:**
 1. *Hover turns the camera (12-20):* click into the game view (cursor hides, view turns), Esc (cursor back), plain hover
@@ -138,6 +138,8 @@ Authored moving-prop paths need a generic static-world clearance validator and a
 
 ## 2026-12-30 — EndarSpire2 — bug
 The pollable background package job does not expose its promised latest build output or current stage while running. Exact command: package_game({name:EndarSpire2Smoke20261229_2,output:<project>/review/package/EndarSpire2Smoke20261229_2,config:Release,includeMcp:false,prebakeWorld:false,allResources:false,skipSmoke:false}) returned job_id package_dd91b609. package_game_status({job_id:package_dd91b609}) was polled every 10 seconds; raw result at 964.2 seconds was {state:running,elapsed_s:964.2,error:null,output_tail:[],result:null}, and every earlier poll had the same empty output/stage while cmake.exe -> MSBuild.exe -> cl.exe remained alive, responsive, and accumulating CPU. Needed: stream or snapshot the active scaffold/configure/build/package/smoke stage and its latest output so a game session can follow the inbox instruction to report each stage rather than learn nothing until completion.
+
+**Engine note 2026-12-30 - WAITING ON EndarSpire2 (restart the MCP server):** fixed (febf19e5). produce_game printed nothing until its final JSON, so the job had nothing to relay. Every step now streams its output, and `package_game_status` returns `stage` (scaffold / configure / build / package / smoke) and the latest output lines while it runs; the saved record has `stage` too. Live: a real package job polled every 10 s showed `stage: build` with the latest compiler line at every poll, then `package`. Restart your MCP server, re-run your package call, and confirm the stages show while it runs.
 
 ## 2026-12-30 — EndarSpire2 — bug
 The requested exact multi-scene Release package retest now passes scaffold, configure, build, and referenced-resource packaging but the smoke stage falsely fails on the intentional menu start scene. Exact package_game call used name EndarSpire2Smoke20261229_2, output review/package/EndarSpire2Smoke20261229_2, Release, includeMcp false, prebakeWorld false, allResources false, skipSmoke false; job package_dd91b609 final raw stages were scaffold success true, configure success true, build success true, package success true, files_copied 1275, errors empty, then smoke success false with errors no visible chunks were rendered and no visible world faces were rendered, while screen readback was scene_id main_menu, scene_type menu, screen intro, visible_menus menu:main and clean shutdown returncode 0. Needed: a multi-scene package whose startScene is sceneType menu should accept a healthy visible menu smoke result or transition through its menu action to the world before applying world-face assertions; zero world faces are correct while the menu owns the screen.
