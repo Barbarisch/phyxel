@@ -28,6 +28,14 @@ After any change, confirm at runtime: trigger the scenario, then `screenshot` (o
 `get_visual_diagnostic`) and `get_engine_logs`. "The definition loaded" is not verification —
 look at the result.
 
+## Acceptance: prove the player route, not the state
+
+Setting state through the API (fire a trigger, start a dialogue, give an item) proves the state can exist, not that a player can reach it. `run_acceptance` cold-restarts the engine at the start scene and runs a scenario that may only click/hover UI, inject input, wait/assert on GET state and on the event stream (ordered, with deadlines) and take named screenshots; any other step is FORBIDDEN and fails the run. It writes `<project>/acceptance/<name>-<time>/result.json` (every request + raw response, the event transcript, screenshots). Example step list: `[{"input":{"keys":["E"]}}, {"wait":{"get":"/api/dialogue/state","path":"state","equals":"choice_selection","timeout":8}}, {"click":{"screen":"hud_dialogue","id":"..."}}, {"events":{"types":["dialogue_choice"],"timeout":3}}, {"screenshot":"after"}]`. For CI against a packaged game: `python scripts/mcp/acceptance_runner.py scenario.json --url http://127.0.0.1:PORT --launch Game.exe --test PORT` (exit 0 = pass).
+
+## Picking up new engine tools without a restart
+
+After the engine repo is updated, `reload_mcp_tools` reloads this session's MCP server code in place (connection, engine and background jobs kept) and announces the new tool list. If a tool still looks old, the owner can use `/mcp` -> Reconnect.
+
 ## Tight iteration loop
 `load_game_definition` (or individual edits) → `screenshot` → adjust → repeat. Use
 `set_camera` to frame what you're checking (overview: 30–50 units out, pitch −25° to −35°).

@@ -57,6 +57,7 @@ import feedback_inbox  # noqa: E402
 import engine_spawn  # noqa: E402
 import engine_guide  # noqa: E402
 import engine_port  # noqa: E402
+import acceptance_runner  # noqa: E402
 
 # ============================================================================
 # Configuration
@@ -347,6 +348,40 @@ def _all_tools() -> list[Tool]:
                 "project": {"type": "string",
                             "description": "Project name (default: this session's project)."}
             }, "required": ["type", "text"]}
+        ),
+        Tool(
+            name="run_acceptance",
+            description=(
+                "Prove a player-facing route the way a player takes it: cold-restart the engine at the project's "
+                "start scene (default), then run a scenario that may ONLY click/hover UI widgets, inject input, "
+                "wait/assert on read-only state (GET routes, dotted paths) and on the game event stream (ordered, "
+                "with deadlines), and take named screenshots. Any other step (fire a trigger, start dialogue, give "
+                "an item...) is recorded as FORBIDDEN and fails the run. Writes one artifact "
+                "<project>/acceptance/<name>-<time>/result.json (every step's request + raw response, the event "
+                "transcript, screenshot paths) and answers with the verdict. Step kinds: click {screen,id|x,y}, "
+                "hover {...}, input {body of /api/input/inject}, wait {get,path,equals|not_equals|contains|gte|lte|"
+                "len|exists,timeout}, assert {same, no waiting}, events {types:[...],ordered,timeout}, screenshot "
+                "\"name\", sleep seconds. CI: python scripts/mcp/acceptance_runner.py scenario.json --url ... "
+                "[--launch game.exe --test PORT]."),
+            inputSchema={"type": "object", "properties": {
+                "scenario": {"type": "object", "description": "{name, restart (default true), ready_timeout, "
+                             "continue_on_failure, steps:[...]}"},
+                "scenario_path": {"type": "string", "description": "A scenario JSON file instead of 'scenario'."},
+                "restart": {"type": "boolean", "description": "Override the scenario's restart flag."},
+                "out": {"type": "string", "description": "Artifact folder (default <project>/acceptance/...)."},
+                "project": {"type": "string", "description": "Project dir (default: this session's)."},
+            }, "required": []},
+        ),
+        Tool(
+            name="reload_mcp_tools",
+            description=(
+                "Reload this MCP server's code in place and refresh the tool list, keeping the connection and "
+                "the running engine. Use it after the engine repo was updated (a new promoted build added or "
+                "changed tools / tool schemas): restarting the engine alone does not refresh them. Returns the "
+                "tool count before and after and the names added / removed. Running jobs, the launched engine "
+                "and the open-project state are kept. If a client does not refresh its tool list on the "
+                "change notification, the owner can still use /mcp -> Reconnect."),
+            inputSchema={"type": "object", "properties": {}, "required": []},
         ),
         Tool(
             name="engine_feedback_status",
@@ -5571,7 +5606,7 @@ _NO_PROJECT_TOOLS = {
     # Game-production tracker — pure file ops on .phyxel/production.json (resolves its own project)
     "production",
     # Engine guidance + the feedback loop - engine-repo files, no engine needed
-    "engine_guide", "engine_feedback", "engine_feedback_status",
+    "engine_guide", "engine_feedback", "engine_feedback_status", "reload_mcp_tools",
 }
 
 
@@ -5742,6 +5777,12 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
 
     if name == "engine_guide":
         return engine_guide.guide(PROJECT_ROOT, args.get("topic"))
+
+    if name == "reload_mcp_tools":
+        return await _reload_mcp_tools()
+
+    if name == "run_acceptance":
+        return await _run_acceptance(args)
 
     if name in ("engine_feedback", "engine_feedback_status"):
         project = args.get("project") or await _session_project_name()
@@ -9768,10 +9809,91 @@ def _private_transport_stdin():
         return None
 
 
+async def _run_acceptance(args: dict) -> dict:
+    """Feedback EndarSpire2 2026-12-31: a cold-start, player-route-only acceptance run with one artifact."""
+    scenario = args.get("scenario")
+    if not scenario and args.get("scenario_path"):
+        try:
+            scenario = json.loads(Path(args["scenario_path"]).read_text(encoding="utf-8-sig"))
+        except Exception as e:
+            return {"success": False, "error": f"cannot read scenario_path: {e}"}
+    if not isinstance(scenario, dict) or not isinstance(scenario.get("steps"), list):
+        return {"success": False, "error": "pass 'scenario' (or 'scenario_path') with a 'steps' list"}
+    scenario = dict(scenario)
+    if "restart" in args:
+        scenario["restart"] = bool(args["restart"])
+    project = await _resolve_project_dir(args)
+    out = Path(args["out"]) if args.get("out") else acceptance_runner.default_out_dir(
+        Path(project) if project else PROJECT_ROOT, scenario.get("name", "scenario"))
+
+    async def restart():
+        if not _engine_launch_args:
+            return {"success": False, "error": "this MCP server did not launch the engine, so it cannot cold-restart "
+                                               "it: launch_engine first, or pass restart:false"}
+        return await _restart_engine({})
+
+    runner = acceptance_runner.Runner(lambda p, q: api_get(p, q), lambda p, b: api_post(p, b), restart, out)
+    result = await runner.run(scenario)
+    return {"success": True, **acceptance_runner.summary(result)}
+
+
+# Runtime state a reload must keep (the launched engine, background jobs, the HTTP client and the port it
+# talks to, the open-project guard). Everything else - tool definitions, handlers, constants - is replaced.
+_RELOAD_KEEP = (
+    "server", "http_client", "ENGINE_API_URL", "TOOLSET", "_engine_process", "_engine_launch_args",
+    "_asset_editor_process", "_asset_editor_port", "_BUILD_PROC", "_BUILD_META", "_project_open_count",
+    "_project_open_idle", "_MESHY_JOBS", "_GENERATE_ASSET_JOBS", "_PACKAGE_JOBS", "_RELOAD_COUNT",
+)
+_RELOAD_COUNT = 0
+
+
+async def _reload_mcp_tools() -> dict:
+    """Feedback skytest 2026-12-31: a session could not pick up new tool schemas without the owner reconnecting
+    its MCP server (killing the server also killed its engine). Re-run this file's code in this module's own
+    namespace, keeping the runtime state above, reload the helper modules it imports, then tell the client
+    the tool list changed."""
+    import importlib
+    g = globals()
+    before = {t.name for t in _all_tools() if toolsets.allowed(t.name, TOOLSET)}
+    kept = {k: g[k] for k in _RELOAD_KEEP if k in g}
+    try:
+        source = Path(__file__).read_text(encoding="utf-8")
+        code = compile(source, __file__, "exec")
+        for mod in (production_tracker, engine_identity, toolsets, feedback_inbox, engine_spawn, engine_guide,
+                    engine_port, acceptance_runner):
+            importlib.reload(mod)
+    except Exception as e:  # a broken file is refused before anything is replaced
+        return {"success": False, "error": f"reload refused, nothing changed: {e}"}
+    real_name = g.get("__name__")
+    g["__name__"] = "phyxel_mcp_server_reload"   # never re-run main()
+    try:
+        exec(code, g)
+    except Exception as e:
+        g.update(kept)
+        g["__name__"] = real_name
+        return {"success": False, "error": f"reload failed part-way (state kept; reconnect if tools misbehave): {e}"}
+    g["__name__"] = real_name
+    g.update(kept)
+    g["_RELOAD_COUNT"] = kept.get("_RELOAD_COUNT", 0) + 1
+    after = {t.name for t in g["_all_tools"]() if g["toolsets"].allowed(t.name, g["TOOLSET"])}
+    notified = False
+    try:
+        await server.request_context.session.send_tool_list_changed()
+        notified = True
+    except Exception as e:
+        logger.warning(f"tool list change notification not sent: {e}")
+    return {"success": True, "reloads": g["_RELOAD_COUNT"], "tools_before": len(before), "tools_after": len(after),
+            "added": sorted(after - before), "removed": sorted(before - after), "client_notified": notified,
+            "engine_kept_running": kept.get("_engine_process") is not None}
+
+
 async def main():
     logger.info(f"Starting Phyxel MCP server (engine API: {ENGINE_API_URL})")
     async with stdio_server(stdin=_private_transport_stdin()) as (read_stream, write_stream):
-        init_options = server.create_initialization_options()
+        from mcp.server.lowlevel.server import NotificationOptions
+        # tools_changed: reload_mcp_tools tells the client to fetch the new tool list.
+        init_options = server.create_initialization_options(
+            notification_options=NotificationOptions(tools_changed=True))
         await server.run(read_stream, write_stream, init_options)
 
 
