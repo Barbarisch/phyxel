@@ -101,6 +101,12 @@ KIND_DEFAULT_FILL = {"item": "solid", "prop": "solid", "building": "shell"}
 KIND_HEADER_CATEGORY = {"item": "item", "prop": "prop", "building": "reference"}
 
 MAX_SAMPLES = 12_000_000      # surface samples (11 bytes each)
+# A SHELL import at the world grid never flood-fills, so the dense grid is only the int16 label array
+# (2 bytes a cell): large scenery (LOTR_FOFTR 2026-12-30, a 62 x 45 x 64 m building = 90 M cells) fits.
+SHELL_G8_MAX_GRID_CELLS = 256_000_000
+SHELL_G8_MAX_SAMPLES = 48_000_000
+# The tiers a 1/8 m world loads (B/V lines): a world structure must never fall back below them.
+WORLD_TIERS = ("g8",)
 MAX_GRID_CELLS = 16_000_000   # dense label grid + fill working set
 
 # Tiers a kind may be imported at, finest first. An item is the fine-voxel class;
@@ -429,7 +435,8 @@ def bary_lattice(n):
 # voxelization
 # --------------------------------------------------------------------------
 
-def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
+def voxelize(parts, res, size, size_axis, log=print, face_keep=None,
+             grid_cap=MAX_GRID_CELLS, sample_cap=MAX_SAMPLES):
     """Surface-voxelize. Returns dict(dims, lin (S,), rgb (S,3) uint8, has (S,) bool,
     scale, extent_m, face_lin).  lin = (x*dy + y)*dz + z of each surface SAMPLE;
     face_lin[i][f] = the voxel of one sample of face f of part i (-1 = face not used).
@@ -455,10 +462,10 @@ def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
     ext_m = ext * scale
     pitch = 1.0 / res
     dims = np.maximum(1, np.ceil(ext_m / pitch - 1e-6).astype(np.int64))
-    if int(dims.prod()) > MAX_GRID_CELLS:
+    if int(dims.prod()) > grid_cap:
         raise CapExceeded(
             f"grid {dims[0]}x{dims[1]}x{dims[2]} = {int(dims.prod()):,} cells exceeds the "
-            f"{MAX_GRID_CELLS:,} cap; use a coarser --tier or a smaller --size")
+            f"{grid_cap:,} cap; use a coarser --tier or a smaller --size")
     step = pitch / 2.0   # lattice spacing; covering radius step/sqrt(3) < half a voxel
 
     lins, rgbs, hass, face_lin, emis, ergb = [], [], [], [], [], []
@@ -481,9 +488,9 @@ def voxelize(parts, res, size, size_axis, log=print, face_keep=None):
                 fi = idx[s:s + per]
                 pts = np.einsum("pk,fkd->fpd", B, tri[fi]).reshape(-1, 3)
                 total += len(pts)
-                if total > MAX_SAMPLES:
+                if total > sample_cap:
                     raise CapExceeded(
-                        f"more than {MAX_SAMPLES:,} surface samples needed; use a coarser "
+                        f"more than {sample_cap:,} surface samples needed; use a coarser "
                         f"--tier or a smaller --size")
                 ijk = np.clip(np.floor(pts / pitch).astype(np.int64), 0, dims - 1)
                 lin = (ijk[:, 0] * dims[1] + ijk[:, 1]) * dims[2] + ijk[:, 2]
@@ -1988,7 +1995,9 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
     n_faces = sum(len(p.faces) for p in parts)
     image = rel_ref(image)
     size_basis = (size_basis or "").strip() or "NOT STATED"
-    vox = voxelize(parts, res, size, size_axis, log=log)
+    caps = ({"grid_cap": SHELL_G8_MAX_GRID_CELLS, "sample_cap": SHELL_G8_MAX_SAMPLES}
+            if tier == "g8" and fill != "solid" else {})
+    vox = voxelize(parts, res, size, size_axis, log=log, **caps)
     # stray pieces (buildings only): decided on the first pass, then the kept
     # triangles are voxelized again so the box and the scale are the building's
     islands = None
@@ -1999,7 +2008,7 @@ def import_mesh(input_path, name, kind="prop", tier=None, size=None, size_axis="
             face_keep, islands = find_islands(vox, island_fraction)
             islands["extent_m_with_islands"] = [round(v, 4) for v in vox["extent_m"]]
             if islands["dropped_components"]:
-                vox = voxelize(parts, res, size, size_axis, log=log, face_keep=face_keep)
+                vox = voxelize(parts, res, size, size_axis, log=log, face_keep=face_keep, **caps)
             islands["extent_m_kept"] = [round(v, 4) for v in vox["extent_m"]]
     grid, cl = build_label_grid(vox, clusters, merge_dist)
     if islands and islands["applied"]:
@@ -2267,6 +2276,13 @@ def import_all(input_path, name, out_dir, spec, source="local-mesh", prompt=None
         cur = TIER_ALIASES.get(kw.get("tier") or "", kw.get("tier")) or allowed[0]
         coarser = [x for x in allowed if x in TIER_ORDER and cur in TIER_ORDER
                    and TIER_ORDER.index(x) > TIER_ORDER.index(cur)]
+        if cur in WORLD_TIERS:
+            # The 1/8 m world loads only grid-8 (B/V) templates: a coarser fallback writes a file the world
+            # loader refuses ("line not on the foundation grid"). Say what to change instead.
+            raise CapExceeded(f"{cap} - the 1/8 m world loads only the g8 tier, so there is no coarser fallback "
+                              f"for world scenery: import with --fill shell (caps "
+                              f"{SHELL_G8_MAX_GRID_CELLS:,} cells / {SHELL_G8_MAX_SAMPLES:,} samples), a smaller "
+                              f"--size, or split the mesh into pieces placed side by side")
         if not coarser:
             raise
         tier_fallback = {"from": cur, "to": coarser[0], "why": str(cap)}

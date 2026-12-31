@@ -1429,3 +1429,26 @@ def test_g8_world_grid_tier():
         raise AssertionError("B lines without '# grid: 8' must be refused")
     except ValueError as e:
         assert "grid: 8" in str(e)
+
+
+@noted
+def test_world_scenery_over_the_dense_cap():
+    """LOTR_FOFTR 2026-12-30: large scenery at the world grid (g8) hit the 16 M dense-grid cap and the fallback
+    wrote a subcube template the 1/8 m world refuses. A SHELL import at g8 now has its own larger cap, and a g8
+    import is never written below the world grid."""
+    # house at 60 m: ~ 60 x 45 x 60 m -> well over 16 M g8 cells
+    big = run("house", "g8_big_shell", kind="building", tier="g8", size=60.0, size_axis="longest", fill="shell")
+    assert big["provenance"]["tier"] == "g8"
+    back = mi.read_voxel_file(big["files"]["voxel"])
+    assert back["grid_res"] == 8, back["grid_res"]
+    # a solid fill at the same size still refuses (the flood fill's working set), and import_all does NOT fall back
+    # to the subcube tier for it
+    try:
+        mi.import_all(mesh("house"), "house_g8_big_solid", OUT_DIR,
+                      {"kind": "building", "tier": "g8", "size": 60.0, "size_axis": "longest", "fill": "solid",
+                       "reduce": False}, log=lambda *a: None)
+    except mi.CapExceeded as e:
+        assert "no coarser fallback" in str(e), str(e)
+    else:
+        raise AssertionError("a g8 solid import over the cap must refuse, not fall back below the world grid")
+    return f"g8 shell at 60 m wrote grid 8 ({len(back['cells']):,} cells); solid refused without a subcube fallback"

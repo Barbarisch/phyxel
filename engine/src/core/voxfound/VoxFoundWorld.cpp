@@ -2149,6 +2149,19 @@ nlohmann::json VoxFoundWorld::voxFoundSpawnTemplate(const nlohmann::json& params
     // step 7 D3a: no 1/8 m version -> today's C / S / M template, converted (the PXB2 resampler)
     std::string legacyPath;
     if (path.empty() && !voxFoundLegacyTemplateStub) legacyPath = findIn("templates");
+    if (!legacyPath.empty()) {
+        // The header decides the format, not the folder: a grid-8 template kept under templates/ (an importer's
+        // output, a project's own library) is a 1/8 m template (LOTR_FOFTR 2026-12-31: it was parsed as C/S/M
+        // and refused). Only the comment header is read.
+        std::ifstream hin(legacyPath);
+        std::string hl;
+        while (std::getline(hin, hl)) {
+            if (!hl.empty() && hl.back() == '\r') hl.pop_back();
+            if (hl.empty()) continue;
+            if (hl[0] != '#') break;
+            if (hl.rfind("# grid: 8", 0) == 0) { path = legacyPath; legacyPath.clear(); break; }
+        }
+    }
     if (params.contains("path")) {   // D3-core part 3 (the asset editor): this file, whatever library it is in
         // a project-relative path ("resources/templates_g8/x.voxel") resolves against the open project
         const std::string pth = Core::AssetManager::instance().resolveProjectRelative(params["path"].get<std::string>());
