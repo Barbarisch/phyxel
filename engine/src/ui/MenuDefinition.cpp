@@ -71,6 +71,57 @@ static void parseLabelBoxAlign(UILabel& w, const nlohmann::json& j, glm::vec2 bo
            : (v == "bottom" ? UILabel::VAlign::Bottom : UILabel::VAlign::Top);
 }
 
+// Settings-widget skins (feedback 2026-12-30 EndarSpire2): images instead of the engine's flat fills.
+//   slider:   "trackSkin", "fillSkin", "thumbSkin", "thumbSize" [w,h], "skinSlice", "showValue", "transparent"
+//   checkbox: "skin": {"unchecked","checked","disabled"} (or "uncheckedSkin"/"checkedSkin"/"disabledSkin"),
+//             "boxSize", "transparent"; "text" is accepted for "label"
+//   dropdown: "skin" (box), "listSkin" (open rows), "skinSlice"
+//   all:      "textColor" / "text_color" [r,g,b,a], "scale"
+static glm::vec4 parseElemColor(const nlohmann::json& el, const char* key);
+static glm::vec4 readSlice(const nlohmann::json& j) {
+    if (j.contains("skinSlice") && j["skinSlice"].is_array() && j["skinSlice"].size() == 4) {
+        const auto& a = j["skinSlice"];
+        for (const auto& v : a) if (!v.is_number()) return glm::vec4(0.0f);
+        return {a[0].get<float>(), a[1].get<float>(), a[2].get<float>(), a[3].get<float>()};
+    }
+    return glm::vec4(0.0f);
+}
+static std::string strOr(const nlohmann::json& j, const char* k) {
+    return j.contains(k) && j[k].is_string() ? j[k].get<std::string>() : std::string();
+}
+static void readSettingSkins(UIWidget* w, const nlohmann::json& j) {
+    const glm::vec4 tcol = parseElemColor(j, j.contains("text_color") ? "text_color" : "textColor");
+    const float sc = j.value("scale", 0.0f);
+    if (auto* s = dynamic_cast<UISlider*>(w)) {
+        s->trackSkin.path = strOr(j, "trackSkin");
+        s->fillSkin.path = strOr(j, "fillSkin");
+        s->thumbSkin.path = strOr(j, "thumbSkin");
+        if (j.contains("thumbSize") && j["thumbSize"].is_array() && j["thumbSize"].size() >= 2)
+            s->thumbSize = {j["thumbSize"][0].get<float>(), j["thumbSize"][1].get<float>()};
+        s->skinSlice = readSlice(j);
+        s->showValue = j.value("showValue", true);
+        s->transparent = j.value("transparent", false);
+        s->textColor = tcol; s->textScale = sc;
+    } else if (auto* c = dynamic_cast<UICheckbox*>(w)) {
+        if (j.contains("skin") && j["skin"].is_object()) {
+            c->uncheckedSkin.path = strOr(j["skin"], "unchecked");
+            c->checkedSkin.path = strOr(j["skin"], "checked");
+            c->disabledSkin.path = strOr(j["skin"], "disabled");
+        }
+        if (j.contains("uncheckedSkin")) c->uncheckedSkin.path = strOr(j, "uncheckedSkin");
+        if (j.contains("checkedSkin")) c->checkedSkin.path = strOr(j, "checkedSkin");
+        if (j.contains("disabledSkin")) c->disabledSkin.path = strOr(j, "disabledSkin");
+        c->boxSize = j.value("boxSize", 0.0f);
+        c->transparent = j.value("transparent", false);
+        c->textColor = tcol; c->textScale = sc;
+    } else if (auto* d = dynamic_cast<UIDropdown*>(w)) {
+        d->boxSkin.path = strOr(j, "skin");
+        d->listSkin.path = strOr(j, "listSkin");
+        d->skinSlice = readSlice(j);
+        d->textColor = tcol; d->textScale = sc;
+    }
+}
+
 std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json& j) {
     std::string type = j.value("type", "");
 
@@ -175,6 +226,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         if (j.contains("position") && j["position"].is_array() && j["position"].size() >= 2) {
             w->position = {j["position"][0].get<float>(), j["position"][1].get<float>()};
         }
+        readSettingSkins(w.get(), j);
         return w;
     }
 
@@ -191,6 +243,8 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         if (j.contains("position") && j["position"].is_array() && j["position"].size() >= 2) {
             w->position = {j["position"][0].get<float>(), j["position"][1].get<float>()};
         }
+        if (w->label.empty()) w->label = j.value("text", std::string());
+        readSettingSkins(w.get(), j);
         return w;
     }
 
@@ -212,6 +266,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         if (j.contains("position") && j["position"].is_array() && j["position"].size() >= 2) {
             w->position = {j["position"][0].get<float>(), j["position"][1].get<float>()};
         }
+        readSettingSkins(w.get(), j);
         return w;
     }
 
@@ -1023,6 +1078,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->value = (!key.empty() && actions.onGetSetting) ? actions.onGetSetting(key)
                                                           : el.value("value", w->minVal);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](float v) { if (cb) cb(key, v); }; }
+        readSettingSkins(w.get(), el);
         return w;
     }
     if (type == "checkbox") {
@@ -1033,6 +1089,8 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->checked = (!key.empty() && actions.onGetSetting) ? (actions.onGetSetting(key) > 0.5f)
                                                             : el.value("checked", false);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](bool b) { if (cb) cb(key, b ? 1.0f : 0.0f); }; }
+        if (w->label.empty()) w->label = resolveTokens(el.value("text", std::string()), actions);
+        readSettingSkins(w.get(), el);
         return w;
     }
     if (type == "dropdown") {
@@ -1045,6 +1103,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->selectedIndex = (!key.empty() && actions.onGetSetting)
             ? static_cast<int>(actions.onGetSetting(key) + 0.5f) : el.value("selected", 0);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](int i) { if (cb) cb(key, static_cast<float>(i)); }; }
+        readSettingSkins(w.get(), el);
         return w;
     }
     if (type == "textinput") {

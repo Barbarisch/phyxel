@@ -615,34 +615,68 @@ void UIButton::handleHover(glm::vec2 mousePos, glm::vec2 widgetPos, const UIThem
 // UISlider
 // ════════════════════════════════════════════════════════════════
 
+int UISkinImage::get(UIRenderer* r) {
+    if (path.empty() || !r) return -2;
+    if (texture == -1) {
+        const int idx = r->loadTexture(path);
+        texture = idx >= 0 ? idx : -2;
+    }
+    return texture;
+}
+
 void UISlider::render(UIRenderer* renderer, const BitmapFont* font,
                       const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
+    const float ts = textScale > 0.0f ? textScale : theme.textScale;
+    const glm::vec4 tc = !enabled ? theme.disabledColor : (textColor.a > 0.0f ? textColor : theme.textColor);
 
     float labelW = 0;
     if (!label.empty()) {
-        font->drawText(renderer, label, pos, theme.textColor, theme.textScale);
-        labelW = font->measureText(label, theme.textScale) + theme.padding;
+        font->drawText(renderer, label, {pos.x, pos.y + (size.y - font->lineHeight(ts)) * 0.5f}, tc, ts);
+        labelW = font->measureText(label, ts) + theme.padding;
     }
 
     char valBuf[32];
     snprintf(valBuf, sizeof(valBuf), "%.2f", value);
-    float valW = font->measureText(valBuf, theme.textScale) + theme.padding;
+    const float valW = showValue ? font->measureText(valBuf, ts) + theme.padding : 0.0f;
 
-    float trackX = pos.x + labelW;
-    float trackW = size.x - labelW - valW;
-    float trackY = pos.y + (size.y - theme.sliderHeight) * 0.5f;
-    renderer->drawRect({trackX, trackY}, {trackW, theme.sliderHeight}, theme.sliderTrack);
+    const float trackX = pos.x + labelW;
+    const float trackW = std::max(1.0f, size.x - labelW - valW);
+    drawnTrackOffset = labelW;
+    drawnTrackWidth = trackW;
+    const float t = (maxVal > minVal) ? std::clamp((value - minVal) / (maxVal - minVal), 0.0f, 1.0f) : 0.0f;
+    const float fillW = trackW * t;
+    const float dim = enabled ? 1.0f : 0.5f;
+    const float barY = pos.y + (size.y - theme.sliderHeight) * 0.5f;
 
-    float t = (maxVal > minVal) ? (value - minVal) / (maxVal - minVal) : 0.0f;
-    float fillW = trackW * t;
-    renderer->drawRect({trackX, trackY}, {fillW, theme.sliderHeight}, theme.sliderFill);
+    // A skinned track spans the widget's full height; the flat one keeps the theme's thin bar.
+    const int trackTex = trackSkin.get(renderer);
+    if (trackTex >= 0)
+        renderer->drawImageNineSlice({trackX, pos.y}, {trackW, size.y}, trackTex, skinSlice, {dim, dim, dim, 1.0f});
+    else if (!transparent)
+        renderer->drawRect({trackX, barY}, {trackW, theme.sliderHeight}, theme.sliderTrack);
+    const int fillTex = fillSkin.get(renderer);
+    if (fillTex >= 0) {
+        if (fillW > 0.5f)
+            renderer->drawImageNineSlice({trackX, pos.y}, {fillW, size.y}, fillTex, skinSlice, {dim, dim, dim, 1.0f});
+    } else if (trackTex < 0 && !transparent) {
+        renderer->drawRect({trackX, barY}, {fillW, theme.sliderHeight}, theme.sliderFill);
+    }
+    const int thumbTex = thumbSkin.get(renderer);
+    if (thumbTex >= 0) {
+        const glm::vec2 th = thumbSize.x > 0.0f ? thumbSize : glm::vec2(size.y, size.y);
+        renderer->drawImage({trackX + fillW - th.x * 0.5f, pos.y + (size.y - th.y) * 0.5f}, th, thumbTex,
+                            {dim, dim, dim, 1.0f});
+    } else if (!transparent) {
+        const float knobW = thumbSize.x > 0.0f ? thumbSize.x : 8.0f;
+        const float knobH = thumbSize.y > 0.0f ? thumbSize.y : theme.sliderHeight + 4;
+        renderer->drawRect({trackX + fillW - knobW * 0.5f, pos.y + (size.y - knobH) * 0.5f}, {knobW, knobH},
+                           theme.sliderKnob);
+    }
 
-    float knobW = 8.0f;
-    float knobX = trackX + fillW - knobW * 0.5f;
-    renderer->drawRect({knobX, trackY - 2}, {knobW, theme.sliderHeight + 4}, theme.sliderKnob);
-
-    font->drawText(renderer, valBuf, {trackX + trackW + theme.padding, pos.y}, theme.textColor, theme.textScale);
+    if (showValue)
+        font->drawText(renderer, valBuf, {trackX + trackW + theme.padding, pos.y + (size.y - font->lineHeight(ts)) * 0.5f},
+                       tc, ts);
 }
 
 bool UISlider::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme& theme) {
@@ -652,10 +686,14 @@ bool UISlider::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UIThem
     float labelW = label.empty() ? 0.0f : (static_cast<float>(label.size()) * BitmapFont::GLYPH_W * theme.textScale + theme.padding);
     char valBuf[32];
     snprintf(valBuf, sizeof(valBuf), "%.2f", value);
-    float valW = static_cast<float>(strlen(valBuf)) * BitmapFont::GLYPH_W * theme.textScale + theme.padding;
+    float valW = showValue ? static_cast<float>(strlen(valBuf)) * BitmapFont::GLYPH_W * theme.textScale + theme.padding : 0.0f;
 
     float trackX = widgetPos.x + labelW;
     float trackW = size.x - labelW - valW;
+    if (drawnTrackOffset >= 0.0f) {   // the track as drawn (custom text scale, measured font)
+        trackX = widgetPos.x + drawnTrackOffset;
+        trackW = drawnTrackWidth;
+    }
     if (trackW > 0) {
         float newT = std::clamp((mousePos.x - trackX) / trackW, 0.0f, 1.0f);
         value = minVal + newT * (maxVal - minVal);
@@ -675,21 +713,30 @@ bool UISlider::handleDrag(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme
 void UICheckbox::render(UIRenderer* renderer, const BitmapFont* font,
                         const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
+    const float ts = textScale > 0.0f ? textScale : theme.textScale;
+    const glm::vec4 tc = !enabled ? theme.disabledColor : (textColor.a > 0.0f ? textColor : theme.textColor);
 
-    float boxSize = size.y - 4;
-    float boxY = pos.y + 2;
+    const float bs = boxSize > 0.0f ? boxSize : size.y - 4;
+    const float boxY = pos.y + (size.y - bs) * 0.5f;
 
-    renderer->drawRect({pos.x, boxY}, {boxSize, boxSize}, theme.checkboxBg);
-    if (checked) {
-        float inset = 3.0f;
-        renderer->drawRect({pos.x + inset, boxY + inset},
-                          {boxSize - inset * 2, boxSize - inset * 2}, theme.checkboxCheck);
+    // Skins: disabled -> its image; checked -> checked image; else unchecked. A checked box with no checked
+    // image draws the unchecked image (or the flat box) plus the engine check mark.
+    UISkinImage* img = nullptr;
+    bool drawMark = checked;
+    if (!enabled && disabledSkin.get(renderer) >= 0) img = &disabledSkin;
+    if (!img && checked && checkedSkin.get(renderer) >= 0) { img = &checkedSkin; drawMark = false; }
+    if (!img && uncheckedSkin.get(renderer) >= 0) img = &uncheckedSkin;
+    const float dim = (enabled || img == &disabledSkin) ? 1.0f : 0.5f;
+    if (img) renderer->drawImage({pos.x, boxY}, {bs, bs}, img->texture, {dim, dim, dim, 1.0f});
+    else if (!transparent) renderer->drawRect({pos.x, boxY}, {bs, bs}, theme.checkboxBg);
+    if (drawMark) {
+        const float inset = std::max(2.0f, bs * 0.2f);
+        renderer->drawRect({pos.x + inset, boxY + inset}, {bs - inset * 2, bs - inset * 2}, theme.checkboxCheck);
     }
 
     if (!label.empty()) {
-        float textY = pos.y + (size.y - font->lineHeight(theme.textScale)) * 0.5f;
-        font->drawText(renderer, label, {pos.x + boxSize + theme.padding, textY},
-                       enabled ? theme.textColor : theme.disabledColor, theme.textScale);
+        float textY = pos.y + (size.y - font->lineHeight(ts)) * 0.5f;
+        font->drawText(renderer, label, {pos.x + bs + theme.padding, textY}, tc, ts);
     }
 }
 
@@ -710,39 +757,49 @@ bool UICheckbox::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UITh
 void UIDropdown::render(UIRenderer* renderer, const BitmapFont* font,
                         const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
+    const float ts = textScale > 0.0f ? textScale : theme.textScale;
+    const glm::vec4 tc = !enabled ? theme.disabledColor : (textColor.a > 0.0f ? textColor : theme.textColor);
 
     float labelW = 0;
     if (!label.empty()) {
-        font->drawText(renderer, label, pos, theme.textColor, theme.textScale);
-        labelW = font->measureText(label, theme.textScale) + theme.padding;
+        font->drawText(renderer, label, pos, tc, ts);
+        labelW = font->measureText(label, ts) + theme.padding;
     }
 
     float boxX = pos.x + labelW;
     float boxW = size.x - labelW;
-    renderer->drawRect({boxX, pos.y}, {boxW, size.y}, theme.dropdownBg);
+    if (boxSkin.get(renderer) >= 0)
+        renderer->drawImageNineSlice({boxX, pos.y}, {boxW, size.y}, boxSkin.texture, skinSlice, {1, 1, 1, 1});
+    else
+        renderer->drawRect({boxX, pos.y}, {boxW, size.y}, theme.dropdownBg);
 
     if (selectedIndex >= 0 && selectedIndex < (int)options.size()) {
-        float textY = pos.y + (size.y - font->lineHeight(theme.textScale)) * 0.5f;
+        float textY = pos.y + (size.y - font->lineHeight(ts)) * 0.5f;
         font->drawText(renderer, options[selectedIndex],
-                       {boxX + theme.padding, textY}, theme.textColor, theme.textScale);
+                       {boxX + theme.padding, textY}, tc, ts);
     }
 
     const char* arrow = open ? "^" : "v";
-    float arrowW = font->measureText(arrow, theme.textScale);
+    float arrowW = font->measureText(arrow, ts);
     font->drawText(renderer, arrow,
                    {boxX + boxW - arrowW - theme.padding,
-                    pos.y + (size.y - font->lineHeight(theme.textScale)) * 0.5f},
-                   theme.textColor, theme.textScale);
+                    pos.y + (size.y - font->lineHeight(ts)) * 0.5f},
+                   tc, ts);
 
     if (open) {
         float itemH = size.y;
         for (int i = 0; i < (int)options.size(); ++i) {
             float iy = pos.y + size.y + i * itemH;
             glm::vec4 bg = (i == selectedIndex) ? theme.sliderFill : theme.dropdownItem;
-            renderer->drawRect({boxX, iy}, {boxW, itemH}, bg);
-            float textY = iy + (itemH - font->lineHeight(theme.textScale)) * 0.5f;
+            if (listSkin.get(renderer) >= 0) {
+                const float k = i == selectedIndex ? 1.25f : 1.0f;
+                renderer->drawImageNineSlice({boxX, iy}, {boxW, itemH}, listSkin.texture, skinSlice, {k, k, k, 1.0f});
+            } else {
+                renderer->drawRect({boxX, iy}, {boxW, itemH}, bg);
+            }
+            float textY = iy + (itemH - font->lineHeight(ts)) * 0.5f;
             font->drawText(renderer, options[i], {boxX + theme.padding, textY},
-                           theme.textColor, theme.textScale);
+                           tc, ts);
         }
     }
 }

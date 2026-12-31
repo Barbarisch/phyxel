@@ -68,6 +68,10 @@ game's live settings and saved to `settings.json` on every change: `masterVolume
 `fullscreen` (slider `min`/`max`; dropdown `options`). `ui_widgets` reads each one's `value`
 (dropdowns also `selected`); `ui_click {id, value}` sets it as a player would. Key remapping: a
 `button` with `"action": {"type": "rebind", "binding": "<Action>"}` (packaged games).
+**Settings-widget skins:** slider `"trackSkin"`, `"fillSkin"`, `"thumbSkin"`, `"thumbSize": [w,h]`,
+`"skinSlice": [l,t,r,b]`, `"showValue": false`, `"transparent": true`; checkbox `"skin": {"unchecked","checked",
+"disabled"}`, `"boxSize"`, `"transparent"`, and `"text"` works as its label; dropdown `"skin"` (box) and
+`"listSkin"` (open rows). All take `"textColor"` and `"scale"`. Image paths resolve in the project first.
 **Label alignment:** `"align"` anchors the text ON `position.x` (center/right); to place text INSIDE a
 label's box, as a button centres its caption, give it a `size` and `"textAlign": "left|center|right"` plus
 `"verticalAlign": "top|middle|bottom"`.

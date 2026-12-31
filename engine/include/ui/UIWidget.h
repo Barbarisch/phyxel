@@ -418,6 +418,15 @@ public:
 // Slider — float value
 // ════════════════════════════════════════════════════════════════
 
+/// An image a settings widget draws instead of its flat engine fill (JSON paths; loaded on first draw; a failed load
+/// falls back to the fill). Feedback 2026-12-30 EndarSpire2: source-faithful settings screens.
+struct UISkinImage {
+    std::string path;
+    int texture = -1;   // -1 not loaded yet, -2 failed
+    bool empty() const { return path.empty(); }
+    int get(UIRenderer* r);
+};
+
 class UISlider : public UIWidget {
 public:
     WidgetType type() const override { return WidgetType::Slider; }
@@ -431,6 +440,18 @@ public:
     float minVal = 0.0f;
     float maxVal = 1.0f;
     std::function<void(float)> onChange;
+    // Skins (JSON "trackSkin", "fillSkin", "thumbSkin", "thumbSize" [w,h], "skinSlice" [l,t,r,b],
+    // "showValue" (default true), "transparent" (no flat track), "textColor", "scale").
+    UISkinImage trackSkin, fillSkin, thumbSkin;
+    glm::vec2 thumbSize{0.0f, 0.0f};
+    glm::vec4 skinSlice{0.0f};
+    bool showValue = true;
+    bool transparent = false;
+    glm::vec4 textColor{0.0f};
+    float textScale = 0.0f;
+    // The track as last drawn, relative to the widget (so a click maps onto what is on screen).
+    float drawnTrackOffset = -1.0f;
+    float drawnTrackWidth = 0.0f;
 };
 
 // ════════════════════════════════════════════════════════════════
@@ -447,6 +468,14 @@ public:
     std::string label;
     bool checked = false;
     std::function<void(bool)> onChange;
+    // Skins (JSON "skin": {"unchecked","checked","disabled"} or "uncheckedSkin"/"checkedSkin"; "boxSize" px;
+    // "textColor", "scale"; "transparent" = no flat box). A checked state without its own image draws the
+    // unchecked one plus the engine check mark.
+    UISkinImage uncheckedSkin, checkedSkin, disabledSkin;
+    float boxSize = 0.0f;
+    bool transparent = false;
+    glm::vec4 textColor{0.0f};
+    float textScale = 0.0f;
 };
 
 // ════════════════════════════════════════════════════════════════
@@ -485,6 +514,11 @@ public:
     int selectedIndex = 0;
     bool open = false;
     std::function<void(int)> onChange;
+    // Skins (JSON "skin" box image, "listSkin" open-list image, "skinSlice", "textColor", "scale").
+    UISkinImage boxSkin, listSkin;
+    glm::vec4 skinSlice{0.0f};
+    glm::vec4 textColor{0.0f};
+    float textScale = 0.0f;
 };
 
 // ════════════════════════════════════════════════════════════════
