@@ -128,6 +128,10 @@ public:
         in.yaw    = input.getYaw();
         in.pitch  = input.getPitch();
         in.coupleFacingToYaw = false;
+        // CHASE: while the body moves or turns the camera eases back behind it (feedback 2026-12-30
+        // EndarSpire2: without this the camera kept its spawn yaw and W walked the body - which faced
+        // elsewhere - toward the camera). RMB is the orbit hold, so the view stays put while it is down.
+        in.followWhenMoving = !input.isMouseButtonPressed(GLFW_MOUSE_BUTTON_RIGHT);
         return in;
     }
 };

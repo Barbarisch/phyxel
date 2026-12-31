@@ -908,6 +908,8 @@ private:
     // inventory_screen API. Packaged games keep it in their ScreenState::Inventory.
     bool m_inventoryScreenOpen = false;
     bool m_inventoryKeyDown = false;
+    bool m_spellbookOpen = false;      // ToggleAbilities (P): spellbook.visible, as packaged games publish it
+    bool m_abilitiesKeyDown = false;
     void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();

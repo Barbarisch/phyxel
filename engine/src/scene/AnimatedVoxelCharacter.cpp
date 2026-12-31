@@ -4995,9 +4995,40 @@ static constexpr float kControllerHeadClearance = 0.05f;
                         break;
                     }
                 }
-                
 
-                
+                // A locomotion state whose clip the rig lacks falls back to the nearest clip it has, instead of
+                // keeping the previous clip (feedback 2026-12-30 EndarSpire2: BackwardWalk with no
+                // "walking_backward" kept idle, so the body slid). Backward / strafe -> walk (run when fast),
+                // stop -> idle. Logged once per missing clip; the readback reports the clip actually playing.
+                if (targetIndex == -1) {
+                    using S = AnimatedCharacterState;
+                    std::vector<S> chain;
+                    switch (currentState) {
+                        case S::BackwardWalk: chain = {S::Walk}; break;
+                        case S::WalkStrafeLeft: case S::WalkStrafeRight: chain = {S::Walk}; break;
+                        case S::StrafeLeft: case S::StrafeRight: chain = {S::Run, S::Walk}; break;
+                        case S::StopWalk: case S::StopRun: chain = {S::Idle}; break;
+                        default: break;
+                    }
+                    for (S alt : chain) {
+                        std::string altName = clipForState(alt, isSprinting);
+                        std::transform(altName.begin(), altName.end(), altName.begin(), ::tolower);
+                        for (size_t i = 0; i < clips.size() && targetIndex == -1; ++i) {
+                            std::string cl = clips[i].name;
+                            std::transform(cl.begin(), cl.end(), cl.begin(), ::tolower);
+                            if (cl == altName) targetIndex = (int)i;
+                        }
+                        if (targetIndex != -1) {
+                            if (!m_warnedSpeedFallback.count("fallback:" + targetAnim)) {
+                                m_warnedSpeedFallback.insert("fallback:" + targetAnim);
+                                LOG_INFO("Character", "State {} has no clip '{}': playing '{}' instead",
+                                         stateToString(currentState), targetAnim, clips[targetIndex].name);
+                            }
+                            break;
+                        }
+                    }
+                }
+
                 if (targetIndex == -1) {
                      if (currentState == AnimatedCharacterState::Idle) {
                          // If the Idle clip is missing, stop animation

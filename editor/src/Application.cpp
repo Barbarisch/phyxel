@@ -3333,6 +3333,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 // Parity with a single-scene load: the scene's lights, ambient emitters / VFX, fixtures, containers
                 // and camera block (ownerHideDistance...). (The scene's "items" are applied by the loader itself.)
                 if (active) loadWorldCollections(active->definition);
+                // ...and its own "objectives" (feedback 2026-12-30 LOTR_FOFTR: a scene definition's objectives never loaded;
+                // the multi-scene contract says each scene uses the single-scene schema). Known ids keep their state.
+                if (active) registerAuthoredObjectives(objectiveTracker, active->definition);
                 // The respawn point is this world scene's (player.spawnPoint, else its player start), as a single-world
                 // load sets it. It stayed the shell default, so a death respawned outside the level (EndarSpire2 2026-12-27).
                 if (active && smgr->getLastTransitionResult().playerSpawnPointSet) {
@@ -5370,6 +5373,15 @@ void Application::update(float deltaTime) {
         if (invDown && !m_inventoryKeyDown && !(dialogueSystem && dialogueSystem->isActive()))
             m_inventoryScreenOpen = !m_inventoryScreenOpen;
         m_inventoryKeyDown = invDown;
+        // ToggleAbilities (P by default): the abilities panel (spellbook.visible), as packaged games toggle it
+        // (feedback EndarSpire2 2026-12-30: the editor never published spellbook.visible, so a project's
+        // Abilities screen could not be opened there).
+        const bool abDown = inputManager->isActionPressed("ToggleAbilities");
+        if (abDown && !m_abilitiesKeyDown && !(dialogueSystem && dialogueSystem->isActive())) {
+            m_spellbookOpen = !m_spellbookOpen;
+            LOG_INFO("ActionBar", "Abilities panel {}", m_spellbookOpen ? "opened" : "closed");
+        }
+        m_abilitiesKeyDown = abDown;
     }
 
     // Advance music playlist (plays next track when current finishes)
@@ -8429,6 +8441,25 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     UI::registerInventoryHud(hud, inventory.get(),
         [this] { return m_inventoryScreenOpen && !(lootContainers && lootContainers->activeContainer()); },
         [this] { m_inventoryScreenOpen = false; });
+    // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
+    // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
+    hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });
+    hud.setList("spellbook", []() {
+        std::vector<UI::HudRecord> rows;
+        auto add = [&](const char* id, const char* label, const char* tip) {
+            UI::HudRecord r;
+            r.texts["label"] = label;
+            r.texts["icon"] = std::string("resources/ui/icons/spells/") + id + ".png";
+            r.texts["tooltip"] = tip;
+            r.texts["payload"] = std::string("action:") + id;
+            r.floats["enabled"] = 1.0f;
+            r.floats["armed"] = 0.0f;
+            rows.push_back(std::move(r));
+        };
+        add("attack", "Attack", "Attack\nWeapon attack against the selected target.");
+        add("end_turn", "End Turn", "End Turn\nPass the turn to the next combatant.");
+        return rows;
+    });
     {
         if (!m_equipmentScreen) m_equipmentScreen = std::make_unique<Core::EquipmentScreen>();
         if (!m_playerArmor) m_playerArmor = std::make_unique<Core::EquipmentSlots>();

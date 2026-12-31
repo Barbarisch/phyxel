@@ -3762,6 +3762,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             // scene's lights, fixtures, ambient emitters / VFX and containers. Before, only the
                             // ROOT definition's were loaded, so a world scene had none (EndarSpire2 2026-12-26).
                             if (active) loadSceneWorldCollections(active->definition);
+                            // ...and its own "objectives" (LOTR_FOFTR 2026-12-30). Known ids keep their state.
+                            if (active && active->definition.contains("objectives") && active->definition["objectives"].is_array())
+                                for (const auto& o : active->definition["objectives"]) {{
+                                    if (!o.is_object() || o.value("id", std::string()).empty()) continue;
+                                    objectiveTracker_.addObjective(o.value("id", ""), o.value("title", ""),
+                                        o.value("description", ""), o.value("category", "main"),
+                                        o.value("priority", 0), o.value("hidden", false));
+                                }}
                             // The respawn point is this world scene's (player.spawnPoint, else its player start).
                             if (active && smgr->getLastTransitionResult().playerSpawnPointSet)
                                 spawnPoint_ = smgr->getLastTransitionResult().playerSpawnPoint;

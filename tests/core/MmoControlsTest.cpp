@@ -574,3 +574,15 @@ TEST(MmoControls, OwnerHideDistanceDropsThePlayerOnACompressedBoom) {
     Core::GameShell::applyCameraRigDefinition(odd, nlohmann::json{{"ownerFadeDistance", 1.0f}, {"ownerHideDistance", 4.0f}});
     EXPECT_FLOAT_EQ(odd.ownerHideDistance, 1.0f);
 }
+
+// Tank is "tank / chase": the camera must ease back behind the body while it moves or turns (feedback
+// 2026-12-30 EndarSpire2: the camera kept its spawn yaw, so W walked the body - which faced elsewhere -
+// toward the camera). RMB is the tank orbit hold, so no follow while it is down.
+TEST(MmoControlsTest, TankChasesTheBodyUnlessTheRightButtonOrbits) {
+    Input::InputManager input;
+    Input::TankScheme tank;
+    input.injectKey(GLFW_KEY_W, 10.0f);
+    EXPECT_TRUE(tank.sample(input, kDt).followWhenMoving) << "no button held: the camera chases the body";
+    input.injectMouseButton(GLFW_MOUSE_BUTTON_RIGHT, 10.0f);
+    EXPECT_FALSE(tank.sample(input, kDt).followWhenMoving) << "RMB orbits: the camera holds the view";
+}
