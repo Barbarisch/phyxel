@@ -54,6 +54,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
     }
 
     AnimatedVoxelCharacter::~AnimatedVoxelCharacter() {
+        deactivateRagdoll();
         clearSegmentBoxes();
         // Drop our kinematic-obstacle slot so destroyed characters stop deflecting dynamic bodies.
         if (auto* vw = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr)
@@ -3419,6 +3420,209 @@ static constexpr float kControllerHeadClearance = 0.05f;
         m_hitReactRequested = false;
         m_attackQueued = false;
         LOG_DEBUG("Character", "die: clip='{}'", m_deathClip);
+        if (m_ragdollConfig.enabled) activateRagdoll();
+    }
+
+    bool AnimatedVoxelCharacter::activateRagdoll(const glm::vec3& impactImpulse,
+                                                  const glm::vec3& impactPoint) {
+        if (m_ragdollActive) return true;
+        auto* world = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (!world || parts.empty() || skeleton.bones.empty()) return false;
+        // One collision group per ragdoll: its limbs overlap at the joints (the sockets hold them together), so they
+        // must not push each other apart; they still collide with the world, props and other characters.
+        static uint32_t s_nextRagdollGroup = 0x52440000u;
+        const uint32_t collisionGroup = ++s_nextRagdollGroup;
+
+        const CharacterSkeleton bodyPlan = buildCharacterSkeleton();
+        std::unordered_map<int, size_t> bodyByBone;
+        for (const auto& group : getPartGroups()) {
+            const int boneId = group.boneGroupId;
+            if (boneId < 0 || boneId >= static_cast<int>(skeleton.bones.size())) continue;
+            std::vector<Physics::LocalBox> boxes;
+            glm::vec3 weightedCenter(0.0f);
+            float totalMass = 0.0f;
+            for (int pi : group.partIndices) {
+                const auto& part = parts[pi];
+                if (!part.active) continue;
+                const glm::vec3 half = glm::max(part.scale * 0.5f, glm::vec3(0.015f));
+                const float volume = 8.0f * half.x * half.y * half.z;
+                const float mass = std::max(0.002f, volume * m_ragdollConfig.bodyDensity);
+                boxes.push_back({part.offset, half, mass});
+                weightedCenter += part.offset * mass;
+                totalMass += mass;
+            }
+            if (boxes.empty() || totalMass <= 0.0f) continue;
+            const glm::vec3 comLocal = weightedCenter / totalMass;
+            const auto& sample = parts[group.partIndices.front()];
+            auto* body = world->createBody(boxes,
+                sample.worldPos + sample.worldRot * comLocal, sample.worldRot,
+                0.05f, 0.75f, m_ragdollConfig.linearDamping,
+                m_ragdollConfig.angularDamping);
+            if (!body) continue;
+            body->lifetime = std::numeric_limits<float>::max();
+            body->collisionGroup = collisionGroup;
+            body->linearVelocity = m_kinVelocity;
+            RagdollBoneBody entry;
+            entry.boneId = boneId;
+            entry.body = body;
+            entry.bodyToBoneLocal = -comLocal;
+            entry.partIndices = group.partIndices;
+            bodyByBone.emplace(boneId, m_ragdollBodies.size());
+            m_ragdollBodies.push_back(std::move(entry));
+        }
+        if (m_ragdollBodies.empty()) return false;
+        // Root = the body whose bone has the fewest ancestors (the pelvis on a humanoid).
+        {
+            int best = 1 << 30;
+            for (size_t i = 0; i < m_ragdollBodies.size(); ++i) {
+                int depth = 0;
+                for (int b = skeleton.bones[m_ragdollBodies[i].boneId].parentId; b >= 0; b = skeleton.bones[b].parentId)
+                    ++depth;
+                if (depth < best) { best = depth; m_ragdollRoot = i; }
+            }
+            float lowest = std::numeric_limits<float>::max();
+            for (const auto& e : m_ragdollBodies) {
+                glm::vec3 mn, mx;
+                e.body->getWorldAABB(mn, mx);
+                lowest = std::min(lowest, mn.y);
+            }
+            m_ragdollStandOffset = worldPosition.y - lowest;
+        }
+
+        std::vector<std::pair<size_t, size_t>> jointed;
+        for (const auto& [childId, def] : bodyPlan.jointDefs) {
+            auto childIt = bodyByBone.find(childId);
+            if (childIt == bodyByBone.end()) continue;
+            int ancestor = def.parentBoneId;
+            while (ancestor >= 0 && bodyByBone.find(ancestor) == bodyByBone.end())
+                ancestor = skeleton.bones[ancestor].parentId;
+            auto parentIt = bodyByBone.find(ancestor);
+            if (parentIt == bodyByBone.end()) continue;
+            auto& parent = m_ragdollBodies[parentIt->second];
+            auto& child = m_ragdollBodies[childIt->second];
+            const glm::vec3 jointWorld = glm::vec3(m_modelWorldTransform *
+                                                   skeleton.bones[childId].globalTransform *
+                                                   glm::vec4(0, 0, 0, 1));
+            const glm::vec3 anchorA = glm::inverse(parent.body->orientation) *
+                                      (jointWorld - parent.body->position);
+            const glm::vec3 anchorB = glm::inverse(child.body->orientation) *
+                                      (jointWorld - child.body->position);
+            float limit = 3.14159265f;
+            if (def.type == JointType::Fixed) limit = 0.05f;
+            else if (def.type == JointType::Hinge)   // a cone of half the hinge's range (no hinge axis in the solver)
+                limit = std::max(0.1f, 0.5f * (def.hingeLimitHigh - def.hingeLimitLow));
+            else limit = std::max({def.swingSpan1, def.swingSpan2, def.twistSpan});
+            const uint32_t id = world->createBallSocket(parent.body, child.body, anchorA, anchorB,
+                                                        limit * m_ragdollConfig.jointLimitScale);
+            if (id) {
+                m_ragdollConstraintIds.push_back(id);
+                jointed.emplace_back(parentIt->second, childIt->second);
+            }
+        }
+        // Limbs collide with the rest of the body, except within two joints (parent/child, siblings, grandparent),
+        // which overlap at rest. Ignoring the whole body folded legs through the torso into a heap (2026-12-30).
+        {
+            std::vector<std::vector<size_t>> adj(m_ragdollBodies.size());
+            for (const auto& [a, b] : jointed) { adj[a].push_back(b); adj[b].push_back(a); }
+            for (size_t a = 0; a < adj.size(); ++a)
+                for (size_t b : adj[a]) {
+                    world->ignoreCollision(m_ragdollBodies[a].body, m_ragdollBodies[b].body);
+                    for (size_t c : adj[b])
+                        if (c != a) world->ignoreCollision(m_ragdollBodies[a].body, m_ragdollBodies[c].body);
+                }
+        }
+
+        if (glm::dot(impactImpulse, impactImpulse) > 0.0f) {
+            Physics::VoxelRigidBody* closest = m_ragdollBodies.front().body;
+            float closestSq = std::numeric_limits<float>::max();
+            for (const auto& entry : m_ragdollBodies) {
+                const float d = glm::dot(entry.body->position - impactPoint,
+                                         entry.body->position - impactPoint);
+                if (d < closestSq) { closestSq = d; closest = entry.body; }
+            }
+            closest->applyImpulse(impactImpulse, impactPoint);
+        }
+        world->removeKinematicObstacles(this);
+        m_ragdollActive = true;
+        syncRagdollPose();
+        return true;
+    }
+
+    void AnimatedVoxelCharacter::deactivateRagdoll() {
+        if (!m_ragdollActive && m_ragdollBodies.empty()) return;
+        auto* world = physicsWorld ? physicsWorld->getVoxelWorld() : nullptr;
+        if (world) {
+            for (uint32_t id : m_ragdollConstraintIds) world->removeConstraint(id);
+            for (auto& entry : m_ragdollBodies) world->removeBody(entry.body);
+        }
+        m_ragdollConstraintIds.clear();
+        m_ragdollBodies.clear();
+        m_ragdollActive = false;
+        m_ragdollRoot = 0;
+    }
+
+    bool AnimatedVoxelCharacter::recoverFromRagdoll() {
+        if (!m_ragdollActive || isDead()) return false;
+        glm::vec3 at = worldPosition;
+        float lowest = std::numeric_limits<float>::max();
+        for (const auto& e : m_ragdollBodies) {
+            glm::vec3 mn, mx;
+            e.body->getWorldAABB(mn, mx);
+            lowest = std::min(lowest, mn.y);
+        }
+        if (m_ragdollRoot < m_ragdollBodies.size() && m_ragdollBodies[m_ragdollRoot].body) {
+            const glm::vec3 r = m_ragdollBodies[m_ragdollRoot].body->position;
+            at = glm::vec3(r.x, lowest + m_ragdollStandOffset + 0.05f, r.z);
+        }
+        deactivateRagdoll();
+        setPosition(at);
+        currentState = AnimatedCharacterState::Idle;
+        stateTimer = 0.0f;
+        return true;
+    }
+
+    nlohmann::json AnimatedVoxelCharacter::ragdollState() const {
+        nlohmann::json j = {{"active", m_ragdollActive}, {"enabled_on_death", m_ragdollConfig.enabled},
+                            {"settled", isRagdollSettled()}, {"recoverable", isRagdollRecoverable()},
+                            {"bodies", m_ragdollBodies.size()}, {"joints", m_ragdollConstraintIds.size()}};
+        if (m_ragdollActive && m_ragdollRoot < m_ragdollBodies.size() && m_ragdollBodies[m_ragdollRoot].body) {
+            const glm::vec3 r = m_ragdollBodies[m_ragdollRoot].body->position;
+            j["root"] = {{"x", r.x}, {"y", r.y}, {"z", r.z}};
+            float vmax = 0.0f;
+            std::string fastest;
+            float maxMass = 0.0f, minMass = 1e30f;
+            for (const auto& e : m_ragdollBodies) {
+                const float v = glm::length(e.body->linearVelocity);
+                if (v > vmax) { vmax = v; fastest = skeleton.bones[e.boneId].name; }
+                const float m = e.body->invMass > 0.0f ? 1.0f / e.body->invMass : 0.0f;
+                maxMass = std::max(maxMass, m); minMass = std::min(minMass, m);
+            }
+            j["max_speed"] = vmax;
+            j["fastest_bone"] = fastest;
+            j["mass_range"] = {minMass, maxMass};
+        }
+        return j;
+    }
+
+    bool AnimatedVoxelCharacter::isRagdollSettled() const {
+        if (!m_ragdollActive || m_ragdollBodies.empty()) return false;
+        return std::all_of(m_ragdollBodies.begin(), m_ragdollBodies.end(),
+            [](const RagdollBoneBody& entry) { return entry.body && entry.body->isAsleep; });
+    }
+
+    void AnimatedVoxelCharacter::syncRagdollPose() {
+        if (!m_ragdollActive) return;
+        for (const auto& entry : m_ragdollBodies) {
+            if (!entry.body) continue;
+            const glm::vec3 boneOrigin = entry.body->position +
+                                         entry.body->orientation * entry.bodyToBoneLocal;
+            for (int pi : entry.partIndices) {
+                parts[pi].worldPos = boneOrigin;
+                parts[pi].worldRot = entry.body->orientation;
+            }
+        }
+        if (m_ragdollRoot < m_ragdollBodies.size() && m_ragdollBodies[m_ragdollRoot].body)
+            worldPosition = m_ragdollBodies[m_ragdollRoot].body->position;
     }
 
     void AnimatedVoxelCharacter::knockOut(float layDurationSec) {
@@ -3434,6 +3638,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     void AnimatedVoxelCharacter::reviveToIdle() {
         if (!isIncapacitated() && currentState != AnimatedCharacterState::Celebrate) return;
+        deactivateRagdoll();
         currentState = AnimatedCharacterState::Idle;
         stateTimer = 0.0f;
     }
@@ -4334,6 +4539,11 @@ static constexpr float kControllerHeadClearance = 0.05f;
     }
 
     void AnimatedVoxelCharacter::update(float deltaTime) {
+        if (m_ragdollActive) {
+            syncRagdollPose();
+            ++s_fullUpdates;
+            return;
+        }
         // G-118 run-strafe lean: ease the drawn body toward the movement direction.
         {
             const float k = std::min(1.0f, deltaTime * 10.0f);
@@ -6260,6 +6470,9 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
     void AnimatedVoxelCharacter::updateSegmentBoxes() {
         if (m_segmentBoxes.empty()) return;
+        // A ragdoll is its own collision: republishing the animated pose's obstacles (some per-frame player paths
+        // reach here outside update()) kept a knocked-down player fighting its own capsule and never settling.
+        if (m_ragdollActive) return;
 
         // Compute the same model-to-world transform used by the bone body loop
         glm::vec3 visualOrigin = worldPosition - glm::vec3(0.0f, skeletonFootOffset_, 0.0f);

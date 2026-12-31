@@ -2654,7 +2654,7 @@ def _all_tools() -> list[Tool]:
                         "name (door_unlocked, dialogue_cost_paid, path_complete, ...). "
                         "Actions (the same in the editor and standalone games unless noted): "
                         "objectives - complete_objective {id}, fail_objective {id}; "
-                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); show_equipment {id, character? (player or an NPC id), title?, portrait?, slots?} (the equipment screen in both hosts; events equipment_shown, item_equipped, item_unequipped, equipment_closed); show_party_selection {id, title?, members? (entity ids, default the whole party, max 8), allowCancel?, cancel?, setLeader?} (a blocking party roster in both hosts; a row or keys 1-8 confirm; events party_selection_confirmed {id, member, name, index} / party_selection_cancelled {id}); "
+                        "flow - transition_scene {target}, quit_game, show_victory / show_credits / show_game_over (the same data-driven end screens in the editor and the standalone); show_narrative {title, text, button?, after?} / show_tutorial {id, title?, text, button?} (a blocking card in both hosts; events narrative_closed / tutorial_closed {id}); show_menu / hide_menu {name} (a registered project menu; events menu_shown / menu_hidden); show_equipment {id, character? (player or an NPC id), title?, portrait?, slots?} (the equipment screen in both hosts; events equipment_shown, item_equipped, item_unequipped, equipment_closed); ragdoll {npc|\"player\", impulse?, point?} / ragdoll_recover {npc} / set_ragdoll {npc, enabled, ...} (physics ragdolls; events ragdolled / ragdoll_recovered); show_party_selection {id, title?, members? (entity ids, default the whole party, max 8), allowCancel?, cancel?, setLeader?} (a blocking party roster in both hosts; a row or keys 1-8 confirm; events party_selection_confirmed {id, member, name, index} / party_selection_cancelled {id}); "
                         "story - set_story_variable {name, value}; "
                         "dialogue - start_dialogue {npc, tree?} (tree may be an inline tree object: an "
                         "off-screen / radio conversation with no NPC needed), show_subtitle {speaker?, text, "
@@ -2926,7 +2926,8 @@ def _all_tools() -> list[Tool]:
                 "properties": {
                     "config": {"type": "string", "enum": ["Debug", "Release"], "description": "Which build config to launch (default: Debug)"},
                     "args": {"type": "array", "items": {"type": "string"}, "description": "Additional command-line arguments"},
-                    "skip_videos": {"type": "boolean", "description": "Development relaunch: end every skippable movie on its first frame (adds --skip-videos; on_complete actions still run). Default false."}
+                    "skip_videos": {"type": "boolean", "description": "Development relaunch: end every skippable movie on its first frame (adds --skip-videos; on_complete actions still run). Default false."},
+                    "mute": {"type": "boolean", "description": "Silence all engine audio output for this run (adds --mute). Default false."}
                 }
             }
         ),
@@ -3226,7 +3227,8 @@ def _all_tools() -> list[Tool]:
             inputSchema={"type": "object", "properties": {
                     "path": {"type": "string", "description": "Rigged model file (.glb / .gltf / .fbx)"},
                     "name": {"type": "string", "description": "Rig name = file stem (default: the file name)"},
-                    "target_height": {"type": "number", "description": "Standing height in metres (REQUIRED unless 'scale'): the scale is never guessed"},
+                    "target_height": {"type": "number", "description": "Standing height in metres (one of target_height / target_length / scale is REQUIRED): the scale is never guessed"},
+                    "target_length": {"type": "number", "description": "Largest dimension in metres, for creatures longer than they are tall (a dragon, a horse): sizes the length; the height follows from the model. The reply's bind_size_m gives x / y_height / z"},
                     "scale": {"type": "number", "description": "Explicit scale factor instead of target_height"},
                     "voxel_size": {"type": "number", "description": "Voxel edge in metres (default 0.05)"},
                     "clips": {"type": "object", "description": "Rename clips: {\"Armature|Walk\": \"walk\"}. The engine's state machine looks for idle / walk / run / jump / death ..."},
@@ -3539,6 +3541,34 @@ def _all_tools() -> list[Tool]:
                 "properties": {
                     "open": {"type": "boolean", "description": "true = open, false = close"},
                     "toggle": {"type": "boolean", "description": "true = flip the current state"},
+                },
+            },
+        ),
+        Tool(
+            name="ragdoll",
+            description=(
+                "Physics ragdolls for the player or an NPC (one jointed rigid body per bone group, built from the "
+                "current animated pose, colliding with the voxel world). action: ragdoll (knock down now; optional "
+                "impulse {x,y,z} in N*s at point {x,y,z}), ragdoll_recover (stand a living, knocked-down character "
+                "back up where its body lies), set_ragdoll (enabled: true makes death go to physics instead of the "
+                "death clip; optional density, jointLimitScale, linearDamping, angularDamping), status (default). "
+                "Replies with ragdoll {active, enabled_on_death, settled, recoverable, bodies, joints, root, "
+                "max_speed}; get_entity carries the same. Events ragdolled / ragdoll_recovered. Trigger actions of the "
+                "same names take {npc: <name> | \"player\", ...}; game.json NPCs and the player take \"ragdoll\": "
+                "true or {enabled, ...}."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "entity": {"type": "string", "description": "player (default) or an NPC name"},
+                    "action": {"type": "string", "enum": ["status", "ragdoll", "ragdoll_recover", "set_ragdoll"]},
+                    "impulse": {"type": "object", "description": "{x,y,z} N*s, with action ragdoll"},
+                    "point": {"type": "object", "description": "{x,y,z} where the impulse lands"},
+                    "enabled": {"type": "boolean", "description": "with set_ragdoll: death goes to physics"},
+                    "density": {"type": "number"},
+                    "jointLimitScale": {"type": "number"},
+                    "linearDamping": {"type": "number"},
+                    "angularDamping": {"type": "number"},
                 },
             },
         ),
@@ -6923,6 +6953,8 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
     # --- Inventory ---
     elif name == "inventory_screen":
         return await api_post("/api/inventory/screen", {k: args[k] for k in ("open", "toggle") if k in args})
+    elif name == "ragdoll":
+        return await api_post("/api/entity/ragdoll", dict(args))
     elif name == "equipment_screen":
         return await api_post("/api/equipment/screen", dict(args))
     elif name == "get_inventory":
@@ -9241,9 +9273,11 @@ async def _launch_engine(args: dict) -> dict:
     extra_args = list(args.get("args", []))
     # Options the tool does not know are reported, never silently dropped: a caller's skip_videos used to
     # vanish and the movie played (feedback 2026-12-22).
-    ignored = sorted(k for k in args if k not in ("config", "args", "skip_videos"))
+    ignored = sorted(k for k in args if k not in ("config", "args", "skip_videos", "mute"))
     if args.get("skip_videos") and "--skip-videos" not in extra_args:
         extra_args.append("--skip-videos")
+    if args.get("mute") and "--mute" not in extra_args:
+        extra_args.append("--mute")
 
     # Check if already running
     if _engine_process and _engine_process.poll() is None:

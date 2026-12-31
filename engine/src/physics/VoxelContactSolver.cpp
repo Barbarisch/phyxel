@@ -1,3 +1,4 @@
+#include "utils/Logger.h"
 #include "physics/VoxelContactSolver.h"
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/norm.hpp>
@@ -441,6 +442,17 @@ void VoxelContactSolver::solveOneContact(ContactPoint& cp, const SolveParams& sp
     // biased pass injected, so resting bodies end the step with ~zero velocity.
 
     float delta = -cp.effectiveMassN * massScale * (vn + bias) - impulseScale * cp.lambdaN;
+    if (!std::isfinite(delta)) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            LOG_WARN("VoxelContactSolver", "non-finite contact impulse skipped: body {} vs {} effMassN {} vn {} "
+                     "bias {} lambdaN {} normal ({}, {}, {}) rA ({}, {}, {}) depth {} useBias {}",
+                     A->id, B ? static_cast<int>(B->id) : -1, cp.effectiveMassN, vn, bias, cp.lambdaN, cp.normal.x,
+                     cp.normal.y, cp.normal.z, cp.rA.x, cp.rA.y, cp.rA.z, cp.depth, useBias);
+        }
+        return;
+    }
     float newLambda = std::max(cp.lambdaN + delta, 0.0f);
     delta = newLambda - cp.lambdaN;
     cp.lambdaN = newLambda;

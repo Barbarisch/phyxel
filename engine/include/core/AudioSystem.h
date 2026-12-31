@@ -154,6 +154,9 @@ public:
     std::vector<ActivePlayback> activePlaybacks() const;
     uint64_t latestPlaybackSequence() const;
     static const char* channelName(AudioChannel channel);
+    // Process-wide: an AudioSystem initialized after setOutputMuted(true) plays nothing (editor --mute; test runs).
+    static void setOutputMuted(bool muted);
+    static bool outputMuted();
 
     /// Dialogue/voice policy: active Voice playback ducks music and ambience,
     /// with attack/release fades. Category/user volume remains the base gain.
@@ -167,6 +170,7 @@ public:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
+    static bool s_outputMuted;
 };
 
 } // namespace Core

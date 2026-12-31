@@ -29,6 +29,7 @@ namespace Phyxel {
     class RaycastVisualizer;  // Forward declaration for F5 debug visualization
     class GpuParticlePhysics; // Forward declaration for derez GPU particle spawning
 }
+namespace Phyxel::Physics { class VoxelRigidBody; }
 
 namespace Phyxel {
 namespace Scene {
@@ -791,6 +792,29 @@ namespace Scene {
         void die(bool backward = false);
         bool isDead() const { return currentState == AnimatedCharacterState::Death; }
 
+        // Physics ragdoll (feedback 2026-12-28, skytest). OPT-IN per character: `enabled` makes die() hand the body
+        // to physics instead of playing the death clip; activateRagdoll() knocks a living character down on demand.
+        struct RagdollConfig {
+            bool enabled = false;
+            float bodyDensity = 550.0f;       // kg/m^3; total mass is volume based
+            float jointLimitScale = 1.0f;
+            float linearDamping = 0.12f;
+            float angularDamping = 0.2f;
+        };
+        void setRagdollConfig(const RagdollConfig& config) { m_ragdollConfig = config; }
+        const RagdollConfig& ragdollConfig() const { return m_ragdollConfig; }
+        bool activateRagdoll(const glm::vec3& impactImpulse = glm::vec3(0.0f),
+                             const glm::vec3& impactPoint = glm::vec3(0.0f));
+        void deactivateRagdoll();
+        bool isRagdollActive() const { return m_ragdollActive; }
+        bool isRagdollSettled() const;
+        bool isRagdollRecoverable() const { return m_ragdollActive && isRagdollSettled() && !isDead(); }
+        /// Stand a knocked-down (living) character back up where its body lies: ragdoll off, Idle. False if dead or
+        /// not ragdolled.
+        bool recoverFromRagdoll();
+        /// {active, settled, recoverable, bodies, root{x,y,z}, max_speed} for readback.
+        nlohmann::json ragdollState() const;
+
         /// Knock unconscious: drop to the ground for `layDurationSec`, then get up.
         void knockOut(float layDurationSec = 3.0f);
 
@@ -1452,10 +1476,24 @@ namespace Scene {
         void applySkeletonProportions();  // Scale skeleton joints + anim keyframes per appearance
         void buildBodiesFromModel();  // Builds physics + visual bodies from skeleton/voxelModel
         void clearBodies();  // Remove all physics bodies for rebuild
+        void syncRagdollPose();
         void resolveBodyPartCollisions();  // Per-limb voxel collision push-out
 
         // Appearance (colors + proportions)
         CharacterAppearance appearance_;
+
+        struct RagdollBoneBody {
+            int boneId = -1;
+            Physics::VoxelRigidBody* body = nullptr;
+            glm::vec3 bodyToBoneLocal{0.0f};
+            std::vector<int> partIndices;
+        };
+        RagdollConfig m_ragdollConfig;
+        std::vector<RagdollBoneBody> m_ragdollBodies;
+        std::vector<uint32_t> m_ragdollConstraintIds;
+        bool m_ragdollActive = false;
+        size_t m_ragdollRoot = 0;          // the body of the root-most bone (pelvis) -- position readback, get-up spot
+        float m_ragdollStandOffset = 0.0f; // worldPosition.y minus the body's lowest point when it went down
 
         // Vertical offset from model-space origin to the lowest bone (feet).
         // Used to align visual feet with the bottom of the controller box.

@@ -64,6 +64,9 @@ public:
     // ---- Lifecycle ----
     float    lifetime = 30.0f;
     bool     isDead   = false;
+    // Bodies sharing a NONZERO group never collide with each other (one character's ragdoll limbs overlap at
+    // their joints; the ball sockets hold them together). 0 = collides with everything.
+    uint32_t collisionGroup = 0;
 
     // ---- Sleeping ----
     // Sleep is ISLAND-based (docs/archive/PhysicsRestOverhaul.md): a body qualifies when its

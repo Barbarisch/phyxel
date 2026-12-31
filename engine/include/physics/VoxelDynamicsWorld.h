@@ -8,6 +8,7 @@
 #include <memory>
 #include <cstdint>
 #include <thread>
+#include <unordered_set>
 #include <unordered_map>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -100,6 +101,18 @@ public:
     void removeBody(VoxelRigidBody* body);
     void removeAllBodies();
 
+    // ---- Articulated-body constraints ----
+    // A deterministic ball socket used by character ragdolls. Anchors are in each
+    // body's local frame. maxSwingRadians limits the relative orientation around
+    // the captured rest pose; PI disables the angular limit.
+    uint32_t createBallSocket(VoxelRigidBody* bodyA, VoxelRigidBody* bodyB,
+                              const glm::vec3& localAnchorA,
+                              const glm::vec3& localAnchorB,
+                              float maxSwingRadians = 3.14159265f);
+    void removeConstraint(uint32_t constraintId);
+    void removeConstraintsForBody(VoxelRigidBody* body);
+    size_t constraintCount() const { return m_constraints.size(); }
+
     // ---- Simulation ----
     // Step the simulation, using substeps for stability.
     void stepSimulation(float deltaTime,
@@ -190,6 +203,16 @@ private:
     std::vector<std::unique_ptr<VoxelRigidBody>> m_bodies;
     std::vector<VoxelOccupancyGrid*>             m_grids;
     std::vector<ContactPoint>                    m_contacts;
+    struct BallSocketConstraint {
+        uint32_t id = 0;
+        VoxelRigidBody* bodyA = nullptr;
+        VoxelRigidBody* bodyB = nullptr;
+        glm::vec3 localAnchorA{0.0f};
+        glm::vec3 localAnchorB{0.0f};
+        glm::quat restRelative{1, 0, 0, 0};
+        float maxSwing = 3.14159265f;
+    };
+    std::vector<BallSocketConstraint> m_constraints;
     std::unordered_map<const void*, std::vector<KinematicObstacle>> m_obstaclesByOwner;
     std::vector<KinematicObstacle>               m_kinematicObstacles;  // flattened scratch (rebuilt per step)
 
@@ -199,6 +222,7 @@ private:
     float     m_fallThreshold = -20.0f;
     float     m_accumulator   = 0.0f;
     uint32_t  m_nextId        = 1;
+    uint32_t  m_nextConstraintId = 1;
     int       m_threadCount   = 1;  // initialized to hardware_concurrency in constructor
     std::function<float(const glm::vec3&, const glm::vec3&)> m_waterQuery; // Phase 4.2; null = dry
     std::function<glm::vec3(const glm::vec3&)> m_waterFlowQuery; // tangible-water E; null = still
@@ -210,6 +234,15 @@ private:
     void generateContacts();
     void updateSleepState(float dt);
     void cleanupDead();
+    void solveConstraints(float dt, int iterations);
+    void projectConstraints(int iterations);
+public:
+    /// Two bodies of one nonzero collisionGroup that never collide with each other (a ragdoll's neighbouring limbs,
+    /// which overlap at their joints). Other pairs in the group still collide, so limbs cannot pass through the body.
+    void ignoreCollision(const VoxelRigidBody* a, const VoxelRigidBody* b);
+    bool collisionIgnored(uint32_t idA, uint32_t idB) const;
+private:
+    std::unordered_set<uint64_t> m_ignoredPairs;   // removes joint drift by moving bodies (no velocity)
 
     // ---- Rest overhaul (docs/archive/PhysicsRestOverhaul.md) ----
 

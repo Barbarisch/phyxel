@@ -449,9 +449,89 @@ bool partyAction(const nlohmann::json& action, Party* party, int defaultLevel, s
     return true;
 }
 
+bool applyRagdollConfig(const nlohmann::json& j, Scene::AnimatedVoxelCharacter& ch, std::string* error) {
+    auto cfg = ch.ragdollConfig();
+    if (j.is_boolean()) {
+        cfg.enabled = j.get<bool>();
+        ch.setRagdollConfig(cfg);
+        return true;
+    }
+    if (!j.is_object()) return fail(error, "ragdoll: expected true/false or an object");
+    if (j.contains("enabled")) {
+        if (!j["enabled"].is_boolean()) return fail(error, "ragdoll: 'enabled' must be true or false");
+        cfg.enabled = j["enabled"].get<bool>();
+    }
+    struct F { const char* key; float* dst; float lo, hi; };
+    for (const F& f : {F{"density", &cfg.bodyDensity, 1.0f, 20000.0f}, F{"jointLimitScale", &cfg.jointLimitScale, 0.0f, 4.0f},
+                       F{"linearDamping", &cfg.linearDamping, 0.0f, 10.0f}, F{"angularDamping", &cfg.angularDamping, 0.0f, 10.0f}}) {
+        if (!j.contains(f.key)) continue;
+        if (!j[f.key].is_number()) return fail(error, std::string("ragdoll: '") + f.key + "' must be a number");
+        const float v = j[f.key].get<float>();
+        if (v < f.lo || v > f.hi)
+            return fail(error, std::string("ragdoll: '") + f.key + "' must be within " + std::to_string(f.lo) + ".." +
+                               std::to_string(f.hi));
+        *f.dst = v;
+    }
+    ch.setRagdollConfig(cfg);
+    return true;
+}
+
+bool ragdollAction(const nlohmann::json& action, NPCManager* npcs, Scene::AnimatedVoxelCharacter* player,
+                   nlohmann::json* eventData, std::string* error) {
+    const std::string type = action.value("type", std::string());
+    const std::string who = npcNameOf(action);
+    Scene::NPCEntity* npc = nullptr;
+    Scene::AnimatedVoxelCharacter* ch = nullptr;
+    if (who == "player") {
+        ch = player;
+        if (!ch) return fail(error, type + ": no player character");
+    } else {
+        NpcBody b;
+        if (!findNpc(type.c_str(), action, npcs, &b, error)) return false;
+        npc = b.npc;
+        ch = b.ch;
+    }
+    const std::string entity = npc ? npc->getName() : std::string("player");
+    if (eventData) *eventData = {{"entity", entity}};
+
+    if (type == "set_ragdoll") {
+        nlohmann::json cfg = action;
+        cfg.erase("type");
+        return applyRagdollConfig(cfg, *ch, error);
+    }
+    if (type == "ragdoll_recover") {
+        if (!ch->isRagdollActive()) return fail(error, "ragdoll_recover: '" + entity + "' is not ragdolled");
+        if (ch->isDead()) return fail(error, "ragdoll_recover: '" + entity + "' is dead");
+        if (!ch->recoverFromRagdoll()) return fail(error, "ragdoll_recover: '" + entity + "' could not stand up");
+        if (npc) npc->setBehaviorSuspended(false);
+        return true;
+    }
+    // "ragdoll": knock down now.
+    glm::vec3 impulse(0.0f), point = ch->getPosition();
+    if (action.contains("impulse") && !readPosition(action, "impulse", &impulse))
+        return fail(error, "ragdoll: 'impulse' needs numeric x, y, z");
+    if (action.contains("point") && !readPosition(action, "point", &point))
+        return fail(error, "ragdoll: 'point' needs numeric x, y, z");
+    if (npc) npc->setBehaviorSuspended(true);
+    stopMoving(*ch);
+    if (!ch->activateRagdoll(impulse, point)) {
+        if (npc && !ch->isDead()) npc->setBehaviorSuspended(false);
+        return fail(error, "ragdoll: could not build a ragdoll for '" + entity + "' (no physics world or no body parts)");
+    }
+    if (eventData) (*eventData)["impulse"] = {{"x", impulse.x}, {"y", impulse.y}, {"z", impulse.z}};
+    return true;
+}
+
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
     NpcBody b;
     if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
+    if (b.ch->ragdollConfig().enabled) {   // death goes to physics: no death clip needed
+        b.npc->setBehaviorSuspended(true);
+        stopMoving(*b.ch);
+        b.ch->die(action.value("backward", false));
+        if (auto* hc = b.npc->getHealthComponent(); hc && hc->isAlive()) hc->kill();
+        return true;
+    }
     // Feedback 2026-12-17: die() with no death clip enters Death but holds the idle pose, so a scripted casualty
     // reported success and stayed standing. Refuse first, change nothing, and name the clips the rig does have.
     // An animationMapping "Death" entry is what the state machine plays (clipForState layer 1), so it decides.
@@ -724,7 +804,7 @@ const std::vector<std::string>& knownActionTypes() {
         "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
         "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
         "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
-        "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_pinned", "set_player_position", "set_spawn_point",
+        "ragdoll", "ragdoll_recover", "set_ragdoll", "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_pinned", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
         "show_equipment", "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_item", "spawn_npc",
         "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",

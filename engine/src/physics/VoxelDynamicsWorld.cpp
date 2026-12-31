@@ -127,6 +127,7 @@ void VoxelDynamicsWorld::gatherGridsOverlapping(const glm::vec3& mn, const glm::
     }
 }
 
+
 // ---- Body management --------------------------------------------------------
 
 VoxelRigidBody* VoxelDynamicsWorld::createBody(const std::vector<LocalBox>& boxes,
@@ -192,6 +193,12 @@ int VoxelDynamicsWorld::applyImpulse(const glm::vec3& center, float radius, floa
 }
 
 void VoxelDynamicsWorld::removeBody(VoxelRigidBody* body) {
+    removeConstraintsForBody(body);
+    for (auto pit = m_ignoredPairs.begin(); pit != m_ignoredPairs.end();) {
+        const uint64_t k = *pit;
+        if (static_cast<uint32_t>(k >> 32) == body->id || static_cast<uint32_t>(k) == body->id) pit = m_ignoredPairs.erase(pit);
+        else ++pit;
+    }
     if (!body) return;
     auto it = std::find_if(m_bodies.begin(), m_bodies.end(),
                            [body](const auto& u) { return u.get() == body; });
@@ -202,7 +209,38 @@ void VoxelDynamicsWorld::removeBody(VoxelRigidBody* body) {
     }
 }
 
+uint32_t VoxelDynamicsWorld::createBallSocket(VoxelRigidBody* bodyA, VoxelRigidBody* bodyB,
+                                               const glm::vec3& localAnchorA,
+                                               const glm::vec3& localAnchorB,
+                                               float maxSwingRadians) {
+    if (!bodyA || !bodyB || bodyA == bodyB) return 0;
+    BallSocketConstraint c;
+    c.id = m_nextConstraintId++;
+    c.bodyA = bodyA;
+    c.bodyB = bodyB;
+    c.localAnchorA = localAnchorA;
+    c.localAnchorB = localAnchorB;
+    c.restRelative = glm::normalize(glm::inverse(bodyA->orientation) * bodyB->orientation);
+    c.maxSwing = std::max(0.0f, std::min(maxSwingRadians, 3.14159265f));
+    m_constraints.push_back(c);
+    return c.id;
+}
+
+void VoxelDynamicsWorld::removeConstraint(uint32_t constraintId) {
+    m_constraints.erase(std::remove_if(m_constraints.begin(), m_constraints.end(),
+        [constraintId](const BallSocketConstraint& c) { return c.id == constraintId; }),
+        m_constraints.end());
+}
+
+void VoxelDynamicsWorld::removeConstraintsForBody(VoxelRigidBody* body) {
+    m_constraints.erase(std::remove_if(m_constraints.begin(), m_constraints.end(),
+        [body](const BallSocketConstraint& c) { return c.bodyA == body || c.bodyB == body; }),
+        m_constraints.end());
+}
+
 void VoxelDynamicsWorld::removeAllBodies() {
+    m_constraints.clear();
+    m_ignoredPairs.clear();
     m_bodies.clear();
     m_contacts.clear();
     m_manifoldCache.clear();
@@ -280,7 +318,9 @@ void VoxelDynamicsWorld::substep(float dt) {
     const auto sp = VoxelContactSolver::makeParams(dt);
     VoxelContactSolver::solvePass(m_contacts, sp, /*useBias=*/true,
                                   VoxelContactSolver::SOLVER_ITERATIONS);
+    solveConstraints(dt, 10);
     integratePositions(dt);
+    projectConstraints(4);
     VoxelContactSolver::solvePass(m_contacts, sp, /*useBias=*/false,
                                   VoxelContactSolver::RELAX_ITERATIONS);
     VoxelContactSolver::applyRestitution(m_contacts);
@@ -291,6 +331,164 @@ void VoxelDynamicsWorld::substep(float dt) {
 
     updateSleepState(dt);
     cleanupDead();
+}
+
+static uint64_t ignoredPairKey(uint32_t a, uint32_t b) {
+    if (a > b) std::swap(a, b);
+    return (static_cast<uint64_t>(a) << 32) | b;
+}
+
+void VoxelDynamicsWorld::ignoreCollision(const VoxelRigidBody* a, const VoxelRigidBody* b) {
+    if (a && b && a != b) m_ignoredPairs.insert(ignoredPairKey(a->id, b->id));
+}
+
+bool VoxelDynamicsWorld::collisionIgnored(uint32_t idA, uint32_t idB) const {
+    return !m_ignoredPairs.empty() && m_ignoredPairs.count(ignoredPairKey(idA, idB)) != 0;
+}
+
+void VoxelDynamicsWorld::projectConstraints(int iterations) {
+    // Joint drift is removed by moving the bodies (mass-weighted, linear + angular), never by adding velocity: a
+    // velocity-level (Baumgarte) correction stays in the body as kinetic energy and flung ragdoll limbs at the
+    // 240 Hz substep rate (2026-12-30). Same idea as Box2D's position solver.
+    if (m_constraints.empty()) return;
+    constexpr float kFraction = 0.5f;      // of the remaining error, per iteration
+    constexpr float kMaxStep = 0.05f;      // m per iteration: a deep initial error is walked out, not snapped
+    auto skew = [](const glm::vec3& v) {
+        return glm::mat3(0.0f, v.z, -v.y,  -v.z, 0.0f, v.x,  v.y, -v.x, 0.0f);
+    };
+    auto rotateBy = [](VoxelRigidBody* b, const glm::vec3& rot) {
+        const float a = glm::length(rot);
+        if (a < 1e-7f || !std::isfinite(a)) return;
+        b->orientation = glm::normalize(glm::angleAxis(std::min(a, 0.25f), rot / a) * b->orientation);
+        b->updateInertiaTensorWorld();
+    };
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        for (auto& c : m_constraints) {
+            VoxelRigidBody* A = c.bodyA;
+            VoxelRigidBody* B = c.bodyB;
+            if (!A || !B || A->isDead || B->isDead || (A->isAsleep && B->isAsleep)) continue;
+            const float imA = A->isAsleep ? 0.0f : A->invMass, imB = B->isAsleep ? 0.0f : B->invMass;
+            const glm::mat3 iiA = A->isAsleep ? glm::mat3(0.0f) : A->invInertiaTensorWorld;
+            const glm::mat3 iiB = B->isAsleep ? glm::mat3(0.0f) : B->invInertiaTensorWorld;
+
+            const glm::vec3 rA = A->orientation * c.localAnchorA;
+            const glm::vec3 rB = B->orientation * c.localAnchorB;
+            glm::vec3 error = (B->position + rB) - (A->position + rA);
+            const float el = glm::length(error);
+            if (el > 1e-5f && std::isfinite(el)) {
+                if (el * kFraction > kMaxStep) error *= kMaxStep / (el * kFraction);
+                const glm::mat3 sA = skew(rA), sB = skew(rB);
+                const glm::mat3 K = glm::mat3(imA + imB) - sA * iiA * sA - sB * iiB * sB;
+                if (std::abs(glm::determinant(K)) > 1e-12f) {
+                    const glm::vec3 P = glm::inverse(K) * (-error * kFraction);   // positional impulse on B
+                    if (std::isfinite(P.x + P.y + P.z)) {
+                        A->position -= P * imA;
+                        rotateBy(A, iiA * glm::cross(rA, -P));
+                        B->position += P * imB;
+                        rotateBy(B, iiB * glm::cross(rB, P));
+                    }
+                }
+            }
+
+            if (c.maxSwing >= 3.1415f) continue;
+            const glm::quat restWorldB = A->orientation * c.restRelative;
+            glm::quat delta = glm::normalize(B->orientation * glm::inverse(restWorldB));
+            if (delta.w < 0.0f) delta = -delta;
+            const float angle = 2.0f * std::acos(glm::clamp(delta.w, -1.0f, 1.0f));
+            if (angle <= c.maxSwing) continue;
+            glm::vec3 axis(delta.x, delta.y, delta.z);
+            const float axisLen = glm::length(axis);
+            if (axisLen < 1e-6f) continue;
+            axis /= axisLen;
+            const float k = glm::dot(axis, (iiA + iiB) * axis);
+            if (k < 1e-9f) continue;
+            const float L = -(angle - c.maxSwing) * kFraction / k;   // angular positional impulse on B
+            rotateBy(A, iiA * (axis * -L));
+            rotateBy(B, iiB * (axis * L));
+        }
+    }
+}
+
+void VoxelDynamicsWorld::solveConstraints(float dt, int iterations) {
+    // Sequential-impulse ball sockets with a swing-cone limit (character ragdolls). The point constraint uses the
+    // full 3x3 effective mass -- linear AND angular terms -- because the joint sits off each body's centre: a
+    // linear-only mass (the first version) overshot on long limbs and blew a ragdoll apart within 0.1 s.
+    if (dt <= 0.0f || m_constraints.empty()) return;
+    auto skew = [](const glm::vec3& v) {
+        return glm::mat3(0.0f, v.z, -v.y,  -v.z, 0.0f, v.x,  v.y, -v.x, 0.0f);   // column-major [v]x
+    };
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        for (auto& c : m_constraints) {
+            VoxelRigidBody* A = c.bodyA;
+            VoxelRigidBody* B = c.bodyB;
+            if (!A || !B || A->isDead || B->isDead) continue;
+            if (!std::isfinite(A->position.x + A->linearVelocity.x + A->angularVelocity.x + A->orientation.w) ||
+                !std::isfinite(B->position.x + B->linearVelocity.x + B->angularVelocity.x + B->orientation.w)) {
+                static bool loggedIn = false;   // the NaN arrived from outside this solver
+                if (!loggedIn) {
+                    loggedIn = true;
+                    LOG_WARN("VoxelDynamicsWorld", "ball socket {}: a body was already non-finite on entry "
+                             "(A asleep {}, B asleep {})", c.id, A->isAsleep, B->isAsleep);
+                }
+                continue;
+            }
+            if (A->isAsleep && B->isAsleep) continue;
+            // A sleeping body acts as fixed for this joint (waking it would let neighbouring limbs wake each other
+            // forever and the ragdoll would never settle).
+            const float imA = A->isAsleep ? 0.0f : A->invMass, imB = B->isAsleep ? 0.0f : B->invMass;
+            const glm::mat3 iiA = A->isAsleep ? glm::mat3(0.0f) : A->invInertiaTensorWorld;
+            const glm::mat3 iiB = B->isAsleep ? glm::mat3(0.0f) : B->invInertiaTensorWorld;
+
+            // ---- point: anchors coincide ----
+            const glm::vec3 rA = A->orientation * c.localAnchorA;
+            const glm::vec3 rB = B->orientation * c.localAnchorB;
+            const glm::vec3 error = (B->position + rB) - (A->position + rA);
+            const glm::vec3 vRel = (B->linearVelocity + glm::cross(B->angularVelocity, rB)) -
+                                   (A->linearVelocity + glm::cross(A->angularVelocity, rA));
+            const glm::mat3 sA = skew(rA), sB = skew(rB);
+            const glm::mat3 K = glm::mat3(imA + imB) - sA * iiA * sA - sB * iiB * sB;
+            (void)error;
+            if (std::abs(glm::determinant(K)) > 1e-12f) {
+                const glm::vec3 lambda = glm::inverse(K) * (-vRel);   // impulse on B; -lambda on A
+                if (!std::isfinite(lambda.x + lambda.y + lambda.z)) {
+                    static bool logged = false;
+                    if (!logged) {
+                        logged = true;
+                        LOG_WARN("VoxelDynamicsWorld", "ball socket {}: non-finite impulse (det {}, vRel {} {} {}, "
+                                 "posA {} {} {}, posB {} {} {}) - skipped", c.id, glm::determinant(K), vRel.x, vRel.y,
+                                 vRel.z, A->position.x, A->position.y, A->position.z, B->position.x, B->position.y,
+                                 B->position.z);
+                    }
+                    continue;
+                }
+                A->linearVelocity  -= lambda * imA;
+                A->angularVelocity -= iiA * glm::cross(rA, lambda);
+                B->linearVelocity  += lambda * imB;
+                B->angularVelocity += iiB * glm::cross(rB, lambda);
+            }
+
+            // ---- swing cone: B's rotation relative to A stays within maxSwing of the captured rest ----
+            if (c.maxSwing >= 3.1415f) continue;
+            const glm::quat restWorldB = A->orientation * c.restRelative;          // where B would be at rest
+            glm::quat delta = glm::normalize(B->orientation * glm::inverse(restWorldB));   // world-frame deviation
+            if (delta.w < 0.0f) delta = -delta;
+            const float angle = 2.0f * std::acos(glm::clamp(delta.w, -1.0f, 1.0f));
+            if (angle <= c.maxSwing) continue;
+            glm::vec3 axis(delta.x, delta.y, delta.z);
+            const float axisLen = glm::length(axis);
+            if (axisLen < 1e-6f) continue;
+            axis /= axisLen;   // world axis; positive relative spin about it opens the angle further
+            const float k = glm::dot(axis, (iiA + iiB) * axis);
+            if (k < 1e-9f) continue;
+            const float current = glm::dot(B->angularVelocity - A->angularVelocity, axis);
+            const float desired = 0.0f;                // stop opening further; projectConstraints closes the excess
+            if (current <= desired) continue;          // already closing: one-sided
+            const float lambda = (desired - current) / k;   // < 0
+            if (!std::isfinite(lambda)) continue;
+            A->angularVelocity -= iiA * (axis * lambda);
+            B->angularVelocity += iiB * (axis * lambda);
+        }
+    }
 }
 
 // ---- Rest overhaul helpers (docs/archive/PhysicsRestOverhaul.md) ------------------------
@@ -347,15 +545,22 @@ void VoxelDynamicsWorld::wakeFromImpacts() {
 void VoxelDynamicsWorld::warmStartContacts() {
     if (m_manifoldCache.empty()) return;
     constexpr float kMatchTolSq = 0.04f * 0.04f;   // 4 cm point-identity tolerance
+    // Each cached point warm-starts ONE contact. A body made of many small boxes (a ragdoll limb at 1/8 m) has
+    // dozens of contacts within the tolerance of the same cached point; re-applying its impulse to every one of
+    // them multiplied it and launched the limb at hundreds of rad/s (2026-12-30).
+    std::unordered_map<uint64_t, uint8_t> usedPoints;
     for (auto& cp : m_contacts) {
         auto it = m_manifoldCache.find(cp.pairKey);
         if (it == m_manifoldCache.end()) continue;
+        uint8_t& used = usedPoints[cp.pairKey];
         const glm::vec3 localPosA =
             glm::inverse(cp.bodyA->orientation) * (cp.worldPos - cp.bodyA->position);
         const CachedManifold& m = it->second;
         for (int i = 0; i < m.count; ++i) {
+            if (used & (1u << i)) continue;
             const glm::vec3 d = m.pts[i].localPosA - localPosA;
             if (glm::dot(d, d) > kMatchTolSq) continue;
+            used |= static_cast<uint8_t>(1u << i);
             cp.lambdaN  = m.pts[i].lambdaN;
             cp.lambdaT1 = m.pts[i].lambdaT1;
             cp.lambdaT2 = m.pts[i].lambdaT2;
@@ -710,6 +915,9 @@ void VoxelDynamicsWorld::generateContacts() {
                     if (A.mx.x < B.mn.x || A.mn.x > B.mx.x ||
                         A.mx.y < B.mn.y || A.mn.y > B.mx.y ||
                         A.mx.z < B.mn.z || A.mn.z > B.mx.z) continue;
+                    if (A.body->collisionGroup != 0 && A.body->collisionGroup == B.body->collisionGroup &&
+            collisionIgnored(A.body->id, B.body->id))
+            continue;
 
                     // PER-BOX AABB pre-reject before the full 15-axis SAT
                     // (2026-08-07 perf plan): compound-vs-compound was a raw

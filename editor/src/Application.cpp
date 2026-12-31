@@ -1275,7 +1275,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                    type == "play_player_animation" || type == "set_camera_pose" || type == "release_camera" ||
                    type == "set_world_overlays_visible" || type == "set_nameplates_visible" ||
                    type == "start_combat" || type == "set_npc_behavior" || type == "look_npc" ||
-                   type == "look_npc_at" || type == "turn_npc_head") {
+                   type == "look_npc_at" || type == "turn_npc_head" || type == "ragdoll" || type == "ragdoll_recover" ||
+                   type == "set_ragdoll") {
             // Shared with the standalone shell (Core::HostActions) - feedback 2026-12-16: these were standalone-only,
             // so a scripted encounter could not be playtested in the editor.
             std::string err;
@@ -1288,6 +1289,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             else if (type == "look_npc" || type == "look_npc_at" || type == "turn_npc_head")
                 ok = Core::HostActions::lookNpc(a, npcs, &err);
             else if (type == "set_npc_dead") ok = Core::HostActions::setNpcDead(a, npcs, &err);
+            else if (type == "ragdoll" || type == "ragdoll_recover" || type == "set_ragdoll") {
+                nlohmann::json data;
+                ok = Core::HostActions::ragdollAction(a, npcs, animatedCharacter, &data, &err);
+                if (ok && type != "set_ragdoll") {
+                    const std::string evt = type == "ragdoll" ? "ragdolled" : "ragdoll_recovered";
+                    data["trigger"] = tid;
+                    if (gameEventLog) gameEventLog->emit(evt, data);
+                    if (triggerSystem) triggerSystem->onEvent(evt, data);
+                }
+            }
             else if (type == "set_npc_behavior") {
                 auto* npc = npcs ? npcs->getNPC(a.value("npc", a.value("name", std::string()))) : nullptr;
                 auto subsystems = buildGameSubsystems();
@@ -10968,6 +10979,9 @@ bool Application::dispatchDebugAPICommand(const Core::APICommand& cmd, nlohmann:
                     {"culled",        renderCoordinator->getCharacterRenderStats().culled},
                     {"dropped",       renderCoordinator->getCharacterRenderStats().dropped},
                     {"parts_batched", renderCoordinator->getCharacterRenderStats().partsBatched},
+                    // The budget every character drawn this frame shares (one part = one voxel box at full detail).
+                    // A character that does not fit is dropped whole and counted in "dropped" (feedback 2026-12-30).
+                    {"part_capacity", renderCoordinator->getCharacterInstanceCapacity()},
                     {"draw_calls_main",   renderCoordinator->getCharacterRenderStats().drawCallsMain},
                     {"draw_calls_shadow", renderCoordinator->getCharacterRenderStats().drawCallsShadow},
                     {"shadow_skipped", renderCoordinator->getCharacterRenderStats().shadowSkipped},
@@ -19761,7 +19775,7 @@ void Application::registerEnvAudioCommands() {
     reg.on("get_audio_state", [this, noAudio](const Core::APICommand&, nlohmann::json& r) {
         if (!audioSystem) return noAudio(r);
         const glm::vec3 lp = audioSystem->getListenerPosition();
-        r = {{"success", true},
+        r = {{"success", true}, {"output_muted", Core::AudioSystem::outputMuted()},
              {"listener", {{"x", lp.x}, {"y", lp.y}, {"z", lp.z}}},
              {"active_sounds", audioSystem->activeSoundCount()},
              {"pooled_sounds", audioSystem->pooledSoundCount()},
@@ -22632,6 +22646,36 @@ void Application::processAPICommands() {
                     response = {{"success", true}, {"hands", playerHandsJson()}};
                 }
 
+            } else if (cmd.action == "ragdoll") {
+                // The same actions as the trigger ones (Core::HostActions::ragdollAction), plus "status".
+                nlohmann::json a = cmd.params;
+                const std::string who = a.value("entity", a.value("npc", a.value("name", std::string("player"))));
+                a["npc"] = who;
+                const std::string act = a.value("action", std::string("status"));
+                Scene::AnimatedVoxelCharacter* ch = who == "player" ? animatedCharacter : nullptr;
+                if (!ch && npcManager)
+                    if (auto* n = npcManager->getNPC(who)) ch = n->getAnimatedCharacter();
+                std::string err;
+                bool ok = true;
+                if (act != "status") {
+                    if (act != "ragdoll" && act != "ragdoll_recover" && act != "set_ragdoll") {
+                        ok = false;
+                        err = "ragdoll: action must be ragdoll, ragdoll_recover, set_ragdoll or status";
+                    } else {
+                        a["type"] = act;
+                        nlohmann::json data;
+                        ok = Core::HostActions::ragdollAction(a, npcManager.get(), animatedCharacter, &data, &err);
+                        if (ok && act != "set_ragdoll") {
+                            const std::string evt = act == "ragdoll" ? "ragdolled" : "ragdoll_recovered";
+                            if (gameEventLog) gameEventLog->emit(evt, data);
+                            if (triggerSystem) triggerSystem->onEvent(evt, data);
+                        }
+                    }
+                }
+                response = {{"success", ok && ch != nullptr}, {"entity", who}};
+                if (!ch && err.empty()) err = "ragdoll: no character '" + who + "' (player or an NPC name)";
+                if (!err.empty()) response["error"] = err;
+                if (ch) response["ragdoll"] = ch->ragdollState();
             } else if (cmd.action == "equipment_screen") {
                 // {open:false} closes; {pick:"head"} / {equip:<inventory index>} / {unequip:"head"} act on the open
                 // screen; anything else opens it (show_equipment's fields). Always replies with the screen state.

@@ -2816,6 +2816,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                                         : Phyxel::Core::HostActions::removeNpc(a, npcs, &err);
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                     else LOG_INFO("{class_name}", "{{}} done (trigger '{{}}')", type, tid);
+                }} else if (type == "ragdoll" || type == "ragdoll_recover" || type == "set_ragdoll") {{
+                    // Physics ragdolls, shared with the editor (Core::HostActions::ragdollAction).
+                    std::string err;
+                    nlohmann::json data;
+                    if (!Phyxel::Core::HostActions::ragdollAction(a, npcManager_.get(), playerCharacter_, &data, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }} else if (type != "set_ragdoll") {{
+                        data["trigger"] = tid;
+                        triggers_.onEvent(type == "ragdoll" ? "ragdolled" : "ragdoll_recovered", data);
+                    }}
                 }} else if (type == "show_menu" || type == "hide_menu") {{
                     // A project menu opened / closed by a story beat, shared with the editor (HostActions::menuAction).
                     std::string err, evt;
@@ -2925,7 +2936,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);

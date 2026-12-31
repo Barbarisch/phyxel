@@ -239,6 +239,8 @@ json EntityRegistry::entityToJson(const std::string& idOrUuid) const {
         const glm::vec3 f = it->second.entity->getFacing();
         obj["facing"] = {{"x", f.x}, {"y", f.y}, {"z", f.z}};
         obj["facing_yaw_deg"] = glm::degrees(std::atan2(f.x, f.z));   // 0 = +Z, 90 = +X
+        if (const auto* ac = dynamic_cast<const Scene::AnimatedVoxelCharacter*>(it->second.entity))
+            obj["ragdoll"] = ac->ragdollState();   // {active, enabled_on_death, settled, recoverable, bodies, root...}
         auto color = it->second.entity->debugColor;
         obj["debugColor"] = {{"r", color.r}, {"g", color.g}, {"b", color.b}, {"a", color.a}};
         auto* health = it->second.entity->getHealthComponent();

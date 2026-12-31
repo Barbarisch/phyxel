@@ -217,9 +217,19 @@ bool AudioSystem::initialize(const AudioSystemConfig& config) {
     ma_sound_group_init(&impl->engine, 0, &impl->groupMaster, &impl->groupAmbience);
 
     impl->isInitialized = true;
+    if (s_outputMuted) {
+        // --mute: the device output is silenced below every bus, so no setting or script can turn it back on.
+        ma_engine_set_volume(&impl->engine, 0.0f);
+        LOG_INFO("Audio", "Audio System Initialized (output muted: --mute).");
+        return true;
+    }
     LOG_INFO("Audio", "Audio System Initialized.");
     return true;
 }
+
+bool AudioSystem::s_outputMuted = false;
+void AudioSystem::setOutputMuted(bool muted) { s_outputMuted = muted; }
+bool AudioSystem::outputMuted() { return s_outputMuted; }
 
 int AudioSystem::openStream(int sampleRate, int channels, AudioChannel channel, float volume) {
     if (!impl->isInitialized || sampleRate <= 0 || channels < 1 || channels > 8) return -1;

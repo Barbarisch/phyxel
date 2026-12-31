@@ -90,6 +90,20 @@ bool playNpcAnimation(const nlohmann::json& action, NPCManager* npcs, std::strin
 bool lookNpc(const nlohmann::json& action, NPCManager* npcs, std::string* error);
 /// {"type":"set_npc_dead","name":"Guard","backward":true} -- suspends the NPC and holds the final death pose.
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error);
+/// Physics ragdolls (feedback 2026-12-28), for an NPC ({"npc"|"name": ...}) or the player ({"npc":"player"}):
+///   {"type":"ragdoll","npc":"Guard","impulse":{x,y,z},"point":{x,y,z}}   knock down now (impulse in N*s at point,
+///                                                                         default the body's centre); a living NPC's
+///                                                                         behaviour is suspended until recovered
+///   {"type":"ragdoll_recover","npc":"Guard"}   stand a knocked-down living character back up where its body lies
+///   {"type":"set_ragdoll","npc":"Guard","enabled":true, "jointLimitScale"?, "density"?, "linearDamping"?,
+///    "angularDamping"?}   enabled = death goes to physics instead of the death clip
+/// `eventData` receives {entity, ...} for the ragdolled / ragdoll_recovered events.
+bool ragdollAction(const nlohmann::json& action, NPCManager* npcs, Scene::AnimatedVoxelCharacter* player,
+                   nlohmann::json* eventData, std::string* error);
+/// The ragdoll config fields of `j` ({"enabled", "density", "jointLimitScale", "linearDamping", "angularDamping"}),
+/// or a bare boolean, applied over `ch`'s config; false + error on a wrong type. Used by game.json NPC / player
+/// "ragdoll" and set_ragdoll.
+bool applyRagdollConfig(const nlohmann::json& j, Scene::AnimatedVoxelCharacter& ch, std::string* error);
 /// Party membership (EndarSpire2 2026-12-27), shared by triggers and dialogue actions in the editor and packaged games:
 ///   {"type":"add_party_member","entity_id":"npc_Trask","name":"Trask","level":1,"leader":false}   (alias join_party)
 ///   {"type":"remove_party_member","entity_id":"npc_Trask"}                                        (alias leave_party)

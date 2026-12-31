@@ -2464,6 +2464,13 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
                 // definition dropped every character through the floor it had just been put back on. Hold until
                 // there is ground (released on the first frame there is; times out into a normal fall).
                 animChar->holdUntilGround();
+                // "ragdoll": true | {enabled, density, jointLimitScale, linearDamping, angularDamping} -- death goes to
+                // a physics ragdoll instead of the death clip (feedback 2026-12-28).
+                if (playerDef.contains("ragdoll")) {
+                    std::string err;
+                    if (!HostActions::applyRagdollConfig(playerDef["ragdoll"], *animChar, &err))
+                        result.warnings.push_back("player: " + err);
+                }
                 if (hasVisualDef) {
                     // Full rebuild so proportions apply too (recolor alone
                     // silently dropped them).
@@ -2937,6 +2944,12 @@ void GameDefinitionLoader::loadNPCs(const json& npcsDef, GameSubsystems& sub, Ga
             body->holdUntilGround();
             // "pinned": true - a cinematic actor held at its authored pose (no gravity, no ground snap; EndarSpire2 2026-12-27)
             if (npcDef.value("pinned", false)) body->setPinned(true);
+            // "ragdoll": true | {enabled, ...} -- this NPC's death goes to a physics ragdoll (feedback 2026-12-28).
+            if (npcDef.contains("ragdoll")) {
+                std::string err;
+                if (!HostActions::applyRagdollConfig(npcDef["ragdoll"], *body, &err))
+                    result.warnings.push_back("NPC '" + npc->getName() + "': " + err);
+            }
         }
 
         // Optional party formation slot for follow-mode NPCs:

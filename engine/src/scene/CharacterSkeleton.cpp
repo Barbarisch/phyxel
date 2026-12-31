@@ -227,6 +227,9 @@ void CharacterSkeleton::generateJointDefs() {
         }
         else if (lower.find("knee") != std::string::npos ||
                  lower.find("shin") != std::string::npos ||
+                 // Mixamo: the shin is "LeftLeg", child of "LeftUpLeg"
+                 (lower.find("leg") != std::string::npos && lower.find("upleg") == std::string::npos &&
+                  parentLower.find("upleg") != std::string::npos) ||
                  lower.find("calf") != std::string::npos ||
                  (lower.find("leg") != std::string::npos && lower.find("lower") != std::string::npos)) {
             // Knee → hinge, bends backward only
