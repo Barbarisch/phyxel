@@ -110,6 +110,11 @@ struct MenuActions {
     std::function<void()> onBack;   // settings/sub-screen "Back" (action "back")
     std::function<void(int index)> onSelectOption;   // a list screen's row (action "select_option" with "index"):
                                                      // the party-selection screen (HostActions::partySelectionCard)
+    /// A button that runs game actions (action type "run_actions" {"actions": [...]} or one action as
+    /// {"type": "run_action", "action": {...}}; shorthand {"type": "play_video", ...} runs that action): the
+    /// same vocabulary as trigger "then" lists, executed by the host's trigger action executor. A host that
+    /// leaves this unset shows such buttons disabled (feedback 2026-12-30 EndarSpire2: a movie browser).
+    std::function<void(const nlohmann::json& action)> onHostAction;
     std::function<void()> onContinue;   // a blocking card's acknowledgement (action "continue"): the
                                         // narrative screen's button (G-116); the host decides what follows
     /// Settings widgets (slider/checkbox/dropdown carrying a "setting" key):

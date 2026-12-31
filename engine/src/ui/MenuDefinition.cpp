@@ -1052,6 +1052,15 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             else if (at == "select_option"){ auto cb = actions.onSelectOption; int i = a.value("index", 0); w->onClick = [cb, i] { if (cb) cb(i); }; if (!cb) w->enabled = false; }
             else if (at == "open_submenu") { w->onClick = [uip, target, nsPrefix]    { showOnlyInNamespace(*uip, nsPrefix, nsPrefix + target); }; }
             else if (at == "close_submenu"){ w->onClick = [uip, startPanel, nsPrefix]{ showOnlyInNamespace(*uip, nsPrefix, nsPrefix + startPanel); }; }
+            else if (at == "run_actions" || at == "run_action" || at == "play_video") {
+                nlohmann::json list = nlohmann::json::array();
+                if (at == "run_actions" && a.contains("actions") && a["actions"].is_array()) list = a["actions"];
+                else if (at == "run_action" && a.contains("action") && a["action"].is_object()) list.push_back(a["action"]);
+                else if (at == "play_video") list.push_back(a);
+                auto cb = actions.onHostAction;
+                w->onClick = [cb, list] { if (cb) for (const auto& x : list) cb(x); };
+                if (!cb || list.empty()) w->enabled = false;
+            }
             else if (at == "rebind")       { auto cb = actions.onRebindKey; std::string b = a.value("binding", ""); w->onClick = [cb, b] { if (cb) cb(b); }; if (!cb) w->enabled = false; }
         }
         // Menu-scene schema (MCP add_menu_element / set_menu_element, samples/game_definitions/menu_demo.json):

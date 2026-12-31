@@ -3277,6 +3277,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
                 if (ui && !scene.menuLayout.is_null()) {
                     UI::MenuActions acts;
+                    acts.onHostAction = [this](const nlohmann::json& a) { if (triggerSystem) triggerSystem->executeHostAction(a, "menu"); };
                     acts.onTransitionScene = [this](const std::string& sceneId) {
                         if (runtime && runtime->getSceneManager())
                             runtime->getSceneManager()->transitionTo(sceneId);
@@ -11784,6 +11785,7 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
         if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
         if (!cmd.params.contains("layout")) { response = {{"error", "layout required"}}; return true; }
         UI::MenuActions acts;
+        acts.onHostAction = [this](const nlohmann::json& a) { if (triggerSystem) triggerSystem->executeHostAction(a, "menu"); };
         acts.onTransitionScene = [this](const std::string& s) {
             if (runtime && runtime->getSceneManager()) runtime->getSceneManager()->transitionTo(s);
         };

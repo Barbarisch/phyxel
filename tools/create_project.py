@@ -3686,6 +3686,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             auto* ui = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr;
                             if (ui && !scene.menuLayout.is_null()) {{
                                 Phyxel::UI::MenuActions acts;
+                                acts.onHostAction = [this](const nlohmann::json& a) {{ triggers_.executeHostAction(a, "menu"); }};
                                 acts.onTransitionScene = [this](const std::string& sceneId) {{
                                     auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
                                     if (!sm || !sm->hasManifest()) return;
