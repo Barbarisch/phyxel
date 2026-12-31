@@ -1279,8 +1279,12 @@ Both hosts (the editor and packaged games) run the same party queue (`core/Party
 - **`round_seconds`** (0 = off, the default): during an encounter each controllable party member **starts at
   most one action per round**, in queue order. An action still running when a round begins finishes first;
   the next one starts in that round. Rounds run only in combat and pause with the tactical pause.
-- **`default_attack`**: a `manual` member with nothing queued attacks its last target (or the nearest foe when
-  that one is dead). These actions show `"default": true` in the queue readback.
+- **`default_attack`**: a `manual` member with nothing queued makes one attack per round on its selected target
+  (the player's click/`select_target`), else its last target, else the nearest foe. These actions show
+  `"default": true` in the queue readback.
+- **`max_player_queue`** counts the running action: 4 = the current action + three waiting.
+  **`queue_full`**: `"refuse"` (default) or `"replace_newest"` (a new command takes the place of the newest waiting
+  one; the running action is never replaced).
 - **`auto_pause`**: each rule engages the tactical pause. Rules: `combat_start`, `round_start`, `queue_empty`
   (a manual member's player-queued actions ran out), `member_down`, `target_killed`. An unknown rule is reported
   at load.
@@ -1294,8 +1298,9 @@ Both hosts (the editor and packaged games) run the same party queue (`core/Party
 - **API:**
   - `GET /api/rpg/combat/state` adds `party_commands` (per-member queues, `rounds {enabled, round, time_in_round,
     ...}`, the event stream), `real_time_player` and, in the editor, `tactical_paused`.
-  - `POST /api/rpg/combat/party_commands {action: state|select|cycle|queue|cancel|reorder|policy, ...}` drives the
-    queues.
+  - `POST /api/rpg/combat/party_commands {action: state|select|cycle|queue|cancel|clear_newest|reorder|policy|
+    select_target, ...}` drives the queues. `clear_newest {actor_id?}` removes the newest waiting action (packaged X
+    does the same; with nothing waiting, X still cancels the running action).
   - `POST /api/rpg/combat/pause {paused?}` sets or toggles the tactical pause.
   - `POST /api/rpg/combat/player_attack {target_id?}` queues an attack for the selected member.
 - **Events:** `combat_round_started {round}` and `combat_auto_paused {reason, round}` reach triggers. The editor

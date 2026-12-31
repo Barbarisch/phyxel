@@ -2043,6 +2043,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 LOG_INFO("{class_name}", "Tactical auto-pause: {{}}", reason);
                 triggers_.onEvent("combat_auto_paused", {{{{"reason", reason}}, {{"round", partyCommands_.round()}}}});
             }});
+            partyCommands_.setSelectedTargetProvider([this](const std::string& actorId) {{
+                return actorId == realTimePlayerCombat_.playerEntityId()
+                    ? realTimePlayerCombat_.selectedTarget() : std::string();
+            }});
             partyCommands_.setTargetAliveProvider([this](const std::string& id) {{
                 auto* e = entityRegistry_ ? entityRegistry_->getEntity(id) : nullptr;
                 const auto* h = e ? e->getHealthComponent() : nullptr;
@@ -4568,8 +4572,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 partyItemKeyDown_ = itemKey;
                 const bool cancelKey = input->isKeyPressed(GLFW_KEY_X);
                 if (cancelKey && !partyCancelKeyDown_ && partyInput) {{
-                    const auto& queue = partyCommands_.queue(partyCommands_.selectedMember());
-                    if (!queue.empty()) partyCommands_.cancelAction(queue.back().sequence, "Cancelled by player");
+                    // Clear the newest WAITING action; with nothing waiting, cancel the running one as before.
+                    if (!partyCommands_.cancelNewest(partyCommands_.selectedMember(), "Cancelled by player")) {{
+                        const auto& queue = partyCommands_.queue(partyCommands_.selectedMember());
+                        if (!queue.empty()) partyCommands_.cancelAction(queue.back().sequence, "Cancelled by player");
+                    }}
                 }}
                 partyCancelKeyDown_ = cancelKey;
                 const bool reorderKey = input->isKeyPressed(GLFW_KEY_V);

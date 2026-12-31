@@ -364,6 +364,76 @@ TEST(PartyCommandRounds, ReorderAndCancelWorkOnActionsWaitingForTheirRound) {
     EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a", "player:c"}));
 }
 
+// EndarSpire2 clarification 2026-12-31: the default attack goes to the SELECTED target; clearing removes the newest
+// queued action; a full queue can take a new command in place of a waiting one.
+TEST(PartyCommandRounds, DefaultAttackPrefersTheSelectedTarget) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    rig.commands.setExecutor(exec.fn());
+    rig.party.setControllable("trask", false);
+    rig.party.setControllable("droid", false);
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    o.defaultAttack = true;
+    rig.commands.setRoundOptions(o);
+    std::string selected = "chosen";
+    rig.commands.setSelectedTargetProvider([&](const std::string&) { return selected; });
+    rig.commands.setCombatActive(true);
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "first");
+    tickFor(rig.commands, 3.0f);   // round 1: the queued attack ("first" becomes the last target)
+    tickFor(rig.commands, 3.0f);   // round 2: default -> the selection, not the last target
+    ASSERT_EQ(exec.started.size(), 2u);
+    EXPECT_EQ(exec.started[1], "player:chosen");
+    selected.clear();
+    tickFor(rig.commands, 3.0f);   // round 3: no selection -> the last target
+    ASSERT_EQ(exec.started.size(), 3u);
+    EXPECT_EQ(exec.started[2], "player:chosen");
+}
+
+TEST(PartyCommandRounds, ClearNewestRemovesTheNewestWaitingActionNeverTheRunningOne) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    exec.seconds = 10.0f;
+    rig.commands.setExecutor(exec.fn());
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    rig.commands.setRoundOptions(o);
+    rig.commands.setCombatActive(true);
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "a");
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "b");
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "c");
+    rig.commands.tick(0.1f);       // "a" running
+    EXPECT_TRUE(rig.commands.cancelNewest("player"));    // removes c
+    EXPECT_TRUE(rig.commands.cancelNewest("player"));    // removes b
+    EXPECT_FALSE(rig.commands.cancelNewest("player"));   // only the running "a" is left
+    ASSERT_EQ(rig.commands.queuedCount("player"), 1u);
+    EXPECT_EQ(rig.commands.queue("player")[0].targetId, "a");
+}
+
+TEST(PartyCommandRounds, AFullQueueRefusesByDefaultOrReplacesTheNewestWaitingCommand) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    exec.seconds = 10.0f;
+    rig.commands.setExecutor(exec.fn());
+    rig.commands.setMaxQueuedActions(4);   // the running action + three waiting
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    rig.commands.setRoundOptions(o);
+    rig.commands.setCombatActive(true);
+    for (const char* t : {"a", "b", "c", "d"})
+        ASSERT_TRUE(rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", t));
+    rig.commands.tick(0.1f);
+    EXPECT_FALSE(rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "e"));
+    o.replaceNewestWhenFull = true;
+    rig.commands.setRoundOptions(o);
+    EXPECT_TRUE(rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "e"));
+    std::vector<std::string> targets;
+    for (const auto& c : rig.commands.queue("player")) targets.push_back(c.targetId);
+    EXPECT_EQ(targets, (std::vector<std::string>{"a", "b", "c", "e"}));
+    auto parsed = PartyCommandController::roundOptionsFromJson(nlohmann::json::parse(R"({"queue_full": "replace_newest"})"));
+    EXPECT_TRUE(parsed.replaceNewestWhenFull);
+}
+
 TEST(PartyCommandRounds, ParsesTheGameJsonBlockAndNamesUnknownRules) {
     std::string error;
     auto o = PartyCommandController::roundOptionsFromJson(nlohmann::json::parse(

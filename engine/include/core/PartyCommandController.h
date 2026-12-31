@@ -62,6 +62,9 @@ public:
         bool pauseOnQueueEmpty = false;   ///< auto_pause.queue_empty: a Manual member's player-queued actions ran out
         bool pauseOnMemberDown = false;   ///< auto_pause.member_down
         bool pauseOnTargetKilled = false; ///< auto_pause.target_killed (the host calls notifyTargetKilled)
+        /// combat.queue_full: "refuse" (default) or "replace_newest" -- a new command on a full queue takes the
+        /// place of the newest waiting one (the running action is never replaced).
+        bool replaceNewestWhenFull = false;
     };
     /// Read `round_seconds`, `default_attack` and `auto_pause` from a game.json `combat` block. An unknown
     /// auto_pause key or a negative round length is reported in `error` (and ignored).
@@ -77,6 +80,12 @@ public:
     /// member_down:<id>, target_killed:<id>). The host pauses; tick() is not called while paused.
     void setPauseRequester(PauseRequester requester) { pauseRequester_ = std::move(requester); }
     void setTargetAliveProvider(TargetAlive provider) { targetAlive_ = std::move(provider); }
+    /// The member's selected target (the player's cursor/selection). A default attack goes to it first, then to
+    /// the member's last target, then to the AI's pick.
+    using SelectedTarget = std::function<std::string(const std::string& entityId)>;
+    void setSelectedTargetProvider(SelectedTarget provider) { selectedTarget_ = std::move(provider); }
+    /// Remove the member's newest WAITING action (never the running one). False when nothing is waiting.
+    bool cancelNewest(const std::string& entityId, const std::string& reason = "Cleared newest action");
     void notifyTargetKilled(const std::string& targetId);
 
     void setParty(Party* party);
@@ -147,6 +156,7 @@ private:
     RoundOptions roundOptions_;
     PauseRequester pauseRequester_;
     TargetAlive targetAlive_;
+    SelectedTarget selectedTarget_;
     bool combatActive_ = false;
     bool wasCombatActive_ = false;
     bool pauseRequestedThisTick_ = false;  ///< nothing starts on the frame a pause is asked for

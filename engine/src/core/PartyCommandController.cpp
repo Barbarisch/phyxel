@@ -106,7 +106,12 @@ PartyCommandController::AiPolicy PartyCommandController::aiPolicy(
 bool PartyCommandController::queueAction(Command command) {
     if (!isControllable(command.actorId) || command.quantity <= 0) return false;
     auto& commands = queues_[command.actorId];
-    if (commands.size() >= maxQueuedActions_) return false;
+    if (commands.size() >= maxQueuedActions_) {
+        if (!roundOptions_.replaceNewestWhenFull || commands.empty() || commands.back().started) return false;
+        Command replaced = commands.back();
+        commands.pop_back();
+        emit("replaced", replaced, "Replaced by a new command (queue full)");
+    }
     command.sequence = nextCommandSequence_++;
     command.started = false;
     commands.push_back(command);
@@ -146,6 +151,14 @@ size_t PartyCommandController::cancelMember(const std::string& entityId,
     for (const Command& command : it->second) emit("cancelled", command, reason);
     it->second.clear();
     return count;
+}
+
+bool PartyCommandController::cancelNewest(const std::string& entityId, const std::string& reason) {
+    auto it = queues_.find(entityId);
+    if (it == queues_.end() || it->second.empty() || it->second.back().started) return false;
+    emit("cancelled", it->second.back(), reason);
+    it->second.pop_back();
+    return true;
 }
 
 bool PartyCommandController::reorderAction(uint64_t sequence, size_t newIndex) {
@@ -206,6 +219,11 @@ PartyCommandController::RoundOptions PartyCommandController::roundOptionsFromJso
         else options.roundSeconds = combat["round_seconds"].get<float>();
     }
     options.defaultAttack = combat.value("default_attack", false);
+    if (combat.contains("queue_full")) {
+        const std::string policy = combat["queue_full"].is_string() ? combat["queue_full"].get<std::string>() : "";
+        if (policy == "replace_newest") options.replaceNewestWhenFull = true;
+        else if (policy != "refuse") fail("combat.queue_full must be \"refuse\" or \"replace_newest\"");
+    }
     if (combat.contains("auto_pause")) {
         const auto& pause = combat["auto_pause"];
         if (!pause.is_object()) {
@@ -279,7 +297,10 @@ std::optional<PartyCommandController::Command> PartyCommandController::defaultAt
     command.actorId = entityId;
     command.type = ActionType::Attack;
     const auto last = lastTarget_.find(entityId);
-    if (last != lastTarget_.end() && !last->second.empty() &&
+    const std::string selected = selectedTarget_ ? selectedTarget_(entityId) : std::string();
+    if (!selected.empty() && (!targetAlive_ || targetAlive_(selected))) {
+        command.targetId = selected;
+    } else if (last != lastTarget_.end() && !last->second.empty() &&
         (!targetAlive_ || targetAlive_(last->second))) {
         command.targetId = last->second;
     } else if (aiProvider_) {
@@ -399,6 +420,7 @@ nlohmann::json PartyCommandController::telemetry(uint64_t since, size_t limit) c
             {"enabled", roundsEnabled()}, {"round_seconds", roundOptions_.roundSeconds},
             {"in_combat", combatActive_}, {"round", round_}, {"time_in_round", roundTime_},
             {"default_attack", roundOptions_.defaultAttack},
+            {"queue_full", roundOptions_.replaceNewestWhenFull ? "replace_newest" : "refuse"},
             {"auto_pause", {
                 {"combat_start", roundOptions_.pauseOnCombatStart},
                 {"round_start", roundOptions_.pauseOnRoundStart},

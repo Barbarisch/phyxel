@@ -1451,6 +1451,9 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         return e && (!h || h->isAlive());
     });
     m_partyCommands.setPauseRequester([this](const std::string& reason) { setTacticalPaused(true, reason); });
+    m_partyCommands.setSelectedTargetProvider([this](const std::string& actorId) {
+        return actorId == m_rtPlayerCombat.playerEntityId() ? m_rtSelectedTarget : std::string();
+    });
     // Load the spell registry up front so the player turn's castSpell lookup
     // works (the cast visual also lazy-loads it, but that runs after the lookup).
     if (Core::SpellRegistry::instance().count() == 0)
@@ -2006,6 +2009,12 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     c.quantity = params.value("quantity", 1);
                     ok = m_partyCommands.queueAction(std::move(c));
                 } else if (op == "cancel") ok = m_partyCommands.cancelAction(params.value("sequence", uint64_t{0}));
+                else if (op == "clear_newest")
+                    ok = m_partyCommands.cancelNewest(params.value("actor_id", m_partyCommands.selectedMember()));
+                else if (op == "select_target") {
+                    m_rtSelectedTarget = params.value("target_id", "");
+                    m_rtPlayerCombat.setSelectedTarget(m_rtSelectedTarget);
+                }
                 else if (op == "reorder")
                     ok = m_partyCommands.reorderAction(params.value("sequence", uint64_t{0}), params.value("index", size_t{0}));
                 else if (op == "policy") {
@@ -2013,7 +2022,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     m_partyCommands.setAiPolicy(actor, Commands::aiPolicyFromName(params.value("policy", "manual")));
                     ok = !actor.empty();
                 } else if (op != "state")
-                    return json{{"error", "action must be state|select|cycle|queue|cancel|reorder|policy"}};
+                    return json{{"error", "action must be state|select|cycle|queue|cancel|clear_newest|reorder|policy|select_target"}};
                 return json{{"ok", ok}, {"state", m_partyCommands.telemetry()}};
             });
         }

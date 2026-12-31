@@ -1070,6 +1070,11 @@ void GameApiService::registerCommands() {
             ok = partyCommands->queueAction(std::move(command));
         } else if (action == "cancel") {
             ok = partyCommands->cancelAction(cmd.params.value("sequence", uint64_t{0}));
+        } else if (action == "clear_newest") {
+            ok = partyCommands->cancelNewest(cmd.params.value("actor_id", partyCommands->selectedMember()));
+        } else if (action == "select_target") {
+            if (realTimePlayerCombat) realTimePlayerCombat->setSelectedTarget(cmd.params.value("target_id", ""));
+            ok = realTimePlayerCombat != nullptr;
         } else if (action == "reorder") {
             ok = partyCommands->reorderAction(
                 cmd.params.value("sequence", uint64_t{0}),
@@ -1080,7 +1085,7 @@ void GameApiService::registerCommands() {
                 PartyCommandController::aiPolicyFromName(cmd.params.value("policy", "manual")));
             ok = !actor.empty();
         } else if (action != "state") {
-            r = {{"error", "action must be state|select|cycle|queue|cancel|reorder|policy"}};
+            r = {{"error", "action must be state|select|cycle|queue|cancel|clear_newest|reorder|policy|select_target"}};
             return;
         }
         r = {{"ok", ok}, {"state", partyCommands->telemetry()}};
