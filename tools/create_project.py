@@ -283,6 +283,7 @@ def create_project(
     extra_members.append("    bool profileRestored_ = false;  // profile restore runs ONCE per session, at the first world-scene load (a menu-start game has no world DB open at boot)")
     # Inventory: loot via the give_item trigger action; persists in the profile blob.
     extra_includes.append('#include "core/Inventory.h"')
+    extra_includes.append('#include "ui/MinimapHud.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/LootContainerManager.h"')
     extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
@@ -592,6 +593,7 @@ def create_project(
         #include "{class_name}.h"
         #include "core/EngineRuntime.h"
         #include "core/EngineConfig.h"
+        #include "core/AudioSystem.h"
         #include "utils/Logger.h"
 
         #include <cstdlib>
@@ -616,6 +618,8 @@ def create_project(
                     config.testApiEnabled = true;
                     if (i + 1 < argc && argv[i + 1][0] != '-') config.apiPort = std::atoi(argv[++i]);
                 }}
+                // --mute: silence the device output (automated runs and smoke tests; editor parity).
+                if (a == "--mute") Phyxel::Core::AudioSystem::setOutputMuted(true);
                 Phyxel::DebrisRuntime::handleArg(a);   // --disable-gpu-debris (tests the loud-off path)
             }}
 
@@ -787,9 +791,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     for (size_t i = 0; i < ch.size(); ++i) {
                         Phyxel::UI::HudRecord r;
                         r.texts["label"] = "[" + std::to_string(i + 1) + "] " + ch[i].text;
+                        r.texts["text"] = ch[i].text;
+                        r.texts["index"] = std::to_string(i);
                         rows.push_back(std::move(r));
                     }
                     return rows;
+                });
+                // Mouse selection: a choice row with actionBind "dialogue.choose" picks choice `index` (editor parity).
+                hud.setAction("dialogue.choose", [this](const Phyxel::UI::HudRecord& r) {
+                    auto it = r.texts.find("index");
+                    if (!dialogueSystem_ || it == r.texts.end()) return;
+                    if (dialogueSystem_->getState() != Phyxel::UI::DialogueState::ChoiceSelection) return;
+                    try { dialogueSystem_->selectChoice(std::stoi(it->second)); } catch (...) {}
                 });"""
     hud_setup = """
             // Data-driven HUD on the UISystem (custom-Vulkan, no ImGui): init the
@@ -806,6 +819,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 publishProgressionHud();
                 publishPartyHud();   // G-161: who is travelling with you
                 publishJournalHud(); // G-168: the quest journal window (L)
+                {   // HUD `minimap` widget data (EndarSpire2 2026-12-31, editor parity)
+                    Phyxel::UI::MinimapSources ms;
+                    ms.player = [this](glm::vec3& p, float& heading) {
+                        if (!playerCharacter_) return false;
+                        p = playerCharacter_->getPosition();
+                        const glm::vec3 f = playerCharacter_->getForwardDirection();
+                        heading = glm::degrees(std::atan2(f.x, f.z));
+                        if (heading < 0.0f) heading += 360.0f;
+                        return true;
+                    };
+                    ms.npcs = [this]() { return npcManager_.get(); };
+                    ms.locations = [this]() { return engine_ ? engine_->getLocationRegistry() : nullptr; };
+                    Phyxel::UI::registerMinimapHud(renderCoordinator_->hudData(), std::move(ms));
+                }
                 auto& hud = renderCoordinator_->hudData();
                 hud.setText("player.goldText", [this]() {{ return wallet_.gold > 0 || wallet_.silver > 0 || wallet_.copper > 0 ? wallet_.toString() : std::string("0 gp"); }});
                 // Compass (G-117): heading from the camera (0 = north = +z, 90 = east = +x); the
@@ -3266,6 +3293,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // use their stack sizes (shared with the editor).
                 Phyxel::Core::ItemRegistry::instance().applyProjectItems(
                     gameDef.value("items", nlohmann::json()));
+                // "holdAcquiredItems": false keeps looted items out of the empty selected slot (not held).
+                Phyxel::Core::Inventory::setHoldAcquiredItems(gameDef.value("holdAcquiredItems", true));
                 worldFixtures_.load(gameDef.value("fixtures", nlohmann::json()), *placedObjects_);
                 if (auto* em = engine_ ? engine_->getAmbientEmitters() : nullptr) {{   // game.json "ambient_emitters" (editor parity)
                     const std::string err = em->load(gameDef.value("ambient_emitters", nlohmann::json()));
@@ -4058,9 +4087,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // No authored camera angle and nothing restored: start the default third-person rig BEHIND the
                 // player (the rig's own "behind" yaw), not at the engine's default -135 deg view, which made the
                 // first step swing the camera round the player (2026-12-28 launch check).
-                if (playerCharacter_ && !authoredCameraMode_ && !profileRestored_ &&
-                    !(gameDef.contains("camera") && gameDef["camera"].is_object() &&
-                      gameDef["camera"].contains("yaw")))
+                // A camera block that names only a player-following mode ({{"mode":"third_person"}}) says nothing
+                // about the angle, so it starts behind the player too (2026-12-31 launch check: a mode-only block
+                // started at the default -135 deg view and the first step swung the camera round).
+                const nlohmann::json camBlock = (gameDef.contains("camera") && gameDef["camera"].is_object())
+                    ? gameDef["camera"] : nlohmann::json::object();
+                const std::string camMode = camBlock.value("mode", std::string());
+                const bool followMode = camMode.empty() || camMode == "third_person" || camMode == "ThirdPerson" ||
+                    camMode == "third" || camMode == "chase" || camMode == "Chase" || camMode == "wow" ||
+                    camMode == "mmo" || camMode == "first_person" || camMode == "FirstPerson" || camMode == "first";
+                if (playerCharacter_ && (!authoredCameraMode_ || followMode) && !profileRestored_ &&
+                    !camBlock.contains("yaw") && !camBlock.contains("position"))
                 {{
                     cam->setYaw(90.0f - glm::degrees(playerCharacter_->getYaw()));
                     // And sit there: an intro/menu screen draws this pose before the rig first runs.

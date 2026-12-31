@@ -48,6 +48,17 @@ static void readButtonSkin(UIButton& w, const nlohmann::json& j) {
         if (ok) w.skinSlice = {a[0].get<float>(), a[1].get<float>(), a[2].get<float>(), a[3].get<float>()};
     }
     w.transparent = j.value("transparent", false);
+    if (j.contains("textAlign") && j["textAlign"].is_string()) {
+        const std::string a = j["textAlign"].get<std::string>();
+        w.captionAlign = a == "left" ? 0 : a == "right" ? 2 : 1;
+    }
+    if (j.contains("hoverTextColor") && j["hoverTextColor"].is_array() && j["hoverTextColor"].size() >= 3) {
+        const auto& c = j["hoverTextColor"];
+        bool ok = true;
+        for (const auto& v : c) ok = ok && v.is_number();
+        if (ok) w.hoverTextColor = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>(),
+                                    c.size() > 3 ? c[3].get<float>() : 1.0f};
+    }
 }
 
 
@@ -220,7 +231,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
             "color_pressed", "textColor", "text_color", "fitText", "icon", "iconBind", "iconPadding", "frame",
             "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick", "payload",
             "action", "keyHint", "drag", "dragBind", "dropBind", "showIfToken", "font", "animation",
-            "animation_delay", "animation_duration", "skin", "skinSlice", "transparent"};
+            "animation_delay", "animation_duration", "skin", "skinSlice", "transparent", "textAlign", "hoverTextColor"};
         static std::set<std::string> warned;   // repeater rows are rebuilt from the same JSON: say it once
         for (auto it = j.begin(); it != j.end(); ++it) {
             bool known = false;
@@ -379,6 +390,38 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->visibleWhen = j.value("visibleWhen", "");
         w->spanDeg = j.value("span", 180.0f);
         w->visible = j.value("visible", true);
+        if (j.contains("size") && j["size"].is_array() && j["size"].size() >= 2)
+            w->size = {j["size"][0].get<float>(), j["size"][1].get<float>()};
+        if (j.contains("position") && j["position"].is_array() && j["position"].size() >= 2)
+            w->position = {j["position"][0].get<float>(), j["position"][1].get<float>()};
+        return w;
+    }
+
+    if (type == "minimap") {
+        auto w = std::make_unique<UIMinimap>();
+        w->id = j.value("id", "");
+        w->bind = j.value("bind", "minimap.player");
+        w->markersBind = j.value("markersBind", "minimap.markers");
+        w->visibleWhen = j.value("visibleWhen", "");
+        w->visible = j.value("visible", true);
+        w->mapPath = j.value("map", "");
+        w->framePath = j.value("frame", "");
+        w->radius = j.value("radius", 30.0f);
+        w->markerSize = j.value("markerSize", 5.0f);
+        auto vec4 = [&](const nlohmann::json& a, glm::vec4& dst) {
+            if (!a.is_array() || a.size() < 3) return;
+            for (const auto& v : a) if (!v.is_number()) return;
+            dst = {a[0].get<float>(), a[1].get<float>(), a[2].get<float>(), a.size() > 3 ? a[3].get<float>() : 1.0f};
+        };
+        if (j.contains("mapBounds") && j["mapBounds"].is_array() && j["mapBounds"].size() == 4) vec4(j["mapBounds"], w->mapBounds);
+        if (j.contains("background")) vec4(j["background"], w->background);
+        if (j.contains("playerColor")) vec4(j["playerColor"], w->playerColor);
+        if (j.contains("markerColors") && j["markerColors"].is_object())
+            for (auto it = j["markerColors"].begin(); it != j["markerColors"].end(); ++it) {
+                glm::vec4 c(1.0f);
+                vec4(it.value(), c);
+                w->markerColors[it.key()] = c;
+            }
         if (j.contains("size") && j["size"].is_array() && j["size"].size() >= 2)
             w->size = {j["size"][0].get<float>(), j["size"][1].get<float>()};
         if (j.contains("position") && j["position"].is_array() && j["position"].size() >= 2)
@@ -710,6 +753,26 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
                     c->pois.push_back(std::move(p));
                 }
             }
+            break;
+        }
+        case WidgetType::Minimap: {
+            auto* m = static_cast<UIMinimap*>(w);
+            m->havePlayer = false;
+            if (auto l = ctx.resolveList(w->bind); l && !l->empty()) {
+                const auto& r = l->front();
+                auto f = [&](const char* k) { auto it = r.floats.find(k); return it != r.floats.end() ? it->second : 0.0f; };
+                m->px = f("x"); m->pz = f("z"); m->heading = f("heading");
+                m->havePlayer = true;
+            }
+            m->markers.clear();
+            if (auto l = ctx.resolveList(m->markersBind))
+                for (const auto& r : *l) {
+                    UIMinimap::Marker mk;
+                    if (auto it = r.floats.find("x"); it != r.floats.end()) mk.x = it->second;
+                    if (auto it = r.floats.find("z"); it != r.floats.end()) mk.z = it->second;
+                    if (auto it = r.texts.find("kind"); it != r.texts.end()) mk.kind = it->second;
+                    m->markers.push_back(std::move(mk));
+                }
             break;
         }
         case WidgetType::Label:

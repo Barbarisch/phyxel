@@ -1823,3 +1823,23 @@ TEST(PauseOverlay, ClosingItInTheWorldBringsTheHudBack) {
     EXPECT_TRUE(ui.isScreenVisible("hud_health"));
     EXPECT_FALSE(ui.isScreenVisible("hud_hidden_before")) << "only what the overlay hid comes back";
 }
+
+// Feedback EndarSpire2 2026-12-31: a local minimap. North-up, centred on the player, `radius` metres to the edge.
+TEST(UIMinimapTest, PlacesWorldPointsNorthUpAroundThePlayer) {
+    Phyxel::UI::UIMinimap m;
+    m.size = {100.0f, 100.0f};
+    m.radius = 10.0f;
+    EXPECT_FALSE(m.toWidget(0.0f, 0.0f).has_value());   // no player yet
+    m.havePlayer = true;
+    m.px = 50.0f; m.pz = 20.0f;
+    auto c = m.toWidget(50.0f, 20.0f);
+    ASSERT_TRUE(c.has_value());
+    EXPECT_FLOAT_EQ(c->x, 50.0f); EXPECT_FLOAT_EQ(c->y, 50.0f);   // the player is the centre
+    auto north = m.toWidget(50.0f, 25.0f);                          // +z = up on screen
+    ASSERT_TRUE(north.has_value());
+    EXPECT_FLOAT_EQ(north->y, 25.0f);
+    auto east = m.toWidget(55.0f, 20.0f);                           // +x = right
+    ASSERT_TRUE(east.has_value());
+    EXPECT_FLOAT_EQ(east->x, 75.0f);
+    EXPECT_FALSE(m.toWidget(61.0f, 20.0f).has_value());             // outside the radius
+}

@@ -312,3 +312,29 @@ TEST(ItemDefinitionTest, UnauthoredItemsDoNotStackAndConsumablesStackToAQuiver) 
     const auto arrows = ItemDefinition::fromJson(nlohmann::json::parse(R"({"id":"a","name":"A","type":0,"stackable":true,"maxStack":20})"));
     EXPECT_EQ(arrows.maxStack, 20);   // authored stacking still wins
 }
+
+// Feedback EndarSpire2 2026-12-31: looting a weapon put it in the empty SELECTED slot, so it was held at once.
+TEST(InventoryTest, HoldAcquiredItemsFalseKeepsNewItemsOutOfTheSelectedSlot) {
+    using Phyxel::Core::Inventory;
+    struct Restore { ~Restore() { Inventory::setHoldAcquiredItems(true); } } restore;
+
+    Inventory held(4);                       // default: the old behaviour
+    held.addItem("short_sword", 1);
+    EXPECT_TRUE(held.getSlot(0).has_value());
+
+    Inventory::setHoldAcquiredItems(false);
+    Inventory inv(4);
+    ASSERT_EQ(inv.getSelectedSlot(), 0);
+    inv.addItem("short_sword", 1);
+    Phyxel::Core::ItemStack unique{"blaster", 1, 1};
+    unique.instanceUuid = "u-1";
+    EXPECT_TRUE(inv.addItemStack(unique));
+    EXPECT_FALSE(inv.getSlot(0).has_value());   // nothing held
+    EXPECT_TRUE(inv.getSlot(1).has_value());
+    EXPECT_TRUE(inv.getSlot(2).has_value());
+
+    // The selected slot is still used when it is the last free one (nothing is refused).
+    inv.addItem("medpac", 1);
+    inv.addItem("spike", 1);
+    EXPECT_TRUE(inv.getSlot(0).has_value());
+}

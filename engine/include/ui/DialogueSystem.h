@@ -201,9 +201,9 @@ public:
     /// True when the current line advances on its own (a cinematic tree's linear line): hosts hide the
     /// "[Enter] >>>" prompt then.
     bool isAutoAdvancing() const {
-        if (!m_tree || !m_tree->cinematic.on || m_isAIMode) return false;
+        if (!m_tree || m_isAIMode) return false;
         const auto* node = m_tree->getNode(m_currentNodeId);
-        return node && node->choices.empty() && node->autoAdvance != 0;
+        return node && m_tree->advancesOnItsOwn(*node);
     }
     float autoAdvanceRemaining() const { return m_autoTarget > 0.0f ? std::max(0.0f, m_autoTarget - m_autoTimer) : -1.0f; }
     /// The handle of the recorded line now playing, or -1.

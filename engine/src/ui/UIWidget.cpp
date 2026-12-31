@@ -594,12 +594,13 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
     }
 
     float textH = font->lineHeight(textScaleFor(theme));
-    glm::vec2 textPos = {
-        pos.x + (size.x - textW) * 0.5f,
-        pos.y + (size.y - textH) * 0.5f
-    };
+    const float textX = captionAlign == 0 ? pos.x + theme.padding
+                      : captionAlign == 2 ? pos.x + size.x - textW - theme.padding
+                                          : pos.x + (size.x - textW) * 0.5f;
+    glm::vec2 textPos = {textX, pos.y + (size.y - textH) * 0.5f};
     glm::vec4 textColor = enabled ? theme.buttonText : theme.disabledColor;
     if (enabled && customColor.a > 0.0f) textColor = customColor;
+    if (enabled && hovered && hoverTextColor.a > 0.0f) textColor = hoverTextColor;
     font->drawText(renderer, text, textPos, textColor, textScaleFor(theme));
 }
 
@@ -977,6 +978,69 @@ void UIProgressBar::render(UIRenderer* renderer, const BitmapFont* font,
         glm::vec2 tp = {pos.x + (size.x - tw) * 0.5f, pos.y + (size.y - th) * 0.5f};
         font->drawText(renderer, buf, tp, theme.textColor, theme.textScale);
     }
+}
+
+// ════════════════════════════════════════════════════════════════
+// UIMinimap
+// ════════════════════════════════════════════════════════════════
+
+std::optional<glm::vec2> UIMinimap::toWidget(float x, float z) const {
+    if (radius <= 0.0f || !havePlayer) return std::nullopt;
+    const float u = (x - (px - radius)) / (2.0f * radius);
+    const float v = ((pz + radius) - z) / (2.0f * radius);   // north (+z) up
+    if (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) return std::nullopt;
+    return glm::vec2(u * size.x, v * size.y);
+}
+
+void UIMinimap::render(UIRenderer* renderer, const BitmapFont* /*font*/, const UITheme& /*theme*/, glm::vec2 pos) {
+    if (!visible || !renderer) return;
+    auto load = [renderer](const std::string& path, int& tex) {
+        if (path.empty()) return;
+        if (tex == -1) { const int t = renderer->loadTexture(path); tex = t >= 0 ? t : -2; }
+    };
+    if (background.a > 0.0f) renderer->drawRect(pos, size, background);
+    if (havePlayer && radius > 0.0f) {
+        // The area map, cropped to the view window and clamped to the image (outside it the background shows).
+        const float W = mapBounds.z - mapBounds.x, H = mapBounds.w - mapBounds.y;
+        load(mapPath, mapTex);
+        if (mapTex >= 0 && W > 0.0f && H > 0.0f) {
+            const float x0 = px - radius, x1 = px + radius, z0 = pz - radius, z1 = pz + radius;
+            const float cx0 = std::max(x0, mapBounds.x), cx1 = std::min(x1, mapBounds.z);
+            const float cz0 = std::max(z0, mapBounds.y), cz1 = std::min(z1, mapBounds.w);
+            if (cx1 > cx0 && cz1 > cz0) {
+                const float k = 1.0f / (2.0f * radius);
+                const glm::vec2 a(pos.x + (cx0 - x0) * k * size.x, pos.y + (z1 - cz1) * k * size.y);
+                const glm::vec2 b(pos.x + (cx1 - x0) * k * size.x, pos.y + (z1 - cz0) * k * size.y);
+                const glm::vec2 uv0((cx0 - mapBounds.x) / W, (mapBounds.w - cz1) / H);
+                const glm::vec2 uv1((cx1 - mapBounds.x) / W, (mapBounds.w - cz0) / H);
+                renderer->drawImageUV(a, b - a, mapTex, uv0, uv1);
+            }
+        }
+        auto colorFor = [&](const std::string& kind) {
+            if (auto it = markerColors.find(kind); it != markerColors.end()) return it->second;
+            if (kind == "hostile") return glm::vec4(0.95f, 0.25f, 0.2f, 1.0f);
+            if (kind == "party")   return glm::vec4(0.3f, 0.6f, 1.0f, 1.0f);
+            if (kind == "exit")    return glm::vec4(0.4f, 0.85f, 1.0f, 1.0f);
+            if (kind == "poi")     return glm::vec4(1.0f, 0.85f, 0.3f, 1.0f);
+            return glm::vec4(0.35f, 0.9f, 0.4f, 1.0f);   // npc / friendly
+        };
+        const float ms = markerSize;
+        for (const auto& m : markers)
+            if (auto o = toWidget(m.x, m.z))
+                renderer->drawRect(pos + *o - glm::vec2(ms * 0.5f), glm::vec2(ms), colorFor(m.kind));
+        // The player: a square at the centre plus a heading tick (bearing 0 = north = up, 90 = east = right).
+        const glm::vec2 c = pos + size * 0.5f;
+        const float ps = ms + 2.0f;
+        renderer->drawRect(c - glm::vec2(ps * 0.5f), glm::vec2(ps), playerColor);
+        const float r = glm::radians(heading);
+        const glm::vec2 dir(std::sin(r), -std::cos(r));
+        for (int i = 1; i <= 3; ++i) {
+            const float d = ps * 0.5f + 2.5f * i, t = std::max(1.5f, 3.5f - 0.7f * i);
+            renderer->drawRect(c + dir * d - glm::vec2(t * 0.5f), glm::vec2(t), playerColor);
+        }
+    }
+    load(framePath, frameTex);
+    if (frameTex >= 0) renderer->drawImage(pos, size, frameTex);
 }
 
 // ════════════════════════════════════════════════════════════════

@@ -10,6 +10,20 @@ namespace Core {
 
 Inventory::Inventory(int size) : m_slots(size), m_selectedSlot(0), m_creative(false) {}
 
+namespace { bool g_holdAcquired = true; }
+void Inventory::setHoldAcquiredItems(bool hold) { g_holdAcquired = hold; }
+bool Inventory::holdAcquiredItems() { return g_holdAcquired; }
+
+int Inventory::freeSlotForNewStack() const {
+    int selectedFree = -1;
+    for (int i = 0; i < static_cast<int>(m_slots.size()); ++i) {
+        if (m_slots[i]) continue;
+        if (!g_holdAcquired && i == m_selectedSlot) { selectedFree = i; continue; }
+        return i;
+    }
+    return selectedFree;   // the selected slot only when it is the last free one
+}
+
 std::optional<ItemStack> Inventory::getSlot(int index) const {
     if (index < 0 || index >= static_cast<int>(m_slots.size())) return std::nullopt;
     return m_slots[index];
@@ -49,13 +63,12 @@ int Inventory::addItem(const std::string& material, int count) {
     // Second pass: fill empty slots. The stack size is the item DEFINITION's (one per
     // slot when the item is unknown to the registry) - the old literal 64 was Minecraft's.
     const int stackMax = stackSizeFor(material);
-    for (auto& slot : m_slots) {
-        if (remaining <= 0) break;
-        if (!slot) {
-            int toAdd = std::min(remaining, stackMax);
-            slot = ItemStack{material, toAdd, stackMax};
-            remaining -= toAdd;
-        }
+    while (remaining > 0) {
+        const int i = freeSlotForNewStack();
+        if (i < 0) break;
+        int toAdd = std::min(remaining, stackMax);
+        m_slots[i] = ItemStack{material, toAdd, stackMax};
+        remaining -= toAdd;
     }
 
     return remaining; // Items that couldn't fit
@@ -78,15 +91,13 @@ bool Inventory::addItemStack(const ItemStack& stack) {
                 ItemStack one = s;
                 one.count = std::min(left, per);
                 one.instanceUuid = Uuid::generate();
-                for (auto& slot : m_slots) if (!slot) { slot = one; break; }
+                if (const int i = freeSlotForNewStack(); i >= 0) m_slots[i] = one;
                 left -= one.count;
             }
             return true;
         }
         if (s.instanceUuid.empty()) s.instanceUuid = Uuid::generate();
-        for (auto& slot : m_slots) {
-            if (!slot) { slot = s; return true; }
-        }
+        if (const int i = freeSlotForNewStack(); i >= 0) { m_slots[i] = s; return true; }
         return false;  // inventory full
     }
     // Fungible: merge into existing stacks, then fill empties (uuid stays empty).
@@ -99,13 +110,12 @@ bool Inventory::addItemStack(const ItemStack& stack) {
             remaining -= toAdd;
         }
     }
-    for (auto& slot : m_slots) {
-        if (remaining <= 0) break;
-        if (!slot) {
-            int toAdd = std::min(remaining, s.maxStack);
-            slot = ItemStack{s.itemId, toAdd, s.maxStack};
-            remaining -= toAdd;
-        }
+    while (remaining > 0) {
+        const int i = freeSlotForNewStack();
+        if (i < 0) break;
+        int toAdd = std::min(remaining, s.maxStack);
+        m_slots[i] = ItemStack{s.itemId, toAdd, s.maxStack};
+        remaining -= toAdd;
     }
     return remaining == 0;
 }

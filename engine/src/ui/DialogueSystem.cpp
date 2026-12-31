@@ -207,10 +207,10 @@ void DialogueSystem::endConversation() {
 }
 
 void DialogueSystem::updateCinematic(float dt) {
-    if (!m_tree || !m_tree->cinematic.on || m_isAIMode) return;
+    if (!m_tree || m_isAIMode) return;
     if (m_state != DialogueState::WaitingForInput && m_state != DialogueState::Typing) return;
     const auto* node = m_tree->getNode(m_currentNodeId);
-    if (!node || !node->choices.empty() || node->autoAdvance == 0) return;
+    if (!node || !m_tree->advancesOnItsOwn(*node)) return;
     const DialogueCinematic& c = m_tree->cinematic;
     if (m_lineHandle >= 0) {
         // A recorded line: wait while it plays, then hold. Without a playing query, its duration stands in.

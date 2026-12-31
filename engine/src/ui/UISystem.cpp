@@ -325,6 +325,7 @@ const char* widgetTypeName(WidgetType t) {
         case WidgetType::Image: return "image";       case WidgetType::ProgressBar: return "progress_bar";
         case WidgetType::Repeater: return "repeater"; case WidgetType::TextInput: return "text_input";
         case WidgetType::Compass: return "compass";
+        case WidgetType::Minimap: return "minimap";
     }
     return "widget";
 }

@@ -40,6 +40,7 @@
 #include "core/MonsterDefinition.h"
 #include "core/LocationRegistry.h"
 #include "core/MaterialRegistry.h"
+#include "core/Inventory.h"
 #include "core/ItemRegistry.h"
 #include "core/Localization.h"
 #include "core/AssetManager.h"
@@ -1159,6 +1160,7 @@ GameDefinitionResult GameDefinitionLoader::loadImpl(const json& definition, Game
     // replaces the same layer, so registering twice is harmless.
     // Only when the key is present: a multi-scene scene definition carries no "items" and must not clear them.
     if (definition.contains("items")) ItemRegistry::instance().applyProjectItems(definition["items"]);
+    Inventory::setHoldAcquiredItems(definition.value("holdAcquiredItems", true));
     // Project damage types (DamageTypeRegistry.h) before anything parses a weapon. Same presence rule as items.
     if (definition.contains("damageTypes"))
         for (const auto& e : DamageTypeRegistry::instance().load(definition["damageTypes"]))

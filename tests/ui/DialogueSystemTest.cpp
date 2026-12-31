@@ -655,3 +655,37 @@ TEST_F(DialogueSystemTest, CinematicFramingFramesEachSpeakerAndReleasesTheCamera
     ASSERT_EQ(actions.size(), 3u);
     EXPECT_EQ(actions[2]["type"], "release_camera");
 }
+
+// Feedback EndarSpire2 2026-12-31: a voiced linear line waited for input 12 s after its clip ended. With
+// "advanceAfterAudio" (no cinematic), a voiced line advances after its clip, a failed clip falls back to a reading
+// time, an unvoiced line and a choice still wait for the player.
+TEST_F(DialogueSystemTest, AdvanceAfterAudioMovesOnWhenTheVoiceEnds) {
+    const DialogueTree tree = DialogueTree::fromJson(nlohmann::json::parse(R"({
+        "id": "trask", "startNodeId": "a", "advanceAfterAudio": true,
+        "nodes": [
+          {"id": "a", "speaker": "Trask", "text": "Get up!", "audio": "kotor/a.wav", "nextNodeId": "b"},
+          {"id": "b", "speaker": "Trask", "text": "0123456789", "audio": "kotor/missing.wav", "nextNodeId": "c"},
+          {"id": "c", "speaker": "Trask", "text": "Unvoiced", "nextNodeId": "d"},
+          {"id": "d", "speaker": "Trask", "text": "Ready?", "audio": "kotor/d.wav",
+           "choices": [{"text": "Yes", "targetNodeId": "a"}]}
+        ]})"));
+    std::set<int> playing;
+    system.setLinePlayer(
+        [&](const std::string& f, const glm::vec3*, std::string* err) {
+            if (f.find("missing") != std::string::npos) { *err = "no file"; return -1; }
+            playing.insert(1); return 1; },
+        [&](int h) { playing.erase(h); },
+        [&](int h) { return playing.count(h) > 0; });
+    ASSERT_TRUE(system.startConversation("Trask", &tree));
+    EXPECT_TRUE(system.isAutoAdvancing());
+    for (int i = 0; i < 50; ++i) system.update(0.1f);     // clip still playing
+    EXPECT_EQ(system.getCurrentNodeId(), "a");
+    playing.clear();
+    system.update(0.5f);                                  // default hold 0.4 s
+    EXPECT_EQ(system.getCurrentNodeId(), "b");
+    system.update(1.6f);                                  // failed clip: reading time 1.5 s
+    EXPECT_EQ(system.getCurrentNodeId(), "c");
+    EXPECT_FALSE(system.isAutoAdvancing());              // unvoiced: waits
+    for (int i = 0; i < 50; ++i) system.update(0.2f);
+    EXPECT_EQ(system.getCurrentNodeId(), "c");
+}

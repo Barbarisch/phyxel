@@ -182,7 +182,7 @@ def smoke_test(executable: Path, port: int, startup_timeout: float) -> dict:
 
     base = f"http://127.0.0.1:{port}"
     process = subprocess.Popen(
-        [str(executable), "--test", str(port)],
+        [str(executable), "--test", str(port), "--mute"],
         cwd=str(executable.parent),
     )
     started_at = time.monotonic()

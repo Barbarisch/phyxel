@@ -128,11 +128,20 @@ public:
     bool isCreativeMode() const { return m_creative; }
     void setCreativeMode(bool creative) { m_creative = creative; }
 
+    /// game.json root `"holdAcquiredItems": false` (feedback EndarSpire2 2026-12-31): the selected hotbar slot is
+    /// what the player holds, so an item that lands in an EMPTY selected slot is held at once. When false, new
+    /// items go to another empty slot while one exists (the selected slot stays empty, nothing is held). One
+    /// player inventory per process, so this is process-wide; default true (the old behaviour).
+    static void setHoldAcquiredItems(bool hold);
+    static bool holdAcquiredItems();
+
     // --- Serialization ---
     nlohmann::json toJson() const;
     void fromJson(const nlohmann::json& j);
 
 private:
+    /// The empty slot a new stack goes to (-1 when full), honouring holdAcquiredItems().
+    int freeSlotForNewStack() const;
     std::vector<std::optional<ItemStack>> m_slots;
     int m_selectedSlot = 0;
     bool m_creative = false;  // Items are finite by default; creative (infinite supply) is opt-in

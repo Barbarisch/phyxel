@@ -109,7 +109,19 @@ struct DialogueTree {
     std::string id;            ///< Unique tree identifier
     std::string startNodeId;   ///< First node to display
     DialogueCinematic cinematic;
+    /// "advanceAfterAudio": true (feedback EndarSpire2 2026-12-31): outside a cinematic tree, a voiced linear line
+    /// (a node with `audio` and no choices) advances on its own `cinematic.holdSeconds` after its clip ends; a clip
+    /// that fails to play falls back to the node's `duration`, else a reading time. Choice nodes wait for the
+    /// player; a node's "autoAdvance": false opts it out, "autoAdvance": true opts any line in.
+    bool advanceAfterAudio = false;
     std::unordered_map<std::string, DialogueNode> nodes;
+
+    /// Does this line advance on its own (cinematic trees, voiced lines with advanceAfterAudio, opted-in nodes)?
+    bool advancesOnItsOwn(const DialogueNode& node) const {
+        if (!node.choices.empty() || node.autoAdvance == 0) return false;
+        if (cinematic.on || node.autoAdvance == 1) return true;
+        return advanceAfterAudio && !node.audio.empty();
+    }
 
     /// Get a node by ID. Returns nullptr if not found.
     const DialogueNode* getNode(const std::string& nodeId) const {
@@ -128,6 +140,7 @@ struct DialogueTree {
         tree.id = j.value("id", "");
         tree.startNodeId = j.value("startNodeId", "");
         if (j.contains("cinematic")) tree.cinematic = DialogueCinematic::fromJson(j["cinematic"]);
+        tree.advanceAfterAudio = j.value("advanceAfterAudio", false);
 
         if (j.contains("nodes") && j["nodes"].is_array()) {
             for (const auto& nodeJson : j["nodes"]) {
@@ -183,6 +196,7 @@ struct DialogueTree {
         j["id"] = id;
         j["startNodeId"] = startNodeId;
         if (cinematic.on) j["cinematic"] = cinematic.toJson();
+        if (advanceAfterAudio) j["advanceAfterAudio"] = true;
         nlohmann::json nodesArr = nlohmann::json::array();
         for (const auto& [nodeId, node] : nodes) {
             nlohmann::json nodeJson;

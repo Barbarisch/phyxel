@@ -6,6 +6,7 @@
 #include <optional>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 
 namespace Phyxel {
 namespace UI {
@@ -100,6 +101,7 @@ enum class WidgetType {
     Repeater,
     TextInput,
     Compass,
+    Minimap,
 };
 
 // ════════════════════════════════════════════════════════════════
@@ -412,6 +414,10 @@ public:
     /// JSON "transparent": no background at all (still clickable, hovered, focusable) - a hit target over
     /// baked artwork. A skin still draws; the label still draws unless the text is empty.
     bool transparent = false;
+    /// JSON "textAlign" left|center|right (default center) and "hoverTextColor" [r,g,b,a]: the caption's place
+    /// in the box and its colour under the mouse (feedback EndarSpire2 2026-12-31: clickable dialogue choice rows).
+    int captionAlign = 1;
+    glm::vec4 hoverTextColor = {0, 0, 0, 0};
     /// The background state drawn this frame: 0 normal, 1 hover, 2 pressed, 3 disabled.
     int backgroundState() const { return !enabled ? 3 : pressedFrames > 0 ? 2 : hovered ? 1 : 0; }
     /// Inset of the icon inside the button box, in px per side.
@@ -602,6 +608,36 @@ public:
     static std::optional<float> offsetFor(float bearing, float heading, float spanDeg, float width);
     /// Signed shortest difference a - b in (-180, 180].
     static float wrapDeg(float a);
+};
+
+/// A local, north-up minimap (feedback EndarSpire2 2026-12-31): an optional authored area map image cropped around
+/// the player, the player's position + heading, nearby markers and an optional frame image drawn on top.
+/// JSON: {"type":"minimap","size":[136,137],"map":"resources/ui/maps/area.png","mapBounds":[minX,minZ,maxX,maxZ],
+/// "radius":30,"frame":"png","background":[r,g,b,a],"markerColors":{"hostile":[..]},"markerSize":5}.
+/// Data: bind "minimap.player" (one record {x,z,heading}) and markersBind "minimap.markers" (records {x,z,kind}).
+class UIMinimap : public UIWidget {
+public:
+    WidgetType type() const override { return WidgetType::Minimap; }
+    void render(UIRenderer* renderer, const BitmapFont* font,
+                const UITheme& theme, glm::vec2 pos) override;
+
+    struct Marker { float x = 0, z = 0; std::string kind; };
+    std::string markersBind = "minimap.markers";
+    std::string mapPath, framePath;
+    glm::vec4 mapBounds = {0, 0, 0, 0};       ///< minX, minZ, maxX, maxZ of the area the map image covers
+    float radius = 30.0f;                      ///< metres from the player to the widget's edge
+    float markerSize = 5.0f;
+    glm::vec4 background = {0.05f, 0.06f, 0.07f, 0.85f};
+    glm::vec4 playerColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::unordered_map<std::string, glm::vec4> markerColors;
+    // set by the binding pass
+    bool havePlayer = false;
+    float px = 0, pz = 0, heading = 0;
+    std::vector<Marker> markers;
+    int mapTex = -1, frameTex = -1;            ///< -1 not loaded yet, -2 failed
+
+    /// Offset (from the widget's top-left) of world (x, z), or nullopt outside the view. Pure; unit-tested.
+    std::optional<glm::vec2> toWidget(float x, float z) const;
 };
 
 class UIRepeater : public UIWidget {

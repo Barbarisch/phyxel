@@ -102,6 +102,14 @@ journal_sorted / journal_text_mode.
 
 **Abilities panel (P / ToggleAbilities):** `spellbook.visible` is 1 while it is open and `spellbook` lists its rows. A project's own Close or toggle button uses `actionBind: "spellbook.close"` or `"spellbook.toggle"` (editor and packaged games).
 
+**Minimap (HUD widget `minimap`):** `{"type":"minimap","size":[136,137],"map":"resources/ui/maps/area.png","mapBounds":[minX,minZ,maxX,maxZ],"radius":30,"frame":"resources/ui/frame.png"}` - north-up, centred on the player with a heading tick; the map image (optional) covers `mapBounds` in world metres (+z = up); markers: hostile / npc NPCs and authored locations (`poi`), colours via `"markerColors": {"hostile": [r,g,b,a]}`; `"background"`, `"playerColor"`, `"markerSize"`. Data: `minimap.player` {x,z,heading}, `minimap.markers` {x,z,kind,label}.
+
+**Dialogue choices by mouse:** the default choice rows are buttons; a project row uses `"actionBind": "dialogue.choose"` inside a repeater bound to `dialogue.choices` (records carry `label`, `text`, `index`); buttons take `"textAlign": "left|center|right"` and `"hoverTextColor"`.
+
+**Voiced lines advance on their own:** `"advanceAfterAudio": true` on a dialogue tree moves each voiced line without choices on 0.4 s after its clip ends (a clip that fails: the node `duration`, else a reading time); a node `"autoAdvance": false` keeps waiting.
+
+**Looted items not held:** game.json root `"holdAcquiredItems": false` keeps new items out of the empty selected hotbar slot, so picking up or looting a weapon does not put it in the player's hand (default true).
+
 **Live 3D character preview (character creation, party screens).** Give a menu (or HUD) `image` a `"preview"` object
 and it shows an animated, turnable character drawn off the world:
 `{"type":"image","id":"pc_preview","position":[x,y],"size":[w,h],"preview":{"anim":"resources/animated_characters/hero.anim","clip":"idle","yaw":0}}`.

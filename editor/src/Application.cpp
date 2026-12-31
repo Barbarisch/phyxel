@@ -28,6 +28,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/InventoryHud.h"
 #include "ui/EquipmentHud.h"
 #include "ui/JournalScreenHud.h"
+#include "ui/MinimapHud.h"
 #include "core/SaveSlots.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
@@ -8548,6 +8549,21 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         };
         UI::registerJournalScreenHud(hud, jh);
     }
+    {
+        // HUD `minimap` widget data (feedback EndarSpire2 2026-12-31); packaged games register the same.
+        UI::MinimapSources ms;
+        ms.player = [this](glm::vec3& p, float& heading) {
+            if (!animatedCharacter) return false;
+            p = animatedCharacter->getPosition();
+            const glm::vec3 f = animatedCharacter->getForwardDirection();
+            heading = glm::degrees(std::atan2(f.x, f.z));
+            if (heading < 0.0f) heading += 360.0f;
+            return true;
+        };
+        ms.npcs = [this]() { return npcManager.get(); };
+        ms.locations = [this]() { return locationRegistry; };
+        UI::registerMinimapHud(hud, std::move(ms));
+    }
     // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
     // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
     hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });
@@ -8655,9 +8671,19 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         for (size_t i = 0; i < choices.size(); ++i) {
             UI::HudRecord r;
             r.texts["label"] = "[" + std::to_string(i + 1) + "] " + choices[i].text;
+            r.texts["text"] = choices[i].text;
+            r.texts["index"] = std::to_string(i);
             rows.push_back(std::move(r));
         }
         return rows;
+    });
+    // A choice row a project draws as a button with actionBind "dialogue.choose" picks that choice by its
+    // `index` (feedback EndarSpire2 2026-12-31: mouse selection of dialogue choices). Packaged games match.
+    hud.setAction("dialogue.choose", [this](const UI::HudRecord& r) {
+        auto it = r.texts.find("index");
+        if (!dialogueSystem || it == r.texts.end()) return;
+        if (dialogueSystem->getState() != UI::DialogueState::ChoiceSelection) return;
+        try { dialogueSystem->selectChoice(std::stoi(it->second)); } catch (...) {}
     });
 
     // Load HUD panels: a game's own "hud" overrides the engine default HUD that
@@ -18282,6 +18308,7 @@ void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Co
     // (playerDefaults.inventory) - the session part of loadContainers. The per-world collections load per
     // world scene, in onSceneReady (loadWorldCollections), so the inventory carries across scenes.
     if (rootDef.contains("items")) Core::ItemRegistry::instance().applyProjectItems(rootDef["items"]);
+    Core::Inventory::setHoldAcquiredItems(rootDef.value("holdAcquiredItems", true));
     for (const auto& w : Core::GameDefinitionLoader::applyLocalization(rootDef))
         LOG_WARN("Application", "localization: {}", w);
     m_subtitles.reset();
