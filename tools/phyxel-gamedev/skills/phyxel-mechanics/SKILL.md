@@ -100,6 +100,16 @@ rows). Repeater buttons act with `actionBind`: `journal.select` (row id), `journ
 select:<id> | sort:<priority|name|status>). Events: journal_opened / journal_closed / journal_selected /
 journal_sorted / journal_text_mode.
 
+**Live 3D character preview (character creation, party screens).** Give a menu (or HUD) `image` a `"preview"` object
+and it shows an animated, turnable character drawn off the world:
+`{"type":"image","id":"pc_preview","position":[x,y],"size":[w,h],"preview":{"anim":"resources/animated_characters/hero.anim","clip":"idle","yaw":0}}`.
+Optional keys: `pitch` (5), `fov` (30), `zoom` (1), `spin` (deg/s), `speed` (clip rate), `light` [x,y,z],
+`background` [r,g,b,a] (transparent by default), `resolution` [w,h] (256x384). Yaw 0 shows the face. Change it from a
+button with `run_actions` `[{"type":"set_character_preview","id":"pc_preview","anim"?,"clip"?,"yaw"?}]`, and carry the
+choice into the next scene with `set_story_variable` in the same list. A bad rig or value fails the action and keeps the
+old preview. Readback: `GET /api/ui/previews` (rig, clip, clips available, yaw, boxes, draw ms). The character is
+flat-lit voxel boxes from its rig (no textures or shadows), redrawn up to 30 times a second (~2 ms for 1,000 boxes).
+
 ## Pause
 ESC toggles pause (freezes sim + shows menu); `toggle_pause` / `get_pause_state` (its `last_escape` says
 what the last Escape did - a live dialogue is ended instead of pausing). Drive any UISystem screen with

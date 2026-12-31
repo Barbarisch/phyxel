@@ -231,6 +231,7 @@ def create_project(
     extra_includes.append('#include "ui/SubtitleHud.h"')
     extra_includes.append('#include "core/VideoPlayback.h"')
     extra_includes.append('#include "ui/VideoHud.h"')
+    extra_includes.append('#include "ui/CharacterPreview.h"')
     extra_includes.append('#include "core/Props.h"')
     extra_includes.append('#include "core/CinematicCameraSolver.h"')
     extra_includes.append('#include "core/SemanticAnimationResolver.h"')
@@ -1175,6 +1176,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }
                 Phyxel::UI::registerSubtitleHud(hud, &subtitles_);
                 Phyxel::UI::registerVideoHud(hud, &video_, renderCoordinator_ && renderCoordinator_->getUISystem()
+                                                                ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
+                Phyxel::UI::registerCharacterPreviewHud(hud, renderCoordinator_ && renderCoordinator_->getUISystem()
                                                                 ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
                 hud.setAction("loot.button", [this](const Phyxel::UI::HudRecord& r) {
                     auto it = r.texts.find("action");
@@ -2439,6 +2442,13 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }}
                     }}
                     if (!err.empty()) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
+                }} else if (type == "set_character_preview") {{
+                    // A menu image's live 3D character (ui/CharacterPreview.h): rig / clip / turn from a button or trigger.
+                    std::string err;
+                    if (!Phyxel::UI::setCharacterPreview(a.value("id", std::string()), a, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "show_party_selection") {{
                     // A blocking party roster to choose from, shared with the editor (core/HostActions.h
                     // partySelectionCard). It is a Narrative-state screen ("party_select"): the world waits, the cursor is
@@ -2956,7 +2966,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "load_slot", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "load_slot", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "set_character_preview", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);

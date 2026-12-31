@@ -807,7 +807,7 @@ const std::vector<std::string>& knownActionTypes() {
         "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "pause_path", "play_camera_track",
         "play_npc_animation", "play_player_animation", "play_sound", "play_video", "quit_game", "release_camera",
         "remove_npc", "remove_objective", "remove_party_member", "respawn_player", "reveal_objective", "seat_player",
-        "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose",
+        "set_ambient_emitter", "set_ambient_emitter_active", "set_ambient_vfx", "set_camera_pose", "set_character_preview",
         "set_fixture_enabled", "set_hud_visible", "set_npc_pinned", "set_locale", "set_nameplates_visible", "set_npc_active", "set_npc_behavior",
         "ragdoll", "ragdoll_recover", "set_ragdoll", "set_npc_dead", "set_npc_position", "set_party_leader", "set_player_pinned", "set_player_position", "set_spawn_point",
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",

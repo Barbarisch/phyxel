@@ -12,6 +12,7 @@
 #pragma comment(lib, "ws2_32.lib")
 #endif
 
+#include "ui/CharacterPreview.h"
 #include "core/EngineAPIServer.h"
 #include "core/LoadProgress.h"
 #include "core/DiceSystem.h"
@@ -1438,6 +1439,11 @@ void EngineAPIServer::setupRoutes() {
         json params = {{"interactive_only", req.has_param("interactive_only") &&
                                             req.get_param_value("interactive_only") != "0"}};
         res.set_content(queueAndWait("ui_widgets", params).dump(), "application/json");
+    });
+
+    // GET /api/ui/previews -- every live 3D character preview (ui/CharacterPreview.h): rig, clip, clips, yaw, draws.
+    srv.Get("/api/ui/previews", [](const httplib::Request&, httplib::Response& res) {
+        res.set_content(json{{"previews", UI::characterPreviewState()}}.dump(), "application/json");
     });
 
     srv.Post("/api/ui/click", [this](const httplib::Request& req, httplib::Response& res) {

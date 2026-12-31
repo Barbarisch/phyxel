@@ -32,6 +32,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
+#include "ui/CharacterPreview.h"
 #include "core/VideoPlayback.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
 #include "core/interactions/FixtureInteractionHandler.h"
@@ -1154,6 +1155,17 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                                               {"kind", card["kind"]}, {"trigger", tid}};
                 if (gameEventLog) gameEventLog->emit(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
                 triggerSystem->onEvent(card["kind"] == "tutorial" ? "tutorial_shown" : "narrative_shown", shown);
+            }
+        } else if (type == "set_character_preview") {
+            // A menu image's live 3D character (ui/CharacterPreview.h): change its rig / clip / turn from a button,
+            // trigger or dialogue (EndarSpire2 2026-12-30, character creation).
+            std::string err;
+            if (!UI::setCharacterPreview(a.value("id", std::string()), a, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                const nlohmann::json ev = {{"id", a.value("id", std::string())}, {"trigger", tid}};
+                if (gameEventLog) gameEventLog->emit("character_preview_changed", ev);
             }
         } else if (type == "show_party_selection") {
             // A blocking party roster to choose from (EndarSpire2 2026-12-27), validated by the code the standalone uses
@@ -8588,6 +8600,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     }
     UI::registerSubtitleHud(hud, &m_subtitles);
     UI::registerVideoHud(hud, &m_video, uiSystem ? uiSystem->getRenderer() : nullptr);
+    UI::registerCharacterPreviewHud(hud, uiSystem ? uiSystem->getRenderer() : nullptr);
 
     hud.setList("hotbar", [this]() {
         std::vector<UI::HudRecord> rows;

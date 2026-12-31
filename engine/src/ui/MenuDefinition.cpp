@@ -3,6 +3,7 @@
 #include "ui/MenuDefinition.h"
 #include <unordered_map>
 #include "ui/HudDataContext.h"
+#include "ui/CharacterPreview.h"
 #include "ui/UISystem.h"
 #include "ui/DialogueSystem.h"
 #include <set>
@@ -17,6 +18,17 @@
 
 namespace Phyxel {
 namespace UI {
+// "preview": {...} on an image: a live 3D character drawn into it (ui/CharacterPreview.h). The image binds
+// "preview.<id>.texture"; the preview's id is the spec's "id", else the image's id.
+static void bindPreviewImage(UIImage& w, const nlohmann::json& j) {
+    if (!j.contains("preview") || !j["preview"].is_object()) return;
+    const std::string id = j["preview"].value("id", w.id);
+    if (id.empty()) { LOG_WARN("MenuDefinition", "an image 'preview' needs an id (the image's or the spec's)"); return; }
+    std::string err;
+    if (!setCharacterPreview(id, j["preview"], &err)) LOG_WARN("MenuDefinition", "image '{}': {}", w.id, err);
+    w.bind = "preview." + id + ".texture";
+    if (!j.contains("fit")) w.fitContain = true;
+}
 // "skin": "<png>" or {"normal","hover","pressed","disabled"}, "skinSlice": [l,t,r,b] px, "transparent": bool
 // (feedback EndarSpire2 2026-12-30: image-skinned / nine-slice states and invisible hit targets over baked art).
 static void readButtonSkin(UIButton& w, const nlohmann::json& j) {
@@ -306,6 +318,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->imagePath = j.value("image", j.value("imagePath", ""));
         w->bind = j.value("bind", "");
         w->fitContain = j.value("fit", std::string("stretch")) == "contain";
+        bindPreviewImage(*w, j);
         w->fillParent = j.value("fillParent", false);
         if (j.contains("background") && j["background"].is_array() && j["background"].size() >= 4) {
             auto& b = j["background"];
@@ -1047,6 +1060,10 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         auto w = std::make_unique<UIImage>();
         // tokens resolve ("{{party_select.option.0.portrait}}"): a list screen's per-row picture
         w->imagePath = resolveTokens(el.value("image", el.value("imagePath", std::string())), actions);
+        w->id = el.value("id", "");
+        w->bind = el.value("bind", "");
+        w->fitContain = el.value("fit", std::string("stretch")) == "contain";
+        bindPreviewImage(*w, el);
         w->position = posv; w->size = sizev;
         return w;
     }
