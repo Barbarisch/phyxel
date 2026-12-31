@@ -155,6 +155,7 @@ PYBIND11_EMBEDDED_MODULE(phyxel, m) {
         .value("Music", Core::AudioChannel::Music)
         .value("Voice", Core::AudioChannel::Voice)
         .value("Ambience", Core::AudioChannel::Ambience)
+        .value("Movie", Core::AudioChannel::Movie)
         .export_values();
 
     // Expose AudioSystem

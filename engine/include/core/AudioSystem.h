@@ -15,7 +15,8 @@ enum class AudioChannel {
     SFX,
     Music,
     Voice,
-    Ambience   ///< looping environment beds — separate bus so SFX ducking never mutes the world
+    Ambience,  ///< looping environment beds — separate bus so SFX ducking never mutes the world
+    Movie      ///< play_video soundtracks — its own bus so a Movie Volume setting never moves the music
 };
 
 /// Engine setup. Defaults reproduce the historical behaviour — open the system
@@ -98,6 +99,7 @@ public:
 
     // Set volume for a specific channel (0.0 to 1.0)
     void setChannelVolume(AudioChannel channel, float volume);
+    float getChannelVolume(AudioChannel channel) const;
 
     // ------------------------------------------------------------------
     // Long-lived looping sources (ambience beds, fireplaces, waterfalls).

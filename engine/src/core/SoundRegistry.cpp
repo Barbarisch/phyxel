@@ -18,6 +18,7 @@ AudioChannel channelFromString(const std::string& s) {
     if (s == "Music")    return AudioChannel::Music;
     if (s == "Voice")    return AudioChannel::Voice;
     if (s == "Ambience") return AudioChannel::Ambience;
+    if (s == "Movie")    return AudioChannel::Movie;
     return AudioChannel::SFX;
 }
 

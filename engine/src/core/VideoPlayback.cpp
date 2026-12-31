@@ -35,7 +35,8 @@ std::string VideoPlayback::resolveFile(const std::string& file) {
 }
 
 bool VideoPlayback::play(const nlohmann::json& a, std::string* error) {
-    const std::string file = a.value("file", a.value("video", std::string()));
+    // "file" (also accepted: "video", "path")
+    const std::string file = a.value("file", a.value("video", a.value("path", std::string())));
     if (file.empty()) return fail(error, "play_video: needs 'file' (a .mpg in resources/videos/)");
     if (a.contains("skippable") && !a["skippable"].is_boolean())
         return fail(error, "play_video: 'skippable' must be true or false");

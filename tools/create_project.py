@@ -3011,7 +3011,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (!audio) return;
                     if (videoStream_ < 0 || videoStreamRate_ != rate) {{
                         if (videoStream_ >= 0) audio->closeStream(videoStream_);
-                        videoStream_ = audio->openStream(rate, 2, Phyxel::Core::AudioChannel::Music, volume);
+                        videoStream_ = audio->openStream(rate, 2, Phyxel::Core::AudioChannel::Movie, volume);
                         videoStreamRate_ = rate;
                     }}
                     if (videoStream_ >= 0) audio->pushStream(videoStream_, pcm, static_cast<size_t>(frames));
@@ -5906,6 +5906,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (k == "sfxVolume")        return settings_.sfxVolume;
             if (k == "voiceVolume")      return settings_.voiceVolume;
             if (k == "ambienceVolume")   return settings_.ambienceVolume;
+            if (k == "movieVolume")      return settings_.movieVolume;
             if (k == "mouseSensitivity") return settings_.mouseSensitivity;
             if (k == "fullscreen")       return settings_.fullscreen ? 1.0f : 0.0f;
             if (k == "vsync")            return static_cast<float>(settings_.vsync);
@@ -5932,6 +5933,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             else if (k == "sfxVolume")        {{ settings_.sfxVolume = v; applyAudioSettings(); }}
             else if (k == "voiceVolume")      {{ settings_.voiceVolume = v; applyAudioSettings(); }}
             else if (k == "ambienceVolume")   {{ settings_.ambienceVolume = v; applyAudioSettings(); }}
+            else if (k == "movieVolume")      {{ settings_.movieVolume = v; applyAudioSettings(); }}
             else if (k == "mouseSensitivity") {{ settings_.mouseSensitivity = v; if (cam) cam->setMouseSensitivity(v); }}
             else if (k == "fullscreen")       {{ settings_.fullscreen = (v > 0.5f); if (win) win->setFullscreen(settings_.fullscreen); }}
             else if (k == "vsync") {{
@@ -6014,6 +6016,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             audio->setChannelVolume(Phyxel::Core::AudioChannel::SFX,    settings_.sfxVolume);
             audio->setChannelVolume(Phyxel::Core::AudioChannel::Voice,  settings_.voiceVolume);
             audio->setChannelVolume(Phyxel::Core::AudioChannel::Ambience, settings_.ambienceVolume);
+            audio->setChannelVolume(Phyxel::Core::AudioChannel::Movie, settings_.movieVolume);
         }}
 
         // ── Facing (dialogue + combat juice) ────────────────────────────────────

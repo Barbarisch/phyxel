@@ -69,6 +69,7 @@ nlohmann::json GameSettings::toJson() const {
     j["audio"]["sfx_volume"]    = sfxVolume;
     j["audio"]["voice_volume"]  = voiceVolume;
     j["audio"]["ambience_volume"] = ambienceVolume;
+    j["audio"]["movie_volume"] = movieVolume;
 
     // Controls
     j["controls"]["mouse_sensitivity"] = mouseSensitivity;
@@ -111,6 +112,7 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
         s.sfxVolume    = a.value("sfx_volume",    s.sfxVolume);
         s.voiceVolume  = a.value("voice_volume",  s.voiceVolume);
         s.ambienceVolume = a.value("ambience_volume", s.ambienceVolume);
+        s.movieVolume = a.value("movie_volume", s.movieVolume);
     }
 
     // Controls

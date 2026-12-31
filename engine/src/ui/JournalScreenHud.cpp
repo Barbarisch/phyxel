@@ -33,6 +33,7 @@ struct State {
     std::string selected;
     std::string sort = "priority";
     std::string textMode = "full";
+    std::string view = "entries";   // "entries" | "quest_items"
 };
 
 }  // namespace
@@ -116,6 +117,10 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
     hud.setText("journal.selectedStatus", [selectedObj] { const auto* o = selectedObj(); return o ? std::string(statusName(o->status)) : std::string(); });
     hud.setFloat("journal.anySelected", [selectedObj] { return selectedObj() ? 1.0f : 0.0f; });
     hud.setText("journal.sort", [st] { return st->sort; });
+    // Which list the window shows: a project gates its entries / quest-items panels on these.
+    hud.setText("journal.view", [st] { return st->view; });
+    hud.setFloat("journal.questItemsOpen", [st] { return st->view == "quest_items" ? 1.0f : 0.0f; });
+    hud.setFloat("journal.entriesOpen", [st] { return st->view == "entries" ? 1.0f : 0.0f; });
     // The window's controls as rows (a repeater with actionBind "journal.button"), so an on-screen close / sort /
     // text-mode needs no static-button wiring: texts label, action.
     hud.setList("journal.buttons", [st] {
@@ -176,6 +181,11 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
         st->textMode = st->textMode == "full" ? "brief" : "full";
         emit("journal_text_mode", {{"mode", st->textMode}});
     };
+    auto setView = [st, emit](const std::string& v) {
+        if (v != "entries" && v != "quest_items") return;
+        st->view = v;
+        emit("journal_view", {{"view", v}});
+    };
     auto close = [host, emit] {
         if (host.close) host.close();
         emit("journal_closed", nlohmann::json::object());
@@ -186,7 +196,12 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
         it = r.texts.find(b);
         return it != r.texts.end() ? it->second : std::string();
     };
-    hud.setAction("journal.select", [select, field](const HudRecord& r) { select(field(r, "id", "payload")); });
+    hud.setAction("journal.select", [select, field](const HudRecord& r) { select(field(r, "payload", "id")); });
+    hud.setAction("journal.show_quest_items", [setView](const HudRecord&) { setView("quest_items"); });
+    hud.setAction("journal.show_entries", [setView](const HudRecord&) { setView("entries"); });
+    hud.setAction("journal.toggle_quest_items", [setView, st](const HudRecord&) {
+        setView(st->view == "quest_items" ? "entries" : "quest_items");
+    });
     hud.setAction("journal.sort_next", [sortNext](const HudRecord&) { sortNext(); });
     hud.setAction("journal.set_sort", [setSort, field](const HudRecord& r) { setSort(field(r, "sort", "payload")); });
     hud.setAction("journal.text_mode", [textMode](const HudRecord&) { textMode(); });
@@ -196,6 +211,8 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
         if (a == "close") close();
         else if (a == "sort_next") sortNext();
         else if (a == "text_mode") textMode();
+        else if (a == "quest_items" || a == "entries") setView(a);
+        else if (a == "toggle_quest_items") setView(st->view == "quest_items" ? "entries" : "quest_items");
         else if (a.rfind("select:", 0) == 0) select(a.substr(7));
         else if (a.rfind("sort:", 0) == 0) setSort(a.substr(5));
     });

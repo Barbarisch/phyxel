@@ -8295,7 +8295,7 @@ void Application::wirePathMotion() {
             if (!audioSystem) return;
             if (m_videoStream < 0 || m_videoStreamRate != rate) {
                 if (m_videoStream >= 0) audioSystem->closeStream(m_videoStream);
-                m_videoStream = audioSystem->openStream(rate, 2, Core::AudioChannel::Music, volume);
+                m_videoStream = audioSystem->openStream(rate, 2, Core::AudioChannel::Movie, volume);
                 m_videoStreamRate = rate;
             }
             if (m_videoStream >= 0) audioSystem->pushStream(m_videoStream, pcm, static_cast<size_t>(frames));
@@ -18250,6 +18250,7 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         if (k == "sfxVolume") return s.sfxVolume;
         if (k == "voiceVolume") return s.voiceVolume;
         if (k == "ambienceVolume") return s.ambienceVolume;
+        if (k == "movieVolume") return s.movieVolume;
         if (k == "fov") return s.fov;
         if (k == "mouseSensitivity") return s.mouseSensitivity;
         if (k == "invertY") return s.invertY ? 1.0f : 0.0f;
@@ -18282,6 +18283,7 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         else if (k == "sfxVolume") s.sfxVolume = v;
         else if (k == "voiceVolume") s.voiceVolume = v;
         else if (k == "ambienceVolume") s.ambienceVolume = v;
+        else if (k == "movieVolume") s.movieVolume = v;
         else if (k == "fov") { s.fov = v; if (camera) camera->setZoom(v); }
         else if (k == "mouseSensitivity") { s.mouseSensitivity = v; if (camera) camera->setMouseSensitivity(v); }
         else if (k == "invertY") { s.invertY = v > 0.5f; if (inputManager) inputManager->setInvertY(s.invertY); }
@@ -18305,6 +18307,7 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
             audioSystem->setChannelVolume(Core::AudioChannel::SFX, s.sfxVolume);
             audioSystem->setChannelVolume(Core::AudioChannel::Voice, s.voiceVolume);
             audioSystem->setChannelVolume(Core::AudioChannel::Ambience, s.ambienceVolume);
+            audioSystem->setChannelVolume(Core::AudioChannel::Movie, s.movieVolume);
         }
         s.saveToFile(file);
         if (gameEventLog) gameEventLog->emit("setting_changed", {{"key", k}, {"value", v}});
@@ -19962,6 +19965,7 @@ void Application::registerEnvAudioCommands() {
         if (s == "Music") return Core::AudioChannel::Music;
         if (s == "Voice") return Core::AudioChannel::Voice;
         if (s == "Ambience") return Core::AudioChannel::Ambience;
+        if (s == "Movie") return Core::AudioChannel::Movie;
         return deflt;
     };
 
@@ -20045,6 +20049,11 @@ void Application::registerEnvAudioCommands() {
              {"active_sounds", audioSystem->activeSoundCount()},
              {"pooled_sounds", audioSystem->pooledSoundCount()},
              {"active_loops", audioSystem->activeLoopCount()}};
+        nlohmann::json vols = nlohmann::json::object();
+        for (auto c : {Core::AudioChannel::Master, Core::AudioChannel::SFX, Core::AudioChannel::Music,
+                       Core::AudioChannel::Voice, Core::AudioChannel::Ambience, Core::AudioChannel::Movie})
+            vols[Core::AudioSystem::channelName(c)] = audioSystem->getChannelVolume(c);
+        r["channel_volumes"] = vols;
         if (auto* amb = runtime ? runtime->getAmbienceDirector() : nullptr) {
             r["ambience"] = {{"context", amb->activeContext()},
                              {"crossfades", amb->crossfadeCount()}};

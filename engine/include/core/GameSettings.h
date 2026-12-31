@@ -42,6 +42,7 @@ struct GameSettings {
     float       sfxVolume         = 1.0f;
     float       voiceVolume       = 1.0f;   // AudioChannel::Voice (dialogue / TTS)
     float       ambienceVolume    = 1.0f;   // AudioChannel::Ambience (looping environment beds)
+    float       movieVolume       = 1.0f;   // AudioChannel::Movie (play_video soundtracks)
 
     // -- Controls ---------------------------------------------------------
     float       mouseSensitivity  = 0.1f;   // degrees per pixel, 0.01–1.0

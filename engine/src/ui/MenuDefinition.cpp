@@ -92,6 +92,10 @@ static std::string strOr(const nlohmann::json& j, const char* k) {
 static void readSettingSkins(UIWidget* w, const nlohmann::json& j) {
     const glm::vec4 tcol = parseElemColor(j, j.contains("text_color") ? "text_color" : "textColor");
     const float sc = j.value("scale", 0.0f);
+    // "enabled": false / "visible": false hold on every settings widget (EndarSpire2 2026-12-30: a menu-scene slider
+    // with enabled:false stayed interactive - that build path never read the key).
+    if (j.contains("enabled") && j["enabled"].is_boolean()) w->enabled = j["enabled"].get<bool>();
+    if (j.contains("visible") && j["visible"].is_boolean()) w->visible = j["visible"].get<bool>();
     if (auto* s = dynamic_cast<UISlider*>(w)) {
         s->trackSkin.path = strOr(j, "trackSkin");
         s->fillSkin.path = strOr(j, "fillSkin");
@@ -163,6 +167,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->text = j.value("text", "");
         w->bind = j.value("bind", "");
         w->actionBind = j.value("actionBind", "");
+        w->actionPayload = j.value("payload", std::string());
         w->customScale = j.value("scale", 0.0f);   // caption scale, as a label's "scale"
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
@@ -190,7 +195,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         static const char* kButtonKeys[] = {"type", "id", "text", "bind", "actionBind", "scale", "visible", "enabled",
             "size", "position", "color", "bg", "bgHover", "colorHover", "color_hover", "bgPressed", "colorPressed",
             "color_pressed", "textColor", "text_color", "fitText", "icon", "iconBind", "iconPadding", "frame",
-            "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick",
+            "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick", "payload",
             "action", "keyHint", "drag", "dragBind", "dropBind", "showIfToken", "font", "animation",
             "animation_delay", "animation_duration", "skin", "skinSlice", "transparent"};
         static std::set<std::string> warned;   // repeater rows are rebuilt from the same JSON: say it once
@@ -643,6 +648,20 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
         // ground never show together. (A silent single-key parse of "a && b" is what hid the
         // XP bar in G-173; the expression is now real, and the layout gate reads the same terms.)
         w->visible = evalVisibleWhen(w->visibleWhen, ctx);
+    }
+    // A button outside any repeater with an actionBind (EndarSpire2 2026-12-30: a project journal's own Sort / Close
+    // buttons did nothing - only repeater rows were wired). Its record carries the authored "payload" and its id.
+    if (w->type() == WidgetType::Button && !w->actionBind.empty() && !w->staticActionWired) {
+        auto* btn = static_cast<UIButton*>(w);
+        if (auto h = ctx.resolveAction(w->actionBind)) {
+            HudRecord rec;
+            rec.texts["payload"] = w->actionPayload;
+            rec.texts["action"] = w->actionPayload;
+            rec.texts["id"] = w->id;
+            auto handler = *h;
+            btn->onClick = [handler, rec] { handler(rec); };
+            w->staticActionWired = true;
+        }
     }
     if (w->bind.empty()) return;
     switch (w->type()) {

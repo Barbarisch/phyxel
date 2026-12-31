@@ -88,6 +88,7 @@ struct AudioSystem::Impl {
     ma_sound_group groupMusic;
     ma_sound_group groupVoice;
     ma_sound_group groupAmbience;
+    ma_sound_group groupMovie;
 
     struct PooledSound {
         ma_sound sound; // Not a pointer, the struct itself
@@ -128,6 +129,7 @@ struct AudioSystem::Impl {
             case AudioChannel::Music:    return &groupMusic;
             case AudioChannel::Voice:    return &groupVoice;
             case AudioChannel::Ambience: return &groupAmbience;
+            case AudioChannel::Movie:    return &groupMovie;
             case AudioChannel::SFX:
             default: return &groupSFX;
         }
@@ -215,6 +217,7 @@ bool AudioSystem::initialize(const AudioSystemConfig& config) {
     ma_sound_group_init(&impl->engine, 0, &impl->groupMaster, &impl->groupMusic);
     ma_sound_group_init(&impl->engine, 0, &impl->groupMaster, &impl->groupVoice);
     ma_sound_group_init(&impl->engine, 0, &impl->groupMaster, &impl->groupAmbience);
+    ma_sound_group_init(&impl->engine, 0, &impl->groupMaster, &impl->groupMovie);
 
     impl->isInitialized = true;
     if (s_outputMuted) {
@@ -324,6 +327,7 @@ void AudioSystem::shutdown() {
         ma_sound_group_uninit(&impl->groupMusic);
         ma_sound_group_uninit(&impl->groupVoice);
         ma_sound_group_uninit(&impl->groupAmbience);
+        ma_sound_group_uninit(&impl->groupMovie);
         ma_sound_group_uninit(&impl->groupMaster);
 
         ma_engine_uninit(&impl->engine);
@@ -682,6 +686,11 @@ void AudioSystem::setChannelVolume(AudioChannel channel, float volume) {
     ma_sound_group_set_volume(impl->getGroup(channel), volume);
 }
 
+float AudioSystem::getChannelVolume(AudioChannel channel) const {
+    if (!impl->isInitialized) return 0.0f;
+    return ma_sound_group_get_volume(impl->getGroup(channel));
+}
+
 glm::vec3 AudioSystem::getListenerPosition() const {
     if (!impl->isInitialized) return glm::vec3(0.0f);
     ma_vec3f p = ma_engine_listener_get_position(&impl->engine, 0);
@@ -705,6 +714,7 @@ const char* AudioSystem::channelName(AudioChannel channel) {
         case AudioChannel::Music: return "music";
         case AudioChannel::Voice: return "voice";
         case AudioChannel::Ambience: return "ambience";
+        case AudioChannel::Movie: return "movie";
     }
     return "unknown";
 }

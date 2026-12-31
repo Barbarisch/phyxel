@@ -59,7 +59,7 @@ gates. Full schema + widgets: the engine's `docs/HudSystem.md`.
 A **menu scene** (`sceneType:"menu"`) carries a `menuLayout` (1280×720 canvas:
 panels/labels/buttons/images; button `action` = `transition_scene` / `quit_game` /
 `open_submenu` / `close_submenu`, plus `run_actions` `{"actions":[...]}` / `run_action` `{"action":{...}}`, which run any
-trigger action (e.g. `play_video`, `set_story_variable`; shorthand `{"type":"play_video","path":...}`) in the editor and packaged games; `{{playtime}}` and `{{story.<var>}}` token interpolation in
+trigger action (e.g. `play_video`, `set_story_variable`; shorthand `{"type":"play_video","file":"intro.mpg"}`) in the editor and packaged games; `{{playtime}}` and `{{story.<var>}}` token interpolation in
 text). It renders via the UISystem (no ImGui). The live MCP menu tools (`create_menu`,
 `add_menu_element`, `set_menu_element`, `show_menu`/`hide_menu`/`toggle_menu`,
 `open_menu_submenu`) build UISystem menu screens too.

@@ -5,6 +5,8 @@
 #include "core/ObjectiveTracker.h"
 #include "ui/HudDataContext.h"
 #include "ui/JournalScreenHud.h"
+#include "ui/MenuDefinition.h"
+#include "ui/UIWidget.h"
 
 using namespace Phyxel;
 
@@ -89,5 +91,48 @@ TEST(JournalScreenHudTest, ActionsSelectSortToggleTextModeAndClose) {
     (*hud.resolveAction("journal.button"))(btn);
     EXPECT_FALSE(open);
     EXPECT_FLOAT_EQ(*hud.resolveFloat("journal.visible"), 0.0f);
+    EXPECT_EQ(events.back(), "journal_closed");
+}
+
+// EndarSpire2 2026-12-30: a project journal's own buttons (not repeater rows) with an actionBind did nothing, and
+// there was no way to switch the window to its quest-items view.
+TEST(JournalScreenHudTest, StaticButtonsInvokeTheirActionBindAndSwitchTheView) {
+    UI::HudDataContext hud;
+    UI::JournalScreenHost host;
+    bool open = true;
+    std::vector<std::string> events;
+    host.isOpen = [&] { return open; };
+    host.close = [&] { open = false; };
+    host.emit = [&](const std::string& e, const nlohmann::json&) { events.push_back(e); };
+    UI::registerJournalScreenHud(hud, host);
+
+    auto panel = UI::MenuDefinition::buildWidget(nlohmann::json{
+        {"type", "panel"}, {"id", "root"},
+        {"children", nlohmann::json::array({
+            {{"type", "button"}, {"id", "b_sort"}, {"text", "Sort"}, {"actionBind", "journal.sort_next"}},
+            {{"type", "button"}, {"id", "b_items"}, {"text", "Quest Items"}, {"actionBind", "journal.button"},
+             {"payload", "toggle_quest_items"}},
+            {{"type", "button"}, {"id", "b_close"}, {"text", "Close"}, {"actionBind", "journal.close"}}})}});
+    ASSERT_TRUE(panel);
+    UI::applyHudBindings(panel.get(), hud);
+    auto& kids = static_cast<UI::UIPanel*>(panel.get())->children;
+    ASSERT_EQ(kids.size(), 3u);
+    auto click = [&](size_t i) {
+        auto* b = static_cast<UI::UIButton*>(kids[i].get());
+        ASSERT_TRUE(b->onClick) << "button " << b->id << " was not wired to its actionBind";
+        b->onClick();
+    };
+
+    EXPECT_EQ(*hud.resolveText("journal.view"), "entries");
+    click(0);
+    EXPECT_EQ(*hud.resolveText("journal.sort"), "name");
+    click(1);
+    EXPECT_EQ(*hud.resolveText("journal.view"), "quest_items");
+    EXPECT_FLOAT_EQ(*hud.resolveFloat("journal.questItemsOpen"), 1.0f);
+    EXPECT_FLOAT_EQ(*hud.resolveFloat("journal.entriesOpen"), 0.0f);
+    click(1);
+    EXPECT_EQ(*hud.resolveText("journal.view"), "entries");
+    click(2);
+    EXPECT_FALSE(open);
     EXPECT_EQ(events.back(), "journal_closed");
 }

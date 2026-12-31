@@ -112,9 +112,10 @@ bool playSound(const nlohmann::json& action, AudioSystem* audio, SoundRegistry* 
         else if (ch == "music") channel = AudioChannel::Music;
         else if (ch == "voice") channel = AudioChannel::Voice;
         else if (ch == "ambience" || ch == "ambient") channel = AudioChannel::Ambience;
+        else if (ch == "movie") channel = AudioChannel::Movie;
         else if (ch != "sfx")
             return fail(error, "play_sound: unknown channel '" + action.value("channel", std::string()) +
-                               "' (valid: sfx, voice, music, ambience, master)");
+                               "' (valid: sfx, voice, music, ambience, movie, master)");
         if (position) audio->playSound3D(path, *position, channel, volume);
         else audio->playSound(path, channel, volume);
         return true;
@@ -1143,7 +1144,9 @@ bool objectiveAction(const nlohmann::json& action, ObjectiveTracker* objectives,
     bool ok = false;
     if      (type == "complete_objective") ok = objectives->completeObjective(id);
     else if (type == "fail_objective")     ok = objectives->failObjective(id);
-    else if (type == "remove_objective")   ok = objectives->removeObjective(id);
+    // Removing an absent objective is a no-op, as the remove_objective tool already treats it: a scene's start
+    // trigger resets its objectives the same way on first entry and on replay (EndarSpire2 2026-12-30).
+    else if (type == "remove_objective")   { objectives->removeObjective(id); ok = true; }
     else if (type == "reveal_objective")   ok = objectives->setHidden(id, false);
     else if (type == "hide_objective")     ok = objectives->setHidden(id, true);
     else return fail("not an objective action");

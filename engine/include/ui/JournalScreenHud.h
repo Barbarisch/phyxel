@@ -32,6 +32,7 @@ struct HudRecord;
 ///   journal.questItems             inventory items of type Quest: texts id, name, detail; floats count
 ///   journal.questItemsAny
 ///   journal.buttons                the window's controls as rows (texts label, action): Sort, Text, Close
+///   journal.view                   "entries" | "quest_items"; journal.entriesOpen / journal.questItemsOpen (0/1)
 ///
 /// Actions (a button's "actionBind")
 ///   journal.select       the row's texts["id"] (or ["payload"])
@@ -39,6 +40,7 @@ struct HudRecord;
 ///   journal.set_sort     texts["sort"] / ["payload"]
 ///   journal.text_mode    toggles full / brief
 ///   journal.close        closes the window
+///   journal.show_quest_items / journal.show_entries / journal.toggle_quest_items   switch the view (event journal_view)
 ///   journal.button       texts["action"] / ["payload"] = "close" | "sort_next" | "text_mode" | "select:<id>"
 struct JournalScreenHost {
     Core::ObjectiveTracker* tracker = nullptr;     // read through the getter when set (a scene can swap it)
