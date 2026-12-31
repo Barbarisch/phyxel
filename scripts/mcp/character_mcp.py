@@ -26,6 +26,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 EXTRACT = REPO / "tools" / "asset_pipeline" / "extract_animation.py"
+# RenderCoordinator::kCharacterInstanceCapacity: the parts every character drawn in a frame shares (the default).
+CHARACTER_PART_CAPACITY = 262144
 LINT = REPO / "tools" / "anim_pipeline" / "anim_lint.py"
 sys.path.insert(0, str(REPO / "tools" / "anim_pipeline"))
 from anim_format import parse, write  # noqa: E402
@@ -47,6 +49,11 @@ def _material_contract(stdout: str) -> list:
 
 def _bind_height(af) -> float:
     """World height of the bind pose (box centres +- half size, through the bone hierarchy)."""
+    return _bind_extents(af)[1]
+
+
+def _bind_extents(af) -> tuple:
+    """World size of the bind pose on x, y (up), z: box centres +- half size, through the bone hierarchy."""
 
     def qrot(q, v):
         x, y, z, w = q
@@ -75,15 +82,17 @@ def _bind_height(af) -> float:
             world[bid] = ((pp[0] + off[0], pp[1] + off[1], pp[2] + off[2]), qmul(pr, tuple(b.rot)))
         return world[bid]
 
-    ys = []
+    lo, hi = [float("inf")] * 3, [float("-inf")] * 3
     for box in af.boxes:
         if box.bone_id not in by_id:
             continue
         p, r = get(box.bone_id)
         c = qrot(r, box.center)
         half = max(box.size) / 2.0
-        ys += [p[1] + c[1] - half, p[1] + c[1] + half]
-    return (max(ys) - min(ys)) if ys else 0.0
+        for a in range(3):
+            lo[a] = min(lo[a], p[a] + c[a] - half)
+            hi[a] = max(hi[a], p[a] + c[a] + half)
+    return tuple((hi[a] - lo[a]) if hi[a] >= lo[a] else 0.0 for a in range(3))
 
 
 
@@ -134,12 +143,18 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9_\-]+", name):
         return {"error": f"name '{name}' must be letters, digits, '_' or '-' (it becomes the .anim file name)"}
     th = args.get("target_height")
+    tl = args.get("target_length")
     scale = args.get("scale")
-    if th is None and scale is None:
-        return {"error": "give 'target_height' (metres, the character's standing height - the scale is never guessed) "
-                         "or an explicit 'scale'"}
+    if th is not None and tl is not None:
+        return {"error": "give target_height OR target_length, not both"}
+    if th is None and tl is None and scale is None:
+        return {"error": "give 'target_height' (metres, the character's standing height), 'target_length' (metres, its "
+                         "largest dimension - for creatures longer than they are tall) or an explicit 'scale': the "
+                         "scale is never guessed"}
     if th is not None and not (isinstance(th, (int, float)) and 0.05 <= float(th) <= 50.0):
         return {"error": f"target_height must be a number of metres in 0.05..50 (got {th!r})"}
+    if tl is not None and not (isinstance(tl, (int, float)) and 0.05 <= float(tl) <= 100.0):
+        return {"error": f"target_length must be a number of metres in 0.05..100 (got {tl!r})"}
     voxel = float(args.get("voxel_size", 0.05))
     if not 0.01 <= voxel <= 0.25:
         return {"error": f"voxel_size must be 0.01..0.25 m (got {voxel})"}
@@ -156,7 +171,11 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
         tmp = Path(td) / f"{name}.anim"
         cmd = [sys.executable, str(EXTRACT), str(src), str(tmp), "--style", str(args.get("style", "voxel")),
                "--scale", str(float(scale) if scale is not None else 1.0), "--voxel_size", str(voxel)]
-        if th is not None:
+        # The converter normalizes the LARGEST extent (the source's up axis varies), so target_length passes
+        # straight through and target_height is checked against the measured height below.
+        if tl is not None:
+            cmd += ["--target_height", str(float(tl))]
+        elif th is not None:
             cmd += ["--target_height", str(float(th))]
         for axis in ("x", "y", "z"):
             if args.get(f"rotate_{axis}"):
@@ -205,10 +224,26 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
             return {"error": f"two clips would share the name(s) {dup}: rename one with 'clips'"}
         write(af, str(tmp))
         af = parse(str(tmp))
-        height = _bind_height(af)
+        ext = _bind_extents(af)
+        height = ext[1]
+        size = {"x": round(ext[0], 3), "y_height": round(ext[1], 3), "z": round(ext[2], 3)}
+        if tl is not None and not (0.9 * float(tl) <= max(ext) <= 1.1 * float(tl)):
+            return {"error": f"the converted bind pose's largest dimension is {max(ext):.3f} m, not ~{tl} m",
+                    "bind_size_m": size, "output": tail}
         if th is not None and not (0.5 * float(th) <= height <= 1.5 * float(th)):
+            longest = max(ext[0], ext[2])
+            if longest > 1.5 * height and longest > 0:
+                # A creature longer than it is tall (a dragon, a horse): target_height sized its LENGTH (feedback
+                # 2026-12-30). Say so, with the numbers, instead of blaming the up axis.
+                return {"error": f"this model is longer than it is tall ({longest:.2f} m long, {height:.2f} m high "
+                                 f"after sizing its largest dimension to {th} m). target_height sizes the largest "
+                                 f"dimension of a creature like this: pass target_length: <its length in metres> "
+                                 f"instead (its standing height will be about {height / longest:.2f} x that), or "
+                                 "rotate_x: -90 if it is a z-up export lying on its back",
+                        "bind_size_m": size, "output": tail}
             return {"error": f"the converted bind pose is {height:.3f} m tall, not ~{th} m: the model's units or up "
-                             "axis did not convert (try rotate_x: -90 for a z-up export)", "output": tail}
+                             "axis did not convert (try rotate_x: -90 for a z-up export)", "bind_size_m": size,
+                    "output": tail}
         lr = subprocess.run([sys.executable, str(LINT), "lint", str(tmp)], capture_output=True, text=True, cwd=str(REPO))
         lint_out = (lr.stdout + lr.stderr).strip().splitlines()
         lint_ok = lr.returncode == 0 and "0 errors" in (lr.stdout + lr.stderr)
@@ -224,6 +259,14 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
             "materials": _material_contract(r.stdout),
             "voxels_with_surface": sum(1 for b in af.boxes if b.surface is not None),
             "bind_height_m": round(height, 3),
+            "bind_size_m": size,
+            # Every character drawn in one frame shares one buffer of parts (one voxel box = one part at full
+            # detail; distant characters draw fewer). A character that does not fit is not drawn at all, and
+            # get_render_stats counts it in characters.dropped; characters.part_capacity is the live budget
+            # (feedback 2026-12-30).
+            "render_budget": {"parts_at_full_detail": len(af.boxes),
+                              "default_shared_part_capacity": CHARACTER_PART_CAPACITY,
+                              "share": round(len(af.boxes) / CHARACTER_PART_CAPACITY, 3)},
             "clips": [{"name": c.name, "duration_s": round(c.duration, 3),
                        "root_motion": list(c.root_motion) if c.root_motion else None,
                        "speed": c.speed} for c in af.clips],
@@ -240,6 +283,12 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
                 f"(bind {d['bind']}, first key {d['first_key']}): that clip draws the body displaced - often sunk into "
                 "the floor. The source probably stores this bone's translation relative to its bind; fix the export "
                 "or drop that clip." for d in displaced[:8]]
+        if len(af.boxes) > CHARACTER_PART_CAPACITY // 4:
+            report.setdefault("warnings", []).append(
+                f"{len(af.boxes)} parts is {len(af.boxes) / CHARACTER_PART_CAPACITY:.0%} of the "
+                f"{CHARACTER_PART_CAPACITY} parts every character on screen shares at full detail: a few of these "
+                "close to the camera will not all draw (the ones that do not fit are skipped whole) - use a larger "
+                "voxel_size")
         if not lint_ok:
             report["error"] = "the converted rig failed the .anim lint; nothing written"
             return report
