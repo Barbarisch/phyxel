@@ -136,3 +136,27 @@ TEST(JournalScreenHudTest, StaticButtonsInvokeTheirActionBindAndSwitchTheView) {
     EXPECT_FALSE(open);
     EXPECT_EQ(events.back(), "journal_closed");
 }
+
+// EndarSpire2 2026-12-30: two buttons in one place, gated on mutually exclusive views - the hidden one must not be
+// visible (it took the click). A button's visibleWhen used to be a known key that was never read.
+TEST(JournalScreenHudTest, ButtonVisibleWhenGatesOverlappingButtons) {
+    UI::HudDataContext hud;
+    UI::JournalScreenHost host;
+    host.isOpen = [] { return true; };
+    UI::registerJournalScreenHud(hud, host);
+    auto panel = UI::MenuDefinition::buildWidget(nlohmann::json{
+        {"type", "panel"}, {"id", "root"}, {"freeLayout", true},
+        {"children", nlohmann::json::array({
+            {{"type", "button"}, {"id", "close"}, {"visibleWhen", "journal.entriesOpen"}, {"actionBind", "journal.close"}},
+            {{"type", "button"}, {"id", "back"}, {"visibleWhen", "journal.questItemsOpen"},
+             {"actionBind", "journal.show_entries"}}})}});
+    ASSERT_TRUE(panel);
+    auto& kids = static_cast<UI::UIPanel*>(panel.get())->children;
+    UI::applyHudBindings(panel.get(), hud);
+    EXPECT_TRUE(kids[0]->visible);
+    EXPECT_FALSE(kids[1]->visible) << "the quest-items Back button is hidden in the entries view";
+    (*hud.resolveAction("journal.show_quest_items"))(UI::HudRecord{});
+    UI::applyHudBindings(panel.get(), hud);
+    EXPECT_FALSE(kids[0]->visible) << "Close is hidden in the quest-items view";
+    EXPECT_TRUE(kids[1]->visible);
+}

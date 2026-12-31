@@ -207,6 +207,10 @@ std::string addMenuElement(UISystem& ui, const std::string& panelId, const nlohm
 std::string removeMenuElement(UISystem& ui, const std::string& id);
 /// Shows panel `panelId` alone; closeMenuSubmenu goes back to the start panel (false when it is already up).
 std::string openMenuSubmenu(UISystem& ui, const std::string& panelId);
+/// The shown screens whose names start with `prefix` ("menu:"), and putting exactly that set back after a rebuild
+/// (a menu refreshed by delete_slot stays on its submenu - EndarSpire2 2026-12-30).
+std::vector<std::string> shownScreensWithPrefix(UISystem& ui, const std::string& prefix);
+void restoreShownScreens(UISystem& ui, const std::string& prefix, const std::vector<std::string>& shown);
 bool closeMenuSubmenu(UISystem& ui);
 
 /// Load HUD panels into the UISystem as shown screens. Uses `gameHud` if non-null

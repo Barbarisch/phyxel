@@ -3750,8 +3750,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     const bool ok = Phyxel::Core::SaveSlots::remove(pd, name);
                                     triggers_.onEvent(ok ? "save_slot_deleted" : "save_slot_delete_failed", {{{{"slot", name}}}});
                                     pendingMenuReload_ = [this, actsHolder, layout]() {{
-                                        if (auto* u = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr)
+                                        if (auto* u = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr) {{
+                                            const auto shown = Phyxel::UI::shownScreensWithPrefix(*u, "menu:");
                                             Phyxel::UI::loadMenuInto(*u, layout, *actsHolder);
+                                            Phyxel::UI::restoreShownScreens(*u, "menu:", shown);   // stay on the submenu
+                                        }}
                                     }};
                                 }};
                                 *actsHolder = acts;

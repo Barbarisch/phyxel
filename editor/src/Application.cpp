@@ -3988,8 +3988,12 @@ void Application::run() {
             if (m_pendingResume) { m_pendingResume = false; setPaused(false); }
             if (m_pendingMenuReload) {   // a menu button changed what the menu shows (a deleted save slot)
                 auto sc = std::move(m_pendingMenuReload);
-                if (auto* smr = runtime ? runtime->getSceneManager() : nullptr; smr && smr->getActiveSceneId() == sc->id)
+                if (auto* smr = runtime ? runtime->getSceneManager() : nullptr; smr && smr->getActiveSceneId() == sc->id) {
+                    auto* mui = renderCoordinator->getUISystem();
+                    const auto shown = mui ? UI::shownScreensWithPrefix(*mui, "menu:") : std::vector<std::string>{};
                     if (m_menuSceneLoadedHook) m_menuSceneLoadedHook(*sc);
+                    if (mui) UI::restoreShownScreens(*mui, "menu:", shown);   // stay on the submenu (save/load)
+                }
             }
             if (m_pendingPauseSettings != 0) {   // pause Settings / its Back: out of the widget callback
                 const int step = m_pendingPauseSettings;

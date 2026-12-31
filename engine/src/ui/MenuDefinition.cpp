@@ -462,6 +462,9 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidget(const nlohmann::json& j) {
         w->dragPayload = j.value("drag", "");
         w->dragBind    = j.value("dragBind", "");
         w->dropBind    = j.value("dropBind", "");
+        // Every widget type honors visibleWhen (EndarSpire2 2026-12-30: a HUD button's gate was a known key but never
+        // read, so a hidden button stayed clickable over the one shown in its place).
+        if (w->visibleWhen.empty()) w->visibleWhen = j.value("visibleWhen", "");
         // "font": "title" is the GameMenuRenderer title style; any other name is a project font.
         if (j.contains("font") && j["font"].is_string() && j["font"].get<std::string>() != "title")
             w->fontName = j["font"].get<std::string>();
@@ -1614,6 +1617,25 @@ std::string removeMenuElement(UISystem& ui, const std::string& id) {
     kids.erase(std::remove_if(kids.begin(), kids.end(), [&](const std::unique_ptr<UIWidget>& c) { return c.get() == f.widget; }),
                kids.end());
     return "";
+}
+
+std::vector<std::string> shownScreensWithPrefix(UISystem& ui, const std::string& prefix) {
+    std::vector<std::string> out;
+    for (const auto& [name, vis] : ui.getScreenList())
+        if (vis && name.rfind(prefix, 0) == 0) out.push_back(name);
+    return out;
+}
+
+void restoreShownScreens(UISystem& ui, const std::string& prefix, const std::vector<std::string>& shown) {
+    if (shown.empty()) return;
+    bool anyExists = false;
+    for (const auto& [name, vis] : ui.getScreenList())
+        if (std::find(shown.begin(), shown.end(), name) != shown.end()) anyExists = true;
+    if (!anyExists) return;   // the rebuilt menu has none of them: keep its start panel
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (name.rfind(prefix, 0) != 0) continue;
+        if (std::find(shown.begin(), shown.end(), name) != shown.end()) ui.showScreen(name); else ui.hideScreen(name);
+    }
 }
 
 std::string openMenuSubmenu(UISystem& ui, const std::string& panelId) {

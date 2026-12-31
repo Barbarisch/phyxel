@@ -65,7 +65,7 @@ text). It renders via the UISystem (no ImGui). The live MCP menu tools (`create_
 `open_menu_submenu`) build UISystem menu screens too.
 **Options panels:** `slider` / `checkbox` / `dropdown` elements with a `"setting"` key are bound to the
 game's live settings and saved to `settings.json` on every change: `masterVolume`, `musicVolume`,
-`sfxVolume`, `voiceVolume`, `ambienceVolume`, `fov`, `mouseSensitivity`, `invertY`, `brightness`,
+`sfxVolume`, `voiceVolume`, `ambienceVolume`, `movieVolume` (play_video soundtracks), `fov`, `mouseSensitivity`, `invertY`, `brightness`,
 `fullscreen` (slider `min`/`max`; dropdown `options`). `ui_widgets` reads each one's `value`
 (dropdowns also `selected`); `ui_click {id, value}` sets it as a player would. Key remapping: a
 `button` with `"action": {"type": "rebind", "binding": "<Action>"}` (packaged games).
