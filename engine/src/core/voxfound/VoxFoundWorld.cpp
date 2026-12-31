@@ -3241,6 +3241,65 @@ nlohmann::json VoxFoundWorld::voxFoundDefinitionPrune(const nlohmann::json& keep
         if (kept && !changed) continue;
         drop.push_back(it.key());
     }
+    // A template whose FILE changed cannot find its old cells by placing the new file (feedback 2026-12-30
+    // LOTR_FOFTR: a 127,585-cell shell replaced by a 3,871-cell file matched 9 cells and the old shell stayed).
+    // Its whole painted box goes back to the generated world instead, and every kept entry that overlaps that box
+    // is dropped too so the loader places it again (the box clear would otherwise erase its cells for good).
+    auto entryBox = [](const nlohmann::json& e, glm::ivec3& lo, glm::ivec3& hi) -> bool {
+        const std::string kind = e.value("kind", std::string());
+        if (kind == "template" && e.contains("bounds") && e["bounds"].contains("min") && e["bounds"].contains("max")) {
+            const auto& mn = e["bounds"]["min"];
+            const auto& mx = e["bounds"]["max"];
+            const float k = float(Core::VoxFound::kVoxelsPerM);
+            lo = glm::ivec3(int(std::lround(mn[0].get<float>() * k)), int(std::lround(mn[1].get<float>() * k)),
+                            int(std::lround(mn[2].get<float>() * k)));
+            hi = glm::ivec3(int(std::lround(mx[0].get<float>() * k)) - 1, int(std::lround(mx[1].get<float>() * k)) - 1,
+                            int(std::lround(mx[2].get<float>() * k)) - 1);
+            return true;
+        }
+        if (kind == "heightfield" && e.value("box", nlohmann::json::array()).size() == 6) {
+            const auto& b = e["box"];
+            lo = glm::ivec3(b[0].get<int>(), b[1].get<int>(), b[2].get<int>());
+            hi = glm::ivec3(b[3].get<int>(), b[4].get<int>(), b[5].get<int>());
+            return true;
+        }
+        if (kind == "fill" && e.contains("lo") && e.contains("hi")) {
+            lo = glm::ivec3(e["lo"][0].get<int>(), e["lo"][1].get<int>(), e["lo"][2].get<int>());
+            hi = glm::ivec3(e["hi"][0].get<int>(), e["hi"][1].get<int>(), e["hi"][2].get<int>());
+            return true;
+        }
+        return false;
+    };
+    constexpr uint64_t kTemplateBoxClearMax = 64ull * 1024 * 1024;   // cells; Bag End's box is ~2.8 M
+    std::vector<std::pair<glm::ivec3, glm::ivec3>> clearBoxes;
+    std::unordered_set<std::string> boxCleared;
+    for (const auto& key : drop) {
+        const nlohmann::json& e = voxFoundDefLedger[key];
+        if (e.value("kind", std::string()) != "template") continue;
+        if (voxFoundFileSig(e.value("path", std::string())) == e.value("sig", std::string())) continue;
+        glm::ivec3 lo, hi;
+        if (!entryBox(e, lo, hi) || glm::any(glm::lessThan(hi, lo))) continue;
+        const uint64_t vol = uint64_t(hi.x - lo.x + 1) * uint64_t(hi.y - lo.y + 1) * uint64_t(hi.z - lo.z + 1);
+        if (vol > kTemplateBoxClearMax) continue;
+        clearBoxes.push_back({lo, hi});
+        boxCleared.insert(key);
+    }
+    std::unordered_map<std::string, std::string> overlapNote;
+    if (!clearBoxes.empty()) {
+        std::unordered_set<std::string> dropped(drop.begin(), drop.end());
+        for (auto it = voxFoundDefLedger.begin(); it != voxFoundDefLedger.end(); ++it) {
+            if (dropped.count(it.key())) continue;
+            glm::ivec3 lo, hi;
+            if (!entryBox(it.value(), lo, hi)) continue;
+            for (const auto& [blo, bhi] : clearBoxes)
+                if (glm::all(glm::lessThanEqual(lo, bhi)) && glm::all(glm::lessThanEqual(blo, hi))) {
+                    drop.push_back(it.key());
+                    dropped.insert(it.key());
+                    overlapNote[it.key()] = "overlaps the box of a template whose file changed: placed again";
+                    break;
+                }
+        }
+    }
     std::vector<std::pair<glm::ivec3, uint8_t>> restore;
     for (const auto& key : drop) {
         const nlohmann::json e = voxFoundDefLedger[key];
@@ -3255,8 +3314,23 @@ nlohmann::json VoxFoundWorld::voxFoundDefinitionPrune(const nlohmann::json& keep
                               {"z", o[2].get<int>() / float(Core::VoxFound::kVoxelsPerM)}}}};
             voxFoundDryCells.clear();
             nlohmann::json r;
-            try { r = voxFoundSpawnTemplate(dry); } catch (const std::exception& ex) { r = {{"error", ex.what()}}; }
-            if (!r.value("dry_run", false)) {
+            if (boxCleared.count(key)) {
+                glm::ivec3 lo, hi;
+                entryBox(e, lo, hi);
+                for (int x = lo.x; x <= hi.x; ++x)
+                    for (int y = lo.y; y <= hi.y; ++y)
+                        for (int z = lo.z; z <= hi.z; ++z) {
+                            const uint8_t b = voxFoundEdit.baseAt({x, y, z});
+                            if (voxFoundEdit.voxelAt({x, y, z}) != b) { restore.push_back({{x, y, z}, b}); ++matched; }
+                        }
+                note = "template file changed since placement: its whole box went back to the generated world";
+                r = {{"dry_run", true}, {"box", true}};
+            } else {
+                try { r = voxFoundSpawnTemplate(dry); } catch (const std::exception& ex) { r = {{"error", ex.what()}}; }
+            }
+            if (r.value("box", false)) {
+                // already restored above
+            } else if (!r.value("dry_run", false)) {
                 note = "template no longer loads (" + r.value("error", std::string("?")) + "): its cells stay";
             } else {
                 for (const auto& [p, m] : voxFoundDryCells)
@@ -3320,6 +3394,8 @@ nlohmann::json VoxFoundWorld::voxFoundDefinitionPrune(const nlohmann::json& keep
         }
         removed.push_back({{"key", key}, {"kind", e.value("kind", std::string())},
                            {"name", e.value("name", e.value("material", std::string()))}, {"cells_restored", matched}});
+        if (note.empty() && overlapNote.count(key)) note = overlapNote[key];
+        if (e.contains("bounds")) removed.back()["bounds"] = e["bounds"];   // the loader drops its listed record
         if (!note.empty()) removed.back()["note"] = note;
         voxFoundDefLedger.erase(key);
     }

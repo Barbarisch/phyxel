@@ -1785,6 +1785,24 @@ void GameDefinitionLoader::loadStructures(const json& structures, GameSubsystems
         json pr;
         if (s_switchedEditFn("definition_prune", {{"keep", keep}}, pr) && pr.value("success", false)) {
             result.structuresRemoved = static_cast<int>(pr.value("removed", json::array()).size());
+            // Its listed fixture record goes with it (feedback 2026-12-30 LOTR_FOFTR: list_placed_objects kept the
+            // old position and bounds after the template was replaced). Matched by template name and its old box.
+            if (sub.placedObjectManager)
+                for (const auto& rm : pr.value("removed", json::array())) {
+                    if (rm.value("kind", std::string()) != "template" || !rm.contains("bounds")) continue;
+                    const auto& b = rm["bounds"];
+                    if (!b.contains("min") || !b["min"].is_array() || b["min"].size() != 3) continue;
+                    const glm::ivec3 cell(glm::floor(glm::vec3(b["min"][0].get<float>(), b["min"][1].get<float>(),
+                                                               b["min"][2].get<float>())));
+                    const std::string name = rm.value("name", std::string());
+                    std::string stem = std::filesystem::path(name).stem().string();
+                    for (const auto& id : sub.placedObjectManager->getAt(cell))
+                        if (const auto* o = sub.placedObjectManager->get(id);
+                            o && (o->templateName == name || std::filesystem::path(o->templateName).stem().string() == stem)) {
+                            sub.placedObjectManager->remove(id);
+                            break;
+                        }
+                }
             if (result.structuresRemoved > 0)
                 LOG_INFO("GameDefinitionLoader", "Removed {} structure(s) game.json no longer has ({} cells restored)",
                          result.structuresRemoved, pr.value("cells_restored", size_t(0)));
