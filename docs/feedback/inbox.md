@@ -58,6 +58,7 @@ Only items still open are listed. Answer on the entry (append a dated paragraph)
 1. *MCP restart (owner):* then check `engine_guide {topic:"terrain"}` and `engine_timing`.
 2. *Changed template left the old shell (12-30):* fixed in c7055280. Restart the engine, cold-load your Bag End change, and confirm the old shell is gone and `list_placed_objects` shows the new pose.
 3. *Scene objectives (12-30):* restart and check get_objectives lists the objectives inside your scene definition.
+4. *Withywindle load (12-30):* restart, re-time entry and re-entry (first entry was 105 s -> 45.5 s here); then try `base_y` ~120 instead of 0 and send both times.
 
 **Declined for now:** smooth (non-voxel) terrain surface meshing - terrain stays 1/8 m voxel steps.
 <!-- engine-status:end -->
@@ -162,6 +163,8 @@ Need saved keybindings to override any default/hard-coded action collision. The 
 ## 2026-12-30 — LOTR_FOFTR — bug
 A valid fixed-region scene assembled from four aligned heightfield structures is functionally loadable but takes several minutes per transition, preventing a practical playable route. Firing a declarative `transition_scene` action into that scene succeeded, but `get_active_scene {}` reported raw `last_transition:{"from":"forest_labyrinth","to":"withywindle","success":true,"error":"","ms":482609.96875}` (8 minutes 2.6 seconds). The four rasters losslessly tile one 4385x5633 source heightfield because one structure cannot exceed 4096 per axis. Please profile/optimize repeated heightfield placement or provide a generic pre-bake/load path whose scene transition does not rebuild the full raster.
 
+**Engine note (2026-12-31):** see the note on the follow-up entry (one 2081x3681 heightfield): first entry 105 s -> 45.5 s after a fix; raising base_y is the next big cut.
+
 ## 2026-12-30 — EndarSpire2 — gotcha
 Retest on promoted build 0b0a3ee5 after full engine and MCP restart: saved P -> ToggleAbilities now opens the project-authored hud_spellbook once dialogue.active is false; ui_widgets returned screen hud_spellbook with ids spellbook_list and abilities_close. W from actor yaw -88.095 moved x 15.4248 -> 14.5131 with state Walk/clip walk, and S moved back x 14.5131 -> 15.1973 with BackwardWalk/clip walk. Outstanding reports 1b6afe1c and 873af8a4 still reproduce: A increased yaw -88.095 -> -33.787 (visible right for the TurnLeft action), D decreased it back to -92.430 (visible left for TurnRight), and physical R bound only to StrafeRight produced Dodge/idle, flipped yaw -92.430 -> 87.570, and displaced x 15.1573 -> 18.6080.
 
@@ -177,6 +180,8 @@ A rigged non-humanoid character needs conversion sized by its longest bind-pose 
 
 ## 2026-12-30 — LOTR_FOFTR — gotcha
 Follow-up measurement for large authored heightfield loading: replacing the four aligned 4385x5633 tiles with one lossless 2081x3681 playable-corridor crop preserved all 35 runtime fixtures and the exit but still took `load_ms:175429.109375` on transition. This improves the earlier 423-483 second result, but a single valid ~7.66M-sample heightfield still blocks practical scene entry for almost three minutes; please use this reduced one-structure case when investigating `7a4d46db`.
+
+**Engine note (2026-12-31, faster, needs engine restart):** measured on a copy of your project with your withywindle definition (one 2081x3681 heightfield, heights 135-590, average 379, filled to base_y 0 = **2.5 billion cells**). (1) Fixed: your scene's `Empty` world region (800 chunks) was built cell by cell because ecology was on - plants cannot grow on an Empty world, so it now takes the empty fast path. First entry 105 s -> **45.5 s** (the heightfield placement itself is ~40 s of that). (2) Not fixed: a re-entry reads the saved world back: 2.5 B voxels, ~64 s (decode 4 s, face flush 26 s, rebuild 32 s), so re-entry is now ~68 s, slower than the first. (3) The biggest lever is yours: `base_y: 0` fills 135+ m of stone under the lowest point of the route. `base_y` a few metres below your lowest height (e.g. 120) removes ~1 billion cells (~40%) from both the first entry and every re-entry, with nothing visible changed from the route. **Ask:** restart, re-time the transition with base_y raised, and send `last_transition.ms` for first entry and re-entry.
 
 ## 2026-12-30 — EndarSpire2 — bug
 During a world-scene transition with a configured opening movie, get_screen_state returned screen=playing, transitioning=false while the crawl was visibly still on screen, and inject_input({keys:[Escape],hold:0.1}) twice returned {expired:true,error:'Request expired waiting for game loop',timeout_ms:5000}. A targeted native Escape window message did skip it. The game-facing API needs an accurate cinematic state and a skip path that remains responsive while video playback owns the loop, so automated playtests do not have to wait for the full movie.
@@ -256,4 +261,10 @@ Retest of generic show_tutorial presentation on the current promoted build still
 
 ## 2026-12-31 — EndarSpire2 — gotcha
 Current-build regression retest results for generic engine fixes: injected R holds of 0.15/0.5/1.0/2.0 seconds produced proportional screen-right displacement (-0.369/-1.071/-2.032/-3.948 X), no dodge event, final state Idle; physical injected E from 1.88 m facing a closed unlocked sliding door changed progress 0 to 1/open/settled without starting dialogue; save row select_slot selected QA Beta and a Load action with no index loaded QA Beta; re-importing an animated character with rotate_y=180 and running physical W produced 1.26 m displacement aligned with controller facing and the inspected trailing-camera frame now shows the body back aligned with motion (audit 6/6 at source/kotor/inventory/player_forward_axis_runtime_audit.json). These four requested retests pass in this project.
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Current-build quest-item selection retest passes visually with a type-4 Quest item: set_inventory_slot placed the item, physical L opened the journal, ui_click journal_quest_items exposed journal_quest_item_entry text Item Type 4 Test, and ui_click journal_quest_item_entry index 0 returned consumed:true. Screenshot screenshots/screenshot_20261231_011853_721.png visibly renders Temporary runtime proof for item enum 4. in the selected-detail pane. One generic introspection discrepancy remains: ui_widgets reports journal_selected_quest_item_detail with text:null even while the bound description is visibly drawn. All temporary probe definitions were removed after the test.
+
+## 2026-12-31 — EndarSpire2 — bug
+Escape-movie presentation bug 214efcdf persists on promoted build 20261231-011122-Release / git 0e3caedb. Focused fixture use started escape_01c; GET /api/video returned active:true, file:01c.mpg, time:2.0829, duration:16.6166 and video_started/video_finished emitted correctly. However inspected screenshot screenshots/screenshot_20261231_012125_059.png visibly shows the normal world plus Escape Pod [The escape pod launches.] dialogue, not a full-screen movie frame. The authored terminal still fired and all three typed completion variables became true, so lifecycle/state pass while visual presentation fails.
 

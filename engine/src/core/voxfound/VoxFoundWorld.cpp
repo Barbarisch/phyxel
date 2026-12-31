@@ -6353,7 +6353,10 @@ void VoxFoundWorld::handleVoxFoundRegion(const Core::APICommand& cmd, int genera
     if (editable) voxFoundRegionSource = fromWorldDb ? "world_db" : fromToday ? "today" : "generator";
     StoredRegionStats stored;
     RegionBuild rb;
-    if (!fromToday && !fromWorldDb && gen.isEmpty() && !flora) {
+    // Flora on or off: an Empty generator has no ground (surface y -1e6), so no plant can land in the region -- the
+    // flag used to send every Empty scene with default ecology down the dense path, ~84 ms per empty chunk (LOTR_FOFTR
+    // 2026-12-30: 800 chunks, ~68 s of a 134 s scene entry before the heightfield was even placed).
+    if (!fromToday && !fromWorldDb && gen.isEmpty()) {
         // Empty authored canvases are already represented canonically by the
         // sparse BlockStore. Avoid allocating, scanning, and GPU-meshing a
         // dense 256^3 air grid for every chunk. Saved PXF3 chunks are overlaid
