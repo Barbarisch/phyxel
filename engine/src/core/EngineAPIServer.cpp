@@ -5129,6 +5129,14 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(result.dump(), "application/json");
     });
 
+    // POST /api/game/save_slots — {"action": "list"} or {"action": "delete", "slot": "<name>"} (core/SaveSlots.h)
+    srv.Post("/api/game/save_slots", [this](const httplib::Request& req, httplib::Response& res) {
+        json body = json::parse(req.body, nullptr, false);
+        if (body.is_discarded()) body = json::object();
+        json result = queueAndWait("save_slots", body);
+        res.set_content(result.dump(), "application/json");
+    });
+
     // GET /api/game/objectives — List all objectives
     srv.Get("/api/game/objectives", [this](const httplib::Request&, httplib::Response& res) {
         json result = queueAndWait("get_objectives", json::object());

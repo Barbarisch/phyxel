@@ -808,10 +808,10 @@ const std::vector<std::string>& knownActionTypes() {
         "set_story_variable", "set_world_overlays_visible", "show_credits", "show_game_over", "show_menu",
         "show_equipment", "show_narrative", "show_party_selection", "show_subtitle", "show_tutorial", "show_victory", "spawn_effect", "spawn_item", "spawn_npc",
         "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door",
-        "resume_path", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
+        "resume_path", "save_game", "load_slot", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to",
         // packaged-game extras (the editor reports these as unsupported at run time, not unknown)
         "cancel_cinematic", "cinematic_event", "equip_item", "exit_semantic_pose", "give_item", "long_rest",
-        "play_semantic_pose", "remove_item", "save_game", "start_cinematic"};
+        "play_semantic_pose", "remove_item", "start_cinematic"};
     return k;
 }
 

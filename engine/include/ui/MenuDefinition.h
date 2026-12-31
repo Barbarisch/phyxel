@@ -115,6 +115,10 @@ struct MenuActions {
     /// same vocabulary as trigger "then" lists, executed by the host's trigger action executor. A host that
     /// leaves this unset shows such buttons disabled (feedback 2026-12-30 EndarSpire2: a movie browser).
     std::function<void(const nlohmann::json& action)> onHostAction;
+    /// Save slots (core/SaveSlots.h): button actions {"type":"load_slot","slot":"<name>"} or {"index":<n>} (list
+    /// order, newest first) and {"type":"delete_slot", same}. Text tokens {{save.count}} / {{save.<n>.name}} etc.
+    std::function<void(const std::string& slotOrIndex)> onLoadSlot;
+    std::function<void(const std::string& slotOrIndex)> onDeleteSlot;
     std::function<void()> onContinue;   // a blocking card's acknowledgement (action "continue"): the
                                         // narrative screen's button (G-116); the host decides what follows
     /// Settings widgets (slider/checkbox/dropdown carrying a "setting" key):

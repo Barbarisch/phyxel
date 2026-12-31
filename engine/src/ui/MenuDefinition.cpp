@@ -1052,6 +1052,14 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             else if (at == "select_option"){ auto cb = actions.onSelectOption; int i = a.value("index", 0); w->onClick = [cb, i] { if (cb) cb(i); }; if (!cb) w->enabled = false; }
             else if (at == "open_submenu") { w->onClick = [uip, target, nsPrefix]    { showOnlyInNamespace(*uip, nsPrefix, nsPrefix + target); }; }
             else if (at == "close_submenu"){ w->onClick = [uip, startPanel, nsPrefix]{ showOnlyInNamespace(*uip, nsPrefix, nsPrefix + startPanel); }; }
+            else if (at == "load_slot" || at == "delete_slot") {
+                const std::string which = a.contains("slot") && a["slot"].is_string() ? a["slot"].get<std::string>()
+                                        : (a.contains("index") && a["index"].is_number_integer() ? std::to_string(a["index"].get<int>())
+                                                                                                : std::string());
+                auto cb = at == "load_slot" ? actions.onLoadSlot : actions.onDeleteSlot;
+                w->onClick = [cb, which] { if (cb) cb(which); };
+                if (!cb || which.empty()) w->enabled = false;
+            }
             else if (at == "run_actions" || at == "run_action" || at == "play_video") {
                 nlohmann::json list = nlohmann::json::array();
                 if (at == "run_actions" && a.contains("actions") && a["actions"].is_array()) list = a["actions"];

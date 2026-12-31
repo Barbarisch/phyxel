@@ -28,6 +28,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/InventoryHud.h"
 #include "ui/EquipmentHud.h"
 #include "ui/JournalScreenHud.h"
+#include "core/SaveSlots.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
@@ -940,6 +941,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, "set_ambient_emitter needs a boolean 'active'");
             else if (!em || !em->setActive(eid, a["active"].get<bool>()))
                 triggerSystem->reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
+            return;
+        }
+        if (type == "save_game" || type == "load_slot") {
+            // {"type":"save_game"} = the scene checkpoint (save_player); "slot" also writes a named save slot.
+            // {"type":"load_slot","slot":"<name or list index>"} loads one (another scene changes there first).
+            nlohmann::json p = nlohmann::json::object();
+            if (a.contains("slot")) p["slot"] = a["slot"];
+            if (a.contains("name")) p["name"] = a["name"];
+            const nlohmann::json r = runGameStateCommand(type == "save_game" ? "save_player_state" : "load_player_state", p);
+            if (r.contains("error")) triggerSystem->reportActionFailure(type, tid, r["error"].get<std::string>());
             return;
         }
         if (type == "set_locale") {
@@ -3262,7 +3273,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         if (sm) {
             Core::SceneCallbacks cb = {};   // start empty, fill what we can
 
-            cb.onMenuSceneLoaded = [this](const Core::SceneDefinition& scene) {
+            m_menuSceneLoadedHook = [this](const Core::SceneDefinition& scene) {
                 // Build and show the menu editor for this scene
                 m_menuEditorPanel->setSceneName(scene.name);
                 if (!scene.menuLayout.is_null()) {
@@ -3283,7 +3294,20 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                             runtime->getSceneManager()->transitionTo(sceneId);
                     };
                     acts.onQuit = [this] { quit(); };
+                    acts.onLoadSlot = [this](const std::string& slotOrIndex) {
+                        const nlohmann::json r = runGameStateCommand("load_player_state", {{"slot", slotOrIndex}});
+                        if (r.contains("error") && gameEventLog) gameEventLog->emit("save_load_failed", {{"slot", slotOrIndex}, {"result", r}});
+                    };
+                    acts.onDeleteSlot = [this, scene](const std::string& slotOrIndex) {
+                        const std::string pd = Core::AssetManager::instance().projectDir();
+                        const std::string name = Core::SaveSlots::resolve(pd, slotOrIndex);
+                        const bool ok = Core::SaveSlots::remove(pd, name);
+                        if (gameEventLog) gameEventLog->emit(ok ? "save_slot_deleted" : "save_slot_delete_failed", {{"slot", name}});
+                        m_pendingMenuReload = std::make_unique<Core::SceneDefinition>(scene);   // refresh the {{save.*}} text
+                    };
                     acts.onResolveVariable = [this](const std::string& token) -> std::optional<std::string> {
+                        if (token.rfind("save.", 0) == 0)
+                            return Core::SaveSlots::token(Core::AssetManager::instance().projectDir(), token);
                         if (token == "playtime") {
                             int mins = static_cast<int>(m_playtimeSeconds / 60.0f);
                             float secs = m_playtimeSeconds - static_cast<float>(mins) * 60.0f;
@@ -3308,6 +3332,8 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     m_showGameMenuPreview = true;
                 }
             };
+
+            cb.onMenuSceneLoaded = [this](const Core::SceneDefinition& scene) { m_menuSceneLoadedHook(scene); };
 
             cb.onTransitionFailed = [this](const Core::SceneTransitionResult& r) {
                 const nlohmann::json d = {{"from", r.fromScene}, {"to", r.toScene}, {"error", r.error}};
@@ -3351,6 +3377,14 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     seedPlayerInventory(active->definition["player"]);
                 }
                 if (active) m_sceneInventorySeeded = true;
+                // A save slot loaded from another scene (load_player {slot}): the saved scene is ready now.
+                if (active && !m_pendingSlotLoad.empty()) {
+                    const std::string slotName = m_pendingSlotLoad;
+                    m_pendingSlotLoad.clear();
+                    const nlohmann::json r = runGameStateCommand("load_player_state", {{"slot", slotName}});
+                    if (!r.value("loaded", false) && gameEventLog)
+                        gameEventLog->emit("save_load_failed", {{"slot", slotName}, {"result", r}});
+                }
             };
 
             // A2i (WaterCore 47): the water core across scenes - the leaving scene's live water into its chunks and records before they
@@ -3952,6 +3986,11 @@ void Application::run() {
                                                                static_cast<float>(vp.y));
             uiConsumedInput = renderCoordinator->getUISystem()->handleInput(inputManager);
             if (m_pendingResume) { m_pendingResume = false; setPaused(false); }
+            if (m_pendingMenuReload) {   // a menu button changed what the menu shows (a deleted save slot)
+                auto sc = std::move(m_pendingMenuReload);
+                if (auto* smr = runtime ? runtime->getSceneManager() : nullptr; smr && smr->getActiveSceneId() == sc->id)
+                    if (m_menuSceneLoadedHook) m_menuSceneLoadedHook(*sc);
+            }
             if (m_pendingPauseSettings != 0) {   // pause Settings / its Back: out of the widget callback
                 const int step = m_pendingPauseSettings;
                 m_pendingPauseSettings = 0;
@@ -9113,6 +9152,177 @@ static nlohmann::json handleGameStateCommand(
     }
     return {{"error", "Unknown game state action: " + action}};
 }
+
+nlohmann::json Application::runGameStateCommand(const std::string& action, const nlohmann::json& params) {
+    nlohmann::json response;
+    // Named save slots (core/SaveSlots.h, feedback 2026-12-30 EndarSpire2): "slot" (a name, or a list index on
+    // load) writes / reads <project>/saves/<slot>.json beside the scene checkpoint.
+    const std::string projDir = Core::AssetManager::instance().projectDir();
+    std::string slot = params.is_object() && params.contains("slot")
+        ? (params["slot"].is_string() ? params["slot"].get<std::string>()
+                                      : (params["slot"].is_number_integer() ? std::to_string(params["slot"].get<int>()) : std::string()))
+        : std::string();
+    if (!slot.empty() && action == "load_player_state") slot = Core::SaveSlots::resolve(projDir, slot);
+    if (!slot.empty() && !Core::SaveSlots::validName(slot))
+        return {{"error", "slot names are 1-64 characters of letters, digits, '_' or '-' (a number is a list index)"}};
+    if (!slot.empty() && action == "load_player_state") {
+        auto doc = Core::SaveSlots::read(projDir, slot);
+        if (!doc) {
+            nlohmann::json names = nlohmann::json::array();
+            for (const auto& m : Core::SaveSlots::list(projDir)) names.push_back(m.value("slot", std::string()));
+            return {{"error", "no save slot '" + slot + "'"}, {"slots", names}};
+        }
+        Core::PlayerProfile p;
+        p.fromJson((*doc)["profile"]);
+        // A slot saved in another scene: go there first, then load (onSceneReady finishes it).
+        auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+        const std::string active = sm ? sm->getActiveSceneId() : std::string();
+        if (sm && !p.sceneId.empty() && p.sceneId != active && sm->findScene(p.sceneId)) {
+            m_pendingSlotLoad = slot;
+            sm->transitionTo(p.sceneId);
+            return {{"success", true}, {"pending", true}, {"slot", slot}, {"scene", p.sceneId},
+                    {"note", "changing to the saved scene; the slot loads when it is ready (event save_loaded)"}};
+        }
+        // Same scene: put the slot's checkpoint in this scene's database; the normal load below reads it.
+        auto* ws = chunkManager ? chunkManager->m_streamingManager.getWorldStorage() : nullptr;
+        if (!ws || !ws->getDb() || !p.saveToDb(ws->getDb()))
+            return {{"error", "no world database to load the slot into"}};
+    }
+    GameStateContext gsCtx{
+        gamePaused,
+        [this](bool p) { setPaused(p); },
+        playerHealth, respawnSystem, musicPlaylist,
+        playerProfile, objectiveTracker,
+        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get(),
+        m_playerArmor.get()
+    };
+    // save_player / load_player round-trip the player's transform and the camera mode too
+    // (EndarSpire2 2026-12-26: only camera pose/health/inventory were saved, and the camera pose was
+    // written to the Camera directly -- InputManager owns the free-cam pose and put it back).
+    if (action == "save_player_state") {
+        // Checkpoint: story state, objectives and the scene go in the same profile row.
+        playerProfile.storyData = storyEngine ? storyEngine->saveState() : nlohmann::json();
+        playerProfile.objectiveData = objectiveTracker.toJson();
+        {
+            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+            playerProfile.sceneId = sm ? sm->getActiveSceneId() : std::string();
+        }
+        playerProfile.hasPlayerTransform = animatedCharacter != nullptr;
+        if (animatedCharacter) {
+            playerProfile.playerPosition = animatedCharacter->getPosition();
+            playerProfile.playerYaw = animatedCharacter->getYaw();
+        }
+        playerProfile.cameraMode.clear();
+        if (camera) {
+            if (!gameplayRigOverride_.empty()) playerProfile.cameraMode = gameplayRigOverride_;
+            else switch (camera->getMode()) {
+                case Graphics::CameraMode::FirstPerson: playerProfile.cameraMode = "first_person"; break;
+                case Graphics::CameraMode::ThirdPerson: playerProfile.cameraMode = "third_person"; break;
+                case Graphics::CameraMode::Free:        playerProfile.cameraMode = "free"; break;
+            }
+        }
+    }
+    response = handleGameStateCommand(action, params, gsCtx);
+    if (action == "load_player_state" && response.value("loaded", false)) {
+        nlohmann::json restored = nlohmann::json::array({"health", "spawn_point", "inventory",
+                                                          "containers", "fixtures"});
+        nlohmann::json notRestored = nlohmann::json::array();
+        if (playerProfile.hasPlayerTransform && animatedCharacter) {
+            animatedCharacter->setPosition(playerProfile.playerPosition);
+            animatedCharacter->setFacingYaw(playerProfile.playerYaw);
+            restored.push_back("player_transform");
+        } else {
+            notRestored.push_back({{"field", "player_transform"},
+                                   {"reason", animatedCharacter ? "the save predates player transforms"
+                                                                : "no player character"}});
+        }
+        if (!playerProfile.cameraMode.empty() && camera) {
+            const std::string& m = playerProfile.cameraMode;
+            gameplayRigOverride_.clear();
+            if (m == "first_person") camera->setMode(Graphics::CameraMode::FirstPerson);
+            else if (m == "third_person") camera->setMode(Graphics::CameraMode::ThirdPerson);
+            else if (m == "free") camera->setMode(Graphics::CameraMode::Free);
+            else if (Graphics::makeCameraRig(m)) {
+                gameplayRigOverride_ = m;
+                if (camera->getMode() == Graphics::CameraMode::Free)
+                    camera->setMode(Graphics::CameraMode::ThirdPerson);
+            }
+            restored.push_back("camera_mode");
+        } else {
+            notRestored.push_back({{"field", "camera_mode"}, {"reason", "the save predates camera modes"}});
+        }
+        if (inputManager) {   // the owner of the free-cam pose (as set_camera)
+            inputManager->setCameraPosition(playerProfile.cameraPosition);
+            inputManager->setYawPitch(playerProfile.cameraYaw, playerProfile.cameraPitch);
+        }
+        restored.push_back("camera_pose");
+        if (playerProfile.storyData.is_object() && storyEngine) {
+            storyEngine->loadState(playerProfile.storyData);
+            restored.push_back("story");
+        } else {
+            notRestored.push_back({{"field", "story"}, {"reason", storyEngine ? "the save predates story state"
+                                                                              : "no story engine"}});
+        }
+        if (playerProfile.objectiveData.is_object()) {
+            objectiveTracker.fromJson(playerProfile.objectiveData);
+            restored.push_back("objectives");
+        } else {
+            notRestored.push_back({{"field", "objectives"}, {"reason", "the save predates objectives"}});
+        }
+        {
+            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+            const std::string active = sm ? sm->getActiveSceneId() : std::string();
+            if (playerProfile.sceneId.empty())
+                notRestored.push_back({{"field", "scene"}, {"reason", "the save predates scene identity"}});
+            else if (playerProfile.sceneId == active)
+                restored.push_back("scene");
+            else
+                notRestored.push_back({{"field", "scene"}, {"reason", "saved in scene '" + playerProfile.sceneId +
+                    "' but the active scene is '" + active + "'; the rest was applied to the active scene"}});
+            response["scene"] = playerProfile.sceneId;
+        }
+        for (const char* f : {"xp", "level", "currency", "action_bar", "equipped_main_hand"})
+            notRestored.push_back({{"field", f}, {"reason", "not captured by save_player nor applied by load_player"}});
+        response["restored"] = restored;
+        response["not_restored"] = notRestored;
+    }
+    if (!slot.empty() && action == "save_player_state" && response.value("saved", false)) {
+        auto* sm = runtime ? runtime->getSceneManager() : nullptr;
+        const auto* sc = sm ? sm->getActiveScene() : nullptr;
+        char when[32] = {0};
+        {
+            const std::time_t t = std::time(nullptr);
+            std::tm tmv{};
+#ifdef _WIN32
+            localtime_s(&tmv, &t);
+#else
+            localtime_r(&t, &tmv);
+#endif
+            std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &tmv);
+        }
+        nlohmann::json meta = {{"name", params.value("name", slot)},
+                               {"scene", playerProfile.sceneId},
+                               {"scene_name", sc ? sc->name : std::string()},
+                               {"playtime_s", static_cast<double>(m_playtimeSeconds)},
+                               {"saved_at", std::string(when)}};
+        if (params.contains("screenshot") && params["screenshot"].is_string()) meta["screenshot"] = params["screenshot"];
+        std::string err;
+        if (Core::SaveSlots::write(projDir, slot, meta, playerProfile.toJson(), &err)) {
+            meta["slot"] = slot;
+            response["slot"] = meta;
+            if (gameEventLog) gameEventLog->emit("save_slot_written", meta);
+        } else {
+            response["slot_error"] = err;
+        }
+    }
+    if (!slot.empty() && action == "load_player_state" && response.value("loaded", false)) {
+        response["slot"] = slot;
+        if (gameEventLog) gameEventLog->emit("save_loaded", {{"slot", slot}, {"scene", playerProfile.sceneId}});
+        if (triggerSystem) triggerSystem->onEvent("save_loaded", {{"slot", slot}, {"scene", playerProfile.sceneId}});
+    }
+    return response;
+}
+
 
 // Scene Command Handler (extracted to reduce nesting depth)
 // ============================================================================
@@ -20210,112 +20420,26 @@ void Application::processAPICommands() {
                        cmd.action == "get_music_state" || cmd.action == "control_music" ||
                        cmd.action == "save_player_state" || cmd.action == "load_player_state" ||
                        cmd.action == "get_objectives" || cmd.action == "manage_objectives") {
-                {
-                    GameStateContext gsCtx{
-                        gamePaused,
-                        [this](bool p) { setPaused(p); },
-                        playerHealth, respawnSystem, musicPlaylist,
-                        playerProfile, objectiveTracker,
-                        audioSystem, camera, inventory.get(), chunkManager, lootContainers.get(), worldFixtures.get(),
-                        m_playerArmor.get()
-                    };
-                    // save_player / load_player round-trip the player's transform and the camera mode too
-                    // (EndarSpire2 2026-12-26: only camera pose/health/inventory were saved, and the camera pose was
-                    // written to the Camera directly -- InputManager owns the free-cam pose and put it back).
-                    if (cmd.action == "save_player_state") {
-                        // Checkpoint: story state, objectives and the scene go in the same profile row.
-                        playerProfile.storyData = storyEngine ? storyEngine->saveState() : nlohmann::json();
-                        playerProfile.objectiveData = objectiveTracker.toJson();
-                        {
-                            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
-                            playerProfile.sceneId = sm ? sm->getActiveSceneId() : std::string();
-                        }
-                        playerProfile.hasPlayerTransform = animatedCharacter != nullptr;
-                        if (animatedCharacter) {
-                            playerProfile.playerPosition = animatedCharacter->getPosition();
-                            playerProfile.playerYaw = animatedCharacter->getYaw();
-                        }
-                        playerProfile.cameraMode.clear();
-                        if (camera) {
-                            if (!gameplayRigOverride_.empty()) playerProfile.cameraMode = gameplayRigOverride_;
-                            else switch (camera->getMode()) {
-                                case Graphics::CameraMode::FirstPerson: playerProfile.cameraMode = "first_person"; break;
-                                case Graphics::CameraMode::ThirdPerson: playerProfile.cameraMode = "third_person"; break;
-                                case Graphics::CameraMode::Free:        playerProfile.cameraMode = "free"; break;
-                            }
-                        }
-                    }
-                    response = handleGameStateCommand(cmd.action, cmd.params, gsCtx);
-                    if (cmd.action == "load_player_state" && response.value("loaded", false)) {
-                        nlohmann::json restored = nlohmann::json::array({"health", "spawn_point", "inventory",
-                                                                          "containers", "fixtures"});
-                        nlohmann::json notRestored = nlohmann::json::array();
-                        if (playerProfile.hasPlayerTransform && animatedCharacter) {
-                            animatedCharacter->setPosition(playerProfile.playerPosition);
-                            animatedCharacter->setFacingYaw(playerProfile.playerYaw);
-                            restored.push_back("player_transform");
-                        } else {
-                            notRestored.push_back({{"field", "player_transform"},
-                                                   {"reason", animatedCharacter ? "the save predates player transforms"
-                                                                                : "no player character"}});
-                        }
-                        if (!playerProfile.cameraMode.empty() && camera) {
-                            const std::string& m = playerProfile.cameraMode;
-                            gameplayRigOverride_.clear();
-                            if (m == "first_person") camera->setMode(Graphics::CameraMode::FirstPerson);
-                            else if (m == "third_person") camera->setMode(Graphics::CameraMode::ThirdPerson);
-                            else if (m == "free") camera->setMode(Graphics::CameraMode::Free);
-                            else if (Graphics::makeCameraRig(m)) {
-                                gameplayRigOverride_ = m;
-                                if (camera->getMode() == Graphics::CameraMode::Free)
-                                    camera->setMode(Graphics::CameraMode::ThirdPerson);
-                            }
-                            restored.push_back("camera_mode");
-                        } else {
-                            notRestored.push_back({{"field", "camera_mode"}, {"reason", "the save predates camera modes"}});
-                        }
-                        if (inputManager) {   // the owner of the free-cam pose (as set_camera)
-                            inputManager->setCameraPosition(playerProfile.cameraPosition);
-                            inputManager->setYawPitch(playerProfile.cameraYaw, playerProfile.cameraPitch);
-                        }
-                        restored.push_back("camera_pose");
-                        if (playerProfile.storyData.is_object() && storyEngine) {
-                            storyEngine->loadState(playerProfile.storyData);
-                            restored.push_back("story");
-                        } else {
-                            notRestored.push_back({{"field", "story"}, {"reason", storyEngine ? "the save predates story state"
-                                                                                              : "no story engine"}});
-                        }
-                        if (playerProfile.objectiveData.is_object()) {
-                            objectiveTracker.fromJson(playerProfile.objectiveData);
-                            restored.push_back("objectives");
-                        } else {
-                            notRestored.push_back({{"field", "objectives"}, {"reason", "the save predates objectives"}});
-                        }
-                        {
-                            auto* sm = runtime ? runtime->getSceneManager() : nullptr;
-                            const std::string active = sm ? sm->getActiveSceneId() : std::string();
-                            if (playerProfile.sceneId.empty())
-                                notRestored.push_back({{"field", "scene"}, {"reason", "the save predates scene identity"}});
-                            else if (playerProfile.sceneId == active)
-                                restored.push_back("scene");
-                            else
-                                notRestored.push_back({{"field", "scene"}, {"reason", "saved in scene '" + playerProfile.sceneId +
-                                    "' but the active scene is '" + active + "'; the rest was applied to the active scene"}});
-                            response["scene"] = playerProfile.sceneId;
-                        }
-                        for (const char* f : {"xp", "level", "currency", "action_bar", "equipped_main_hand"})
-                            notRestored.push_back({{"field", f}, {"reason", "not captured by save_player nor applied by load_player"}});
-                        response["restored"] = restored;
-                        response["not_restored"] = notRestored;
-                    }
-                }
+                response = runGameStateCommand(cmd.action, cmd.params);
                 // EndarSpire2 2026-12-26: an injected Escape "did nothing" because it ended a live dialogue (the
                 // documented ESC rule). Say what the last Escape press actually did.
                 if (cmd.action == "get_pause_state" && !m_lastEscapeOutcome.empty())
                     response["last_escape"] = {{"did", m_lastEscapeOutcome},
                                                {"seconds_ago", std::chrono::duration<double>(
                                                    std::chrono::steady_clock::now() - m_lastEscapeTime).count()}};
+            } else if (cmd.action == "save_slots") {
+                const std::string pd = Core::AssetManager::instance().projectDir();
+                const std::string op = cmd.params.value("action", std::string("list"));
+                if (op == "delete") {
+                    const std::string name = Core::SaveSlots::resolve(pd, cmd.params.value("slot", std::string()));
+                    const bool ok = Core::SaveSlots::remove(pd, name);
+                    response = ok ? nlohmann::json{{"success", true}, {"deleted", name}}
+                                  : nlohmann::json{{"error", "no save slot '" + name + "'"}};
+                    if (ok && gameEventLog) gameEventLog->emit("save_slot_deleted", {{"slot", name}});
+                } else {
+                    response = {{"success", true}, {"directory", Core::SaveSlots::directory(pd)},
+                                {"slots", Core::SaveSlots::list(pd)}};
+                }
 
             // Handle NavGrid/movement state queries (avoids nesting depth limit)
             } else if (handleNavGridQueryCommand(cmd, response, npcManager.get(), entityRegistry.get(), chunkManager)) {

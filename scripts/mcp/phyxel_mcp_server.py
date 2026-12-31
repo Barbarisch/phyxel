@@ -2816,13 +2816,27 @@ def _all_tools() -> list[Tool]:
         ),
         Tool(
             name="save_player",
-            description="Checkpoint save to the world database: player transform, camera, health, spawn point, inventory, containers, fixtures, story state (typed variables), objectives and the active scene id.",
-            inputSchema={"type": "object", "properties": {}}
+            description="Checkpoint save to the world database: player transform, camera, health, spawn point, inventory, containers, fixtures, story state (typed variables), objectives and the active scene id. With slot (a name of letters/digits/_/-), the checkpoint is ALSO written as a named save slot <project>/saves/<slot>.json with meta {name, scene, scene_name, playtime_s, saved_at, screenshot?} (event save_slot_written). World voxel edits are not part of a slot. See save_slots.",
+            inputSchema={"type": "object", "properties": {
+                "slot": {"type": "string", "description": "save-slot name (optional)"},
+                "name": {"type": "string", "description": "display name for the slot (default: the slot name)"},
+                "screenshot": {"type": "string", "description": "image path stored in the slot meta (optional)"}}}
         ),
         Tool(
             name="load_player",
-            description="Load the checkpoint saved by save_player (same fields). The reply lists restored and not_restored fields with reasons; a save made in another scene than the active one is applied to the active scene and reported under not_restored.scene.",
-            inputSchema={"type": "object", "properties": {}}
+            description="Load the checkpoint saved by save_player (same fields). The reply lists restored and not_restored fields with reasons; a save made in another scene than the active one is applied to the active scene and reported under not_restored.scene. With slot (a name, or a list index from save_slots), loads that save slot: a slot saved in another scene changes to that scene first and loads when it is ready (reply pending:true; event save_loaded {slot, scene})."
+            ,inputSchema={"type": "object", "properties": {
+                "slot": {"type": "string", "description": "save-slot name or list index (optional)"}}}
+        ),
+        Tool(
+            name="save_slots",
+            description=("Named save slots (<project>/saves/<slot>.json, written by save_player {slot}). action list "
+                         "(default): every slot's meta {slot, name, scene, scene_name, playtime_s, saved_at, screenshot?}, "
+                         "newest first - the order menu tokens {{save.<n>.name}} and button actions "
+                         "{\"type\":\"load_slot\",\"index\":n} use. action delete + slot: remove one."),
+            inputSchema={"type": "object", "properties": {
+                "action": {"type": "string", "enum": ["list", "delete"]},
+                "slot": {"type": "string", "description": "slot name or list index (delete)"}}}
         ),
         Tool(
             name="get_objectives",
@@ -6773,10 +6787,13 @@ async def _dispatch_tool(name: str, args: dict) -> dict:
         return await api_post("/api/game/music", body)
 
     elif name == "save_player":
-        return await api_post("/api/game/save", {})
+        return await api_post("/api/game/save", {k: args[k] for k in ("slot", "name", "screenshot") if k in args})
 
     elif name == "load_player":
-        return await api_post("/api/game/load", {})
+        return await api_post("/api/game/load", {k: args[k] for k in ("slot",) if k in args})
+
+    elif name == "save_slots":
+        return await api_post("/api/game/save_slots", {k: args[k] for k in ("action", "slot") if k in args})
 
     elif name == "get_objectives":
         return await api_get("/api/game/objectives")

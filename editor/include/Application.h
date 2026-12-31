@@ -912,6 +912,12 @@ private:
     bool m_abilitiesKeyDown = false;
     bool m_journalOpen = false;        // ToggleJournal (L): journal.visible, as packaged games publish it
     bool m_journalKeyDown = false;
+    // Save slots (core/SaveSlots.h): a slot saved in another scene loads once that scene is ready; a menu that deleted a
+    // slot is rebuilt the next frame (outside the widget callback) to refresh its {{save.*}} text.
+    std::string m_pendingSlotLoad;
+    std::unique_ptr<Core::SceneDefinition> m_pendingMenuReload;
+    std::function<void(const Core::SceneDefinition&)> m_menuSceneLoadedHook;
+    nlohmann::json runGameStateCommand(const std::string& action, const nlohmann::json& params);
     void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();

@@ -69,6 +69,14 @@ game's live settings and saved to `settings.json` on every change: `masterVolume
 `fullscreen` (slider `min`/`max`; dropdown `options`). `ui_widgets` reads each one's `value`
 (dropdowns also `selected`); `ui_click {id, value}` sets it as a player would. Key remapping: a
 `button` with `"action": {"type": "rebind", "binding": "<Action>"}` (packaged games).
+**Save slots (editor + packaged):** `save_player {slot, name}` (or trigger action
+`{"type":"save_game","slot":"auto","name":"Autosave"}`) also writes `<project>/saves/<slot>.json` with meta
+{name, scene, scene_name, playtime_s, saved_at}. `save_slots` lists them (newest first) or deletes one. Load with
+`load_player {slot}`, trigger action `{"type":"load_slot","slot":"<name or index>"}`, or a menu button
+`{"type":"load_slot","index":0}` / `{"type":"delete_slot","index":0}`; a slot saved in another scene changes there
+first (event save_loaded {slot, scene}). Menu text tokens: `{{save.count}}`, `{{save.<n>.name|scene|scene_name|
+playtime|saved_at|slot|exists}}`. A slot holds the player checkpoint (transform, camera, health, inventory, story,
+objectives, scene); world voxel edits are shared by all slots.
 **Settings-widget skins:** slider `"trackSkin"`, `"fillSkin"`, `"thumbSkin"`, `"thumbSize": [w,h]`,
 `"skinSlice": [l,t,r,b]`, `"showValue": false`, `"transparent": true`; checkbox `"skin": {"unchecked","checked",
 "disabled"}`, `"boxSize"`, `"transparent"`, and `"text"` works as its label; dropdown `"skin"` (box) and

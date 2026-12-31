@@ -199,6 +199,9 @@ def create_project(
     # objectives + persistence exist in the SHIPPED game, not just the editor host.
     extra_includes.append('#include "core/ObjectiveTracker.h"')
     extra_includes.append('#include "core/PlayerProfile.h"')
+    extra_includes.append('#include "core/SaveSlots.h"')
+    extra_includes.append('#include "core/AssetManager.h"')
+    extra_includes.append('#include <ctime>')
     extra_includes.append('#include "core/ActionBar.h"')
     # Turn-based combat in the SHIPPED game (StandaloneParityGaps.md §1, CombatDirector
     # row): the same director/AI/player-turn stack the editor wires (Application.cpp
@@ -547,6 +550,10 @@ def create_project(
         f"    void updateCursorMode(Phyxel::Core::EngineRuntime& engine);",
         f"    void savePlayerProfile();   // camera+health -> active scene world DB",
         f"    bool loadPlayerProfile();   // world DB -> camera+health (boot / save points)",
+        f"    nlohmann::json writeSaveSlot(const std::string& slot, const std::string& name);  // core/SaveSlots.h",
+        f"    nlohmann::json loadSaveSlot(const std::string& slotOrIndex);  // another scene: changes there first",
+        f"    std::string pendingSlotLoad_;   // a slot saved in another scene, loaded when that scene is ready",
+        f"    std::function<void()> pendingMenuReload_;   // rebuild a menu outside its widget callback (deleted slot)",
         f"    void applyAudioSettings();  // settings_ volumes -> EngineRuntime AudioSystem",
         f"    void fillSettingsActions(Phyxel::UI::MenuActions& a);  // settings widgets <-> settings_ (live)",
         f"    void grantXP(int xp, const char* why);  // awardXP + level-up log/event",
@@ -1723,6 +1730,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // menu fires cb.onMenuSceneLoaded during the load, and its loadMenuInto takes this resolver.
             menuTokenResolver_ =
                 [this](const std::string& token) -> std::optional<std::string> {{
+                if (token.rfind("save.", 0) == 0)   // {{{{save.count}}}} / {{{{save.<n>.name}}}} (core/SaveSlots.h)
+                    return Phyxel::Core::SaveSlots::token(Phyxel::Core::AssetManager::instance().projectDir(), token);
                 if (token == "playtime") {{
                     const int mins = static_cast<int>(elapsed_ / 60.0f);
                     const float secs = elapsed_ - static_cast<float>(mins) * 60.0f;
@@ -2565,8 +2574,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     }}
                 }} else if (type == "save_game") {{
                     // Authorable save point: {{"type":"save_game"}} persists the
-                    // player profile to the active scene's world DB.
+                    // player profile to the active scene's world DB; with "slot" it is also a named save slot.
                     savePlayerProfile();
+                    if (a.contains("slot") && a["slot"].is_string()) {{
+                        const nlohmann::json r = writeSaveSlot(a["slot"].get<std::string>(), a.value("name", a["slot"].get<std::string>()));
+                        if (r.contains("error")) triggers_.reportActionFailure(type, tid, r["error"].get<std::string>());
+                    }}
+                }} else if (type == "load_slot") {{
+                    // {{"type":"load_slot","slot":"<name or list index>"}}
+                    std::string which = a.contains("slot") ? (a["slot"].is_string() ? a["slot"].get<std::string>()
+                                       : (a["slot"].is_number_integer() ? std::to_string(a["slot"].get<int>()) : std::string())) : std::string();
+                    const nlohmann::json r = loadSaveSlot(which);
+                    if (r.contains("error")) triggers_.reportActionFailure(type, tid, r["error"].get<std::string>());
                 }} else if (type == "long_rest") {{
                     // Authorable rest: {{"type":"long_rest"}} restores all spell
                     // slots (an inn bed, a campfire, a chapter break).
@@ -2936,7 +2955,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "load_slot", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);
@@ -3718,6 +3737,24 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                         settings_.saveToFile("settings.json");
                                     }};
                                 }}
+                                // Save slots: load (another scene changes there first) / delete (the menu is
+                                // rebuilt next frame so its {{{{save.*}}}} text follows).
+                                auto actsHolder = std::make_shared<Phyxel::UI::MenuActions>();
+                                acts.onLoadSlot = [this](const std::string& s) {{
+                                    const nlohmann::json r = loadSaveSlot(s);
+                                    if (r.contains("error")) triggers_.onEvent("save_load_failed", {{{{"slot", s}}, {{"result", r}}}});
+                                }};
+                                acts.onDeleteSlot = [this, actsHolder, layout = scene.menuLayout](const std::string& s) {{
+                                    const std::string pd = Phyxel::Core::AssetManager::instance().projectDir();
+                                    const std::string name = Phyxel::Core::SaveSlots::resolve(pd, s);
+                                    const bool ok = Phyxel::Core::SaveSlots::remove(pd, name);
+                                    triggers_.onEvent(ok ? "save_slot_deleted" : "save_slot_delete_failed", {{{{"slot", name}}}});
+                                    pendingMenuReload_ = [this, actsHolder, layout]() {{
+                                        if (auto* u = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr)
+                                            Phyxel::UI::loadMenuInto(*u, layout, *actsHolder);
+                                    }};
+                                }};
+                                *actsHolder = acts;
                                 Phyxel::UI::loadMenuInto(*ui, scene.menuLayout, acts);
                                 menuSceneActive_ = true;
                                 if (engine_) updateCursorMode(*engine_);
@@ -3763,6 +3800,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             // scene's lights, fixtures, ambient emitters / VFX and containers. Before, only the
                             // ROOT definition's were loaded, so a world scene had none (EndarSpire2 2026-12-26).
                             if (active) loadSceneWorldCollections(active->definition);
+                            if (active && !pendingSlotLoad_.empty()) {{   // load_slot from another scene
+                                const std::string slotName = pendingSlotLoad_;
+                                pendingSlotLoad_.clear();
+                                const nlohmann::json r = loadSaveSlot(slotName);
+                                if (r.contains("error")) triggers_.onEvent("save_load_failed", {{{{"slot", slotName}}, {{"result", r}}}});
+                            }}
                             // ...and its own "objectives" (LOTR_FOFTR 2026-12-30). Known ids keep their state.
                             if (active && active->definition.contains("objectives") && active->definition["objectives"].is_array())
                                 for (const auto& o : active->definition["objectives"]) {{
@@ -4830,6 +4873,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
         void {class_name}::onUpdate(Phyxel::Core::EngineRuntime& engine, float dt) {{
             lastDt_ = dt;  // remembered for menu-scene animations rendered in onRender
+            if (pendingMenuReload_) {{ auto f = std::move(pendingMenuReload_); pendingMenuReload_ = nullptr; f(); }}
             if (equipScreen_.isOpen() && screen_.getState() != Phyxel::UI::ScreenState::Inventory) {{
                 const nlohmann::json d = {{{{"id", equipScreen_.card().value("id", std::string())}},
                                           {{"character", equipScreen_.target().id}}}};
@@ -6610,6 +6654,49 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }} else {{
                 LOG_WARN("{class_name}", "Player profile save FAILED");
             }}
+        }}
+
+        nlohmann::json {class_name}::writeSaveSlot(const std::string& slot, const std::string& name) {{
+            const std::string pd = Phyxel::Core::AssetManager::instance().projectDir();
+            auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
+            const auto* sc = sm ? sm->getActiveScene() : nullptr;
+            char when[32] = {{0}};
+            {{
+                const std::time_t t = std::time(nullptr);
+                std::tm tmv{{}};
+                localtime_s(&tmv, &t);
+                std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &tmv);
+            }}
+            nlohmann::json meta = {{{{"name", name.empty() ? slot : name}}, {{"scene", playerProfile_.sceneId}},
+                                   {{"scene_name", sc ? sc->name : std::string()}},
+                                   {{"playtime_s", static_cast<double>(elapsed_)}}, {{"saved_at", std::string(when)}}}};
+            std::string err;
+            if (!Phyxel::Core::SaveSlots::write(pd, slot, meta, playerProfile_.toJson(), &err)) return {{{{"error", err}}}};
+            meta["slot"] = slot;
+            triggers_.onEvent("save_slot_written", meta);
+            return {{{{"success", true}}, {{"slot", meta}}}};
+        }}
+
+        nlohmann::json {class_name}::loadSaveSlot(const std::string& slotOrIndex) {{
+            const std::string pd = Phyxel::Core::AssetManager::instance().projectDir();
+            const std::string slot = Phyxel::Core::SaveSlots::resolve(pd, slotOrIndex);
+            auto doc = Phyxel::Core::SaveSlots::read(pd, slot);
+            if (!doc) return {{{{"error", "no save slot '" + slot + "'"}}}};
+            Phyxel::Core::PlayerProfile p;
+            p.fromJson((*doc)["profile"]);
+            auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
+            const std::string active = sm ? sm->getActiveSceneId() : std::string();
+            if (sm && !p.sceneId.empty() && p.sceneId != active && sm->findScene(p.sceneId)) {{
+                pendingSlotLoad_ = slot;
+                sm->transitionTo(p.sceneId);
+                return {{{{"success", true}}, {{"pending", true}}, {{"slot", slot}}, {{"scene", p.sceneId}}}};
+            }}
+            auto* cm = engine_ ? engine_->getChunkManager() : nullptr;
+            auto* ws = cm ? cm->m_streamingManager.getWorldStorage() : nullptr;
+            if (!ws || !ws->getDb() || !p.saveToDb(ws->getDb())) return {{{{"error", "no world database to load the slot into"}}}};
+            if (!loadPlayerProfile()) return {{{{"error", "the slot did not load"}}}};
+            triggers_.onEvent("save_loaded", {{{{"slot", slot}}, {{"scene", p.sceneId}}}});
+            return {{{{"success", true}}, {{"loaded", true}}, {{"slot", slot}}}};
         }}
 
         bool {class_name}::loadPlayerProfile() {{
