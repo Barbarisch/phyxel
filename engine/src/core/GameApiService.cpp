@@ -1605,8 +1605,11 @@ void GameApiService::registerCommands() {
                 if (visible && name.rfind("hud_", 0) != 0) menus.push_back(name);
         std::string s = screen ? screenStateStr(screen->getState())
                                : (transitioning ? "loading" : "playing");
+        const bool movie = video && video->active();   // a full-screen movie owns the view (as the editor)
+        if (movie && !transitioning) s = "video";
         r = {{"success", true}, {"screen", s}, {"scene_id", sceneId}, {"scene_type", sceneType},
-             {"transitioning", transitioning}, {"visible_menus", menus}, {"source", "shell"}};
+             {"transitioning", transitioning}, {"visible_menus", menus}, {"source", "shell"},
+             {"video", video ? video->status() : json{{"active", false}}}};
     });
 
     // Semantic shell navigation for automation. Coordinate clicks are useful

@@ -14822,7 +14822,10 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
             }
         }
         std::string screen;
+        // A full-screen movie owns the view and the controls (EndarSpire2 2026-12-30: the opening crawl read as
+        // "playing"); "video" + the movie's id/file/time lets an automated playtest wait for it or skip it.
         if      (transitioning)          screen = "loading";
+        else if (m_video.active())       screen = "video";
         else if (gamePaused)             screen = "paused";
         else if (sceneType == "menu")    screen = "menu";
         else if (sceneType == "cutscene")screen = "cutscene";
@@ -14834,6 +14837,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
                     {"paused", gamePaused}, {"transitioning", transitioning},
                     {"visible_menus", menus}, {"game_screen", m_editorGameScreen},
                     {"note", "editor-synthesized; a packaged shell exposes a richer GameScreen state"}};
+        response["video"] = m_video.status();   // {active, id, file, time, duration, ...}; skip: POST /api/video/skip
         if (auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr) {   // set_hud_visible
             response["hud_hidden"] = ui->hudHidden();
             response["hud_keep"] = ui->hudKeep();
