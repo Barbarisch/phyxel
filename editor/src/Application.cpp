@@ -1426,6 +1426,21 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         Phyxel::AnimationSystem::prewarm("resources/animated_characters/humanoid.anim");
     });
     int apiPort = (m_apiPortOverride > 0) ? m_apiPortOverride : engineConfig.apiPort;
+    // A project's own port (<project>/.phyxel/config.json "apiPort", written by `phyxel` / create_project) when no
+    // --port was given: relaunching `phyxel.exe --project <dir>` must come back on the same port the project's MCP
+    // server talks to, not the engine default (EndarSpire2 2026-12-30: a bare relaunch hit a port conflict on the
+    // default port while 8120 was free).
+    if (m_apiPortOverride <= 0 && !projectDir_.empty()) {
+        std::ifstream pc(projectDir_ + "/.phyxel/config.json");
+        if (pc) {
+            const auto cfg = nlohmann::json::parse(pc, nullptr, false);
+            if (!cfg.is_discarded() && cfg.contains("apiPort") && cfg["apiPort"].is_number_integer() &&
+                cfg["apiPort"].get<int>() > 0) {
+                apiPort = cfg["apiPort"].get<int>();
+                LOG_INFO("Application", "API port {} from the project's .phyxel/config.json", apiPort);
+            }
+        }
+    }
     apiServer = std::make_unique<Core::EngineAPIServer>(apiCommandQueue.get(), apiPort, jobSystem.get());
     apiServer->setMainThreadJobs(mainThreadJobs.get());
     m_apiServerStartTime = std::chrono::steady_clock::now();

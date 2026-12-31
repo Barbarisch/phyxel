@@ -1,4 +1,5 @@
 #include "ui/JournalScreenHud.h"
+#include <optional>
 
 #include "core/Inventory.h"
 #include "core/ItemRegistry.h"
@@ -34,6 +35,7 @@ struct State {
     std::string sort = "priority";
     std::string textMode = "full";
     std::string view = "entries";   // "entries" | "quest_items"
+    std::string selectedItem;       // quest-items view: the selected item id
 };
 
 }  // namespace
@@ -139,7 +141,7 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
     });
     hud.setText("journal.textMode", [st] { return st->textMode; });
 
-    auto questItems = [host] {
+    auto questItems = [host, st] {
         std::vector<HudRecord> rows;
         Core::Inventory* inv = host.inventoryGetter ? host.inventoryGetter() : host.inventory;
         if (!inv) return rows;
@@ -154,12 +156,38 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
             r.texts["name"] = def->name.empty() ? s->itemId : def->name;
             r.texts["detail"] = def->description;
             r.floats["count"] = float(s->count);
+            r.floats["selected"] = s->itemId == st->selectedItem ? 1.0f : 0.0f;
             rows.push_back(std::move(r));
         }
         return rows;
     };
     hud.setList("journal.questItems", questItems);
     hud.setFloat("journal.questItemsAny", [questItems] { return questItems().empty() ? 0.0f : 1.0f; });
+    // The selected quest item (EndarSpire2 2026-12-31: a two-pane quest-items screen - pick on the left, one
+    // description on the right). Defaults to the first item; an item no longer carried falls back the same way.
+    auto selectedItemRow = [questItems, st]() -> std::optional<HudRecord> {
+        const auto rows = questItems();
+        if (rows.empty()) return std::nullopt;
+        for (const auto& r : rows)
+            if (r.texts.at("id") == st->selectedItem) return r;
+        return rows.front();
+    };
+    auto itemText = [selectedItemRow](const char* key) {
+        return [selectedItemRow, key] {
+            const auto r = selectedItemRow();
+            if (!r) return std::string();
+            auto it = r->texts.find(key);
+            return it != r->texts.end() ? it->second : std::string();
+        };
+    };
+    hud.setText("journal.selectedQuestItem", itemText("id"));
+    hud.setText("journal.selectedQuestItemName", itemText("name"));
+    hud.setText("journal.selectedQuestItemDetail", itemText("detail"));
+    hud.setFloat("journal.selectedQuestItemCount", [selectedItemRow] {
+        const auto r = selectedItemRow();
+        return r ? r->floats.at("count") : 0.0f;
+    });
+    hud.setFloat("journal.anyQuestItemSelected", [selectedItemRow] { return selectedItemRow() ? 1.0f : 0.0f; });
 
     auto select = [st, tracker, emit](const std::string& id) {
         auto* t = tracker();
@@ -198,6 +226,17 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
     };
     hud.setAction("journal.select", [select, field](const HudRecord& r) { select(field(r, "payload", "id")); });
     hud.setAction("journal.show_quest_items", [setView](const HudRecord&) { setView("quest_items"); });
+    auto selectItem = [st, questItems, emit](const std::string& id) {
+        for (const auto& r : questItems())
+            if (r.texts.at("id") == id) {
+                st->selectedItem = id;
+                emit("journal_quest_item_selected", {{"id", id}});
+                return;
+            }
+    };
+    hud.setAction("journal.select_quest_item", [selectItem, field](const HudRecord& r) {
+        selectItem(field(r, "payload", "id"));
+    });
     hud.setAction("journal.show_entries", [setView](const HudRecord&) { setView("entries"); });
     hud.setAction("journal.toggle_quest_items", [setView, st](const HudRecord&) {
         setView(st->view == "quest_items" ? "entries" : "quest_items");
@@ -214,6 +253,7 @@ void registerJournalScreenHud(HudDataContext& hud, JournalScreenHost host) {
         else if (a == "quest_items" || a == "entries") setView(a);
         else if (a == "toggle_quest_items") setView(st->view == "quest_items" ? "entries" : "quest_items");
         else if (a.rfind("select:", 0) == 0) select(a.substr(7));
+        else if (a.rfind("select_quest_item:", 0) == 0) selectItem(a.substr(18));
         else if (a.rfind("sort:", 0) == 0) setSort(a.substr(5));
     });
 }

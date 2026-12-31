@@ -346,6 +346,7 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
 
     print(f"Extracted {len(bones)} bones.")
 
+    rot_q = None
     if rotate_x != 0.0 or rotate_y != 0.0 or rotate_z != 0.0:
         rx = quat_from_axis_angle([1.0, 0.0, 0.0], math.radians(rotate_x))
         ry = quat_from_axis_angle([0.0, 1.0, 0.0], math.radians(rotate_y))
@@ -555,6 +556,25 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
                 except: pass
 
     print("CLIP_REPORT " + json.dumps({"clips": clip_reports, "failed_animation_files": failed_animation_files}))
+
+    # rotate_x/y/z on the CLIPS too (feedback 2026-12-31 EndarSpire2): a root bone's rotation and translation keys
+    # REPLACE its rest pose every frame, so rotating only the rest pose had no visible effect on an animated rig.
+    if rot_q is not None:
+        root_ids = {i for i, b in enumerate(bones) if b['parent'] == -1}
+        turned = 0
+        for anim in animations_out:
+            for ch in anim['channels']:
+                if ch['boneIndex'] not in root_ids:
+                    continue
+                if ch['type'] == 'rotation':
+                    for k in ch['keys']:
+                        k['v'] = quat_mul(rot_q, k['v'])
+                    turned += 1
+                elif ch['type'] == 'translation':
+                    for k in ch['keys']:
+                        k['v'] = rotate_vector(k['v'], rot_q)
+                    turned += 1
+        print(f"Applied the import rotation to {turned} root channel(s) across {len(animations_out)} clip(s).")
 
     # 1.25 Analyze and Strip Root Motion
     # We look for the "Hips" or root bone.

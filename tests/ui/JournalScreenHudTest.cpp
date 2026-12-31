@@ -1,7 +1,10 @@
 // The shared journal window's entry list and actions (feedback 2026-12-30 EndarSpire2: a project journal
 // screen needs selectable rows, a detail pane, sort / text-mode controls and an on-screen close).
 #include <gtest/gtest.h>
+#include <tuple>
 
+#include "core/Inventory.h"
+#include "core/ItemRegistry.h"
 #include "core/ObjectiveTracker.h"
 #include "ui/HudDataContext.h"
 #include "ui/JournalScreenHud.h"
@@ -159,4 +162,46 @@ TEST(JournalScreenHudTest, ButtonVisibleWhenGatesOverlappingButtons) {
     UI::applyHudBindings(panel.get(), hud);
     EXPECT_FALSE(kids[0]->visible) << "Close is hidden in the quest-items view";
     EXPECT_TRUE(kids[1]->visible);
+}
+
+// EndarSpire2 2026-12-31: a two-pane quest-items screen - pick an item on the left, one description on the right.
+TEST(JournalScreenHudTest, QuestItemsAreSelectableWithOneDetail) {
+    auto& reg = Core::ItemRegistry::instance();
+    for (auto [id, name, desc] : {std::tuple{"qi_key", "Bridge Key", "Opens the bridge."},
+                                  std::tuple{"qi_card", "Access Card", "A worn keycard."}}) {
+        Core::ItemDefinition d;
+        d.id = id; d.name = name; d.description = desc; d.type = Core::ItemType::Quest;
+        reg.registerItem(d);
+    }
+    Core::Inventory inv(8);
+    Core::ItemStack a; a.itemId = "qi_key";
+    Core::ItemStack b; b.itemId = "qi_card"; b.count = 2;
+    ASSERT_TRUE(inv.addItemStack(a));
+    ASSERT_TRUE(inv.addItemStack(b));
+
+    UI::HudDataContext hud;
+    UI::JournalScreenHost host;
+    std::vector<std::string> events;
+    host.inventory = &inv;
+    host.isOpen = [] { return true; };
+    host.emit = [&](const std::string& e, const nlohmann::json&) { events.push_back(e); };
+    UI::registerJournalScreenHud(hud, host);
+
+    EXPECT_EQ(*hud.resolveText("journal.selectedQuestItemName"), "Bridge Key") << "the first item until one is picked";
+    UI::HudRecord pick;
+    pick.texts["id"] = "qi_card";
+    (*hud.resolveAction("journal.select_quest_item"))(pick);
+    EXPECT_EQ(events.back(), "journal_quest_item_selected");
+    EXPECT_EQ(*hud.resolveText("journal.selectedQuestItemName"), "Access Card");
+    EXPECT_EQ(*hud.resolveText("journal.selectedQuestItemDetail"), "A worn keycard.");
+    EXPECT_FLOAT_EQ(*hud.resolveFloat("journal.selectedQuestItemCount"), 2.0f);
+    const auto rows = *hud.resolveList("journal.questItems");
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_FLOAT_EQ(rows[0].floats.at("selected"), 0.0f);
+    EXPECT_FLOAT_EQ(rows[1].floats.at("selected"), 1.0f);
+
+    UI::HudRecord unknown;
+    unknown.texts["id"] = "not_carried";
+    (*hud.resolveAction("journal.select_quest_item"))(unknown);
+    EXPECT_EQ(*hud.resolveText("journal.selectedQuestItem"), "qi_card") << "an item not carried is never selected";
 }
