@@ -1289,6 +1289,26 @@ TEST(HudModalOverlay, TheShippedMovieScreenIsAFullScreenModal) {
     EXPECT_TRUE(v->fillScreen);
 }
 
+// EndarSpire2 2026-12-31: "[E] Close Footlocker" drew over the party-select screen. A full-window game screen hides
+// world labels (it is not a modal: the HUD under it is the screen's own business); an always-on menu panel does not.
+TEST(HudModalOverlay, AFullWindowGameScreenHidesWorldLabelsButAPlainMenuPanelDoesNot) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    auto overlay = std::make_unique<Phyxel::UI::UIPanel>(); overlay->overlayScreen = true;
+    ui.addScreen("party_select:main", std::move(overlay));
+    ui.addScreen("questlog:main", std::make_unique<Phyxel::UI::UIPanel>());   // a project's always-on menu panel
+    ui.showScreen("questlog:main");
+    EXPECT_FALSE(Phyxel::UI::applyModalOverlays(ui));
+    EXPECT_FALSE(ui.worldLabelsSuppressed()) << "an always-on project menu panel keeps world prompts";
+
+    ui.showScreen("party_select:main");
+    EXPECT_FALSE(Phyxel::UI::applyModalOverlays(ui)) << "an overlay is not a modal";
+    EXPECT_TRUE(ui.worldLabelsSuppressed()) << "no world prompt draws over party selection";
+
+    ui.hideScreen("party_select:main");
+    Phyxel::UI::applyModalOverlays(ui);
+    EXPECT_FALSE(ui.worldLabelsSuppressed()) << "released once the screen closes";
+}
+
 TEST(HudModalOverlay, WithNoModalVisibleNothingChangesAndLabelsAreAllowed) {
     Phyxel::UI::UISystem ui(nullptr, 1280, 720);
     auto journal = std::make_unique<Phyxel::UI::UIPanel>(); journal->modal = true; journal->visible = false;

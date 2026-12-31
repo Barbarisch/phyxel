@@ -63,6 +63,11 @@ TEST(LootContainerTest, TransfersBothDirectionsAndFiresOpenAndEmptyOnce) {
     EXPECT_TRUE(containers.get("opening_footlocker")->empty());
     EXPECT_EQ(events, (std::vector<std::string>{
         "opening_footlocker_opened", "opening_footlocker_emptied"}));
+    // Take All that empties it closes it (EndarSpire2 2026-12-31: the empty loot window came back over gameplay
+    // after the party-select screen its emptied event opened was closed).
+    EXPECT_FALSE(containers.get("opening_footlocker")->open);
+    EXPECT_EQ(containers.activeContainer(), nullptr);
+    ASSERT_EQ(containers.interactByObject("crate_runtime_1", player), LootContainerInteractionResult::Opened);
 
     ASSERT_EQ(containers.transferFromPlayer("opening_footlocker", 0, 1, player), 1);
     EXPECT_FALSE(containers.get("opening_footlocker")->empty());

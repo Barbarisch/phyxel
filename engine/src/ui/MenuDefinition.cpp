@@ -965,7 +965,16 @@ bool applyModalOverlays(UISystem& ui) {
         ui.setWorldLabelsSuppressed(true);
         return true;   // the caller also drops queued world labels
     }
-    ui.setWorldLabelsSuppressed(anyModal);
+    // A visible full-window game screen (party select, equipment, settings, narrative: an "overlayScreen") takes the
+    // input: world prompts ("[E] Close Footlocker") must not draw over it (EndarSpire2 2026-12-31). Only labels are
+    // dropped; the return value still means "a modal is up". A project's always-on menu panels are not overlays.
+    bool anyOverlay = false;
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (!vis) continue;
+        UIPanel* root = ui.getScreen(name);
+        if (root && root->overlayScreen && root->visible) { anyOverlay = true; break; }
+    }
+    ui.setWorldLabelsSuppressed(anyModal || anyOverlay);
     return anyModal;
 }
 
@@ -1549,6 +1558,7 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
         root->size = {W, H};
         root->showBackground = false;
         root->freeLayout = true;
+        root->overlayScreen = true;
         // A panel's "font" (or the layout's) is used by every element on it.
         if (pdef.contains("font") && pdef["font"].is_string()) root->fontName = pdef["font"].get<std::string>();
 

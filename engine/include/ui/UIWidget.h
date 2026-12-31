@@ -245,6 +245,10 @@ public:
     int layer = 0;
     /// JSON "fillScreen": the module is the whole screen every frame (anchor / size / offset ignored).
     bool fillScreen = false;
+    /// A full-window game screen built from resources/ui/<name>_screen.json (party select, settings, narrative...):
+    /// while one is up, world prompts and labels stay hidden under it (EndarSpire2 2026-12-31: "[E] Close Footlocker"
+    /// drawn over party selection). A project's own always-on create_menu panels are not overlays.
+    bool overlayScreen = false;
     WidgetType type() const override { return WidgetType::Panel; }
     void render(UIRenderer* renderer, const BitmapFont* font,
                 const UITheme& theme, glm::vec2 pos) override;

@@ -276,7 +276,14 @@ int LootContainerManager::transferAllToPlayer(const std::string& containerId,
         const auto stack = state->inventory.getSlot(i);
         if (stack) moved += transferSlot(state->inventory, i, stack->count, playerInventory);
     }
-    if (state->empty()) emitOnce(*state, true);
+    if (state->empty()) {
+        // Take All that empties the container closes it, so its window cannot come back over gameplay after a
+        // screen its "emptied" event opened (party select -> tutorial) closes (EndarSpire2 2026-12-31). Closed
+        // BEFORE the event, so the event's own screens find the loot window already gone.
+        state->open = false;
+        if (m_activeContainerId == containerId) m_activeContainerId.clear();
+        emitOnce(*state, true);
+    }
     return moved;
 }
 

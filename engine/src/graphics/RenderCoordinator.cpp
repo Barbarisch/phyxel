@@ -5422,7 +5422,9 @@ void RenderCoordinator::drawFrame() {
         // world-space name labels hide while it is up. Labels are queued by the host BEFORE
         // this point in the frame, so the suppression set here takes effect from the next
         // queue; the render below still drops what is already queued.
-        if (UI::applyModalOverlays(*m_uiSystem)) m_uiSystem->dropQueuedWorldLabels();
+        // A full-window game screen suppresses labels without being a modal, so drop on the flag, not the return.
+        UI::applyModalOverlays(*m_uiSystem);
+        if (m_uiSystem->worldLabelsSuppressed()) m_uiSystem->dropQueuedWorldLabels();
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Custom UI");
         m_uiSystem->render(vulkanDevice->getCommandBuffer(currentFrame));
     }

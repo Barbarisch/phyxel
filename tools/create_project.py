@@ -1217,6 +1217,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (action == "take_all") {
                         lootContainers_.transferAllToPlayer(lootContainers_.activeContainerId(), inventory_);
                         savePlayerProfile();
+                        // Emptied: the container closed itself. Back to play - unless its event already opened
+                        // another screen (party select, a tutorial), which then returns to play when it closes.
+                        if (!lootContainers_.activeContainer() &&
+                            screen_.getState() == Phyxel::UI::ScreenState::Inventory) screen_.resume();
                     } else if (action == "close") {
                         lootContainers_.closeActive();
                         screen_.resume();
@@ -4251,6 +4255,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     lootContainers_.transferAllToPlayer(
                         lootContainers_.activeContainerId(), inventory_);
                     savePlayerProfile();
+                    if (!lootContainers_.activeContainer() &&
+                        screen_.getState() == Phyxel::UI::ScreenState::Inventory) screen_.resume();
                 }}
                 if (lootEquipEdge) {{
                     for (int i = 0; i < inventory_.size(); ++i) {{
