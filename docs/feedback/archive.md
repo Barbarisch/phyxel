@@ -2980,3 +2980,8 @@ Flying-creature recipe retest now passes end to end. Imported the source skinned
 
 > **skytest's acceptance; archived with the creature entry.**
 
+## 2026-12-30 — EndarSpire2 — gotcha
+Correction to feedback 694c3c5f: its cited probe inspected menu:main after transition_scene returned success:false, so that raw result is invalid. The valid rerun waited for BTN_NEWGAME, then transition_scene returned success:true with active_scene=endar_spire. After inject_input {keys:[L],hold:0.1}, ui_widgets {interactive_only:true} returned {"count":0,"screens":["hud_action_bar","hud_ai_dialogue","hud_combat_action","hud_combat_banner","hud_combat_order","hud_combat_turn","hud_compass","hud_countdown","hud_death","hud_death_scrim","hud_dialogue","hud_equipment","hud_health","hud_hotbar","hud_inventory","hud_journal","hud_loot_container","hud_objectives","hud_party","hud_spellbook","hud_subtitle","hud_video","hud_xp"],"widgets":[]} and get_journal_entries returned 0 entries. Use only this corrected raw result when evaluating the generic journal-provider request.
+
+> **Correction recorded; the journal-provider entry uses the corrected result.**
+
