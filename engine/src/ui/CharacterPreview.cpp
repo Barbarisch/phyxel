@@ -286,7 +286,7 @@ void bindProvider(Registry& r, const std::string& id) {
         p.time += dt * p.speed;
         p.yawDeg += dt * p.spinDegPerSec;
         if (p.texture < 0 || p.texW != p.width || p.texH != p.height) {
-            p.texture = rr.renderer->createStreamTexture(p.width, p.height);
+            p.texture = rr.renderer->createStreamTexture(p.width, p.height, "preview:" + id);
             p.texW = p.width; p.texH = p.height;
         }
         if (p.texture < 0) return -1.0f;

@@ -8551,6 +8551,13 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
     // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
     hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });
+    // Mouse close / toggle for a project's own Abilities layout (feedback EndarSpire2 2026-12-31: a Close
+    // button with actionBind spellbook.close was consumed but nothing handled it). Packaged games match.
+    hud.setAction("spellbook.close", [this](const UI::HudRecord&) {
+        if (m_spellbookOpen) LOG_INFO("ActionBar", "Abilities panel closed (button)");
+        m_spellbookOpen = false;
+    });
+    hud.setAction("spellbook.toggle", [this](const UI::HudRecord&) { m_spellbookOpen = !m_spellbookOpen; });
     hud.setList("spellbook", []() {
         std::vector<UI::HudRecord> rows;
         auto add = [&](const char* id, const char* label, const char* tip) {

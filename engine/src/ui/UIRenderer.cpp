@@ -351,9 +351,11 @@ int UIRenderer::loadTexture(const std::string& path) {
 
 // ── Streaming textures (video frames) ─────────────────────────────────────────
 
-int UIRenderer::createStreamTexture(int w, int h) {
+int UIRenderer::createStreamTexture(int w, int h, const std::string& owner) {
     if (!device_ || w <= 0 || h <= 0) return -1;
-    const std::string key = "stream:" + std::to_string(w) + "x" + std::to_string(h);
+    // Feedback 2026-12-31 (EndarSpire2): keyed by size alone, two same-size character previews shared one
+    // texture and only the last drawn one showed. Each owner (preview id, video) now gets its own.
+    const std::string key = "stream:" + owner + ":" + std::to_string(w) + "x" + std::to_string(h);
     if (auto it = textureCache_.find(key); it != textureCache_.end()) return it->second;   // reused per size
     if (textures_.size() >= MAX_IMAGE_TEXTURES) {
         LOG_WARN("UIRenderer", "UI image texture limit ({}) reached; cannot create a {} texture", MAX_IMAGE_TEXTURES, key);

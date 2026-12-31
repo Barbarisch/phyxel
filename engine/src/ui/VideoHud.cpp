@@ -20,7 +20,7 @@ void registerVideoHud(HudDataContext& hud, const Core::VideoPlayback* video, UIR
     hud.setFloat("video.texture", [video, renderer, st]() -> float {
         if (!video || !renderer || !video->active() || video->width() <= 0) return -1.0f;
         if (st->texture < 0 || st->w != video->width() || st->h != video->height()) {
-            st->texture = renderer->createStreamTexture(video->width(), video->height());
+            st->texture = renderer->createStreamTexture(video->width(), video->height(), "video");
             st->w = video->width();
             st->h = video->height();
             st->serial = ~0ull;

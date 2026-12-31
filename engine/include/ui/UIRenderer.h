@@ -91,9 +91,9 @@ public:
     /// Cached by path (repeat calls are cheap). Returns -1 on failure.
     int loadTexture(const std::string& path);
 
-    /// A texture the host rewrites every so often (video frames): w x h RGBA8, one per size (reused). Returns an index
+    /// A texture the host rewrites every so often (video frames, previews): w x h RGBA8, one per owner and size. Returns an index
     /// for drawImage(), or -1.
-    int createStreamTexture(int w, int h);
+    int createStreamTexture(int w, int h, const std::string& owner = "");   // one texture per (owner, size)
     /// Upload a new w*h*4 RGBA8 frame into a streaming texture (outside any render pass; waits for the queue).
     bool updateStreamTexture(int index, const uint8_t* rgba);
     /// Pixel size of a texture (0, 0 for an invalid index).

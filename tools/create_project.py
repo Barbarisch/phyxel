@@ -1119,6 +1119,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // catalogue, not an inventory - which is also how an action dragged off
                 // the bar can be put back.
                 hud.setFloat("spellbook.visible", [this] { return spellbookOpen_ ? 1.0f : 0.0f; });
+                // Mouse close / toggle for a project's own Abilities layout (EndarSpire2 2026-12-31).
+                hud.setAction("spellbook.close", [this](const Phyxel::UI::HudRecord&) { spellbookOpen_ = false; });
+                hud.setAction("spellbook.toggle", [this](const Phyxel::UI::HudRecord&) {
+                    spellbookOpen_ = !spellbookOpen_;
+                });
                 hud.setList("spellbook", [this, describe]() {
                     std::vector<Phyxel::UI::HudRecord> rows;
                     using K = Phyxel::Core::ActionSlot::Kind;

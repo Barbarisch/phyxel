@@ -100,6 +100,8 @@ rows). Repeater buttons act with `actionBind`: `journal.select` (row id), `journ
 select:<id> | sort:<priority|name|status>). Events: journal_opened / journal_closed / journal_selected /
 journal_sorted / journal_text_mode.
 
+**Abilities panel (P / ToggleAbilities):** `spellbook.visible` is 1 while it is open and `spellbook` lists its rows. A project's own Close or toggle button uses `actionBind: "spellbook.close"` or `"spellbook.toggle"` (editor and packaged games).
+
 **Live 3D character preview (character creation, party screens).** Give a menu (or HUD) `image` a `"preview"` object
 and it shows an animated, turnable character drawn off the world:
 `{"type":"image","id":"pc_preview","position":[x,y],"size":[w,h],"preview":{"anim":"resources/animated_characters/hero.anim","clip":"idle","yaw":0}}`.
