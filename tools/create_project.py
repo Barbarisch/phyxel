@@ -2977,7 +2977,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                            (*err = "no prop '" + t.name + "' in the game.json props", false);
                 if (t.kind == "npc")
                     return Phyxel::Core::HostActions::setNpcPosition(
-                        {{{{"name", t.name}}, {{"position", pos}}, {{"yaw", p.yaw}}, {{"suspend_behavior", true}}}},
+                        {{{{"name", t.name}}, {{"position", pos}}, {{"yaw", p.yaw}}, {{"suspend_behavior", true}},
+                         {{"path_hold", true}}}},
                         npcManager_.get(), err);
                 if (t.kind == "player")
                     return Phyxel::Core::HostActions::setPlayerPosition({{{{"position", pos}}, {{"yaw", p.yaw}}}},

@@ -8290,7 +8290,8 @@ void Application::wirePathMotion() {
         }
         if (t.kind == "npc")
             return Core::HostActions::setNpcPosition(
-                {{"name", t.name}, {"position", pos}, {"yaw", p.yaw}, {"suspend_behavior", true}}, npcManager.get(), err);
+                {{"name", t.name}, {"position", pos}, {"yaw", p.yaw}, {"suspend_behavior", true}, {"path_hold", true}},
+                npcManager.get(), err);
         if (t.kind == "player")
             return Core::HostActions::setPlayerPosition({{"position", pos}, {"yaw", p.yaw}}, animatedCharacter, err);
         return (*err = "unknown target kind '" + t.kind + "'", false);
@@ -9444,7 +9445,8 @@ static nlohmann::json handleSceneCommand(
         if (!sm->hasManifest()) return {{"error", "No scene manifest loaded"}};
         bool ok = sm->transitionTo(sceneId);
         json resp = {{"success", ok}, {"scene_id", sceneId}};
-        if (!ok) resp["error"] = "Transition failed or already transitioning";
+        if (!ok) resp["error"] = "Transition refused: " + (sm->lastTransitionError().empty()
+            ? std::string("failed or already transitioning") : sm->lastTransitionError());
         return resp;
     }
 
@@ -18264,6 +18266,52 @@ void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Co
     m_sceneInventorySeeded = false;   // the first world scene's own player.inventory, if it has one, applies
 }
 
+nlohmann::json Application::loadMultiSceneDefinition(const nlohmann::json& def) {
+    nlohmann::json resp;
+    auto* sm = runtime->getSceneManager();
+    if (!sm) {
+        resp = {{"error", "SceneManager not available"}};
+    } else {
+        Core::SceneManifest manifest = Core::GameDefinitionLoader::parseManifest(def);
+        if (manifest.scenes.empty()) {
+            resp = {{"error", "Multi-scene definition has no scenes"}};
+        } else {
+            sm->loadManifest(manifest);
+            registerAuthoredObjectives(objectiveTracker, def);
+            // Resolve project-relative worlds path
+            if (!projectDir_.empty())
+                sm->setWorldsDir(projectDir_ + "/worlds");
+            std::string startId = manifest.startScene;
+            if (startId.empty() && !manifest.scenes.empty()) startId = manifest.scenes[0].id;
+            // Combat ruleset + game HUD (parity with the single-scene
+            // path; multi-scene used to skip both â€” feedback 2026-06-18).
+            // Before transitioning so HUD screens exist when a menu
+            // start-scene's loadMenuInto hides them.
+            {
+                std::string modeStr = "real_time";
+                if (def.contains("combat") && def["combat"].is_object())
+                    modeStr = def["combat"].value("mode", modeStr);
+                m_combatDirector.setMode(Core::combatModeFromString(modeStr));
+            }
+            setupGameHud(def);
+            startMultiSceneSession(def, manifest);
+            // A reload while the start scene is already up rebuilds it (feedback EndarSpire2
+            // 2026-12-30: "Failed to transition to start scene" from a valid definition).
+            const bool reloading = sm->getActiveSceneId() == startId;
+            bool ok = sm->transitionTo(startId, /*reloadIfActive=*/true);
+            int sceneCount = static_cast<int>(manifest.scenes.size());
+            resp = {
+                {"success", ok}, {"multi_scene", true},
+                {"scene_count", sceneCount}, {"start_scene", startId},
+                {"reloaded_active_scene", reloading}
+            };
+            if (!ok) resp["error"] = "Failed to transition to start scene '" + startId + "': " +
+                                         sm->lastTransitionError();
+        }
+    }
+    return resp;
+}
+
 void Application::applyProjectKeybindings(const std::string& projectDir) {
     if (!inputManager || projectDir.empty()) return;
     Core::GameSettings gs;
@@ -20834,7 +20882,15 @@ void Application::processAPICommands() {
 
                     // Load the game definition
                     std::string jsonStr = cmd.params.value("definition", "");
-                    if (jsonStr.empty()) {
+                    nlohmann::json multiDef;
+                    try { multiDef = nlohmann::json::parse(jsonStr); } catch (...) {}   // preflight already parsed it
+                    if (!multiDef.is_null() && Core::GameDefinitionLoader::isMultiScene(multiDef)) {
+                        // A "scenes" definition goes through the scene manager like load_game_definition: the
+                        // single-world loader loads nothing from it, which left the active scene with no player and
+                        // no NPCs and refused the next transition as "already in scene" (EndarSpire2 2026-12-31).
+                        response = loadMultiSceneDefinition(multiDef);
+                        response["reloaded"] = true;
+                    } else if (jsonStr.empty()) {
                         response = {{"error", "No definition provided"}};
                     } else {
                         try {
@@ -22477,47 +22533,7 @@ void Application::processAPICommands() {
             } else if (cmd.action == "load_game_definition") {
                 // Multi-scene path: parse manifest + transition to start scene
                 if (Core::GameDefinitionLoader::isMultiScene(cmd.params)) {
-                    auto* sm = runtime->getSceneManager();
-                    if (!sm) {
-                        response = {{"error", "SceneManager not available"}};
-                    } else {
-                        Core::SceneManifest manifest = Core::GameDefinitionLoader::parseManifest(cmd.params);
-                        if (manifest.scenes.empty()) {
-                            response = {{"error", "Multi-scene definition has no scenes"}};
-                        } else {
-                            sm->loadManifest(manifest);
-                            registerAuthoredObjectives(objectiveTracker, cmd.params);
-                            // Resolve project-relative worlds path
-                            if (!projectDir_.empty())
-                                sm->setWorldsDir(projectDir_ + "/worlds");
-                            std::string startId = manifest.startScene;
-                            if (startId.empty() && !manifest.scenes.empty()) startId = manifest.scenes[0].id;
-                            // Combat ruleset + game HUD (parity with the single-scene
-                            // path; multi-scene used to skip both â€” feedback 2026-06-18).
-                            // Before transitioning so HUD screens exist when a menu
-                            // start-scene's loadMenuInto hides them.
-                            {
-                                std::string modeStr = "real_time";
-                                if (cmd.params.contains("combat") && cmd.params["combat"].is_object())
-                                    modeStr = cmd.params["combat"].value("mode", modeStr);
-                                m_combatDirector.setMode(Core::combatModeFromString(modeStr));
-                            }
-                            setupGameHud(cmd.params);
-                            startMultiSceneSession(cmd.params, manifest);
-                            // A reload while the start scene is already up rebuilds it (feedback EndarSpire2
-                            // 2026-12-30: "Failed to transition to start scene" from a valid definition).
-                            const bool reloading = sm->getActiveSceneId() == startId;
-                            bool ok = sm->transitionTo(startId, /*reloadIfActive=*/true);
-                            int sceneCount = static_cast<int>(manifest.scenes.size());
-                            response = {
-                                {"success", ok}, {"multi_scene", true},
-                                {"scene_count", sceneCount}, {"start_scene", startId},
-                                {"reloaded_active_scene", reloading}
-                            };
-                            if (!ok) response["error"] = "Failed to transition to start scene '" + startId + "': " +
-                                                         sm->lastTransitionError();
-                        }
-                    }
+                    response = loadMultiSceneDefinition(cmd.params);
                 } else {
                 // Single-scene path
                 Core::GameSubsystems subsystems;

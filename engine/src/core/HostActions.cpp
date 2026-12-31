@@ -276,6 +276,10 @@ bool setNpcPosition(const nlohmann::json& action, NPCManager* npcs, std::string*
     }
     NpcBody b;
     if (!findNpc("set_npc_position", action, npcs, &b, error)) return false;
+    // A path / seat hold (path_hold) lets go of a body physics owns: a rider killed into a ragdoll used to be pinned
+    // into its cart seat every tick, interpenetrating it (skytest 2026-12-30). The hold then reports seat_lost.
+    if (action.value("path_hold", false) && b.ch->isRagdollActive())
+        return fail(error, "'" + b.npc->getName() + "' is a ragdoll (physics owns its body)");
     if (action.contains("suspend_behavior")) b.npc->setBehaviorSuspended(action.value("suspend_behavior", false));
     stopMoving(*b.ch);
     b.npc->setPosition(pos);
