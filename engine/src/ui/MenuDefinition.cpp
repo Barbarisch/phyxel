@@ -462,6 +462,9 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidget(const nlohmann::json& j) {
         w->dragPayload = j.value("drag", "");
         w->dragBind    = j.value("dragBind", "");
         w->dropBind    = j.value("dropBind", "");
+        // "font": "title" is the GameMenuRenderer title style; any other name is a project font.
+        if (j.contains("font") && j["font"].is_string() && j["font"].get<std::string>() != "title")
+            w->fontName = j["font"].get<std::string>();
     }
     return w;
 }
@@ -1169,6 +1172,9 @@ static std::unique_ptr<UIWidget> buildMenuElement(const nlohmann::json& el, floa
         // The authored id, so the layout lint and the test API name the element the JSON
         // names ("cs_hp_v"), not "(unnamed)" (G-184).
         if (w->id.empty()) w->id = el.value("id", "");
+        // "font": a project font by name ("title" stays the title style).
+        if (el.contains("font") && el["font"].is_string() && el["font"].get<std::string>() != "title")
+            w->fontName = el["font"].get<std::string>();
     }
     return w;
 }
@@ -1331,6 +1337,8 @@ void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions&
         root->size = {W, H};
         root->showBackground = false;
         root->freeLayout = true;
+        // A panel's "font" (or the layout's) is used by every element on it.
+        if (pdef.contains("font") && pdef["font"].is_string()) root->fontName = pdef["font"].get<std::string>();
 
         // Fullscreen background (solid color, or image when provided).
         auto bg = std::make_unique<UIImage>();
@@ -1416,6 +1424,8 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
         root->size = {W, H};
         root->showBackground = false;
         root->freeLayout = true;
+        // A panel's "font" (or the layout's) is used by every element on it.
+        if (pdef.contains("font") && pdef["font"].is_string()) root->fontName = pdef["font"].get<std::string>();
 
         auto bg = std::make_unique<UIImage>();
         bg->position = {0, 0};

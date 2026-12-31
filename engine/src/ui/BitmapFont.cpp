@@ -2,9 +2,13 @@
 #include "ui/UIRenderer.h"
 #include "utils/Logger.h"
 #include "core/Localization.h"
+#include "core/AssetManager.h"
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <algorithm>
+#include <filesystem>
+#include <memory>
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -412,6 +416,146 @@ const BitmapFont::GlyphInfo& BitmapFont::ttfGlyph(uint32_t cp) const {
     return ttfGlyphs_['?' - TTF_FIRST];
 }
 
+bool BitmapFont::parseTxi(const std::string& text, TxiTable& out, std::string* error) {
+    out = TxiTable{};
+    std::istringstream in(text);
+    std::string line;
+    auto lower = [](std::string s) {
+        for (auto& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    auto readCoords = [&](int n, std::vector<glm::vec2>& dst) -> bool {
+        dst.clear();
+        while (static_cast<int>(dst.size()) < n && std::getline(in, line)) {
+            std::istringstream ls(line);
+            float u = 0, v = 0;
+            if (!(ls >> u >> v)) continue;   // blank lines between entries
+            dst.push_back({u, v});
+        }
+        return static_cast<int>(dst.size()) == n;
+    };
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        std::string key;
+        if (!(ls >> key)) continue;
+        key = lower(key);
+        if (key == "numchars") ls >> out.numchars;
+        else if (key == "fontheight") ls >> out.fontheight;
+        else if (key == "baselineheight") ls >> out.baselineheight;
+        else if (key == "texturewidth") ls >> out.texturewidth;
+        else if (key == "upperleftcoords" || key == "lowerrightcoords") {
+            int n = 0;
+            ls >> n;
+            auto& dst = key == "upperleftcoords" ? out.upperLeft : out.lowerRight;
+            if (n <= 0 || !readCoords(n, dst)) {
+                if (error) *error = key + ": expected " + std::to_string(n) + " coordinate lines, found " +
+                                    std::to_string(dst.size());
+                return false;
+            }
+        }
+    }
+    if (out.upperLeft.empty() || out.upperLeft.size() != out.lowerRight.size()) {
+        if (error) *error = "needs upperleftcoords and lowerrightcoords with the same count (got " +
+                            std::to_string(out.upperLeft.size()) + " and " + std::to_string(out.lowerRight.size()) + ")";
+        return false;
+    }
+    if (out.numchars <= 0) out.numchars = static_cast<int>(out.upperLeft.size());
+    return true;
+}
+
+void BitmapFont::buildImageAtlasMetrics(const TxiTable& txi, int texW, int texH) {
+    const size_t n = std::min(txi.upperLeft.size(), txi.lowerRight.size());
+    std::vector<GlyphInfo> glyphs(n);
+    float cellH = 0.0f;
+    for (size_t i = 0; i < n; ++i) {
+        const glm::vec2 ul = txi.upperLeft[i], lr = txi.lowerRight[i];
+        GlyphInfo g;
+        g.u0 = std::min(ul.x, lr.x);
+        g.u1 = std::max(ul.x, lr.x);
+        // Bottom-origin tables (KOTOR TXI) give the upper-left the LARGER v: flip to the image's top-left origin.
+        const bool bottomOrigin = ul.y > lr.y;
+        g.v0 = bottomOrigin ? 1.0f - ul.y : ul.y;
+        g.v1 = bottomOrigin ? 1.0f - lr.y : lr.y;
+        if (g.v0 > g.v1) std::swap(g.v0, g.v1);
+        g.w = (g.u1 - g.u0) * static_cast<float>(texW);
+        g.h = (g.v1 - g.v0) * static_cast<float>(texH);
+        g.xadvance = g.w;
+        cellH = std::max(cellH, g.h);
+        glyphs[i] = g;
+    }
+    if (cellH <= 0.0f) cellH = static_cast<float>(GLYPH_H);
+    ttf_ = true;
+    ttfNorm_ = static_cast<float>(GLYPH_H) / cellH;
+    ttfAscentPx_ = 0.0f;   // glyph quads hang from the pen's top
+    ttfLineHeightPx_ = static_cast<float>(GLYPH_H);
+    ttfExtra_.clear();
+    for (int c = 0; c < TTF_COUNT; ++c) ttfGlyphs_[c] = GlyphInfo{};
+    for (size_t i = 0; i < n; ++i) {
+        GlyphInfo g = glyphs[i];
+        if (i == ' ' && g.w <= 0.0f) g.xadvance = cellH * 0.35f;
+        if (i >= static_cast<size_t>(TTF_FIRST) && i < static_cast<size_t>(TTF_FIRST + TTF_COUNT))
+            ttfGlyphs_[i - TTF_FIRST] = g;
+        else
+            ttfExtra_[static_cast<uint32_t>(i)] = g;
+    }
+}
+
+bool BitmapFont::initializeImageAtlas(UIRenderer* renderer, const std::string& pngPath, const TxiTable& txi,
+                                      std::string* error) {
+    if (!renderer) { if (error) *error = "no renderer"; return false; }
+    const int tex = renderer->loadTexture(pngPath);
+    if (tex < 0) { if (error) *error = "cannot load the atlas image " + pngPath; return false; }
+    const glm::ivec2 sz = renderer->textureSize(tex);
+    if (sz.x <= 0 || sz.y <= 0) { if (error) *error = "the atlas image has no size"; return false; }
+    buildImageAtlasMetrics(txi, sz.x, sz.y);
+    imageTex_ = tex;
+    initialized_ = true;
+    return true;
+}
+
+namespace {
+std::unordered_map<std::string, std::unique_ptr<BitmapFont>>& namedFonts() {
+    static std::unordered_map<std::string, std::unique_ptr<BitmapFont>> m;
+    return m;
+}
+}  // namespace
+
+const BitmapFont* BitmapFont::named(const std::string& name, UIRenderer* renderer) {
+    if (name.empty() || !renderer) return nullptr;
+    auto& m = namedFonts();
+    if (auto it = m.find(name); it != m.end()) return it->second.get();   // a failed load is cached as nullptr
+    std::unique_ptr<BitmapFont> font;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::string why = "no resources/fonts/" + name + ".png + .txi in the project or the engine";
+    // The project's file first (resolveProjectRelative only maps paths that exist, so resolve each file), then the engine's.
+    auto& am = Core::AssetManager::instance();
+    const std::string rel = "resources/fonts/" + name;
+    for (const auto& [png, txiPath] : {std::make_pair(am.resolveProjectRelative(rel + ".png"), am.resolveProjectRelative(rel + ".txi")),
+                                       std::make_pair(rel + ".png", rel + ".txi")}) {
+        if (!fs::exists(png, ec) || !fs::exists(txiPath, ec)) continue;
+        std::ifstream f(txiPath, std::ios::binary);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        TxiTable txi;
+        std::string err;
+        auto candidate = std::make_unique<BitmapFont>();
+        if (parseTxi(ss.str(), txi, &err) && candidate->initializeImageAtlas(renderer, png, txi, &err)) {
+            LOG_INFO("UI", "Font '{}' loaded: {} glyphs from {}", name, txi.upperLeft.size(), png);
+            font = std::move(candidate);
+        } else {
+            why = txiPath + ": " + err;
+        }
+        break;
+    }
+    if (!font) LOG_WARN("UI", "Font '{}' not loaded ({}); text using it draws in the default font", name, why);
+    auto* raw = font.get();
+    m[name] = std::move(font);
+    return raw;
+}
+
+void BitmapFont::clearNamed() { namedFonts().clear(); }
+
 float BitmapFont::measureText(const std::string& raw, float scale) const {
     // Player-visible "@key" strings resolve through the locale catalog here, so every widget, the layout lint
     // and the wrapper measure what is actually drawn (docs/Localization.md).
@@ -452,8 +596,12 @@ void BitmapFont::drawText(UIRenderer* renderer, const std::string& raw,
             if (cp == '\n') { x = pos.x; baseline += GLYPH_H * scale; continue; }
             const GlyphInfo& g = ttfGlyph(cp);
             if (g.w > 0 && g.h > 0) {
-                renderer->drawQuad({x + g.xoff * s, baseline + g.yoff * s},
-                                   {g.w * s, g.h * s}, {g.u0, g.v0}, {g.u1, g.v1}, color);
+                if (imageTex_ >= 0)
+                    renderer->drawImageUV({x + g.xoff * s, baseline + g.yoff * s}, {g.w * s, g.h * s}, imageTex_,
+                                          {g.u0, g.v0}, {g.u1, g.v1}, color);
+                else
+                    renderer->drawQuad({x + g.xoff * s, baseline + g.yoff * s},
+                                       {g.w * s, g.h * s}, {g.u0, g.v0}, {g.u1, g.v1}, color);
             }
             x += g.xadvance * s;
         }

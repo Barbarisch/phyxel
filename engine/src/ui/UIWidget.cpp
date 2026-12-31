@@ -92,9 +92,18 @@ UIWidget* UIPanel::findChild(const std::string& childId) {
     return nullptr;
 }
 
+// A child with its own "font" draws with it (and passes it down); otherwise the inherited one.
+static const BitmapFont* fontFor(const UIWidget* w, UIRenderer* renderer, const BitmapFont* inherited) {
+    if (w && !w->fontName.empty())
+        if (const BitmapFont* f = BitmapFont::named(w->fontName, renderer)) return f;
+    return inherited;
+}
+
 void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
                      const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
+    if (!fontName.empty())
+        if (const BitmapFont* f = BitmapFont::named(fontName, renderer)) font = f;
 
     if (showBackground) {
         renderer->drawRect(pos, size, theme.panelBorder);
@@ -124,7 +133,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
             const bool animating = child->computeAppear(theme.screenElapsed, animAlpha, animOff);
             if (animating) renderer->pushAnim(animAlpha, animOff);
             child->noteDrawn(pos + child->position - scrollVec);
-            child->render(renderer, font, theme, pos + child->position - scrollVec);
+            child->render(renderer, fontFor(child.get(), renderer, font), theme, pos + child->position - scrollVec);
             if (animating) renderer->popAnim();
             maxExtent = std::max(maxExtent, child->position.y + child->size.y);
         }
@@ -152,7 +161,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
         const bool animating = child->computeAppear(theme.screenElapsed, animAlpha, animOff);
         if (animating) renderer->pushAnim(animAlpha, animOff);
         child->noteDrawn({cx, cy});
-        child->render(renderer, font, theme, {cx, cy});
+        child->render(renderer, fontFor(child.get(), renderer, font), theme, {cx, cy});
         if (animating) renderer->popAnim();
         yOffset += child->size.y + theme.itemSpacing;
     }
@@ -1036,13 +1045,14 @@ void UICompass::render(UIRenderer* renderer, const BitmapFont* font,
 void UIRepeater::render(UIRenderer* renderer, const BitmapFont* font,
                         const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
+    font = fontFor(this, renderer, font);
     float adv = 0.0f;
     for (auto& child : generated) {
         if (!child || !child->visible) continue;
         glm::vec2 cp = horizontal ? glm::vec2{pos.x + adv, pos.y}
                                   : glm::vec2{pos.x, pos.y + adv};
         child->noteDrawn(cp);
-        child->render(renderer, font, theme, cp);
+        child->render(renderer, fontFor(child.get(), renderer, font), theme, cp);
         adv += (horizontal ? child->size.x : child->size.y) + itemSpacing;
     }
     if (horizontal) size.x = adv; else size.y = adv;  // report extent for parent layout

@@ -43,6 +43,28 @@ public:
     /// (caller should fall back to initialize()).
     bool initializeTTF(UIRenderer* renderer, const std::string& ttfPath, float pixelHeight = 48.0f);
 
+    /// A .txi glyph table (the text sidecar of an RGBA font atlas): numchars, fontheight, baselineheight,
+    /// texturewidth, then `upperleftcoords N` and `lowerrightcoords N`, each followed by N "u v z" lines in 0..1.
+    struct TxiTable {
+        int numchars = 0;
+        float fontheight = 0.0f, baselineheight = 0.0f, texturewidth = 0.0f;
+        std::vector<glm::vec2> upperLeft, lowerRight;
+    };
+    static bool parseTxi(const std::string& text, TxiTable& out, std::string* error);
+    /// Load an image-atlas font: an RGBA PNG (glyphs drawn full colour x the text colour) + its .txi table.
+    /// Glyph i is character code i (Latin-1). Metrics are normalized like the TTF path (a line is GLYPH_H px at
+    /// scale 1). V coordinates measured from the bottom (upper-left v above lower-right v) are flipped.
+    bool initializeImageAtlas(UIRenderer* renderer, const std::string& pngPath, const TxiTable& txi,
+                              std::string* error);
+    /// Same, from a texture size alone (no GPU): fills the metrics. Used by initializeImageAtlas and tests.
+    void buildImageAtlasMetrics(const TxiTable& txi, int texW, int texH);
+
+    /// A project font by name: <project>/resources/fonts/<name>.png + <name>.txi (then the engine's
+    /// resources/fonts). Loaded once on first use; nullptr (logged once) when missing or malformed.
+    static const BitmapFont* named(const std::string& name, UIRenderer* renderer);
+    /// Drop every loaded named font (renderer teardown / tests).
+    static void clearNamed();
+
     /// Measure text width in pixels at the given scale.
     float measureText(const std::string& text, float scale = 1.0f) const;
 
@@ -72,6 +94,7 @@ private:
         float w = 0, h = 0;                    // glyph size (baked px)
     };
     bool  ttf_ = false;
+    int   imageTex_ = -1;           // image-atlas font: glyphs sampled full colour from this texture
     float ttfNorm_ = 1.0f;          // baked-px -> layout-px (line = GLYPH_H @ scale 1)
     float ttfAscentPx_ = 0.0f;      // baked px
     float ttfLineHeightPx_ = static_cast<float>(GLYPH_H);

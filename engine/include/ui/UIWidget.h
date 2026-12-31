@@ -140,6 +140,9 @@ public:
     /// JSON "payload" on a button OUTSIDE a repeater: its actionBind handler gets a record with texts "payload" and
     /// "action" = this (and "id" = the button id), e.g. {"actionBind": "journal.button", "payload": "close"}.
     std::string actionPayload;
+    /// JSON "font": a project font by name (resources/fonts/<name>.png + .txi, BitmapFont::named). A panel's font
+    /// is used by its whole subtree. Empty = the inherited font.
+    std::string fontName;
     bool staticActionWired = false;
     /// LAYOUT PASS (2026-09-11): the height this widget needs when given `availWidth`,
     /// measured BEFORE it renders. Labels wrap and count lines, repeaters sum their

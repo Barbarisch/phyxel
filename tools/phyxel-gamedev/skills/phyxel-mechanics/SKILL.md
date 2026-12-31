@@ -69,6 +69,13 @@ game's live settings and saved to `settings.json` on every change: `masterVolume
 `fullscreen` (slider `min`/`max`; dropdown `options`). `ui_widgets` reads each one's `value`
 (dropdowns also `selected`); `ui_click {id, value}` sets it as a player would. Key remapping: a
 `button` with `"action": {"type": "rebind", "binding": "<Action>"}` (packaged games).
+**Project bitmap fonts:** put an RGBA atlas and its glyph table in `resources/fonts/<name>.png` + `<name>.txi`
+and set `"font": "<name>"` on any HUD/menu element, or on a menu panel / HUD panel to use it for everything on it.
+The .txi is text: `numchars N`, `fontheight`, `baselineheight`, `texturewidth`, then `upperleftcoords N` and
+`lowerrightcoords N`, each followed by N lines `u v z` (0..1; bottom-origin v, as in KOTOR TXI, is detected and
+flipped). Glyph i = character code i (Latin-1). Glyphs draw in the atlas colour x the text colour, so a white atlas
+takes `textColor`. A missing/malformed font logs one warning and draws in the default font. `"font":"title"` keeps
+meaning the title style.
 **Save slots (editor + packaged):** `save_player {slot, name}` (or trigger action
 `{"type":"save_game","slot":"auto","name":"Autosave"}`) also writes `<project>/saves/<slot>.json` with meta
 {name, scene, scene_name, playtime_s, saved_at}. `save_slots` lists them (newest first) or deletes one. Load with

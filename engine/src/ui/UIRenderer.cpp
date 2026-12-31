@@ -545,6 +545,12 @@ void UIRenderer::drawImage(glm::vec2 pos, glm::vec2 size, int textureIndex, glm:
     pushQuad(pos, size, {0.0f, 0.0f}, {1.0f, 1.0f}, tint, textures_[textureIndex].set, 1.0f);
 }
 
+void UIRenderer::drawImageUV(glm::vec2 pos, glm::vec2 size, int textureIndex, glm::vec2 uvMin, glm::vec2 uvMax,
+                             glm::vec4 tint) {
+    if (textureIndex < 0 || textureIndex >= static_cast<int>(textures_.size())) return;
+    pushQuad(pos, size, uvMin, uvMax, tint, textures_[textureIndex].set, 1.0f);
+}
+
 void UIRenderer::endFrame(VkCommandBuffer cmd) {
     if (!initialized_ || vertices_.empty()) return;
 

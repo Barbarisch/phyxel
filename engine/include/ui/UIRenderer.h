@@ -74,6 +74,9 @@ public:
     /// from loadTexture(). Falls back to a tint-colored rect if the index is invalid.
     void drawImage(glm::vec2 pos, glm::vec2 size, int textureIndex,
                    glm::vec4 tint = glm::vec4(1.0f));
+    /// drawImage of a sub-rectangle (uvMin..uvMax, 0..1 from the top-left): image-atlas font glyphs.
+    void drawImageUV(glm::vec2 pos, glm::vec2 size, int textureIndex, glm::vec2 uvMin, glm::vec2 uvMax,
+                     glm::vec4 tint = glm::vec4(1.0f));
     /// drawImage as a nine-slice (see nineSliceQuads); inset all zero = drawImage.
     void drawImageNineSlice(glm::vec2 pos, glm::vec2 size, int textureIndex, glm::vec4 inset,
                             glm::vec4 tint = glm::vec4(1.0f));
