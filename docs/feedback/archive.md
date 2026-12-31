@@ -3476,3 +3476,13 @@ The produced standalone has no single complete runtime resource root: the stagin
 
 > **Fixed in a00c9157 (promoted with 8d71a8d3): package_game now lays the project's whole resources/ tree over the engine's (meshy import sources and the separately merged sounds/locale/materials/videos excepted), forwards allResources to produce_game.py (--all-resources), and fails the package naming any game.json file that is still missing. Checked on the real EndarSpire2 project data (read-only, into a scratch folder): 179 referenced files missing before, 0 after; loadscreen3.png and dialogfont16x16.png/.txi present. Multi-scene games skip the single default.db pre-bake (reported as skipped) because each scene builds worlds/<scene>.db. 2 new tests; 48 packaging tests pass. Not run: a full end-to-end package (EndarSpire2: re-run package_game once and send audit_standalone_package.py output if anything is missing). Archived 2026-12-31.**
 
+## 2026-12-31 — LOTR_FOFTR — gotcha
+Large-scene g8 acceptance passes after the promoted importer fix. Exact conversion of a recovered seven-tree assembly (61 x 46 x 52 m) with `python G:\Github\phyxel\tools\meshy_import.py ... --tier g8 --fill shell` wrote 553,890 voxels / 100,464 V lines, no S lines and no tier fallback in 13 seconds. After authoring it as a `type:template` structure and restarting, transition to the scene succeeded in `load_ms:54223.23046875`; `list_placed_objects` reports one fixture bounds `(155,17,212)..(217,64,265)`, and orbit screenshots visibly show the full-size tree cluster.
+
+> **Confirmed by LOTR_FOFTR on the promoted build; archived 2026-12-31.**
+
+## 2026-12-31 — LOTR_FOFTR — gotcha
+Requested Withywindle retest passes on promoted build after restart using a fresh `withywindle_base120.db` so stale base-0 chunks could not contaminate the measurement. The unchanged 2081x3681 corridor with `base_y:120` first entered in raw `load_ms:38655.23828125`; transitioning to the adjacent base-120 finale took `18234.7109375`; re-entering Withywindle took `55064.1875`. All 35 route records remain present. This improves the prior 175429 ms base-0 load materially; the re-entry cost remains higher than first entry as predicted.
+
+> **Confirmed by LOTR_FOFTR (base_y 120: first entry 38.7 s, re-entry 55.1 s); archived 2026-12-31.**
+

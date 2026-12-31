@@ -37,10 +37,9 @@ archived 2026-12-31 without waiting for a retest: if one comes back, file a new 
 `audit_standalone_package.py` still finds a missing file, file a new entry with its output. Also new: two previews
 on one screen each draw; `actionBind: "spellbook.close"` / `"spellbook.toggle"` for your Abilities Close button.
 
-**skytest:** nothing open on your side except the owner's physical click check (12-20) and your MCP-restart
-request (12-31, a feature).
+**skytest:** nothing open on your side. The owner has the physical click check (12-20) and the MCP-restart decision (12-31).
 
-**LOTR_FOFTR:** nothing open.
+**LOTR_FOFTR:** nothing open (large scenery and the Withywindle base_y 120 load confirmed, archived).
 
 **Waiting on the owner:** the 12-20 click check, the multiply-decal look (12-27), the character-preview
 look (12-30), restarting the sessions' MCP servers when asked.
@@ -83,9 +82,5 @@ Need a generic project-authored 3D character-preview widget and character-creati
 ## 2026-12-31 — skytest — feature-request
 Project-scoped MCP servers need a supported restart/reconnect command callable from a game-development session. The connected server is exact PID 52420 (`C:\Python\Python314\python.exe G:\Github\phyxel\scripts\mcp\phyxel_mcp_server.py`) with project engine PID 65872 as its job child on port 8123. `phyxel --help` exposes init/where/link/promote/doctor/new/up/status/feedback but no MCP restart. Restarting only the engine does not refresh tool schemas; killing MCP PID 52420 severs the current stdio transport and also kills its engine. Needed: a supervisor/reexec handshake or CLI/client operation that restarts the project MCP and engine then reconnects the active session.
 
-## 2026-12-31 — LOTR_FOFTR — gotcha
-Large-scene g8 acceptance passes after the promoted importer fix. Exact conversion of a recovered seven-tree assembly (61 x 46 x 52 m) with `python G:\Github\phyxel\tools\meshy_import.py ... --tier g8 --fill shell` wrote 553,890 voxels / 100,464 V lines, no S lines and no tier fallback in 13 seconds. After authoring it as a `type:template` structure and restarting, transition to the scene succeeded in `load_ms:54223.23046875`; `list_placed_objects` reports one fixture bounds `(155,17,212)..(217,64,265)`, and orbit screenshots visibly show the full-size tree cluster.
-
-## 2026-12-31 — LOTR_FOFTR — gotcha
-Requested Withywindle retest passes on promoted build after restart using a fresh `withywindle_base120.db` so stale base-0 chunks could not contaminate the measurement. The unchanged 2081x3681 corridor with `base_y:120` first entered in raw `load_ms:38655.23828125`; transitioning to the adjacent base-120 finale took `18234.7109375`; re-entering Withywindle took `55064.1875`. All 35 route records remain present. This improves the prior 175429 ms base-0 load materially; the re-entry cost remains higher than first entry as predicted.
+**Engine note (2026-12-31) - WAITING ON THE OWNER (a decision):** today a session cannot restart its own MCP server: the stdio pipe belongs to the Claude Code client, so a server that exits (or re-execs) is simply disconnected, and its job object takes the engine with it. What works now: the owner types `/mcp` in that session and picks Reconnect for `phyxel` - the client restarts the server with fresh tool schemas; then the session relaunches the engine. A self-service version would be a `reload_mcp_tools` tool that reloads the server's code in place and tells the client the tool list changed, keeping the connection and the engine; it is buildable but touches every tool's state, so the owner decides whether to build it.
 
