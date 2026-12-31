@@ -58,6 +58,14 @@ struct GameSettings {
     std::string aiModel           = "";            // empty = provider default
     std::string aiApiKey          = "";            // API key for cloud providers
 
+    // -- Project-defined ---------------------------------------------------
+    /// A game's own options (auto-level, autosave, combat movement...): any "setting" key that is not one of the
+    /// engine's (isEngineKey). Saved under "custom" in settings.json; a key absent here was never set, so a widget
+    /// shows its authored default (EndarSpire2 2026-12-31).
+    std::unordered_map<std::string, float> custom;
+    /// The engine's own float setting keys (the ones a menu "setting" widget applies to the engine).
+    static bool isEngineKey(const std::string& key);
+
     // =====================================================================
     // Load / Save
     // =====================================================================

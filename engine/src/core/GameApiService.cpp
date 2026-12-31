@@ -1240,7 +1240,7 @@ void GameApiService::registerCommands() {
             r = {{"error", "Failed to write PNG"}};
             return;
         }
-        r = {{"success", true}, {"path", path}, {"width", wh.x}, {"height", wh.y}};
+        r = {{"success", true}, {"path", std::filesystem::absolute(path).generic_string()}, {"width", wh.x}, {"height", wh.y}};
     });
 
     // POST /api/rpg/combat/player_cast {spell_id, target_id} — cast on the

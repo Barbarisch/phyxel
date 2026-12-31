@@ -18360,7 +18360,11 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         if (k == "vsync") return static_cast<float>(s.vsync);
         if (k == "resolution") return s.resolutionWidth <= 1280 ? 0.0f : s.resolutionWidth >= 1920 ? 2.0f : 1.0f;
         if (k == "aiProvider") return s.aiProvider == "openai" ? 1.0f : s.aiProvider == "ollama" ? 2.0f : 0.0f;
+        if (auto it = s.custom.find(k); it != s.custom.end()) return it->second;   // a project-defined setting
         return 0.0f;
+    };
+    acts.onHasSetting = [this](const std::string& k) {
+        return Core::GameSettings::isEngineKey(k) || m_menuSettings.custom.count(k) > 0;
     };
     // Text fields and the window/present settings are SAVED for the packaged game, which applies them; the editor
     // keeps its own window and present mode (the same rule as fullscreen below).
@@ -18401,7 +18405,9 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
             s.aiProvider = i == 1 ? "openai" : i == 2 ? "ollama" : "anthropic";
         }
         else known = false;
-        if (!known) { LOG_WARN("Application", "menu setting '{}' is not a known setting key (ignored)", k); return; }
+        // Any other key is the project's own option (auto-level, autosave...): saved under "custom" in settings.json
+        // and announced, so the game's triggers act on it (EndarSpire2 2026-12-31).
+        if (!known) s.custom[k] = v;
         if (audioSystem) {
             audioSystem->setChannelVolume(Core::AudioChannel::Master, s.masterVolume);
             audioSystem->setChannelVolume(Core::AudioChannel::Music, s.musicVolume);
@@ -18411,7 +18417,9 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
             audioSystem->setChannelVolume(Core::AudioChannel::Movie, s.movieVolume);
         }
         s.saveToFile(file);
-        if (gameEventLog) gameEventLog->emit("setting_changed", {{"key", k}, {"value", v}});
+        const nlohmann::json ev = {{"key", k}, {"value", v}};
+        if (gameEventLog) gameEventLog->emit("setting_changed", ev);
+        if (triggerSystem) triggerSystem->onEvent("setting_changed", ev);   // a trigger can act on the game's options
     };
 }
 
@@ -21656,7 +21664,9 @@ void Application::processAPICommands() {
                                 {"width", w},
                                 {"height", h},
                                 {"format", raw ? "rgba8" : (bitmap ? "bmp" : "png")},
-                                {"path", filepath},
+                                // Absolute: the file is written under the ENGINE's working folder, and a project
+                                // session read a relative path against its own (EndarSpire2 2026-12-31).
+                                {"path", std::filesystem::absolute(filepath).generic_string()},
                                 {"size_pixels", w * h}
                             };
                             LOG_INFO("Application", "Screenshot saved to {}", filepath);

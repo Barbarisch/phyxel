@@ -89,6 +89,11 @@ nlohmann::json GameSettings::toJson() const {
     j["ai"]["provider"] = aiProvider;
     j["ai"]["model"]    = aiModel;
 
+    if (!custom.empty()) {
+        nlohmann::json c = nlohmann::json::object();
+        for (const auto& [k, v] : custom) c[k] = v;
+        j["custom"] = c;
+    }
     return j;
 }
 
@@ -160,6 +165,11 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
         // api_key loaded from env var, not file — but accept it if present
         s.aiApiKey   = ai.value("api_key",  s.aiApiKey);
     }
+    // Project-defined settings
+    if (j.contains("custom") && j["custom"].is_object())
+        for (const auto& [k, v] : j["custom"].items())
+            if (v.is_number()) s.custom[k] = v.get<float>();
+            else if (v.is_boolean()) s.custom[k] = v.get<bool>() ? 1.0f : 0.0f;
     // Env var override for API key (highest priority)
     if (const char* envKey = std::getenv("PHYXEL_AI_API_KEY"); envKey && envKey[0] != '\0') {
         s.aiApiKey = envKey;
@@ -407,3 +417,11 @@ std::string modifiersToString(int mods) {
 
 } // namespace Core
 } // namespace Phyxel
+
+bool Phyxel::Core::GameSettings::isEngineKey(const std::string& k) {
+    static const char* const keys[] = {"masterVolume", "musicVolume", "sfxVolume", "voiceVolume", "ambienceVolume",
+                                       "movieVolume", "fov", "mouseSensitivity", "invertY", "brightness", "fullscreen",
+                                       "vsync", "resolution", "aiProvider"};
+    for (const char* e : keys) if (k == e) return true;
+    return false;
+}

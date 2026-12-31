@@ -130,6 +130,9 @@ struct MenuActions {
     /// selected index. Wired by the settings screen's host.
     std::function<float(const std::string& key)> onGetSetting;
     std::function<void(const std::string& key, float value)> onSetSetting;
+    /// Does the host hold a value for this key? A project-defined key never set yet answers false, and the widget
+    /// shows its authored "value" / "checked" / "selected" instead. Unset hook = every key has a value.
+    std::function<bool(const std::string& key)> onHasSetting;
     /// String-valued settings (textinput widgets carrying a "setting" key, e.g.
     /// AI model / API key). Read the current value to initialize, apply on edit.
     std::function<std::string(const std::string& key)> onGetSettingText;

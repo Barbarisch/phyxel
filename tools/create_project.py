@@ -5940,7 +5940,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (settings_.aiProvider == "ollama") return 2.0f;
                 return 0.0f;  // anthropic
             }}
+            if (auto it = settings_.custom.find(k); it != settings_.custom.end()) return it->second;  // project-defined
             return 0.0f;
+        }};
+        a.onHasSetting = [this](const std::string& k) {{
+            return Phyxel::Core::GameSettings::isEngineKey(k) || settings_.custom.count(k) > 0;
         }};
         a.onSetSetting = [this](const std::string& k, float v) {{
             auto* win = engine_ ? engine_->getWindowManager() : nullptr;
@@ -5981,6 +5985,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 settings_.aiProvider = provs[idx];
                 {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
             }}
+            else settings_.custom[k] = v;   // the game's own option (auto-level, autosave...): saved under "custom"
+            // Saved now, like the editor, so an option survives quitting without Back; triggers can act on it.
+            settings_.saveToFile("settings.json");
+            triggers_.onEvent("setting_changed", {{{{"key", k}}, {{"value", v}}}});
         }};
         // String settings: AI model + API key (free-text fields).
         a.onGetSettingText = [this](const std::string& k) -> std::string {{

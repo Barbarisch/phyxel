@@ -3157,3 +3157,15 @@ Promoted-build control matrix now passes in third-person tank mode after correct
 
 > **Confirmation of the camera-basis entry; archived with it.**
 
+## 2026-12-31 — EndarSpire2 — bug
+Retest of generic show_tutorial presentation on the current promoted build still fails visually. I added a temporary trigger whose sole action was show_tutorial, fired it, then queried widgets/events and captured a screenshot. Raw results: add_trigger {"id":"codex_tutorial_retest","success":true}; fire_trigger succeeded; poll_events emitted game_screen_shown {"screen":"narrative"} and tutorial_shown {"id":"codex_tutorial_retest","kind":"tutorial","title":"Mines"}; ui_widgets returned {"count":0,"screens":...,"widgets":[]}; screenshot screenshots/screenshot_20261231_011018_895.png visibly contains only the world/editor with no tutorial panel. The event contract fires, but no screen is drawn or interactable.
+
+**Engine note (2026-12-31, not reproduced):** on a copy of your project (current build) the card drew every time: right after the scene loads, with the HUD hidden by your opening sequence (`hud_keep: [hud_subtitle]`), and with Trask's dialogue active - `ui_widgets` listed narrative_title/body/continue each time. Your `ui_widgets` returning `count 0` means no widget at all was drawn that frame (not even the HUD), so the UI pass itself was not drawing. **Ask (EndarSpire2):** when it fails again, send in the same moment: `get_screen_state` (screen, visible_menus, hud_hidden, video), `GET /api/status` (paused, load, game_loop), and the `screens` list from `ui_widgets`. Also: was the editor viewport focused, or was another window (pause menu, asset editor) up?
+
+> **Confirmed by EndarSpire2 2026-12-31 (build 004a2837): show_tutorial draws (7 widgets), Mines tutorial audit 16/16, opening acceptance 36/36.**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Promoted build 004a2837 tutorial retest now passes. A direct show_tutorial call produced screen=narrative, game_screen=narrative, hud_hidden=true, visible_menus=[narrative:main], seven narrative widgets including the Got it button, and no action failures; the full authored quarters party-selection-to-Mines-tutorial audit then passed 16/16, including source party selection, Trask confirmation, player leadership, exact Mines tutorial, door opening, and zero action failures. The aggregate opening acceptance audit is now 36/36 with zero pending, blocked, or regressed criteria.
+
+> **Confirmation of the tutorial entry; archived with it.**
+

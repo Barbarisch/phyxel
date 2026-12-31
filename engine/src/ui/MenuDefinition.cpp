@@ -116,7 +116,17 @@ static void readSettingSkins(UIWidget* w, const nlohmann::json& j) {
         if (j.contains("uncheckedSkin")) c->uncheckedSkin.path = strOr(j, "uncheckedSkin");
         if (j.contains("checkedSkin")) c->checkedSkin.path = strOr(j, "checkedSkin");
         if (j.contains("disabledSkin")) c->disabledSkin.path = strOr(j, "disabledSkin");
-        c->boxSize = j.value("boxSize", 0.0f);
+        // The box is square: a number. [w, h] is accepted too (its first value) instead of ending startup on a json
+        // type error (EndarSpire2 2026-12-31: boxSize:[32,32] exited the editor).
+        if (j.contains("boxSize") && j["boxSize"].is_array() && !j["boxSize"].empty() && j["boxSize"][0].is_number()) {
+            c->boxSize = j["boxSize"][0].get<float>();
+            if (j["boxSize"].size() >= 2 && j["boxSize"][1].is_number() && j["boxSize"][1].get<float>() != c->boxSize)
+                LOG_WARN("Menu", "checkbox '{}': boxSize is square - using {} (the first of [w, h])", c->id, c->boxSize);
+        } else if (j.contains("boxSize") && j["boxSize"].is_number()) {
+            c->boxSize = j["boxSize"].get<float>();
+        } else if (j.contains("boxSize")) {
+            LOG_WARN("Menu", "checkbox '{}': boxSize must be a number (ignored)", c->id);
+        }
         c->transparent = j.value("transparent", false);
         c->textColor = tcol; c->textScale = sc;
     } else if (auto* d = dynamic_cast<UIDropdown*>(w)) {
@@ -1136,8 +1146,8 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->maxVal = el.value("max", 1.0f);
         const std::string key = el.value("setting", "");
         w->setting = key;
-        w->value = (!key.empty() && actions.onGetSetting) ? actions.onGetSetting(key)
-                                                          : el.value("value", w->minVal);
+        w->value = (!key.empty() && actions.onGetSetting && (!actions.onHasSetting || actions.onHasSetting(key)))
+                       ? actions.onGetSetting(key) : el.value("value", w->minVal);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](float v) { if (cb) cb(key, v); }; }
         readSettingSkins(w.get(), el);
         return w;
@@ -1148,8 +1158,8 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->position = posv; w->size = sizev;
         const std::string key = el.value("setting", "");
         w->setting = key;
-        w->checked = (!key.empty() && actions.onGetSetting) ? (actions.onGetSetting(key) > 0.5f)
-                                                            : el.value("checked", false);
+        w->checked = (!key.empty() && actions.onGetSetting && (!actions.onHasSetting || actions.onHasSetting(key)))
+                         ? (actions.onGetSetting(key) > 0.5f) : el.value("checked", false);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](bool b) { if (cb) cb(key, b ? 1.0f : 0.0f); }; }
         if (w->label.empty()) w->label = resolveTokens(el.value("text", std::string()), actions);
         readSettingSkins(w.get(), el);
@@ -1163,7 +1173,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             for (const auto& o : el["options"]) w->options.push_back(o.get<std::string>());
         const std::string key = el.value("setting", "");
         w->setting = key;
-        w->selectedIndex = (!key.empty() && actions.onGetSetting)
+        w->selectedIndex = (!key.empty() && actions.onGetSetting && (!actions.onHasSetting || actions.onHasSetting(key)))
             ? static_cast<int>(actions.onGetSetting(key) + 0.5f) : el.value("selected", 0);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](int i) { if (cb) cb(key, static_cast<float>(i)); }; }
         readSettingSkins(w.get(), el);

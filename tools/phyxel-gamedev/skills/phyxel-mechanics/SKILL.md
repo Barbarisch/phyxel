@@ -86,7 +86,7 @@ playtime|saved_at|slot|exists}}`. A slot holds the player checkpoint (transform,
 objectives, scene); world voxel edits are shared by all slots.
 **Settings-widget skins:** slider `"trackSkin"`, `"fillSkin"`, `"thumbSkin"`, `"thumbSize": [w,h]`,
 `"skinSlice": [l,t,r,b]`, `"showValue": false`, `"transparent": true`; checkbox `"skin": {"unchecked","checked",
-"disabled"}`, `"boxSize"`, `"transparent"`, and `"text"` works as its label; dropdown `"skin"` (box) and
+"disabled"}`, `"boxSize"` (one number: the box is square; `[w, h]` uses w), `"transparent"`, and `"text"` works as its label; dropdown `"skin"` (box) and
 `"listSkin"` (open rows). All take `"textColor"` and `"scale"`. Image paths resolve in the project first.
 **Label alignment:** `"align"` anchors the text ON `position.x` (center/right); to place text INSIDE a
 label's box, as a button centres its caption, give it a `size` and `"textAlign": "left|center|right"` plus

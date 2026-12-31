@@ -363,3 +363,21 @@ TEST(GameSettingsTest, MergedDefaultsNeverTakeASavedKey) {
     EXPECT_EQ(s.findBinding("Dodge"), nullptr) << "default Dodge=R is left unbound, not stacked on R";
     EXPECT_NE(s.findBinding("Jump"), nullptr) << "defaults on free keys still merge";
 }
+
+// Feedback 2026-12-31 (EndarSpire2): game-specific options (auto-level, autosave, combat movement, auto-pause) need
+// to persist like the engine's own settings. Any non-engine key is saved under "custom" and read back.
+TEST(GameSettingsTest, ProjectDefinedSettingsRoundTripUnderCustom) {
+    Phyxel::Core::GameSettings s;
+    s.custom["autoSave"] = 1.0f;
+    s.custom["combatMovement"] = 2.0f;
+    const nlohmann::json j = s.toJson();
+    ASSERT_TRUE(j.contains("custom"));
+    EXPECT_EQ(j["custom"]["autoSave"].get<float>(), 1.0f);
+    Phyxel::Core::GameSettings back;
+    Phyxel::Core::GameSettings::fromJson(j, back);
+    EXPECT_EQ(back.custom.at("autoSave"), 1.0f);
+    EXPECT_EQ(back.custom.at("combatMovement"), 2.0f);
+    EXPECT_TRUE(Phyxel::Core::GameSettings::isEngineKey("invertY"));
+    EXPECT_FALSE(Phyxel::Core::GameSettings::isEngineKey("autoSave"));
+    EXPECT_FALSE(Phyxel::Core::GameSettings().toJson().contains("custom")) << "nothing to save, nothing written";
+}

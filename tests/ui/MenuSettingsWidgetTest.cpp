@@ -84,3 +84,22 @@ TEST(MenuSettingsWidgets, LabelsReportTheirCurrentText) {
     ASSERT_FALSE(widget(ui, "detail").is_null());
     EXPECT_EQ(widget(ui, "detail")["text"], "Item Type 4 Test");
 }
+
+// A project-defined key never set shows the widget's authored default; once the host holds it, its value.
+TEST(MenuSettingsWidgets, AnUnsetProjectKeyShowsTheAuthoredDefault) {
+    const nlohmann::json layout = {{"start_panel", "p"},
+        {"panels", {{"p", {{"children", nlohmann::json::array({
+            {{"type", "checkbox"}, {"id", "autosave"}, {"label", "Autosave"}, {"setting", "autoSave"}, {"checked", true},
+             {"position", {100, 100}}, {"size", {400, 40}}}})}}}}}};
+    std::map<std::string, float> held;
+    MenuActions acts;
+    acts.onGetSetting = [&](const std::string& k) { auto it = held.find(k); return it == held.end() ? 0.0f : it->second; };
+    acts.onHasSetting = [&](const std::string& k) { return held.count(k) > 0; };
+    acts.onSetSetting = [&](const std::string& k, float v) { held[k] = v; };
+    UISystem ui(nullptr, 1280, 720);
+    loadMenuInto(ui, layout, acts);
+    EXPECT_EQ(widget(ui, "autosave")["value"].get<float>(), 1.0f) << "never set: the authored checked:true";
+    held["autoSave"] = 0.0f;
+    loadMenuInto(ui, layout, acts);
+    EXPECT_EQ(widget(ui, "autosave")["value"].get<float>(), 0.0f) << "set off by the player: off";
+}
