@@ -1136,6 +1136,18 @@ void GameApiService::registerCommands() {
 
     reg.on("combat/player_attack", [this](const APICommand& cmd, json& r) {
         const std::string tid = cmd.params.value("target_id", "");
+        if (combatDirector && combatDirector->mode() == CombatMode::RealTime && partyCommands &&
+            partyCommands->roundsEnabled()) {
+            // Round-based real time: the attack joins the selected member's queue and starts on a round boundary.
+            std::string target = tid;
+            if (target.empty() && realTimePlayerCombat) target = realTimePlayerCombat->selectedTarget();
+            if (target.empty() && realTimePlayerCombat) target = realTimePlayerCombat->nearestEnemy();
+            if (!target.empty() && realTimePlayerCombat) realTimePlayerCombat->setSelectedTarget(target);
+            r = {{"ok", !target.empty() && partyCommands->queueSelected(
+                        PartyCommandController::ActionType::Attack, "", target)},
+                 {"target_id", target}, {"state", partyCommands->telemetry()}};
+            return;
+        }
         if (combatDirector && combatDirector->mode() == CombatMode::RealTime) {
             if (!realTimePlayerCombat) { r = {{"error", "real-time player combat not available"}}; return; }
             if (!tid.empty()) realTimePlayerCombat->setSelectedTarget(tid);

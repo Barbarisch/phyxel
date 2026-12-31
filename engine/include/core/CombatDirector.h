@@ -3,6 +3,7 @@
 #include "core/InitiativeTracker.h"
 #include "core/DiceSystem.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -106,6 +107,15 @@ public:
 
     bool isPlayerSide(const std::string& entityId) const;
     bool isCombatant(const std::string& entityId) const { return m_side.count(entityId) != 0; }
+    /// Every combatant id in the encounter (both sides), sorted. Real-time mode never fills the initiative
+    /// tracker, so this is the list a real-time cursor pick or default-attack target search walks.
+    std::vector<std::string> combatantIds() const {
+        std::vector<std::string> ids;
+        ids.reserve(m_side.size());
+        for (const auto& [id, side] : m_side) { (void)side; ids.push_back(id); }
+        std::sort(ids.begin(), ids.end());
+        return ids;
+    }
 
     /// Remove a combatant (death / fled). Auto-ends the encounter if this
     /// leaves one side with no combatants.

@@ -2035,6 +2035,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             realTimePlayerCombat_.setCombatSystem(combatSystem_.get());
             realTimePlayerCombat_.setWeaponItemProvider([this] {{ return playerWeaponId_; }});
             partyCommands_.setParty(&rpgParty_);
+            // Combat rounds (game.json combat.round_seconds / default_attack / auto_pause): an auto-pause rule
+            // engages the same tactical pause Space does; round starts reach triggers.
+            partyCommands_.setPauseRequester([this](const std::string& reason) {{
+                if (realTimePlayerCombat_.paused()) return;
+                realTimePlayerCombat_.setPaused(true);
+                LOG_INFO("{class_name}", "Tactical auto-pause: {{}}", reason);
+                triggers_.onEvent("combat_auto_paused", {{{{"reason", reason}}, {{"round", partyCommands_.round()}}}});
+            }});
+            partyCommands_.setTargetAliveProvider([this](const std::string& id) {{
+                auto* e = entityRegistry_ ? entityRegistry_->getEntity(id) : nullptr;
+                const auto* h = e ? e->getHealthComponent() : nullptr;
+                return e && (!h || h->isAlive());
+            }});
             partyCommands_.setAiProvider([this](const std::string& actorId,
                     Phyxel::Core::PartyCommandController::AiPolicy policy)
                     -> std::optional<Phyxel::Core::PartyCommandController::Command> {{
@@ -3338,6 +3351,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         gameDef["combat"].value("player_damage", std::string("1d6+2")));
                     realTimePlayerCombat_.setMaxQueuedActions(static_cast<size_t>(
                         std::max(1, gameDef["combat"].value("max_player_queue", 4))));
+                    partyCommands_.setMaxQueuedActions(static_cast<size_t>(
+                        std::max(1, gameDef["combat"].value("max_player_queue", 4))));
+                    {{
+                        std::string roundError;
+                        partyCommands_.setRoundOptions(
+                            Phyxel::Core::PartyCommandController::roundOptionsFromJson(gameDef["combat"], &roundError));
+                        if (!roundError.empty()) LOG_WARN("{class_name}", "game.json: {{}}", roundError);
+                    }}
                     LOG_INFO("{class_name}", "Combat mode: {{}} (camera: {{}})", mode, combatCameraRig_);
                     // AI decision log -> its own JSONL file, separate from the
                     // engine log. Off with {{"combat": {{"decision_log": false}}}}.
@@ -5209,7 +5230,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             playerTurn_.setCasterLevel(playerSheet_.totalLevel());
             playerTurn_.tick(dt);
             realTimePlayerCombat_.tick(dt);
-            partyCommands_.tick(dt);
+            partyCommands_.setCombatActive(realTimePlayerCombat_.active());
+            {{
+                const uint64_t before = partyCommands_.events().empty() ? 0 : partyCommands_.events().back().sequence;
+                partyCommands_.tick(dt);
+                for (const auto& e : partyCommands_.events())
+                    if (e.sequence > before && e.type == "round_started")
+                        triggers_.onEvent("combat_round_started", {{{{"round", partyCommands_.round()}}}});
+            }}
             {{
                 const bool talkingNow = dialogueSystem_ && dialogueSystem_->isActive();
                 auto* inp = engine.getInputManager();

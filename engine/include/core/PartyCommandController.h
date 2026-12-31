@@ -35,6 +35,7 @@ public:
         std::string targetId;
         int quantity = 1;
         bool started = false;
+        bool isDefault = false;  ///< queued by the round scheduler's default attack, not by the player
     };
 
     struct Event {
@@ -46,6 +47,37 @@ public:
 
     using Executor = std::function<ExecutionStatus(const Command&, float)>;
     using AiProvider = std::function<std::optional<Command>(const std::string&, AiPolicy)>;
+    using PauseRequester = std::function<void(const std::string& reason)>;
+    using TargetAlive = std::function<bool(const std::string& entityId)>;
+
+    /// Fixed combat rounds for real-time-with-pause games (game.json `combat.round_seconds`; docs/GameCreationGuide.md
+    /// "Combat rounds"). With rounds on, during combat each controllable member STARTS at most one action per round,
+    /// at the round boundary, in queue order; an action that is still running when the next round begins finishes
+    /// first. Off (roundSeconds 0), a member starts its next action as soon as the last one ends.
+    struct RoundOptions {
+        float roundSeconds = 0.0f;
+        bool defaultAttack = false;       ///< a Manual member with nothing queued attacks its last target (else the AI pick)
+        bool pauseOnCombatStart = false;  ///< auto_pause.combat_start
+        bool pauseOnRoundStart = false;   ///< auto_pause.round_start
+        bool pauseOnQueueEmpty = false;   ///< auto_pause.queue_empty: a Manual member's player-queued actions ran out
+        bool pauseOnMemberDown = false;   ///< auto_pause.member_down
+        bool pauseOnTargetKilled = false; ///< auto_pause.target_killed (the host calls notifyTargetKilled)
+    };
+    /// Read `round_seconds`, `default_attack` and `auto_pause` from a game.json `combat` block. An unknown
+    /// auto_pause key or a negative round length is reported in `error` (and ignored).
+    static RoundOptions roundOptionsFromJson(const nlohmann::json& combat, std::string* error = nullptr);
+    void setRoundOptions(const RoundOptions& options) { roundOptions_ = options; }
+    const RoundOptions& roundOptions() const { return roundOptions_; }
+    bool roundsEnabled() const { return roundOptions_.roundSeconds > 0.0f; }
+    /// The host feeds the encounter state every frame (CombatDirector::inCombat). Rounds run only in combat.
+    void setCombatActive(bool active) { combatActive_ = active; }
+    int round() const { return round_; }
+    float timeInRound() const { return roundTime_; }
+    /// Called when a rule asks for a tactical pause (reason: combat_start, round_start, queue_empty:<id>,
+    /// member_down:<id>, target_killed:<id>). The host pauses; tick() is not called while paused.
+    void setPauseRequester(PauseRequester requester) { pauseRequester_ = std::move(requester); }
+    void setTargetAliveProvider(TargetAlive provider) { targetAlive_ = std::move(provider); }
+    void notifyTargetKilled(const std::string& targetId);
 
     void setParty(Party* party);
     Party* party() const { return party_; }
@@ -94,6 +126,10 @@ public:
 
 private:
     bool isControllable(const std::string& entityId) const;
+    bool mayStart(const std::string& entityId) const;
+    void updateRounds(float dt);
+    void requestPause(const std::string& reason);
+    std::optional<Command> defaultAttackFor(const std::string& entityId);
     void emit(std::string type, const Command& command, std::string message);
     std::string completionMessage(const Command& command, bool success) const;
 
@@ -107,6 +143,18 @@ private:
     uint64_t nextCommandSequence_ = 1;
     uint64_t nextEventSequence_ = 1;
     std::vector<Event> events_;
+
+    RoundOptions roundOptions_;
+    PauseRequester pauseRequester_;
+    TargetAlive targetAlive_;
+    bool combatActive_ = false;
+    bool wasCombatActive_ = false;
+    bool pauseRequestedThisTick_ = false;  ///< nothing starts on the frame a pause is asked for
+    int round_ = 0;
+    float roundTime_ = 0.0f;
+    std::unordered_map<std::string, int> startedRound_;      ///< the round each member last started an action in
+    std::unordered_map<std::string, std::string> lastTarget_; ///< each member's last attack target (default attack)
+    std::unordered_map<std::string, bool> wasAlive_;
 
     static const std::deque<Command> emptyQueue_;
     static constexpr size_t kMaxEvents = 256;

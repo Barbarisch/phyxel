@@ -143,9 +143,17 @@ void InputManager::injectKey(int glfwKey, float holdSeconds) {
 
 void InputManager::injectMouseButton(int glfwButton, float holdSeconds) {
     if (holdSeconds <= 0.0f) holdSeconds = 0.1f;
+    const bool alreadyHeld = injectedButtons_.count(glfwButton) != 0;
     injectedButtons_[glfwButton] = holdSeconds;
     freshButtons_.insert(glfwButton);
     LOG_DEBUG("InputManager", "Injected mouse button {} for {:.2f}s", glfwButton, holdSeconds);
+    // A fresh injected PRESS also fires the button's registered click action, as a physical press does in
+    // handleMouseButton (2026-12-31: an injected LEFT only reached polled readers like the melee swing, so an
+    // agent could never click to interact, target or queue a combat action).
+    if (!alreadyHeld && !scriptingConsoleMode) {
+        auto it = mouseActions.find(MouseButtonKey{glfwButton, 0});
+        if (it != mouseActions.end() && it->second.callback) it->second.callback();
+    }
 }
 
 void InputManager::releaseAllInjected() {

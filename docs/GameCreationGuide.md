@@ -1265,6 +1265,45 @@ Standalone games use the standard `GameSettings::defaultKeybindings()`:
 | ESC | Pause menu / back |
 | C | Character sheet (`ToggleCharacter`; stats/saves/skills from the CharacterSheet, `resources/ui/character_screen.json`) |
 
+### Combat rounds (real-time with pause)
+
+A `combat.mode: "real_time"` game can run a fixed round clock, the classic real-time-with-pause rule.
+Both hosts (the editor and packaged games) run the same party queue (`core/PartyCommandController`):
+
+```json
+"combat": {"mode": "real_time", "max_player_queue": 4, "round_seconds": 3, "default_attack": true,
+           "auto_pause": {"combat_start": true, "round_start": false, "queue_empty": true,
+                          "member_down": true, "target_killed": false}}
+```
+
+- **`round_seconds`** (0 = off, the default): during an encounter each controllable party member **starts at
+  most one action per round**, in queue order. An action still running when a round begins finishes first;
+  the next one starts in that round. Rounds run only in combat and pause with the tactical pause.
+- **`default_attack`**: a `manual` member with nothing queued attacks its last target (or the nearest foe when
+  that one is dead). These actions show `"default": true` in the queue readback.
+- **`auto_pause`**: each rule engages the tactical pause. Rules: `combat_start`, `round_start`, `queue_empty`
+  (a manual member's player-queued actions ran out), `member_down`, `target_killed`. An unknown rule is reported
+  at load.
+- **Controls** with `round_seconds` set:
+  - In the editor, left-click queues an attack on the foe under the cursor (else the selected or nearest foe) for
+    the selected member, and Space toggles the tactical pause. Without `round_seconds`, the editor keeps the
+    on-the-spot swing.
+  - Packaged games keep their existing keys: K selects a member, F attacks, Z ability, H item, X cancel,
+    V promote, O AI policy, Space pause.
+  - While paused the world stands still; queuing, cancelling and reordering still work.
+- **API:**
+  - `GET /api/rpg/combat/state` adds `party_commands` (per-member queues, `rounds {enabled, round, time_in_round,
+    ...}`, the event stream), `real_time_player` and, in the editor, `tactical_paused`.
+  - `POST /api/rpg/combat/party_commands {action: state|select|cycle|queue|cancel|reorder|policy, ...}` drives the
+    queues.
+  - `POST /api/rpg/combat/pause {paused?}` sets or toggles the tactical pause.
+  - `POST /api/rpg/combat/player_attack {target_id?}` queues an attack for the selected member.
+- **Events:** `combat_round_started {round}` and `combat_auto_paused {reason, round}` reach triggers. The editor
+  also sends `combat_resumed`. The queue's own stream has `round_started`, `auto_pause`, `queued`, `started`
+  (with its round), `hit`/`miss`, `completed` and `cancelled`.
+- **Not yet:** companion item actions in the editor (the player's item use runs), and items or abilities
+  beyond a basic attack in the editor's executor (an ability resolves as an attack, as in packaged games).
+
 ### How a fight starts (2026-09-17, Ravenmere G-137)
 
 A turn-based encounter begins from an authored `start_combat` trigger **or** from play:

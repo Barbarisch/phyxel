@@ -1420,6 +1420,37 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_playerTurn.setCombatDirector(&m_combatDirector);
     m_playerTurn.setEntityRegistry(entityRegistry.get());
     m_playerTurn.setBodyProvider(bodyProvider);
+    // Real-time-with-pause party queue (EndarSpire2 2026-12-31): the same controller packaged games run.
+    m_rtPlayerCombat.setCombatDirector(&m_combatDirector);
+    m_rtPlayerCombat.setEntityRegistry(entityRegistry.get());
+    m_rtPlayerCombat.setBodyProvider(bodyProvider);
+    m_rtPlayerCombat.setWeaponItemProvider([this] { return m_heldItemId; });
+    m_partyCommands.setParty(&m_rpgParty);
+    m_partyCommands.setExecutor([this](const Core::PartyCommandController::Command& c, float dt) {
+        return executePartyCommand(c, dt);
+    });
+    m_partyCommands.setAiProvider([this](const std::string& actorId, Core::PartyCommandController::AiPolicy policy)
+            -> std::optional<Core::PartyCommandController::Command> {
+        using Commands = Core::PartyCommandController;
+        if (!m_combatDirector.inCombat() || policy == Commands::AiPolicy::Hold) return std::nullopt;
+        if (policy == Commands::AiPolicy::Defensive) {
+            auto* actor = entityRegistry ? entityRegistry->getEntity(actorId) : nullptr;
+            const auto* health = actor ? actor->getHealthComponent() : nullptr;
+            if (!health || health->getHealthPercent() > 0.5f) return std::nullopt;
+        }
+        const std::string target = m_rtPlayerCombat.nearestEnemy();
+        if (target.empty()) return std::nullopt;
+        Commands::Command command;
+        command.type = Commands::ActionType::Attack;
+        command.targetId = target;
+        return command;
+    });
+    m_partyCommands.setTargetAliveProvider([this](const std::string& id) {
+        auto* e = entityRegistry ? entityRegistry->getEntity(id) : nullptr;
+        const auto* h = e ? e->getHealthComponent() : nullptr;
+        return e && (!h || h->isAlive());
+    });
+    m_partyCommands.setPauseRequester([this](const std::string& reason) { setTacticalPaused(true, reason); });
     // Load the spell registry up front so the player turn's castSpell lookup
     // works (the cast visual also lazy-loads it, but that runs after the lookup).
     if (Core::SpellRegistry::instance().count() == 0)
@@ -1939,7 +1970,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         // ---- Combat / Initiative ------------------------------------------
         // All combat state is owned by m_combatDirector (single source of truth).
         if (action == "combat/state") {
-            return json{
+            json r = json{
                 {"mode",            Core::combatModeToString(m_combatDirector.mode())},
                 {"in_combat",       m_combatDirector.inCombat()},
                 {"active",          m_combatDirector.initiative().isCombatActive()},
@@ -1948,6 +1979,53 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 {"player_turn",     m_combatDirector.isPlayerTurn()},
                 {"turn_order",      m_combatDirector.initiative().toJson()}
             };
+            // Real-time-with-pause readback (as packaged games): the player's executor, the party queues and the
+            // combat-round clock. In real time `round` above is the initiative round (0); the round clock is
+            // party_commands.rounds.round.
+            const json rt = runOnGameLoop([this] {
+                return json{{"real_time_player", m_rtPlayerCombat.telemetry()},
+                            {"party_commands", m_partyCommands.telemetry()},
+                            {"tactical_paused", m_tacticalPaused}};
+            });
+            for (const auto& [k, v] : rt.items()) r[k] = v;
+            return r;
+        }
+        if (action == "combat/party_commands") {
+            return runOnGameLoop([this, params] {
+                using Commands = Core::PartyCommandController;
+                const std::string op = params.value("action", "state");
+                bool ok = true;
+                if (op == "select") ok = m_partyCommands.selectMember(params.value("actor_id", ""));
+                else if (op == "cycle") ok = m_partyCommands.selectNext(params.value("direction", 1));
+                else if (op == "queue") {
+                    Commands::Command c;
+                    c.actorId = params.value("actor_id", m_partyCommands.selectedMember());
+                    c.type = Commands::actionTypeFromName(params.value("type", "attack"));
+                    c.actionId = params.value("action_id", "");
+                    c.targetId = params.value("target_id", "");
+                    c.quantity = params.value("quantity", 1);
+                    ok = m_partyCommands.queueAction(std::move(c));
+                } else if (op == "cancel") ok = m_partyCommands.cancelAction(params.value("sequence", uint64_t{0}));
+                else if (op == "reorder")
+                    ok = m_partyCommands.reorderAction(params.value("sequence", uint64_t{0}), params.value("index", size_t{0}));
+                else if (op == "policy") {
+                    const std::string actor = params.value("actor_id", "");
+                    m_partyCommands.setAiPolicy(actor, Commands::aiPolicyFromName(params.value("policy", "manual")));
+                    ok = !actor.empty();
+                } else if (op != "state")
+                    return json{{"error", "action must be state|select|cycle|queue|cancel|reorder|policy"}};
+                return json{{"ok", ok}, {"state", m_partyCommands.telemetry()}};
+            });
+        }
+        if (action == "combat/pause") {
+            return runOnGameLoop([this, params] {
+                const bool realTime = m_combatDirector.inCombat() &&
+                                      m_combatDirector.mode() == Core::CombatMode::RealTime;
+                if (!realTime) return json{{"ok", false}, {"error", "tactical pause needs a real-time encounter"},
+                                           {"paused", m_tacticalPaused}};
+                setTacticalPaused(params.contains("paused") ? params.value("paused", false) : !m_tacticalPaused, "api");
+                return json{{"ok", true}, {"paused", m_tacticalPaused}, {"state", m_partyCommands.telemetry()}};
+            });
         }
         if (action == "combat/start") {
             // params: participants = [{entity_id, initiative_bonus, player_side, speed}]
@@ -2004,6 +2082,18 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                                                     params.value("y", 0.0f),
                                                     params.value("z", 0.0f));
             return json{{"ok", true}};
+        }
+        if (action == "combat/player_attack" && m_combatDirector.mode() == Core::CombatMode::RealTime) {
+            // Real time: the attack joins the selected member's queue (round order when combat.round_seconds is set).
+            return runOnGameLoop([this, params] {
+                std::string target = params.value("target_id", "");
+                if (target.empty()) target = m_rtSelectedTarget;
+                if (target.empty()) target = m_rtPlayerCombat.nearestEnemy();
+                if (!target.empty()) m_rtSelectedTarget = target;
+                const bool ok = !target.empty() && m_partyCommands.queueSelected(
+                    Core::PartyCommandController::ActionType::Attack, "", target);
+                return json{{"ok", ok}, {"target_id", target}, {"state", m_partyCommands.telemetry()}};
+            });
         }
         if (action == "combat/player_attack") {
             std::lock_guard<std::mutex> lk(m_playerIntentMutex);
@@ -2891,6 +2981,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     // Turn-based enemy AI resolves its damage through the same system.
     m_combatAI.setCombatSystem(combatSystem.get());
     m_playerTurn.setCombatSystem(combatSystem.get());
+    m_rtPlayerCombat.setCombatSystem(combatSystem.get());
     // React to combat damage (hit reactions + death animation). Health itself
     // is mutated once, inside CombatSystem::applyDamage; the player character
     // now SHARES Application::playerHealth (see createAnimatedCharacter), so
@@ -4938,6 +5029,7 @@ void Application::update(float deltaTime) {
     
     // Process HTTP API commands (from external agents)
     { PROFILE_SCOPE(*performanceProfiler, "API Commands"); processAPICommands(); }
+    drainGameLoopCalls();
 
     // Process completed background jobs (finalize on main thread)
     if (jobSystem) {
@@ -4964,6 +5056,23 @@ void Application::update(float deltaTime) {
 
     // Skip simulation when paused (API commands and jobs still process)
     if (gamePaused) return;
+
+    // Tactical pause (real-time-with-pause combat): the world stands still, the camera still orbits, and the
+    // player still queues actions (LMB / the API); they start on the first resumed frame.
+    if (m_tacticalPaused && !(m_combatDirector.inCombat() && m_combatDirector.mode() == Core::CombatMode::RealTime))
+        setTacticalPaused(false, "combat_over");
+    if (m_tacticalPaused) {
+        if (animatedCharacter) {
+            animatedCharacter->setControlInput(0.0f, 0.0f, 0.0f);
+            animatedCharacter->setMoveVelocity(glm::vec3(0.0f));
+        }
+        if (inputManager && camera && animatedCharacter && cameraCtl_.ready() && !m_video.active()) {
+            cameraCtl_.setAttackSuppressed(true);
+            cameraCtl_.update(deltaTime, *inputManager, animatedCharacter, *camera, /*advanceCharacter=*/false);
+            if (animatedCharacter) animatedCharacter->setControlInput(0.0f, 0.0f, 0.0f);
+        }
+        return;
+    }
 
     // Update GPU particle physics (CPU-side slot tracking + staging upload)
     // Character movers are fed AFTER the NPC/entity updates below (Phase 3a: every animated
@@ -5631,6 +5740,37 @@ void Application::update(float deltaTime) {
         }
     }
     m_playerTurn.tick(deltaTime);
+    // Real-time-with-pause party queue + combat rounds (as packaged games).
+    if (animatedCharacter && entityRegistry) {
+        const std::string pid = entityRegistry->getEntityId(animatedCharacter);
+        m_rtPlayerCombat.setPlayerEntityId(pid);
+        if (!pid.empty() && !m_partyPlayerInitialized) {
+            if (!m_rpgParty.hasMember(pid)) m_rpgParty.addMember(pid, "Player", 1);
+            if (m_rpgParty.getLeaderId().empty()) m_rpgParty.setLeader(pid);
+            m_partyCommands.setParty(&m_rpgParty);
+            m_partyCommands.selectMember(pid);
+            m_partyPlayerInitialized = true;
+        }
+        m_partyCommands.setParty(&m_rpgParty);
+    }
+    {
+        const bool rt = m_combatDirector.inCombat() && m_combatDirector.mode() == Core::CombatMode::RealTime;
+        m_partyCommands.setCombatActive(rt);
+        const size_t before = m_partyCommands.events().empty() ? 0 : m_partyCommands.events().back().sequence;
+        m_rtPlayerCombat.tick(deltaTime);
+        m_partyCommands.tick(deltaTime);
+        // Round + auto-pause events reach triggers and poll_events (combat_round_started, combat_auto_paused).
+        for (const auto& e : m_partyCommands.events()) {
+            if (e.sequence <= before) continue;
+            if (e.type == "round_started") {
+                nlohmann::json d = {{"round", m_partyCommands.round()}};
+                if (gameEventLog) gameEventLog->emit("combat_round_started", d);
+                if (triggerSystem) triggerSystem->onEvent("combat_round_started", d);
+            }
+        }
+        // Round-based combat owns the swing: LMB queues an attack instead (tryCombatClick).
+        cameraCtl_.setAttackSuppressed(roundCombatActive());
+    }
     // While it's the player's turn, capture the cursor ray each frame so a
     // left-click can pick a move/attack target (S6).
     if (voxelInteractionSystem)
@@ -6473,6 +6613,15 @@ void Application::handleInput() {
         if (held && !m_videoSkipHeld) m_video.skip();
         m_videoSkipHeld = held;
         return;
+    }
+
+    // Round-based real-time combat: Space is the tactical pause (as packaged games), not a jump.
+    {
+        const bool down = inputManager->isKeyPressed(GLFW_KEY_SPACE);
+        if (down && !m_tacticalPauseKeyDown && roundCombatActive() &&
+            !(dialogueSystem && dialogueSystem->isActive()))
+            setTacticalPaused(!m_tacticalPaused, "space");
+        m_tacticalPauseKeyDown = down;
     }
     m_videoSkipHeld = false;
 
@@ -7984,7 +8133,197 @@ void Application::updateCombatCamera(float dt) {
     rig->update(*camera, target, yaw, pitch, dt);
 }
 
+bool Application::roundCombatActive() const {
+    return m_partyCommands.roundsEnabled() && m_combatDirector.inCombat() &&
+           m_combatDirector.mode() == Core::CombatMode::RealTime;
+}
+
+std::string Application::realTimeTargetUnderCursor() const {
+    if (!entityRegistry) return {};
+    glm::vec3 origin(0.0f), dir(0.0f);
+    if (voxelInteractionSystem) {
+        const auto& rc = voxelInteractionSystem->getLastRaycastDebugData();
+        origin = rc.rayOrigin;
+        dir = rc.rayDirection;
+    }
+    if (glm::length(dir) < 1e-5f && inputManager) {
+        origin = inputManager->getCameraPosition();
+        dir = inputManager->getCameraFront();
+    }
+    if (glm::length(dir) < 1e-5f) return {};
+    dir = glm::normalize(dir);
+    std::string best;
+    float bestT = std::numeric_limits<float>::max();
+    for (const auto& id : m_combatDirector.combatantIds()) {
+        if (m_combatDirector.isPlayerSide(id)) continue;
+        Scene::Entity* e = entityRegistry->getEntity(id);
+        if (!e) continue;
+        if (auto* hc = e->getHealthComponent(); hc && !hc->isAlive()) continue;
+        const glm::vec3 c = e->getPosition();
+        float tNear, tFar;
+        if (Math::rayBoxIntersection(origin, dir, glm::vec3(c.x - 0.5f, c.y, c.z - 0.5f),
+                                     glm::vec3(c.x + 0.5f, c.y + 2.0f, c.z + 0.5f), tNear, tFar) &&
+            tFar > 0.0f && tNear < bestT) {
+            bestT = tNear;
+            best = id;
+        }
+    }
+    return best;
+}
+
+void Application::setTacticalPaused(bool paused, const std::string& reason) {
+    if (m_tacticalPaused == paused) return;
+    m_tacticalPaused = paused;
+    nlohmann::json d = {{"paused", paused}, {"reason", reason}, {"round", m_partyCommands.round()}};
+    if (gameEventLog) gameEventLog->emit(paused ? "combat_auto_paused" : "combat_resumed", d);
+    if (triggerSystem) triggerSystem->onEvent(paused ? "combat_auto_paused" : "combat_resumed", d);
+    LOG_INFO("Combat", "Tactical pause {} ({})", paused ? "on" : "off", reason);
+}
+
+nlohmann::json Application::runOnGameLoop(std::function<nlohmann::json()> fn) {
+    auto task = std::make_shared<std::packaged_task<nlohmann::json()>>(std::move(fn));
+    auto result = task->get_future();
+    {
+        std::lock_guard<std::mutex> lk(m_gameLoopCallsMutex);
+        m_gameLoopCalls.push_back([task] { (*task)(); });
+    }
+    if (result.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+        return nlohmann::json{{"error", "timed out waiting for the game loop (is a load running?)"}};
+    return result.get();
+}
+
+void Application::drainGameLoopCalls() {
+    std::vector<std::function<void()>> calls;
+    {
+        std::lock_guard<std::mutex> lk(m_gameLoopCallsMutex);
+        calls.swap(m_gameLoopCalls);
+    }
+    for (auto& call : calls) call();
+}
+
+void Application::applyCombatConfig(const nlohmann::json& gameDef) {
+    std::string modeStr = "real_time";
+    nlohmann::json combat = nlohmann::json::object();
+    if (gameDef.contains("combat") && gameDef["combat"].is_object()) {
+        combat = gameDef["combat"];
+        modeStr = combat.value("mode", modeStr);
+    }
+    m_combatDirector.setMode(Core::combatModeFromString(modeStr));
+    std::string error;
+    m_partyCommands.setRoundOptions(Core::PartyCommandController::roundOptionsFromJson(combat, &error));
+    if (!error.empty()) LOG_WARN("Combat", "game.json: {}", error);
+    const int maxQueue = std::max(1, combat.value("max_player_queue", 4));
+    m_partyCommands.setMaxQueuedActions(static_cast<size_t>(maxQueue));
+    m_rtPlayerCombat.setMaxQueuedActions(static_cast<size_t>(maxQueue));
+    m_rtPlayerCombat.setReachFeet(combat.value("player_reach_feet", 5.0f));
+    m_rtPlayerCombat.setAttackBonus(combat.value("player_attack_bonus", 20));
+    m_rtPlayerCombat.setDamageDice(combat.value("player_damage", std::string("1d6+2")));
+    m_tacticalPaused = false;
+}
+
+Core::PartyCommandController::ExecutionStatus Application::executePartyCommand(
+        const Core::PartyCommandController::Command& command, float dt) {
+    using Commands = Core::PartyCommandController;
+    if (!entityRegistry) return Commands::ExecutionStatus::Failed;
+    Scene::Entity* actor = entityRegistry->getEntity(command.actorId);
+    if (!actor) return Commands::ExecutionStatus::Failed;
+    if (command.type == Commands::ActionType::Item) {
+        // Item use is the player's own (UseItem). Companions' item actions are not run by the editor host yet.
+        if (command.actorId != m_rtPlayerCombat.playerEntityId()) {
+            m_partyCommands.reportFeedback("failed", command, "The editor runs item actions for the player only");
+            return Commands::ExecutionStatus::Failed;
+        }
+        const nlohmann::json used = usePlayerItem(command.actionId);
+        const bool ok = used.value("success", false);
+        m_partyCommands.reportFeedback(ok ? "status" : "failed", command,
+                                       ok ? ("Used " + command.actionId) : used.value("error", std::string("Item not used")));
+        return ok ? Commands::ExecutionStatus::Succeeded : Commands::ExecutionStatus::Failed;
+    }
+    if (!m_combatDirector.inCombat() || command.targetId.empty()) return Commands::ExecutionStatus::Failed;
+    auto bodyOwned = [actor](bool owned) {
+        auto* npc = dynamic_cast<Scene::NPCEntity*>(actor);
+        if (!npc) return;
+        npc->setBehaviorSuspended(owned);
+        if (owned) if (auto* ch = npc->getAnimatedCharacter()) {
+            ch->setMoveVelocity(glm::vec3(0.0f));
+            ch->setControlInput(0.0f, 0.0f, 0.0f);
+        }
+    };
+    const bool isPlayer = command.actorId == m_rtPlayerCombat.playerEntityId();
+    Core::RealTimePlayerCombat* controller = &m_rtPlayerCombat;
+    if (!isPlayer) {
+        auto& owned = m_partyCombatants[command.actorId];
+        if (!owned) {
+            owned = std::make_unique<Core::RealTimePlayerCombat>();
+            owned->setCombatDirector(&m_combatDirector);
+            owned->setEntityRegistry(entityRegistry.get());
+            owned->setCombatSystem(combatSystem.get());
+            owned->setBodyProvider([this](Scene::Entity* e) -> Core::ITurnActorBody* {
+                Scene::AnimatedVoxelCharacter* ch = nullptr;
+                if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) ch = npc->getAnimatedCharacter();
+                else ch = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+                if (!ch) return nullptr;
+                auto& slot = m_turnBodies[ch];
+                if (!slot) slot = std::make_unique<Scene::CharacterTurnBody>(ch);
+                return slot.get();
+            });
+        }
+        controller = owned.get();
+        controller->setPlayerEntityId(command.actorId);
+    }
+    auto alive = [this](const std::string& id) {
+        auto* t = entityRegistry->getEntity(id);
+        const auto* h = t ? t->getHealthComponent() : nullptr;
+        return t && (!h || h->isAlive());
+    };
+    std::string target = command.targetId;
+    if (!alive(target)) target = controller->nearestEnemy();
+    if (target.empty() || !alive(target)) {
+        if (!isPlayer) bodyOwned(false);
+        return Commands::ExecutionStatus::Failed;
+    }
+    if (!m_partyDispatched.count(command.sequence)) {
+        if (!isPlayer) bodyOwned(true);
+        if (!controller->queueAttack(target)) {
+            if (!isPlayer) bodyOwned(false);
+            return Commands::ExecutionStatus::Failed;
+        }
+        m_partyDispatched.insert(command.sequence);
+        return Commands::ExecutionStatus::Running;
+    }
+    if (!isPlayer) controller->tick(dt);
+    if (controller->queuedCount() > 0) return Commands::ExecutionStatus::Running;
+    if (!isPlayer) bodyOwned(false);
+    m_partyDispatched.erase(command.sequence);
+    std::string outcome = "completed";
+    float damage = 0.0f;
+    if (!controller->events().empty()) {
+        outcome = controller->events().back().type;
+        damage = controller->events().back().damage;
+    }
+    Commands::Command resolved = command;
+    resolved.targetId = target;
+    m_partyCommands.reportFeedback(outcome, resolved,
+        outcome == "hit" ? ("Hit for " + std::to_string(static_cast<int>(damage)) + " damage") :
+        outcome == "miss" ? "Attack missed" : outcome == "cancelled" ? "Action cancelled" : "Action completed");
+    if (outcome == "hit" && !alive(target)) m_partyCommands.notifyTargetKilled(target);
+    return outcome == "cancelled" ? Commands::ExecutionStatus::Failed : Commands::ExecutionStatus::Succeeded;
+}
+
 bool Application::tryCombatClick() {
+    // Round-based real-time combat: a click QUEUES an attack for the selected party member on the foe under the
+    // cursor (else the selected / nearest foe); it never swings on the spot (EndarSpire2 2026-12-31).
+    if (roundCombatActive()) {
+        std::string target = realTimeTargetUnderCursor();
+        if (!target.empty()) m_rtSelectedTarget = target;
+        if (target.empty()) target = m_rtSelectedTarget;
+        if (target.empty()) target = m_rtPlayerCombat.nearestEnemy();
+        const bool queued = !target.empty() && m_partyCommands.queueSelected(
+            Core::PartyCommandController::ActionType::Attack, "", target);
+        LOG_INFO("Combat", "Click attack: {} actor='{}' target='{}' queue={}", queued ? "queued" : "refused",
+                 m_partyCommands.selectedMember(), target, m_partyCommands.totalQueuedCount());
+        return true;
+    }
     if (!m_playerTurn.isPlayerTurnActive() || !voxelInteractionSystem) return false;
     // Reuse the cursor ray the voxel hover already computed this frame (debug
     // capture is enabled while the player turn is active).
@@ -8765,10 +9104,7 @@ void Application::autoLoadGameDefinition() {
             // in the editor (feedback 2026-06-18). Do it BEFORE transitioning so the
             // HUD screens already exist when a menu start-scene's loadMenuInto hides them.
             {
-                std::string modeStr = "real_time";
-                if (gameDef.contains("combat") && gameDef["combat"].is_object())
-                    modeStr = gameDef["combat"].value("mode", modeStr);
-                m_combatDirector.setMode(Core::combatModeFromString(modeStr));
+                applyCombatConfig(gameDef);
             }
             setupGameHud(gameDef);
             startMultiSceneSession(gameDef, manifest);
@@ -8789,10 +9125,7 @@ void Application::autoLoadGameDefinition() {
         // real_time so existing games are unaffected. The engine does not switch
         // rulesets mid-session.
         {
-            std::string modeStr = "real_time";
-            if (gameDef.contains("combat") && gameDef["combat"].is_object())
-                modeStr = gameDef["combat"].value("mode", modeStr);
-            m_combatDirector.setMode(Core::combatModeFromString(modeStr));
+            applyCombatConfig(gameDef);
             LOG_INFO("Application", "Combat mode: {}",
                      Core::combatModeToString(m_combatDirector.mode()));
         }
@@ -18342,10 +18675,7 @@ nlohmann::json Application::loadMultiSceneDefinition(const nlohmann::json& def) 
             // Before transitioning so HUD screens exist when a menu
             // start-scene's loadMenuInto hides them.
             {
-                std::string modeStr = "real_time";
-                if (def.contains("combat") && def["combat"].is_object())
-                    modeStr = def["combat"].value("mode", modeStr);
-                m_combatDirector.setMode(Core::combatModeFromString(modeStr));
+                applyCombatConfig(def);
             }
             setupGameHud(def);
             startMultiSceneSession(def, manifest);

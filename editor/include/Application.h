@@ -79,6 +79,8 @@
 #include "core/CombatDirector.h"
 #include "core/CombatAISystem.h"
 #include "core/PlayerTurnController.h"
+#include "core/RealTimePlayerCombat.h"
+#include "core/PartyCommandController.h"
 #include "core/WorldClock.h"
 #include "core/CampaignJournal.h"
 #include "core/NPCManager.h"
@@ -146,6 +148,8 @@
 #include <map>
 #include <unordered_map>
 #include <mutex>
+#include <future>
+#include <unordered_set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -572,6 +576,28 @@ private:
     void wirePathMotion();   // single source of truth: mode + initiative + lifecycle
     Core::CombatAISystem    m_combatAI;
     Core::PlayerTurnController m_playerTurn;     // player's turn execution (S5)
+    // Real-time-with-pause combat (as packaged games: GameShell host in tools/create_project.py). The party queue
+    // owns per-member typed actions and the combat-round clock (game.json combat.round_seconds); each member's
+    // attack runs through a RealTimePlayerCombat executor (approach + swing + CombatSystem resolution).
+    Core::RealTimePlayerCombat   m_rtPlayerCombat;
+    Core::PartyCommandController m_partyCommands;
+    std::unordered_map<std::string, std::unique_ptr<Core::RealTimePlayerCombat>> m_partyCombatants;
+    std::unordered_set<uint64_t> m_partyDispatched;
+    bool m_partyPlayerInitialized = false;
+    bool m_tacticalPaused = false;       // Space in real-time combat / auto-pause rules; freezes the simulation, not the camera
+    bool m_tacticalPauseKeyDown = false;
+    std::string m_rtSelectedTarget;
+    Core::PartyCommandController::ExecutionStatus executePartyCommand(
+        const Core::PartyCommandController::Command& command, float dt);
+    void applyCombatConfig(const nlohmann::json& gameDef);   // combat.mode + rounds + queue size
+    bool roundCombatActive() const;                           // real-time combat with rounds on, in an encounter
+    std::string realTimeTargetUnderCursor() const;
+    void setTacticalPaused(bool paused, const std::string& reason);
+    // HTTP-thread handlers that must touch game-loop state run through this (drained each frame in update()).
+    nlohmann::json runOnGameLoop(std::function<nlohmann::json()> fn);
+    void drainGameLoopCalls();
+    std::mutex m_gameLoopCallsMutex;
+    std::vector<std::function<void()>> m_gameLoopCalls;
     // Persistent TurnActor body adapters (one per character), handed to the
     // combat AI's body provider so enemy turns drive live characters (S4).
     std::unordered_map<Scene::AnimatedVoxelCharacter*,

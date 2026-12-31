@@ -3,6 +3,10 @@
 #include "core/Party.h"
 #include "core/PartyCommandController.h"
 
+#include <algorithm>
+#include <set>
+#include <unordered_map>
+
 using namespace Phyxel::Core;
 
 namespace {
@@ -156,4 +160,222 @@ TEST(PartyCommandControllerTest, TelemetrySnapshotsKeepNewestEventsAndCursorsPag
     ASSERT_EQ(page["events"].size(), 3u);
     EXPECT_EQ(page["events"][0]["sequence"], 11u);
     EXPECT_EQ(page["events"][2]["sequence"], 13u);
+}
+
+// ---- Combat rounds (EndarSpire2 2026-12-31: real-time-with-pause needs a fixed round clock) ----------------
+
+namespace {
+// An executor whose actions each take `seconds` of simulated time; records start order as "actor:target".
+struct TimedExecutor {
+    float seconds = 0.5f;
+    std::vector<std::string> started;
+    std::unordered_map<uint64_t, float> elapsed;
+    PartyCommandController::Executor fn() {
+        return [this](const PartyCommandController::Command& c, float dt) {
+            auto [it, fresh] = elapsed.emplace(c.sequence, 0.0f);
+            if (fresh) started.push_back(c.actorId + ":" + c.targetId);
+            it->second += dt;
+            return it->second >= seconds - 1e-4f ? PartyCommandController::ExecutionStatus::Succeeded
+                                                 : PartyCommandController::ExecutionStatus::Running;
+        };
+    }
+};
+void tickFor(PartyCommandController& c, float seconds, float dt = 0.1f) {
+    const int n = static_cast<int>(seconds / dt + 0.5f);
+    for (int i = 0; i < n; ++i) c.tick(dt);
+}
+}  // namespace
+
+TEST(PartyCommandRounds, EachMemberStartsAtMostOneQueuedActionPerRoundInQueueOrder) {
+    PartyCommandRig rig;
+    TimedExecutor exec;            // a 0.5 s action inside a 3 s round
+    rig.commands.setExecutor(exec.fn());
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    rig.commands.setRoundOptions(o);
+    rig.commands.setCombatActive(true);
+    ASSERT_TRUE(rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "a"));
+    ASSERT_TRUE(rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "b"));
+    ASSERT_TRUE(rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "c"));
+
+    tickFor(rig.commands, 2.8f);   // round 1: only the first action, even though it finished at 0.5 s
+    EXPECT_EQ(rig.commands.round(), 1);
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a"}));
+    EXPECT_FALSE(rig.commands.telemetry()["members"][0]["may_start"].get<bool>());
+    tickFor(rig.commands, 3.0f);   // round 2: the second
+    EXPECT_EQ(rig.commands.round(), 2);
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a", "player:b"}));
+    tickFor(rig.commands, 3.0f);   // round 3: the third
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a", "player:b", "player:c"}));
+    EXPECT_EQ(rig.commands.queuedCount("player"), 0u);
+}
+
+TEST(PartyCommandRounds, OffByDefaultSoActionsChainAsBefore) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    rig.commands.setExecutor(exec.fn());
+    rig.commands.setCombatActive(true);
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "a");
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "b");
+    tickFor(rig.commands, 1.2f);
+    EXPECT_EQ(exec.started.size(), 2u);
+    EXPECT_EQ(rig.commands.round(), 0);
+}
+
+TEST(PartyCommandRounds, AnActionLongerThanARoundFinishesBeforeTheNextStarts) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    exec.seconds = 4.0f;           // a long approach + swing
+    rig.commands.setExecutor(exec.fn());
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    rig.commands.setRoundOptions(o);
+    rig.commands.setCombatActive(true);
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "a");
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "b");
+    tickFor(rig.commands, 3.5f);   // round 2 began at 3 s while "a" still runs: "b" waits behind it
+    EXPECT_EQ(rig.commands.round(), 2);
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a"}));
+    tickFor(rig.commands, 1.0f);   // "a" ended at 4 s; round 2 has had no start yet, so "b" takes it
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a", "player:b"}));
+    EXPECT_EQ(rig.commands.telemetry()["members"][0]["started_round"].get<int>(), 2);
+}
+
+TEST(PartyCommandRounds, DefaultAttackRepeatsTheLastTargetOrAsksTheAiAndIsMarked) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    rig.commands.setExecutor(exec.fn());
+    rig.party.setControllable("trask", false);
+    rig.party.setControllable("droid", false);
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    o.defaultAttack = true;
+    rig.commands.setRoundOptions(o);
+    std::set<std::string> dead;
+    rig.commands.setTargetAliveProvider([&](const std::string& id) { return !dead.count(id); });
+    rig.commands.setAiProvider([](const std::string& actor, PartyCommandController::AiPolicy) {
+        PartyCommandController::Command c;
+        c.actorId = actor;
+        c.targetId = "nearest";
+        return std::optional<PartyCommandController::Command>(c);
+    });
+    rig.commands.setCombatActive(true);
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "boss");
+    tickFor(rig.commands, 3.0f);   // round 1: the queued attack on the boss
+    tickFor(rig.commands, 3.0f);   // round 2: nothing queued -> default attack, the boss again
+    ASSERT_EQ(exec.started.size(), 2u);
+    EXPECT_EQ(exec.started[1], "player:boss");
+    dead.insert("boss");
+    rig.commands.notifyTargetKilled("boss");
+    tickFor(rig.commands, 3.0f);   // round 3: last target dead -> the AI's pick
+    ASSERT_EQ(exec.started.size(), 3u);
+    EXPECT_EQ(exec.started[2], "player:nearest");
+    bool sawDefault = false;
+    for (const auto& e : rig.commands.events())
+        if (e.type == "queued" && e.command.isDefault) sawDefault = true;
+    EXPECT_TRUE(sawDefault);
+    // No default attacks outside combat.
+    rig.commands.setCombatActive(false);
+    tickFor(rig.commands, 6.0f);
+    EXPECT_EQ(exec.started.size(), 3u);
+}
+
+TEST(PartyCommandRounds, AutoPauseRulesRequestAPauseWithTheReason) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    rig.commands.setExecutor(exec.fn());
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    o.pauseOnCombatStart = true;
+    o.pauseOnRoundStart = true;
+    o.pauseOnQueueEmpty = true;
+    o.pauseOnMemberDown = true;
+    o.pauseOnTargetKilled = true;
+    rig.commands.setRoundOptions(o);
+    std::vector<std::string> reasons;
+    rig.commands.setPauseRequester([&](const std::string& r) { reasons.push_back(r); });
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "a");
+    rig.commands.setCombatActive(true);
+    rig.commands.tick(0.1f);
+    ASSERT_FALSE(reasons.empty());
+    EXPECT_EQ(reasons[0], "combat_start");
+    tickFor(rig.commands, 0.6f);
+    EXPECT_NE(std::find(reasons.begin(), reasons.end(), "queue_empty:player"), reasons.end());
+    tickFor(rig.commands, 2.5f);
+    EXPECT_NE(std::find(reasons.begin(), reasons.end(), "round_start"), reasons.end());
+    rig.party.setAlive("trask", false);
+    rig.commands.tick(0.1f);
+    EXPECT_NE(std::find(reasons.begin(), reasons.end(), "member_down:trask"), reasons.end());
+    rig.commands.notifyTargetKilled("a");
+    EXPECT_EQ(reasons.back(), "target_killed:a");
+}
+
+TEST(PartyCommandRounds, NothingStartsOnTheFrameACombatStartPauseIsRequested) {
+    // Live check 2026-12-31: a default attack began in the same frame as the combat_start auto-pause, so the
+    // player's first planned action ran in round 2.
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    rig.commands.setExecutor(exec.fn());
+    rig.party.setControllable("trask", false);
+    rig.party.setControllable("droid", false);
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    o.defaultAttack = true;
+    o.pauseOnCombatStart = true;
+    rig.commands.setRoundOptions(o);
+    rig.commands.setAiProvider([](const std::string& actor, PartyCommandController::AiPolicy) {
+        PartyCommandController::Command c;
+        c.actorId = actor;
+        c.targetId = "nearest";
+        return std::optional<PartyCommandController::Command>(c);
+    });
+    bool paused = false;
+    rig.commands.setPauseRequester([&](const std::string&) { paused = true; });
+    rig.commands.setCombatActive(true);
+    rig.commands.tick(0.1f);                 // combat starts -> pause requested
+    EXPECT_TRUE(paused);
+    EXPECT_TRUE(exec.started.empty());
+    EXPECT_EQ(rig.commands.queuedCount("player"), 0u);   // no default attack queued ahead of the player
+    // The host does not tick while paused; the player plans, then resumes.
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "planned");
+    rig.commands.tick(0.1f);
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:planned"}));
+    EXPECT_EQ(rig.commands.telemetry()["members"][0]["started_round"].get<int>(), 1);
+}
+
+TEST(PartyCommandRounds, ReorderAndCancelWorkOnActionsWaitingForTheirRound) {
+    PartyCommandRig rig;
+    TimedExecutor exec;
+    rig.commands.setExecutor(exec.fn());
+    PartyCommandController::RoundOptions o;
+    o.roundSeconds = 3.0f;
+    rig.commands.setRoundOptions(o);
+    rig.commands.setCombatActive(true);
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "a");
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "b");
+    rig.commands.queueSelected(PartyCommandController::ActionType::Attack, "", "c");
+    tickFor(rig.commands, 1.0f);                    // "a" ran in round 1; b and c wait
+    ASSERT_EQ(rig.commands.queuedCount("player"), 2u);
+    const uint64_t c = rig.commands.queue("player")[1].sequence;
+    ASSERT_TRUE(rig.commands.reorderAction(c, 0));  // c ahead of b
+    const uint64_t b = rig.commands.queue("player")[1].sequence;
+    ASSERT_TRUE(rig.commands.cancelAction(b));
+    tickFor(rig.commands, 5.0f);
+    EXPECT_EQ(exec.started, (std::vector<std::string>{"player:a", "player:c"}));
+}
+
+TEST(PartyCommandRounds, ParsesTheGameJsonBlockAndNamesUnknownRules) {
+    std::string error;
+    auto o = PartyCommandController::roundOptionsFromJson(nlohmann::json::parse(
+        R"({"round_seconds": 3, "default_attack": true, "auto_pause": {"round_start": true, "member_down": true}})"),
+        &error);
+    EXPECT_TRUE(error.empty()) << error;
+    EXPECT_FLOAT_EQ(o.roundSeconds, 3.0f);
+    EXPECT_TRUE(o.defaultAttack);
+    EXPECT_TRUE(o.pauseOnRoundStart);
+    EXPECT_TRUE(o.pauseOnMemberDown);
+    EXPECT_FALSE(o.pauseOnQueueEmpty);
+    PartyCommandController::roundOptionsFromJson(nlohmann::json::parse(
+        R"({"auto_pause": {"enemy_sighted": true}})"), &error);
+    EXPECT_NE(error.find("enemy_sighted"), std::string::npos);
 }

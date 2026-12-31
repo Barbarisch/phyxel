@@ -195,16 +195,131 @@ std::string PartyCommandController::completionMessage(const Command& command,
     return verb + (success ? " succeeded" : " failed");
 }
 
+PartyCommandController::RoundOptions PartyCommandController::roundOptionsFromJson(
+        const nlohmann::json& combat, std::string* error) {
+    RoundOptions options;
+    if (!combat.is_object()) return options;
+    auto fail = [&](const std::string& message) { if (error && error->empty()) *error = message; };
+    if (combat.contains("round_seconds")) {
+        if (!combat["round_seconds"].is_number()) fail("combat.round_seconds must be a number of seconds");
+        else if (combat["round_seconds"].get<float>() < 0.0f) fail("combat.round_seconds must not be negative");
+        else options.roundSeconds = combat["round_seconds"].get<float>();
+    }
+    options.defaultAttack = combat.value("default_attack", false);
+    if (combat.contains("auto_pause")) {
+        const auto& pause = combat["auto_pause"];
+        if (!pause.is_object()) {
+            fail("combat.auto_pause must be an object such as {\"round_start\": true}");
+        } else {
+            for (const auto& [key, value] : pause.items()) {
+                const bool on = value.is_boolean() && value.get<bool>();
+                if (key == "combat_start") options.pauseOnCombatStart = on;
+                else if (key == "round_start") options.pauseOnRoundStart = on;
+                else if (key == "queue_empty") options.pauseOnQueueEmpty = on;
+                else if (key == "member_down") options.pauseOnMemberDown = on;
+                else if (key == "target_killed") options.pauseOnTargetKilled = on;
+                else fail("combat.auto_pause has no rule '" + key +
+                          "' (use combat_start, round_start, queue_empty, member_down, target_killed)");
+            }
+        }
+    }
+    return options;
+}
+
+bool PartyCommandController::mayStart(const std::string& entityId) const {
+    if (!roundsEnabled() || !combatActive_) return true;
+    const auto it = startedRound_.find(entityId);
+    return it == startedRound_.end() || it->second < round_;
+}
+
+void PartyCommandController::requestPause(const std::string& reason) {
+    Command none;
+    emit("auto_pause", none, "Auto-pause: " + reason);
+    pauseRequestedThisTick_ = true;
+    if (pauseRequester_) pauseRequester_(reason);
+}
+
+void PartyCommandController::updateRounds(float dt) {
+    if (!roundsEnabled()) {
+        round_ = 0;
+        roundTime_ = 0.0f;
+        wasCombatActive_ = combatActive_;
+        return;
+    }
+    Command none;
+    if (combatActive_ && !wasCombatActive_) {
+        round_ = 1;
+        roundTime_ = 0.0f;
+        startedRound_.clear();
+        emit("round_started", none, "Round 1");
+        if (roundOptions_.pauseOnCombatStart) requestPause("combat_start");
+        else if (roundOptions_.pauseOnRoundStart) requestPause("round_start");
+    } else if (combatActive_) {
+        roundTime_ += std::max(0.0f, dt);
+        // One boundary per tick at most: a long frame must not skip a round (and so an action) silently.
+        if (roundTime_ >= roundOptions_.roundSeconds) {
+            roundTime_ = std::min(roundTime_ - roundOptions_.roundSeconds, roundOptions_.roundSeconds);
+            ++round_;
+            emit("round_started", none, "Round " + std::to_string(round_));
+            if (roundOptions_.pauseOnRoundStart) requestPause("round_start");
+        }
+    } else if (wasCombatActive_) {
+        emit("rounds_ended", none, "Combat over after round " + std::to_string(round_));
+        round_ = 0;
+        roundTime_ = 0.0f;
+        startedRound_.clear();
+        lastTarget_.clear();
+    }
+    wasCombatActive_ = combatActive_;
+}
+
+std::optional<PartyCommandController::Command> PartyCommandController::defaultAttackFor(
+        const std::string& entityId) {
+    Command command;
+    command.actorId = entityId;
+    command.type = ActionType::Attack;
+    const auto last = lastTarget_.find(entityId);
+    if (last != lastTarget_.end() && !last->second.empty() &&
+        (!targetAlive_ || targetAlive_(last->second))) {
+        command.targetId = last->second;
+    } else if (aiProvider_) {
+        auto proposed = aiProvider_(entityId, AiPolicy::Assist);
+        if (!proposed || proposed->type != ActionType::Attack || proposed->targetId.empty()) return std::nullopt;
+        command.targetId = proposed->targetId;
+    } else {
+        return std::nullopt;
+    }
+    command.isDefault = true;
+    return command;
+}
+
+void PartyCommandController::notifyTargetKilled(const std::string& targetId) {
+    for (auto it = lastTarget_.begin(); it != lastTarget_.end();)
+        it = it->second == targetId ? lastTarget_.erase(it) : std::next(it);
+    if (roundOptions_.pauseOnTargetKilled && combatActive_) requestPause("target_killed:" + targetId);
+}
+
 void PartyCommandController::tick(float dt) {
     if (!party_) return;
+    pauseRequestedThisTick_ = false;
+    updateRounds(dt);
+    // A pause asked for at the round boundary (combat_start / round_start) holds every start: the player plans
+    // the round before anything, a default attack included, begins (EndarSpire2 2026-12-31 live check).
+    if (pauseRequestedThisTick_) return;
     for (const auto& member : party_->getMembers()) {
+        const auto alive = wasAlive_.find(member.entityId);
+        if (alive != wasAlive_.end() && alive->second && !member.isAlive &&
+            roundOptions_.pauseOnMemberDown && combatActive_)
+            requestPause("member_down:" + member.entityId);
+        wasAlive_[member.entityId] = member.isAlive;
         if (!member.isAlive || !member.controllable) {
             cancelMember(member.entityId, "Character unavailable");
             continue;
         }
         auto& commands = queues_[member.entityId];
         const AiPolicy policy = aiPolicy(member.entityId);
-        if (commands.empty() && aiProvider_ &&
+        const bool canStart = mayStart(member.entityId);
+        if (commands.empty() && canStart && aiProvider_ &&
             policy != AiPolicy::Manual && policy != AiPolicy::Hold) {
             auto proposed = aiProvider_(member.entityId, policy);
             if (proposed) {
@@ -212,19 +327,36 @@ void PartyCommandController::tick(float dt) {
                 queueAction(std::move(*proposed));
             }
         }
+        if (commands.empty() && canStart && policy == AiPolicy::Manual &&
+            roundOptions_.defaultAttack && combatActive_) {
+            if (auto fallback = defaultAttackFor(member.entityId)) {
+                fallback->sequence = nextCommandSequence_++;
+                commands.push_back(*fallback);
+                emit("queued", *fallback, "Default attack");
+            }
+        }
         if (commands.empty() || !executor_) continue;
         Command& command = commands.front();
         if (!command.started) {
+            if (!canStart || pauseRequestedThisTick_) continue;   // waits for the next round / the resume
             command.started = true;
-            emit("started", command, std::string("Started ") + actionTypeName(command.type));
+            startedRound_[member.entityId] = round_;
+            std::string message = std::string("Started ") + actionTypeName(command.type);
+            if (roundsEnabled() && combatActive_) message += " in round " + std::to_string(round_);
+            emit("started", command, std::move(message));
         }
         const ExecutionStatus status = executor_(command, dt);
         if (status == ExecutionStatus::Running) continue;
         const Command completed = command;
         commands.pop_front();
         const bool success = status == ExecutionStatus::Succeeded;
+        if (completed.type == ActionType::Attack && !completed.targetId.empty())
+            lastTarget_[member.entityId] = completed.targetId;
         emit(success ? "completed" : "failed", completed,
              completionMessage(completed, success));
+        if (commands.empty() && !completed.isDefault && policy == AiPolicy::Manual &&
+            roundOptions_.pauseOnQueueEmpty && combatActive_)
+            requestPause("queue_empty:" + member.entityId);
     }
 }
 
@@ -249,6 +381,12 @@ void PartyCommandController::clear() {
     events_.clear();
     nextCommandSequence_ = 1;
     nextEventSequence_ = 1;
+    round_ = 0;
+    roundTime_ = 0.0f;
+    wasCombatActive_ = false;
+    startedRound_.clear();
+    lastTarget_.clear();
+    wasAlive_.clear();
 }
 
 nlohmann::json PartyCommandController::telemetry(uint64_t since, size_t limit) const {
@@ -257,6 +395,17 @@ nlohmann::json PartyCommandController::telemetry(uint64_t since, size_t limit) c
         {"total_queued", totalQueuedCount()},
         {"max_queued_per_member", maxQueuedActions_},
         {"latest_sequence", nextEventSequence_ - 1},
+        {"rounds", {
+            {"enabled", roundsEnabled()}, {"round_seconds", roundOptions_.roundSeconds},
+            {"in_combat", combatActive_}, {"round", round_}, {"time_in_round", roundTime_},
+            {"default_attack", roundOptions_.defaultAttack},
+            {"auto_pause", {
+                {"combat_start", roundOptions_.pauseOnCombatStart},
+                {"round_start", roundOptions_.pauseOnRoundStart},
+                {"queue_empty", roundOptions_.pauseOnQueueEmpty},
+                {"member_down", roundOptions_.pauseOnMemberDown},
+                {"target_killed", roundOptions_.pauseOnTargetKilled}}},
+        }},
     };
     nlohmann::json members = nlohmann::json::array();
     if (party_) for (const auto& member : party_->getMembers()) {
@@ -265,12 +414,18 @@ nlohmann::json PartyCommandController::telemetry(uint64_t since, size_t limit) c
             {"sequence", command.sequence}, {"type", actionTypeName(command.type)},
             {"action_id", command.actionId}, {"target_id", command.targetId},
             {"quantity", command.quantity}, {"started", command.started},
+            {"default", command.isDefault},
         });
+        const auto started = startedRound_.find(member.entityId);
+        const auto last = lastTarget_.find(member.entityId);
         members.push_back({
             {"entity_id", member.entityId}, {"name", member.name},
             {"alive", member.isAlive}, {"controllable", member.controllable},
             {"selected", member.entityId == selectedMemberId_},
             {"ai_policy", aiPolicyName(aiPolicy(member.entityId))},
+            {"started_round", started == startedRound_.end() ? 0 : started->second},
+            {"may_start", mayStart(member.entityId)},
+            {"last_target", last == lastTarget_.end() ? std::string() : last->second},
             {"queue", std::move(commands)},
         });
     }
