@@ -902,7 +902,9 @@ A project's `resources/materials.json` (same format as the engine's) is merged o
 added, a same-name entry (e.g. `Glass`) replaces the engine's for this project only. Its textures are looked up in the
 project's `resources/textures/source` first, so a project never edits the engine's catalog. Each face names its albedo
 PNG; an optional `<albedo>_nr.png` beside it supplies that face's normal (RGB) + roughness (A) map, and `physics`
-carries mass/friction/`metallic`/`roughness`/`colorTint`. Ids are deterministic: engine order, then the project's new
+carries mass/friction/`metallic`/`roughness`/`colorTint`. **What a voxel is drawn in = the face's texture x the cell's
+own `tint=` (templates) - `colorTint` is NOT a draw colour** (it only colours the light a glowing material gives off),
+so darkening a template means re-tinting its cells or a darker texture, in the world and in a hand alike. Ids are deterministic: engine order, then the project's new
 names in file order. `GET /api/materials` (MCP `list_materials`) reports each material's `alpha`, `alpha_source`,
 `transparent` and what the live world drew from it (`world`). `package_game` ships the same merged catalog and the
 project's textures, and refuses a project material whose texture file exists in neither place.
