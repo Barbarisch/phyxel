@@ -4,6 +4,7 @@
     "id": "hud_video",
     "fillScreen": true,
     "layer": 100,
+    "modal": true,
     "showBackground": false,
     "freeLayout": true,
     "visibleWhen": "video.active",

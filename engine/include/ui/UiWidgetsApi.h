@@ -31,6 +31,7 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
         if (!w.text.empty()) e["text"] = w.text;
         if (w.hasValue) e["value"] = w.value;
         if (!w.selected.empty()) e["selected"] = w.selected;
+        if (!w.setting.empty()) e["setting"] = w.setting;
         list.push_back(std::move(e));
     }
     return {{"success", true}, {"widgets", list}, {"count", list.size()}, {"screens", ui.visibleScreenNames()},

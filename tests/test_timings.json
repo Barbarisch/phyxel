@@ -187,7 +187,7 @@
   "AnimationDeconfound.BlendDurationSurvivesSitCycle": 5.1,
   "VoxFoundStorageLab.CodecV3RoundTripsExactly": 5.1,
   "BodyPlan.HumanoidResolutionMatchesLegacyLiterals": 5.1,
-  "Matrix.TheShippedHudHasNoOverlapOrOverflowInAnyStateAtAnyPlayableSize": 5.1,
+  "Matrix.TheShippedHudHasNoOverlapOrOverflowInAnyStateAtAnyPlayableSize": 593.0,
   "WaterCreekH0.WS11_Cost": 5.1,
   "TerrainRiverTest.DrainageIsAcyclicFlowsToSinks": 5.0,
   "TaproomDensity.EverySeedGetsATaproomYouCanSitIn": 5.0,

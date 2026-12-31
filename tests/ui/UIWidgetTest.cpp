@@ -1257,6 +1257,38 @@ TEST(HudModalOverlay, ScreensLayeredAboveTheModalStayVisible) {
     EXPECT_TRUE(ui.getScreen("hud_subtitle")->visible) << "captions draw over the video";
 }
 
+// Feedback 2026-12-31 (EndarSpire2): the escape movie played from a dialogue choice never showed - a skipped opening
+// movie's on_complete had hidden the gameplay HUD (set_hud_visible false), and the non-modal movie screen went with
+// it, leaving the dialogue line on the world. The movie is a full-screen modal: hiding the HUD leaves it, and every
+// HUD screen under it (the modal dialogue box included) hides; captions above it stay.
+TEST(HudModalOverlay, AFullScreenModalMovieSurvivesAHiddenHudAndCoversTheDialogue) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    auto dialogue = std::make_unique<Phyxel::UI::UIPanel>(); dialogue->modal = true;
+    ui.addScreen("hud_dialogue", std::move(dialogue));
+    ui.addScreen("hud_health", std::make_unique<Phyxel::UI::UIPanel>());
+    auto video = std::make_unique<Phyxel::UI::UIPanel>(); video->layer = 100; video->modal = true; video->fillScreen = true;
+    ui.addScreen("hud_video", std::move(video));
+    auto caption = std::make_unique<Phyxel::UI::UIPanel>(); caption->layer = 110;
+    ui.addScreen("hud_subtitle", std::move(caption));
+    for (const char* n : {"hud_dialogue", "hud_health", "hud_video", "hud_subtitle"}) ui.showScreen(n);
+    ui.setHudHidden(true, {"hud_subtitle"});
+
+    EXPECT_TRUE(Phyxel::UI::applyModalOverlays(ui));
+    EXPECT_TRUE(ui.getScreen("hud_video")->visible) << "a hidden HUD never hides the movie";
+    EXPECT_FALSE(ui.getScreen("hud_dialogue")->visible) << "the movie covers the dialogue box under it";
+    EXPECT_FALSE(ui.getScreen("hud_health")->visible);
+    EXPECT_TRUE(ui.getScreen("hud_subtitle")->visible) << "captions draw over the movie";
+}
+
+TEST(HudModalOverlay, TheShippedMovieScreenIsAFullScreenModal) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    Phyxel::UI::loadHudInto(ui, nullptr);
+    auto* v = ui.getScreen("hud_video");
+    ASSERT_NE(v, nullptr);
+    EXPECT_TRUE(v->modal);
+    EXPECT_TRUE(v->fillScreen);
+}
+
 TEST(HudModalOverlay, WithNoModalVisibleNothingChangesAndLabelsAreAllowed) {
     Phyxel::UI::UISystem ui(nullptr, 1280, 720);
     auto journal = std::make_unique<Phyxel::UI::UIPanel>(); journal->modal = true; journal->visible = false;
@@ -1754,4 +1786,40 @@ TEST(UIButtonSkinTest, NineSliceKeepsCornersAndStretchesTheMiddle) {
     auto one = nineSliceQuads({0, 0}, {50, 20}, {32, 32}, {0, 0, 0, 0});
     ASSERT_EQ(one.size(), 1u);
     EXPECT_FLOAT_EQ(one[0].uvMax.x, 1.0f);
+}
+
+// Feedback 2026-12-31 (EndarSpire2): pause -> Main Menu loaded the menu scene while the pause overlay was up; closing
+// the overlay re-showed EVERY screen, so every submenu panel came back visible over the start_panel. The overlay now
+// restores only what it hid, and leaves the HUD hidden under a menu scene.
+TEST(PauseOverlay, ClosingItAfterAMenuSceneLoadedLeavesOnlyTheStartPanel) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    ui.addScreen("hud_health", std::make_unique<Phyxel::UI::UIPanel>());
+    ui.showScreen("hud_health");
+    Phyxel::UI::MenuActions acts;
+    Phyxel::UI::loadPauseMenuInto(ui, acts);
+    EXPECT_FALSE(ui.isScreenVisible("hud_health")) << "paused: the HUD hides";
+
+    const nlohmann::json layout = {{"start_panel", "main"},
+        {"panels", {{"main", {{"children", nlohmann::json::array()}}}, {"movies", {{"children", nlohmann::json::array()}}},
+                    {"options", {{"children", nlohmann::json::array()}}}}}};
+    Phyxel::UI::loadMenuInto(ui, layout, acts);   // "Main Menu" from the pause menu
+    Phyxel::UI::unloadPauseMenuFrom(ui);          // the pending resume, a frame later
+
+    EXPECT_TRUE(ui.isScreenVisible("menu:main"));
+    EXPECT_FALSE(ui.isScreenVisible("menu:movies")) << "a submenu stays hidden";
+    EXPECT_FALSE(ui.isScreenVisible("menu:options"));
+    EXPECT_FALSE(ui.isScreenVisible("hud_health")) << "the HUD stays hidden under the menu scene";
+}
+
+TEST(PauseOverlay, ClosingItInTheWorldBringsTheHudBack) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    ui.addScreen("hud_health", std::make_unique<Phyxel::UI::UIPanel>());
+    ui.showScreen("hud_health");
+    ui.addScreen("hud_hidden_before", std::make_unique<Phyxel::UI::UIPanel>());
+    ui.hideScreen("hud_hidden_before");
+    Phyxel::UI::MenuActions acts;
+    Phyxel::UI::loadPauseMenuInto(ui, acts);
+    Phyxel::UI::unloadPauseMenuFrom(ui);
+    EXPECT_TRUE(ui.isScreenVisible("hud_health"));
+    EXPECT_FALSE(ui.isScreenVisible("hud_hidden_before")) << "only what the overlay hid comes back";
 }

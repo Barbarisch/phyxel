@@ -198,6 +198,16 @@ std::vector<HudRecord> rows(const std::string& key, int n) {
             out.push_back(r);
             continue;
         }
+        if (key == "equipment.buttons") {   // EquipmentHud.cpp: "Unequip" and "Close"
+            r.texts["label"] = (i % 2) ? "Close" : "Unequip";
+            out.push_back(r);
+            continue;
+        }
+        if (key == "journal.buttons") {     // JournalScreenHud.cpp: sort / text mode / close (longest values)
+            r.texts["label"] = (i % 3 == 0) ? "Sort: priority" : (i % 3 == 1) ? "Text: brief" : "Close";
+            out.push_back(r);
+            continue;
+        }
         if (key == "loot.buttons") {        // LootContainerHud.cpp: "Take all" and "Close"
             r.texts["label"] = (i % 2) ? "Close" : "Take all";
             out.push_back(r);

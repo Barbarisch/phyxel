@@ -275,7 +275,7 @@
   "offset": [0, -180],
   "size": [520, 56],
   "showBackground": true,
-  "visibleWhen": "subtitle.active && !dialogue.active && !dialogue.aiActive && !journal.visible && !inventory.open && !loot.open && !actionbar.visible",
+  "visibleWhen": "subtitle.active && !equipment.open && !dialogue.active && !dialogue.aiActive && !journal.visible && !inventory.open && !loot.open && !actionbar.visible",
   "children": [
    { "type": "label", "id": "subtitle_line", "bind": "subtitle.line", "text": "", "wrapWidth": 480, "size": [480, 40] }
   ],
@@ -572,7 +572,7 @@
   "showBackground": true,
   "autoSize": true,
   "modal": true,
-  "visibleWhen": "loot.open && !inventory.open && !journal.visible && !dialogue.active && !dialogue.aiActive && !player.dead",
+  "visibleWhen": "loot.open && !equipment.open && !inventory.open && !journal.visible && !dialogue.active && !dialogue.aiActive && !player.dead",
   "children": [
    {
     "type": "label",
@@ -801,7 +801,7 @@
   ],
   "title": "Journal",
   "showBackground": true,
-  "visibleWhen": "journal.visible && !dialogue.active && !dialogue.aiActive && !player.dead",
+  "visibleWhen": "journal.visible && !equipment.open && !dialogue.active && !dialogue.aiActive && !player.dead",
   "children": [
    {
     "type": "label",
@@ -828,7 +828,7 @@
      "bind": "item.label",
      "actionBind": "journal.button",
      "size": [
-      200,
+      232,
       36
      ]
     }
@@ -1039,6 +1039,6 @@
  },
  {"_comment": "Player death (respawn system): dark-red scrim over the game view. Providers player.dead / player.death_text (editor + standalone hosts). Replaces the ImGui renderDeathOverlay.", "id": "hud_death_scrim", "fillScreen": true, "layer": 90, "modal": true, "showBackground": false, "freeLayout": true, "visibleWhen": "player.dead", "children": [{"type": "image", "id": "death_scrim", "fillParent": true, "tint": [0.22, 0.0, 0.0, 0.66]}]},
  {"_comment": "Player death text, centred over hud_death_scrim.", "id": "hud_death", "anchor": "Center", "offset": [0, -60], "size": [640, 120], "layer": 91, "modal": true, "showBackground": false, "visibleWhen": "player.dead", "children": [{"type": "label", "id": "death_title", "text": "YOU DIED", "isTitle": true, "size": [600, 56]}, {"type": "label", "id": "death_text", "bind": "player.death_text", "text": "", "size": [600, 36]}], "autoSize": true},
-{"id": "hud_inventory", "anchor": "Center", "offset": [0, 0], "size": [740, 360], "layer": 80, "showBackground": true, "autoSize": true, "modal": true, "visibleWhen": "inventory.open && !journal.visible && !dialogue.active && !dialogue.aiActive && !player.dead", "children": [{"type": "label", "id": "inv_title", "bind": "inventory.title", "text": "Inventory", "isTitle": true, "size": [724, 34]}, {"type": "repeater", "id": "inv_row0", "bind": "inventory.row0", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot0", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_row1", "bind": "inventory.row1", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot1", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_row2", "bind": "inventory.row2", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot2", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_row3", "bind": "inventory.row3", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot3", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_buttons", "bind": "inventory.buttons", "horizontal": true, "itemSpacing": 8, "size": [724, 40], "item": {"type": "button", "id": "inv_close", "bind": "item.label", "actionBind": "inventory.close", "size": [200, 40]}}]},
+{"id": "hud_inventory", "anchor": "Center", "offset": [0, 0], "size": [740, 360], "layer": 80, "showBackground": true, "autoSize": true, "modal": true, "visibleWhen": "inventory.open && !equipment.open && !journal.visible && !dialogue.active && !dialogue.aiActive && !player.dead", "children": [{"type": "label", "id": "inv_title", "bind": "inventory.title", "text": "Inventory", "isTitle": true, "size": [724, 34]}, {"type": "repeater", "id": "inv_row0", "bind": "inventory.row0", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot0", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_row1", "bind": "inventory.row1", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot1", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_row2", "bind": "inventory.row2", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot2", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_row3", "bind": "inventory.row3", "horizontal": true, "itemSpacing": 4, "size": [724, 58], "item": {"type": "button", "id": "inv_slot3", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "inventory.select", "scale": 1.2, "size": [77, 54]}}, {"type": "repeater", "id": "inv_buttons", "bind": "inventory.buttons", "horizontal": true, "itemSpacing": 8, "size": [724, 40], "item": {"type": "button", "id": "inv_close", "bind": "item.label", "actionBind": "inventory.close", "size": [200, 40]}}]},
 {"id": "hud_equipment", "anchor": "Center", "offset": [0, 0], "size": [480, 520], "layer": 81, "showBackground": true, "autoSize": true, "modal": true, "visibleWhen": "equipment.open && !dialogue.active && !dialogue.aiActive && !player.dead", "children": [{"type": "label", "id": "equip_title", "bind": "equipment.title", "text": "Equipment", "isTitle": true, "size": [460, 32]}, {"type": "label", "id": "equip_character", "bind": "equipment.character", "text": "", "size": [460, 24]}, {"type": "image", "id": "equip_portrait", "bind": "equipment.portrait", "fit": "contain", "size": [96, 120]}, {"type": "repeater", "id": "equip_slots", "bind": "equipment.slots", "itemSpacing": 3, "size": [460, 0], "item": {"type": "button", "id": "equip_slot", "bind": "item.label", "actionBind": "equipment.pick_slot", "size": [460, 32]}}, {"type": "label", "id": "equip_choose", "bind": "equipment.active_label", "text": "", "size": [460, 26]}, {"type": "repeater", "id": "equip_candidates", "bind": "equipment.candidates", "itemSpacing": 3, "size": [460, 0], "item": {"type": "button", "id": "equip_candidate", "bind": "item.label", "tooltipBind": "item.tooltip", "actionBind": "equipment.equip", "size": [460, 30]}}, {"type": "repeater", "id": "equip_stats", "bind": "equipment.stats", "itemSpacing": 2, "size": [460, 0], "item": {"type": "label", "id": "equip_stat", "bind": "item.label", "size": [460, 22]}}, {"type": "repeater", "id": "equip_buttons", "bind": "equipment.buttons", "horizontal": true, "itemSpacing": 8, "size": [460, 40], "item": {"type": "button", "id": "equip_btn", "bind": "item.label", "actionBind": "equipment.button", "size": [160, 40]}}]}
 ]

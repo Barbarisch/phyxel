@@ -72,3 +72,15 @@ TEST(MenuSettingsWidgets, BadTargetsAreRefusedWithAReason) {
     r = uiClickByIdJson(ui, {{"id", "nope"}, {"value", 1}});
     EXPECT_EQ(r["success"], false);
 }
+
+// Feedback 2026-12-31 (EndarSpire2): ui_widgets reported text:null for a label whose text came from a binding, while
+// the text was visibly drawn. Labels report their current text like buttons do.
+TEST(MenuSettingsWidgets, LabelsReportTheirCurrentText) {
+    const nlohmann::json layout = {{"start_panel", "p"},
+        {"panels", {{"p", {{"children", nlohmann::json::array({
+            {{"type", "label"}, {"id", "detail"}, {"text", "Item Type 4 Test"}, {"position", {100, 100}}, {"size", {400, 30}}}})}}}}}};
+    UISystem ui(nullptr, 1280, 720);
+    loadMenuInto(ui, layout, MenuActions{});
+    ASSERT_FALSE(widget(ui, "detail").is_null());
+    EXPECT_EQ(widget(ui, "detail")["text"], "Item Type 4 Test");
+}

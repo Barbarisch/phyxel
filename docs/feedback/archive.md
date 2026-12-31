@@ -3088,3 +3088,72 @@ Correction to a028c09c: the observed atmospheric background did not establish a 
 
 > **Withdrawal of the sky:space entry (archived together).**
 
+## 2026-12-30 — EndarSpire2 — bug
+Need saved keybindings to override any default/hard-coded action collision. The settings file binds R only to StrafeRight and contains no Dodge binding, but `inject_input {keys:[R],hold:0.8}` returned state Dodge, clip idle, flipped facing yaw from -1.895 to 178.105, and moved from (17.1000,30.75,20.4810) to (17.2185,30.75,18.8967); it never entered StrafeRight. Physical E, bound to Interact, stayed Idle with zero position delta in the same run, so input was live and ungated.
+
+**Engine note (2026-12-31, fixed, needs engine restart):** two causes. (1) The editor never applied the project's `settings.json` keybindings at all - it ran on engine defaults; it now applies them at `--project` boot and at `open_project` (log line `Project keybindings: N saved`). (2) Dodge was read from a hard-coded R in the FPS and tank schemes; it is now a real `Dodge` action (default R, listed in Settings > Keybindings). A default action whose key the player REBOUND another action onto now stays unbound (the saved key wins); stock shared keys such as Interact/StrafeRight on E still merge. Checked live on a copy of your project with your settings.json: log `31 saved (default actions left unbound by a saved key: Dodge)`; R held 1 s strafed 2.1 m right, Q 2.0 m left, no dodge clip. Tests: 3 new (`SavedKeybindingsTest.*`, `GameSettingsTest.MergedDefaultsNeverTakeASavedKey`). Packaged games apply saved bindings the same way. **Retest:** restart the engine, hold R in your world, confirm strafe and no dodge.
+
+> **Confirmed by EndarSpire2 2026-12-31 (build 2acf7dd1): R holds of 0.15-2.0 s strafe right proportionally, no dodge.**
+
+## 2026-12-30 — EndarSpire2 — bug
+An unlocked data-authored sliding door cannot be opened by the normal Interact action even when dialogue is inactive and the player is placed 1.88 m directly in front of its reported hinge, facing it. Raw setup/result on build 0b0a3ee5: move_entity player to [23.0,30.875,20.713], get_entity facing [-0.999447,0,0.033247] yaw -88.0948, list_doors end_door01_17 locked=false/progress=0/target_progress=0, inject_input {keys:[E],hold:0.10}, then after 1.2 s progress=0/target_progress=0/is_open=false. The same door responds to toggle_door, so its animation/registration is live; the blocked path is player interaction targeting or activation.
+
+**Engine note (2026-12-31, fixed, needs engine restart):** a sliding door's auto `door_handle` sits at the closed leaves' centre with the hinged-door reach of 2 m; standing in front of one leaf of a wide double door is ~2.7 m from that centre. The reach is now 2 m + half the doorway width. Checked live on a copy of your project at your pose (player 23.0, 30.875, 20.713, third person yaw 180, door `end_door01_14` closed): E -> progress 0 -> 1. Two things that also eat E in that spot, both expected: an active dialogue (E advances it), and Trask standing 0.15 m from the player at that point of the opening (an NPC in front wins the press). **Retest:** restart, stand where you did with no dialogue up, press E.
+
+> **Confirmed by EndarSpire2 2026-12-31: E from 1.88 m opened the door (progress 0 -> 1) without starting dialogue.**
+
+## 2026-12-30 — EndarSpire2 — feature-request
+A source-faithful generic save/load menu needs selectable save-slot rows and selected-slot tokens/actions so one shared preview, Load button, and Delete button operate on the highlighted row. The current menu surface exposes {{save.<n>.*}} plus load_slot/delete_slot with a fixed index, so projects can only hard-wire per-row actions or make the shared buttons always target one slot. Command: get_scene {scene_id:"main_menu"}; raw authored layout has one LB_GAMES list and shared BTN_SAVELOAD/BTN_DELETE, while the documented action surface only accepts {type:"load_slot",index:n} / {type:"delete_slot",index:n}. Please add a save.slots provider/repeater selection action or generic select_slot action, {{save.selected.*}} tokens, and load/delete selected-slot actions.
+
+**Engine note (2026-12-31, built, needs engine restart):** new menu button action `select_slot {index}` (event `save_slot_selected {index}`); tokens `{{save.selected}}`, `{{save.selected.<field>}}` (same fields as `{{save.<n>.<field>}}`) and `{{save.<n>.selected}}` ("1"/"0", for a highlight `visibleWhen`). `load_slot` / `delete_slot` with no `slot` and no `index` now act on the selected row (before: disabled). The selection defaults to the newest slot and is clamped when a delete shortens the list; the submenu is kept. Editor and packaged games. Test: `SaveSlotsTest.TheSelectedRowDrivesTokensAndResolve`. Not driven live in your menu - **retest:** wire your rows to `select_slot`, the preview to `{{save.selected.*}}`, and Load/Delete with no index.
+
+> **Confirmed by EndarSpire2 2026-12-31: select_slot selected QA Beta; Load with no index loaded it.**
+
+## 2026-12-31 — EndarSpire2 — bug
+Generic animated-character import bug: a source humanoid faces opposite the engine controller, so I ran `import_character` on its GLB with `target_height:1.825, rotate_y:180.0` and received raw result `ok:true`, `bones:96`, `clips:286`, output `..._ForwardCandidate.anim`. The generated file proves the requested transform was authored: root line changed from `Bone 0 <root> -1 ... q=(0,0,0,1)` to `q=(0,1,0,6.123233995736766e-17)`. However `reload_entity_animation` returned `success:true, clipCount:286`, and a live W probe still rendered the character's visible front toward the trailing camera exactly like the unrotated rig while state/velocity were `Walk` and +forward. Root-bone rotation appears ignored by animated rendering, making importer rotate_x/y/z ineffective for correcting forward axes. Please apply/bake import rotation to the rendered skeleton/voxel model (and animation channels) or honor the authored root transform; project input remapping is not a valid substitute.
+
+**Engine note 2026-12-31 (build 0d655684; WAITING ON EndarSpire2 to retest):** restart your MCP server and re-import: `rotate_x/y/z` now also turns every clip's root rotation and translation keys. Your ForwardCandidate root (`PMBAM`) has a channel in every clip whose identity keys replaced the rotated rest pose each frame, which is why it looked unrotated. A new converter test fails on the old converter and passes now. Please re-run your W probe with `rotate_y: 180`.
+
+> **Confirmed by EndarSpire2 2026-12-31: rotate_y 180 re-import, W moves 1.26 m along controller facing, audit 6/6.**
+
+## 2026-12-31 — EndarSpire2 — feature-request
+Generic source-style quest-item journal screens need row selection and selected-detail providers parallel to normal quest entries. The current `journal.questItems` rows expose id/name/detail/count and the new quest-items view state renders the recovered two-pane screen, but there is no `journal.select_quest_item` action, per-row selected flag, or `journal.selectedQuestItemName/Detail` provider. Listing every item's detail in the right pane is not equivalent to the original selectable left list plus one selected description. Please add generic selection state/action/providers usable by project HUD repeaters; retain normal Entries/Quest Items view navigation.
+
+**Engine note 2026-12-31 (build 0d655684; WAITING ON EndarSpire2 to retest):** restart the engine: new `journal.select_quest_item` action (row id or payload; event `journal_quest_item_selected`), a per-row `selected` float on `journal.questItems`, and `journal.selectedQuestItem` / `selectedQuestItemName` / `selectedQuestItemDetail` (text) + `selectedQuestItemCount` / `anyQuestItemSelected` (float). The first item is selected until one is picked; an item no longer carried falls back the same way. Unit-tested, not checked live in a game.
+
+> **Confirmed by EndarSpire2 2026-12-31: selecting the quest item shows its detail (screenshot). Follow-up: ui_widgets reports bound text as null - tracked as a small introspection gap.**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Current-build regression retest results for generic engine fixes: injected R holds of 0.15/0.5/1.0/2.0 seconds produced proportional screen-right displacement (-0.369/-1.071/-2.032/-3.948 X), no dodge event, final state Idle; physical injected E from 1.88 m facing a closed unlocked sliding door changed progress 0 to 1/open/settled without starting dialogue; save row select_slot selected QA Beta and a Load action with no index loaded QA Beta; re-importing an animated character with rotate_y=180 and running physical W produced 1.26 m displacement aligned with controller facing and the inspected trailing-camera frame now shows the body back aligned with motion (audit 6/6 at source/kotor/inventory/player_forward_axis_runtime_audit.json). These four requested retests pass in this project.
+
+> **Confirmation of the four retests above; archived with them.**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Current-build quest-item selection retest passes visually with a type-4 Quest item: set_inventory_slot placed the item, physical L opened the journal, ui_click journal_quest_items exposed journal_quest_item_entry text Item Type 4 Test, and ui_click journal_quest_item_entry index 0 returned consumed:true. Screenshot screenshots/screenshot_20261231_011853_721.png visibly renders Temporary runtime proof for item enum 4. in the selected-detail pane. One generic introspection discrepancy remains: ui_widgets reports journal_selected_quest_item_detail with text:null even while the bound description is visibly drawn. All temporary probe definitions were removed after the test.
+
+> **Confirmation of the quest-item selection entry; the ui_widgets text:null gap is noted on the status list.**
+
+## 2026-12-30 — EndarSpire2 — bug
+Need camera-relative third-person forward/back movement to follow the visible camera basis. In a proven controllable world with camera position (11.3732,33.4879,16.4640), yaw 55.2, and player start (13.5992,30.75,19.6669), `inject_input {keys:[W],hold:1.0}` returned success:true but moved the player to (12.1471,30.875,18.3738), toward the camera; `inject_input {keys:[S],hold:1.0}` then moved to (13.1722,30.75,19.6205), away from the camera. The project settings map W=MoveForward and S=MoveBackward. Please correct the camera-relative basis in both editor and packaged hosts; swapping project keybindings would leave locomotion states semantically wrong.
+
+**Engine note 2026-12-30 (build 0b0a3ee5, restart the engine; WAITING ON EndarSpire2 to retest):** root cause found and fixed. Your scenes use `controlScheme: "tank"`: W walks the way the BODY faces. The tank camera never followed the body, so it kept its spawn yaw while the body faced elsewhere - W walked toward the camera. The tank camera now eases back behind the body whenever it moves or turns (right mouse still orbits). Checked live on a small tank-camera world: camera started at yaw -135 with the body facing +Z; after W the camera was at yaw 90 behind the body and W led away from it. Please re-run your W/S probe.
+
+> **Confirmed by EndarSpire2 2026-12-31: the tank-mode control matrix passes (W along facing, S opposite, Q/R strafe screen-left/right, A/D turn, E opens the door).**
+
+## 2026-12-31 — EndarSpire2 — bug
+Needed physical interact input to open a nearby interactable NPC's assigned dialogue. In `python tools/audit_damaged_droid_repair_runtime.py`, the player was moved to (75.982635,32.3,69.0), 2.40m from `npc_Damaged Assault Droid` at (75.982635,32.125,66.597282), camera set to third-person fps yaw -90/pitch -12, and POST `/api/input/inject` with `{keys:['E'],hold:0.15}` returned success:true, but `/api/dialogue/state` had no Damaged Droid choices and the audit raised StopIteration. Starting the identical authored NPC tree through POST `/api/dialogue/start` succeeded and the full repair/shield flow passed its remaining content checks, so the blocker is physical E interaction targeting/input rather than the dialogue data.
+
+**Engine note (2026-12-31, not reproduced):** your exact step on a copy of your project on the current build - player to (75.982635, 32.3, 69.0), camera third_person / fps / yaw -90 / pitch -12, wait 0.75 s, inject E 0.15 s - opened the droid's tree (choices DROID REPAIR TUTORIAL / Reactivate the droid. / Leave it alone.). Two things eat E on that build: an active dialogue (E advances it - the opening Trask conversation can be up) and a nearer NPC in front. **Ask:** retest after an engine restart; if it fails, send `/api/dialogue/state` taken just before the E.
+
+> **Confirmed by EndarSpire2 2026-12-31: physical E at 2.40 m opens the droid's dialogue; audit 11/11.**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Promoted-build physical-input retest passes for the generic NPC interaction fix: player moved to 2.40 m from an interactable NPC with its authored dialogue, injected physical E for 0.15 s, reached the inactive/reactivation choices, paid the exact four-item cost, looped the repaired pose, and closed normally. Audit source/kotor/inventory/damaged_droid_repair_runtime_audit.json is 11/11 with interaction method physical_E and zero trigger_action_failed events.
+
+> **Confirmation of the NPC interact entry; archived with it.**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Promoted-build control matrix now passes in third-person tank mode after correcting interpretation to the engine screen basis. With actor facing approximately +Z, W displaced 1.278 m along facing and S 0.966 m opposite; Q displaced +1.307 X with live state StrafeLeft (screen-left), R displaced -1.233 X with live state StrafeRight (screen-right) and no dodge; A changed yaw -84.209 to +8.367 in TurnLeft and D returned +8.367 to -85.576 in TurnRight. Physical E also opened the directly faced unlocked sliding door from progress 0 to 1/open/settled with dialogue inactive. Updated player-control audit is valid.
+
+> **Confirmation of the camera-basis entry; archived with it.**
+

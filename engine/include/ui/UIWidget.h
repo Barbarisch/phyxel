@@ -132,6 +132,8 @@ public:
 
     // Common properties
     std::string id;
+    /// JSON "setting": the host setting a slider / checkbox / dropdown / text field reads and writes (ui_widgets reports it).
+    std::string setting;
     glm::vec2 size = {200, 40};
     glm::vec2 position = {0, 0};  // absolute offset within a free-layout parent
     /// JSON "actionBind": the HudDataContext action a click on this (button) invokes,

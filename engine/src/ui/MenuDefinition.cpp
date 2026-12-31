@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <climits>
 #include "ui/MenuDefinition.h"
 #include <unordered_map>
 #include "ui/HudDataContext.h"
@@ -850,11 +851,21 @@ bool applyModalOverlays(UISystem& ui) {
             anyModal = true;
         }
     }
+    // A visible full-screen modal (the movie, layer 100) covers the whole view: every HUD screen under it, modal or
+    // not (the dialogue box at layer 0), is hidden too, so nothing under the movie stays visible or clickable
+    // (EndarSpire2 2026-12-31: the escape movie played from a dialogue choice).
+    int coverLayer = INT_MIN;
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (name.find(':') != std::string::npos) continue;
+        UIPanel* root = ui.getScreen(name);
+        if (root && root->modal && root->fillScreen && root->visible && vis) coverLayer = std::max(coverLayer, root->layer);
+    }
     if (anyModal) {
         for (const auto& [name, vis] : ui.getScreenList()) {
             if (name.find(':') != std::string::npos) continue;
             UIPanel* root = ui.getScreen(name);
-            if (root && !root->modal && root->layer <= modalLayer) root->visible = false;
+            if (!root) continue;
+            if ((!root->modal && root->layer <= modalLayer) || root->layer < coverLayer) root->visible = false;
         }
     }
     if (ui.hudHidden()) {   // set_hud_visible false: a cutscene hides the gameplay HUD, modals and `keep` stay
@@ -1124,6 +1135,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->minVal = el.value("min", 0.0f);
         w->maxVal = el.value("max", 1.0f);
         const std::string key = el.value("setting", "");
+        w->setting = key;
         w->value = (!key.empty() && actions.onGetSetting) ? actions.onGetSetting(key)
                                                           : el.value("value", w->minVal);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](float v) { if (cb) cb(key, v); }; }
@@ -1135,6 +1147,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->label = resolveTokens(el.value("label", ""), actions);
         w->position = posv; w->size = sizev;
         const std::string key = el.value("setting", "");
+        w->setting = key;
         w->checked = (!key.empty() && actions.onGetSetting) ? (actions.onGetSetting(key) > 0.5f)
                                                             : el.value("checked", false);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](bool b) { if (cb) cb(key, b ? 1.0f : 0.0f); }; }
@@ -1149,6 +1162,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         if (el.contains("options") && el["options"].is_array())
             for (const auto& o : el["options"]) w->options.push_back(o.get<std::string>());
         const std::string key = el.value("setting", "");
+        w->setting = key;
         w->selectedIndex = (!key.empty() && actions.onGetSetting)
             ? static_cast<int>(actions.onGetSetting(key) + 0.5f) : el.value("selected", 0);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](int i) { if (cb) cb(key, static_cast<float>(i)); }; }
@@ -1162,6 +1176,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->position = posv; w->size = sizev;
         // A "setting" key binds the field to a string setting (AI model / key, etc.).
         const std::string key = el.value("setting", "");
+        w->setting = key;
         if (!key.empty() && actions.onGetSettingText) w->text = actions.onGetSettingText(key);
         if (!key.empty()) {
             auto cb = actions.onSetSettingText;
@@ -1293,7 +1308,17 @@ void loadHudInto(UISystem& ui, const nlohmann::json* gameHud) {
     };
     bool hasVideo = false;
     auto build = [&](const nlohmann::json& p) {
-        if (p.is_object() && p.value("id", "") == "hud_video") hasVideo = true;
+        if (p.is_object() && p.value("id", "") == "hud_video") {
+            hasVideo = true;
+            // A game's own movie screen is modal too unless it says otherwise: set_hud_visible false must not hide
+            // the movie, and the movie covers what is under it (applyModalOverlays).
+            if (!p.contains("modal")) {
+                nlohmann::json q = p;
+                q["modal"] = true;
+                buildPanel(q);
+                return;
+            }
+        }
         buildPanel(p);
     };
     if (hudDef.is_array()) { for (const auto& p : hudDef) build(p); }
@@ -1462,11 +1487,28 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
     ui.showScreen(nsPrefix + startPanel);
 }
 
+// The screens the pause overlay hid, restored exactly on unload. Restoring EVERY screen also showed screens that were
+// hidden for their own reasons - a menu scene loaded from the pause menu ("Main Menu") came back with every submenu
+// panel visible instead of its start_panel (EndarSpire2 2026-12-31).
+static std::set<std::string>& pauseHiddenScreens() {
+    static std::set<std::string> s;
+    return s;
+}
+
 void unloadPauseMenuFrom(UISystem& ui) {
     removeScreensWithPrefix(ui, "pause:");
-    // Restore the gameplay HUD screens hidden while paused (their per-frame
-    // visibleWhen re-gates them). Mirrors unloadMenuFrom.
-    for (const auto& [name, vis] : ui.getScreenList()) ui.showScreen(name);
+    // Restore the screens hidden while paused (HUD ones re-gate on their per-frame visibleWhen); anything created
+    // or hidden since keeps its own state.
+    // A menu scene loaded meanwhile (pause -> Main Menu) keeps the HUD hidden, as loadMenuInto left it.
+    bool menuUp = false;
+    for (const auto& [name, vis] : ui.getScreenList())
+        if (name.rfind("menu:", 0) == 0) { menuUp = true; break; }
+    for (const auto& name : pauseHiddenScreens()) {
+        if (!ui.getScreen(name)) continue;
+        if (menuUp && name.find(':') == std::string::npos) continue;
+        ui.showScreen(name);
+    }
+    pauseHiddenScreens().clear();
 }
 
 void loadPauseMenuInto(UISystem& ui, const MenuActions& actions) {
@@ -1477,7 +1519,10 @@ void loadPauseMenuInto(UISystem& ui, const MenuActions& actions) {
     // (feedback #11). Hide everything that isn't part of the pause overlay;
     // unloadPauseMenuFrom restores them.
     for (const auto& [name, vis] : ui.getScreenList())
-        if (name.rfind("pause:", 0) != 0) ui.hideScreen(name);
+        if (name.rfind("pause:", 0) != 0 && vis) {
+            pauseHiddenScreens().insert(name);
+            ui.hideScreen(name);
+        }
 }
 
 // ---- the live menu's elements (the menu element tools) ----

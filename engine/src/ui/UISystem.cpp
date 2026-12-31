@@ -359,7 +359,9 @@ std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
         d.type = widgetTypeName(w.type());
         d.interactive = interactive(w.type());
         d.enabled = w.enabled;
+        d.setting = w.setting;
         if (w.type() == WidgetType::Button) d.text = static_cast<UIButton&>(w).text;
+        if (w.type() == WidgetType::Label) d.text = static_cast<UILabel&>(w).text;   // bound labels too (EndarSpire2 2026-12-31)
         if (w.type() == WidgetType::Slider) { d.hasValue = true; d.value = static_cast<UISlider&>(w).value; }
         if (w.type() == WidgetType::Checkbox) { d.hasValue = true; d.value = static_cast<UICheckbox&>(w).checked ? 1.0f : 0.0f; }
         if (w.type() == WidgetType::Dropdown) {

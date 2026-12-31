@@ -6552,6 +6552,9 @@ void Application::showPauseOverlay() {
     // disabled in the editor).
     a.onSettings = [this]() { m_pendingPauseSettings = 1; };
     a.onQuit     = [this]() { quit(); };
+    // A project pause menu's own settings widgets ("setting": key) read and save settings.json, as in the packaged
+    // game (fillSettingsActions) - EndarSpire2 2026-12-31: an Invert Y checkbox in pause:optgameplay changed nothing.
+    bindMenuSettings(a);
     // Main Menu: the manifest's start scene when it is a menu scene (a multi-scene game); else disabled.
     {
         auto* sm = runtime ? runtime->getSceneManager() : nullptr;

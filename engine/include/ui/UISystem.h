@@ -96,6 +96,7 @@ public:
         bool hasValue = false;   ///< slider value / checkbox 0|1 / dropdown index (settings readback)
         float value = 0.0f;
         std::string selected;    ///< dropdown: the selected option's text
+        std::string setting;     ///< the "setting" key a settings widget is bound to
     };
     std::vector<DrawnWidget> drawnWidgets();
     /// Click the centre of the drawn widget with this id: the `index`-th drawn one (repeater rows share an id;
