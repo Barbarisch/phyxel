@@ -813,6 +813,27 @@
     ]
    },
    {
+    "type": "repeater",
+    "id": "journal_buttons",
+    "bind": "journal.buttons",
+    "horizontal": true,
+    "itemSpacing": 8,
+    "size": [
+     720,
+     40
+    ],
+    "item": {
+     "type": "button",
+     "id": "journal_btn",
+     "bind": "item.label",
+     "actionBind": "journal.button",
+     "size": [
+      200,
+      36
+     ]
+    }
+   },
+   {
     "type": "label",
     "id": "journal_h_main",
     "text": "Main Quest",

@@ -1,0 +1,93 @@
+// The shared journal window's entry list and actions (feedback 2026-12-30 EndarSpire2: a project journal
+// screen needs selectable rows, a detail pane, sort / text-mode controls and an on-screen close).
+#include <gtest/gtest.h>
+
+#include "core/ObjectiveTracker.h"
+#include "ui/HudDataContext.h"
+#include "ui/JournalScreenHud.h"
+
+using namespace Phyxel;
+
+namespace {
+
+Core::ObjectiveTracker makeTracker() {
+    Core::ObjectiveTracker t;
+    t.addObjective("b_side", "Bravo side job", "Find the part. Then return it.", "side", 0, false);
+    t.addObjective("a_main", "Alpha main quest", "Escape the ship.", "main", 5, false);
+    t.addObjective("c_done", "Charlie finished", "Done already.", "main", 9, false);
+    t.addObjective("secret", "Hidden step", "Spoiler.", "main", 9, true);
+    t.completeObjective("c_done");
+    return t;
+}
+
+std::vector<std::string> ids(const std::vector<UI::HudRecord>& rows) {
+    std::vector<std::string> out;
+    for (const auto& r : rows) out.push_back(r.texts.at("id"));
+    return out;
+}
+
+}  // namespace
+
+TEST(JournalScreenHudTest, EntriesSortByPriorityNameOrStatusAndNeverShowHiddenSteps) {
+    auto t = makeTracker();
+    EXPECT_EQ(ids(UI::journalEntryRows(t, "priority", "full", "")),
+              (std::vector<std::string>{"a_main", "b_side", "c_done"})) << "active main, active side, then completed";
+    EXPECT_EQ(ids(UI::journalEntryRows(t, "name", "full", "")),
+              (std::vector<std::string>{"a_main", "b_side", "c_done"}));
+    EXPECT_EQ(ids(UI::journalEntryRows(t, "status", "full", "")),
+              (std::vector<std::string>{"a_main", "b_side", "c_done"}));
+    for (const auto& r : UI::journalEntryRows(t, "priority", "full", "")) EXPECT_NE(r.texts.at("id"), "secret");
+}
+
+TEST(JournalScreenHudTest, SelectionMarksOneRowAndBriefModeKeepsTheFirstSentence) {
+    auto t = makeTracker();
+    const auto rows = UI::journalEntryRows(t, "priority", "brief", "b_side");
+    int selected = 0;
+    for (const auto& r : rows) {
+        if (r.floats.at("selected") > 0.5f) {
+            ++selected;
+            EXPECT_EQ(r.texts.at("id"), "b_side");
+            EXPECT_EQ(r.texts.at("detail"), "Find the part.");
+        }
+    }
+    EXPECT_EQ(selected, 1);
+}
+
+TEST(JournalScreenHudTest, ActionsSelectSortToggleTextModeAndClose) {
+    auto t = makeTracker();
+    UI::HudDataContext hud;
+    bool open = true;
+    std::vector<std::string> events;
+    UI::JournalScreenHost host;
+    host.tracker = &t;
+    host.isOpen = [&] { return open; };
+    host.close = [&] { open = false; };
+    host.emit = [&](const std::string& e, const nlohmann::json&) { events.push_back(e); };
+    UI::registerJournalScreenHud(hud, host);
+
+    EXPECT_FLOAT_EQ(*hud.resolveFloat("journal.anySelected"), 0.0f);
+    UI::HudRecord pick;
+    pick.texts["id"] = "b_side";
+    (*hud.resolveAction("journal.select"))(pick);
+    EXPECT_EQ(*hud.resolveText("journal.selectedTitle"), "Bravo side job");
+    EXPECT_EQ(*hud.resolveText("journal.selectedDetail"), "Find the part. Then return it.");
+
+    UI::HudRecord hidden;
+    hidden.texts["id"] = "secret";
+    (*hud.resolveAction("journal.select"))(hidden);
+    EXPECT_EQ(*hud.resolveText("journal.selected"), "b_side") << "a hidden step never becomes the selection";
+
+    (*hud.resolveAction("journal.text_mode"))(UI::HudRecord{});
+    EXPECT_EQ(*hud.resolveText("journal.textMode"), "brief");
+    EXPECT_EQ(*hud.resolveText("journal.selectedDetail"), "Find the part.");
+
+    (*hud.resolveAction("journal.sort_next"))(UI::HudRecord{});
+    EXPECT_EQ(*hud.resolveText("journal.sort"), "name");
+
+    UI::HudRecord btn;
+    btn.texts["action"] = "close";
+    (*hud.resolveAction("journal.button"))(btn);
+    EXPECT_FALSE(open);
+    EXPECT_FLOAT_EQ(*hud.resolveFloat("journal.visible"), 0.0f);
+    EXPECT_EQ(events.back(), "journal_closed");
+}

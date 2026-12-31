@@ -1,5 +1,6 @@
 #include <chrono>
 #include "core/GameShell.h"
+#include "ui/JournalScreenHud.h"
 #include "core/DoorManager.h"
 #include "core/voxfound/VoxFoundWorld.h"
 #include "ui/DialogueSystem.h"
@@ -370,21 +371,18 @@ void GameShell::publishPartyHud() {
 void GameShell::publishJournalHud() {
     auto* rc = apiRenderCoordinator();
     if (!rc) return;
-    // Three sections, each its own list, so the panel can give every section a static heading
-    // and an empty section collapses to nothing (a repeater reports its content height).
-    auto sections = [this]() -> JournalSections {
-        auto* tracker = apiObjectiveTracker();
-        return tracker ? journalHudSections(*tracker) : JournalSections{};
+    // The shared journal window (ui/JournalScreenHud.h): the grouped sections plus a selectable entry list,
+    // the selected entry's detail, quest items, sort / text mode and an on-screen close (EndarSpire2 2026-12-30).
+    UI::JournalScreenHost host;
+    host.trackerGetter = [this] { return apiObjectiveTracker(); };
+    host.inventoryGetter = [this] { return apiInventory(); };
+    host.isOpen = [this] { return journalOpen_; };
+    host.close = [this] { journalOpen_ = false; };
+    host.emit = [this](const std::string& e, const nlohmann::json& d) {
+        if (auto* trig = apiTriggerSystem()) trig->onEvent(e, d);
     };
-    auto& hud = rc->hudData();
-    hud.setList("journal.main",      [sections]() { return sections().main; });
-    hud.setList("journal.side",      [sections]() { return sections().side; });
-    hud.setList("journal.completed", [sections]() { return sections().completed; });
-    hud.setFloat("journal.mainAny",      [sections]() { return sections().main.empty() ? 0.0f : 1.0f; });
-    hud.setFloat("journal.sideAny",      [sections]() { return sections().side.empty() ? 0.0f : 1.0f; });
-    hud.setFloat("journal.completedAny", [sections]() { return sections().completed.empty() ? 0.0f : 1.0f; });
-    hud.setFloat("journal.visible", [this]() -> float { return journalOpen_ ? 1.0f : 0.0f; });
-    LOG_INFO("GameShell", "journal HUD published (journal.main/side/completed + journal.visible)");
+    UI::registerJournalScreenHud(rc->hudData(), host);
+    LOG_INFO("GameShell", "journal HUD published (journal.main/side/completed/entries/questItems + actions)");
 }
 
 nlohmann::json GameShell::usePlayerItem(const std::string& itemId) {

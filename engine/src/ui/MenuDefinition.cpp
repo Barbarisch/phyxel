@@ -57,6 +57,20 @@ Anchor MenuDefinition::parseAnchor(const std::string& str) {
 // Per-type construction. MenuDefinition::buildWidget wraps this to apply the fields every
 // widget shares whatever its type is (G-148: a tooltip is not a property of being a button),
 // which keeps them out of all twelve branches below.
+// "textAlign" (left|center|right) and "verticalAlign" (top|middle|bottom): text placed INSIDE the label's authored
+// box, as a button centres its caption (feedback 2026-12-30 EndarSpire2). Needs a size; "align" is unchanged.
+static void parseLabelBoxAlign(UILabel& w, const nlohmann::json& j, glm::vec2 box) {
+    if (!j.contains("textAlign") && !j.contains("verticalAlign")) return;
+    if (box.x <= 0.0f) return;
+    w.boxAlign = true;
+    w.boxSize = box;
+    const std::string h = j.value("textAlign", std::string("left"));
+    w.boxH = h == "center" ? UILabel::HAlign::Center : (h == "right" ? UILabel::HAlign::Right : UILabel::HAlign::Left);
+    const std::string v = j.value("verticalAlign", std::string("top"));
+    w.boxV = v == "middle" || v == "center" ? UILabel::VAlign::Middle
+           : (v == "bottom" ? UILabel::VAlign::Bottom : UILabel::VAlign::Top);
+}
+
 std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json& j) {
     std::string type = j.value("type", "");
 
@@ -88,6 +102,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         if (w->wrapWidth <= 0.0f && w->size.x > 0.0f) w->wrapWidth = w->size.x;
         w->customColor = parseElemColor(j, "color");
         w->customScale = j.value("scale", 0.0f);
+        parseLabelBoxAlign(*w, j, w->size);
         return w;
     }
 
@@ -924,6 +939,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             w->wrapWidth = sizev.x;   // authored width bounds the text
         w->customColor = parseElemColor(el, el.contains("text_color") ? "text_color" : "color");
         w->customScale = el.value("scale", 0.0f);
+        parseLabelBoxAlign(*w, el, el.contains("size") ? sizev : glm::vec2(0.0f));
         return w;
     }
     if (type == "image") {

@@ -910,6 +910,8 @@ private:
     bool m_inventoryKeyDown = false;
     bool m_spellbookOpen = false;      // ToggleAbilities (P): spellbook.visible, as packaged games publish it
     bool m_abilitiesKeyDown = false;
+    bool m_journalOpen = false;        // ToggleJournal (L): journal.visible, as packaged games publish it
+    bool m_journalKeyDown = false;
     void startMultiSceneSession(const nlohmann::json& rootDef, const Core::SceneManifest& manifest);
     void registerLightCommands();
     void registerSnapshotCommands();

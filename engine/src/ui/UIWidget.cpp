@@ -457,6 +457,30 @@ void UILabel::render(UIRenderer* renderer, const BitmapFont* font,
     glm::vec4 color = enabled ? (isTitle ? theme.titleColor : theme.textColor) : theme.disabledColor;
     if (enabled && customColor.a > 0.0f) color = customColor;
 
+    if (boxAlign && boxSize.x > 0.0f) {
+        // Every line inside the authored box: horizontal per line, the block vertically.
+        std::string body = wrapWidth > 0.0f ? tailLines(wrapText(font, text, scale, wrapWidth), maxLines) : text;
+        std::vector<std::string> lines;
+        size_t start = 0;
+        for (size_t i = 0; i <= body.size(); ++i)
+            if (i == body.size() || body[i] == '\n') { lines.push_back(body.substr(start, i - start)); start = i + 1; }
+        const float lh = font->lineHeight(scale);
+        const float blockH = lh * static_cast<float>(lines.size());
+        float y = pos.y;
+        if (boxV == VAlign::Middle)      y = pos.y + (boxSize.y - blockH) * 0.5f;
+        else if (boxV == VAlign::Bottom) y = pos.y + (boxSize.y - blockH);
+        for (const auto& ln : lines) {
+            const float w = font->measureText(ln, scale);
+            float x = pos.x;
+            if (boxH == HAlign::Center)     x = pos.x + (boxSize.x - w) * 0.5f;
+            else if (boxH == HAlign::Right) x = pos.x + (boxSize.x - w);
+            font->drawText(renderer, ln, {x, y}, color, scale);
+            y += lh;
+        }
+        size = boxSize;
+        return;
+    }
+
     std::string wrapped;
     bool multiline = false;
     if (wrapWidth > 0.0f) {

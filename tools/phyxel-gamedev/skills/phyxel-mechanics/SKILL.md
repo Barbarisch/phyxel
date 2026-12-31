@@ -68,6 +68,17 @@ game's live settings and saved to `settings.json` on every change: `masterVolume
 `fullscreen` (slider `min`/`max`; dropdown `options`). `ui_widgets` reads each one's `value`
 (dropdowns also `selected`); `ui_click {id, value}` sets it as a player would. Key remapping: a
 `button` with `"action": {"type": "rebind", "binding": "<Action>"}` (packaged games).
+**Label alignment:** `"align"` anchors the text ON `position.x` (center/right); to place text INSIDE a
+label's box, as a button centres its caption, give it a `size` and `"textAlign": "left|center|right"` plus
+`"verticalAlign": "top|middle|bottom"`.
+**Journal (L / ToggleJournal), editor + packaged:** a project HUD screen can bind `journal.entries` (rows:
+id, title, detail, category, status, selected, complete), `journal.selectedTitle` / `selectedDetail` /
+`selectedCategory` / `selectedStatus`, `journal.anySelected`, `journal.questItems` (inventory items of type
+Quest: id, name, detail, count), `journal.sort`, `journal.textMode`, `journal.buttons` (Sort / Text / Close
+rows). Repeater buttons act with `actionBind`: `journal.select` (row id), `journal.sort_next`,
+`journal.text_mode`, `journal.close`, or `journal.button` (row `action` = close | sort_next | text_mode |
+select:<id> | sort:<priority|name|status>). Events: journal_opened / journal_closed / journal_selected /
+journal_sorted / journal_text_mode.
 
 ## Pause
 ESC toggles pause (freezes sim + shows menu); `toggle_pause` / `get_pause_state` (its `last_escape` says

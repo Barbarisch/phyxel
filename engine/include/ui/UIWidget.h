@@ -336,6 +336,14 @@ public:
     ///   Right            — text ENDS at position.x
     enum class HAlign { Left, Center, Right };
     HAlign align = HAlign::Left;
+    /// BOX alignment (JSON "textAlign" / "verticalAlign", feedback 2026-12-30 EndarSpire2): each line is placed
+    /// inside the authored box [position, position + boxSize], the way a button centres its caption. Set only when
+    /// one of those keys is authored with a size; `align` above keeps its historical anchor-at-position.x meaning.
+    enum class VAlign { Top, Middle, Bottom };
+    bool boxAlign = false;
+    glm::vec2 boxSize{0.0f, 0.0f};
+    HAlign boxH = HAlign::Left;
+    VAlign boxV = VAlign::Top;
 
     // Per-element overrides (JSON "color" / "scale"). alpha 0 / scale 0 = unset
     // → theme colors and scales apply. Scale is absolute font scale (theme body

@@ -27,6 +27,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/LootContainerHud.h"
 #include "ui/InventoryHud.h"
 #include "ui/EquipmentHud.h"
+#include "ui/JournalScreenHud.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
@@ -5382,6 +5383,14 @@ void Application::update(float deltaTime) {
             LOG_INFO("ActionBar", "Abilities panel {}", m_spellbookOpen ? "opened" : "closed");
         }
         m_abilitiesKeyDown = abDown;
+        // ToggleJournal (L by default): the journal window, as packaged games toggle it (EndarSpire2 2026-12-30:
+        // the editor published no journal, so L showed nothing there).
+        const bool jDown = inputManager->isActionPressed("ToggleJournal");
+        if (jDown && !m_journalKeyDown && !(dialogueSystem && dialogueSystem->isActive())) {
+            m_journalOpen = !m_journalOpen;
+            if (gameEventLog) gameEventLog->emit(m_journalOpen ? "journal_opened" : "journal_closed", nlohmann::json::object());
+        }
+        m_journalKeyDown = jDown;
     }
 
     // Advance music playlist (plays next track when current finishes)
@@ -8441,6 +8450,19 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     UI::registerInventoryHud(hud, inventory.get(),
         [this] { return m_inventoryScreenOpen && !(lootContainers && lootContainers->activeContainer()); },
         [this] { m_inventoryScreenOpen = false; });
+    // The journal window, shared with packaged games (ui/JournalScreenHud.h).
+    {
+        UI::JournalScreenHost jh;
+        jh.tracker = &objectiveTracker;
+        jh.inventoryGetter = [this] { return inventory.get(); };
+        jh.isOpen = [this] { return m_journalOpen; };
+        jh.close = [this] { m_journalOpen = false; };
+        jh.emit = [this](const std::string& e, const nlohmann::json& d) {
+            if (gameEventLog) gameEventLog->emit(e, d);
+            if (triggerSystem) triggerSystem->onEvent(e, d);
+        };
+        UI::registerJournalScreenHud(hud, jh);
+    }
     // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
     // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
     hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });
