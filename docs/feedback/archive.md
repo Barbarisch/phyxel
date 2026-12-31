@@ -2985,3 +2985,55 @@ Correction to feedback 694c3c5f: its cited probe inspected menu:main after trans
 
 > **Correction recorded; the journal-provider entry uses the corrected result.**
 
+## 2026-12-30 — EndarSpire2 — bug
+Repeatable scene initialization needs an idempotent objective reset action. A trigger on scene startup must remove old objective state before adding the same stable objective again; direct objective removal reports a missing id harmlessly, but the trigger action treats the identical absent-id case as a failure. Command/action: {type: 'remove_objective', id: 'scene_start_objective'} inside a video on_complete trigger. Raw event result: trigger_action_failed {error: "remove_objective: no objective 'scene_start_objective'", type: 'remove_objective'}. Please make trigger remove_objective a successful no-op when absent (matching the direct tool), or add an explicit if_exists/idempotent option, so first entry and scene replay can both have zero action failures.
+
+**Engine note 2026-12-30 (build a0bf0e9f, restart the engine; WAITING ON EndarSpire2 to retest):** `remove_objective` on an absent id is now a successful no-op in triggers too (same as the tool), so first entry and replay run with zero action failures.
+
+> **Fixed a0bf0e9f (remove_objective on an absent id is a no-op); EndarSpire2 confirmed 2026-12-31.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Current-build tank-control retest after a full editor and MCP restart: with actor yaw 0/facing +Z and camera behind, inject_input {keys:[W],hold:0.8} moved z 20.1215 -> 21.7314 and the held readback was state Walk/clip walk; S moved back to z 20.4837 and held readback was state BackwardWalk/clip walk, so forward/back direction and moving animation fallback now pass. Lateral turn semantics still fail: A changed facing yaw 0 -> +93.9179 (toward +X) while reporting TurnLeft, then D changed +93.9179 -> -2.9691 while reporting TurnRight, confirming the existing reversed tank A/D bug remains.
+
+**Engine note 2026-12-30 (no engine change; WAITING ON EndarSpire2 to confirm on screen):** A/D are not reversed. With the camera behind an actor facing +Z, world +X is on the LEFT of the screen (the docs' "X = right" is the view along -Z). Checked live: a Gold pillar at +X and a blue pillar at -X, both ahead of the player; with the camera behind, Gold showed on the left and blue on the right. A turned the body (and the chasing camera) toward +X = screen-left, TurnLeft; D the other way. Please judge A/D by what the screen does, not by the sign of x. (Seen while checking: the HUD compass shows E on the right while +X is on the left; I have not looked into which convention the compass uses.)
+
+> **Not a bug: with the camera behind a +Z-facing actor, +X is screen-left; A turns screen-left (engine marker-pillar check; EndarSpire2 confirmed on screen 2026-12-31).**
+
+## 2026-12-30 — EndarSpire2 — feature-request
+A source-faithful settings screen needs a distinct movie-volume setting/channel. The available menu slider settings expose masterVolume/musicVolume/voiceVolume/sfxVolume but no movie-only volume, so mapping the recovered Movie Volume row to masterVolume would be incorrect; the project leaves OPTSOUND_SLI_MOVIE visibly disabled. Please add a generic movieVolume setting that governs video playback audio and is readable/writable by menu sliders.
+
+**Engine note 2026-12-30 (build a0bf0e9f, restart the engine; WAITING ON EndarSpire2 to retest):** new `movieVolume` setting (settings.json `audio.movie_volume`) on its own Movie audio bus; play_video soundtracks play on it (editor + packaged), so a Movie Volume slider never moves the music. Checked live: a `{"type":"slider","setting":"movieVolume"}` click set the movie bus to 0.36 while music stayed 0.8; `get_audio_state` now reports `channel_volumes`. Re-enable OPTSOUND_SLI_MOVIE with `setting: "movieVolume"`.
+
+> **Fixed a0bf0e9f (Movie bus + movieVolume); EndarSpire2 confirmed movie 0.35 with music unchanged 2026-12-31.**
+
+## 2026-12-30 — EndarSpire2 — bug
+A data-authored menu slider does not honor enabled:false. Exact source row: {type:'slider',id:'OPTSOUND_SLI_MOVIE',min:0,max:1,enabled:false,...}; after a cold load, ui_widgets({interactive_only:true}) still returned id OPTSOUND_SLI_MOVIE, enabled:true, interactive:true, value:0.0. The project replaced the unsupported setting with static source images so it cannot mislead users, but generic slider/checkbox/dropdown widgets should consistently respect enabled:false.
+
+**Engine note 2026-12-30 (build a0bf0e9f, restart the engine; WAITING ON EndarSpire2 to retest):** settings widgets (slider / checkbox / dropdown) now read `enabled` and `visible` in menu scenes. Checked live: a slider with `enabled:false` reads enabled:false in ui_widgets.
+
+> **Fixed a0bf0e9f; EndarSpire2 confirmed the disabled slider refuses clicks 2026-12-31.**
+
+## 2026-12-30 — EndarSpire2 — feature-request
+A source-faithful custom Journal needs its individually positioned static HUD buttons to invoke the journal provider actions. Exact module buttons used actionBind journal.sort_next / journal.text_mode / journal.close. Live ui_click returned consumed:true for all three, but poll_events emitted none of journal_sorted/journal_text_mode/journal_closed and the journal stayed visible; the journal.entries repeater row with actionBind journal.select did work and emitted journal_selected. The current implementation documents actionBind only for repeater rows. Please support actionBind on ordinary HUD buttons (or expose equivalent declarative button actions) so recovered layouts do not have to rearrange buttons into a vertical provider repeater.
+
+**Engine note 2026-12-30 (build a0bf0e9f, restart the engine; WAITING ON EndarSpire2 to retest):** `actionBind` now works on ordinary HUD buttons, not only repeater rows. The handler gets a record with `payload` (your `"payload"` key), `action` (= payload) and `id` (the button id), so `{"actionBind":"journal.sort_next"}`, `{"actionBind":"journal.close"}` and `{"actionBind":"journal.text_mode"}` work as written; `{"actionBind":"journal.button","payload":"close"}` also works. Unit test clicks Sort / Quest Items / Close buttons.
+
+> **Fixed a0bf0e9f (actionBind on ordinary buttons); EndarSpire2 confirmed sort/text/view/close events 2026-12-31.**
+
+## 2026-12-30 — EndarSpire2 — feature-request
+A recovered journal layout has a source Quest Items button and a separate quest-item screen. The generic provider exposes journal.questItems, but no state/action can switch from journal.entries to that view or open a project-authored quest-items module. Please add a generic journal quest-items toggle/open action plus observable visibility state, so projects can preserve the original separate view instead of rendering both lists simultaneously or leaving the source button disabled.
+
+**Engine note 2026-12-30 (build a0bf0e9f, restart the engine; WAITING ON EndarSpire2 to retest):** journal view state: `journal.view` ("entries" | "quest_items"), `journal.entriesOpen` / `journal.questItemsOpen` (0/1) for visibleWhen, and actions `journal.show_quest_items` / `journal.show_entries` / `journal.toggle_quest_items` (event `journal_view {view}`); `journal.button` payloads `quest_items` / `entries` / `toggle_quest_items` too. Gate your entries list on journal.entriesOpen and your quest-items panel on journal.questItemsOpen.
+
+> **Fixed a0bf0e9f (journal.view / questItemsOpen / show_* actions); EndarSpire2 confirmed the quest-items canvas 2026-12-31. Item selection is a new entry.**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Requested screen-based tank-control retest passed on the live project after a clean restart. With the actor facing +Z and third-person camera at yaw 90 directly behind it, camera screen-right is -X: `inject_input {keys:[A],hold:0.8}` changed `get_entity player.facing` from approximately (0,0,+1) to (+0.9985,0,-0.0544), yaw +93.1198, which is screen-left; after returning to baseline, `{keys:[D],hold:0.8}` changed facing to (-0.9923,0,-0.1235), yaw -97.0936, which is screen-right. Separate non-overlapping tests showed W state `Walk`, velocity (-0.0654,0,+1.9989), and S state `BackwardWalk`, velocity (+0.0491,0,-1.4992). This build therefore does not reproduce inverted A/D or W/S at the controller/state level; retain these conventions and investigate presentation/camera state if a user still perceives inversion.
+
+> **Confirmation of the tank A/D entry above (archived together).**
+
+## 2026-12-31 — EndarSpire2 — gotcha
+Promoted-build retest summary for the requested journal/settings/objective checks: live source-positioned Journal buttons emitted `journal_sorted {sort:name}`, `journal_text_mode {mode:brief}`, `journal_view {view:quest_items}`, and `journal_closed`; the quest-items source canvas rendered correctly. Movie Volume at 0.35 changed only `/api/audio/state.channels.movie` to 0.35 while music remained 0.8, then movie was restored to 1.0. A runtime slider with `enabled:false` reported enabled false and `ui_click` returned `success:false,error:the widget is disabled`, leaving its value 0.8. A temporary trigger removing a nonexistent objective returned `executed:[remove_objective], failed:[], success:true`. These engine changes pass. The quest Back overlap still invokes the hidden Exit control and is separately reported as f470ca30; the project's stable scene objective no longer needs a scene-start remove action.
+
+> **Confirmation of the a0bf0e9f journal / movie volume / slider / objective entries (archived together).**
+
