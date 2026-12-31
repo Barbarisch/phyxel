@@ -109,6 +109,11 @@ public:
     // binding from loaded settings via bindAction().
     void bindAction(const std::string& action, int key, int modifiers = 0);
     void clearActionBindings();
+    /// Replace the whole action map with a game's saved bindings (settings.json "controls.keybindings"):
+    /// every listed action takes its saved key, and an engine default action the list does not mention is
+    /// bound only when no listed action already uses its key - a saved binding always wins its key.
+    /// An empty list keeps the engine defaults. Returns the actions left unbound by a key collision.
+    std::vector<std::string> applyKeybindings(const std::vector<std::pair<std::string, std::pair<int, int>>>& saved);
 
     // Level-triggered: is the key bound to `action` currently held? Mirrors the
     // gating of isKeyPressed (false in scripting-console mode / when ImGui wants

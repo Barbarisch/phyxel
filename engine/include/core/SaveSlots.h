@@ -35,11 +35,18 @@ std::vector<nlohmann::json> list(const std::string& projectDir);
 bool remove(const std::string& projectDir, const std::string& slot);
 
 /// Menu text tokens: "save.count", "save.<i>.<field>" (slot, name, scene, scene_name, playtime (m:ss),
-/// playtime_s, saved_at, screenshot, exists). An index past the end reads "" (exists "0").
+/// playtime_s, saved_at, screenshot, exists, selected ("1"/"0")). An index past the end reads "" (exists "0").
+/// "save.selected" is the selected row's index and "save.selected.<field>" reads that row (see select()).
 std::optional<std::string> token(const std::string& projectDir, const std::string& token);
 
-/// "<index>" -> that slot's name in list() order; any other string is returned as is.
+/// "<index>" -> that slot's name in list() order; "selected" -> the selected row's slot; any other string is
+/// returned as is.
 std::string resolve(const std::string& projectDir, const std::string& slotOrIndex);
+
+/// The highlighted row of a save/load screen (EndarSpire2 2026-12-30: one list, one shared Load / Delete / preview).
+/// Process-wide, list() order; clamped to the list when read. Starts at row 0.
+void select(int index);
+int selected(const std::string& projectDir);
 
 /// "m:ss" (or "h:mm:ss" from one hour).
 std::string formatPlaytime(double seconds);

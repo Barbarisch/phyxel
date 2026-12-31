@@ -1598,8 +1598,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (settings_.keybindings.empty())
                 settings_.keybindings = Phyxel::Core::GameSettings::defaultKeybindings();
             if (auto* in = engine.getInputManager()) {{
-                for (const auto& kb : settings_.keybindings)
-                    in->bindAction(kb.action, kb.key, kb.modifiers);
+                std::vector<std::pair<std::string, std::pair<int, int>>> saved;
+                for (const auto& kb : settings_.keybindings) saved.push_back({{kb.action, {{kb.key, kb.modifiers}}}});
+                in->applyKeybindings(saved);
                 in->setInvertY(settings_.invertY);
             }}
 
@@ -3754,6 +3755,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                             const auto shown = Phyxel::UI::shownScreensWithPrefix(*u, "menu:");
                                             Phyxel::UI::loadMenuInto(*u, layout, *actsHolder);
                                             Phyxel::UI::restoreShownScreens(*u, "menu:", shown);   // stay on the submenu
+                                        }}
+                                    }};
+                                }};
+                                acts.onSelectSlot = [this, actsHolder, layout = scene.menuLayout](int i) {{
+                                    Phyxel::Core::SaveSlots::select(i);
+                                    const std::string pd = Phyxel::Core::AssetManager::instance().projectDir();
+                                    triggers_.onEvent("save_slot_selected", {{{{"index", Phyxel::Core::SaveSlots::selected(pd)}},
+                                                                             {{"slot", Phyxel::Core::SaveSlots::resolve(pd, "selected")}}}});
+                                    pendingMenuReload_ = [this, actsHolder, layout]() {{
+                                        if (auto* u = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr) {{
+                                            const auto shown = Phyxel::UI::shownScreensWithPrefix(*u, "menu:");
+                                            Phyxel::UI::loadMenuInto(*u, layout, *actsHolder);
+                                            Phyxel::UI::restoreShownScreens(*u, "menu:", shown);
                                         }}
                                     }};
                                 }};

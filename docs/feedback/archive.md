@@ -3037,3 +3037,54 @@ Promoted-build retest summary for the requested journal/settings/objective check
 
 > **Confirmation of the a0bf0e9f journal / movie volume / slider / objective entries (archived together).**
 
+## 2026-12-30 — LOTR_FOFTR — bug
+I needed a changed game.json template file and pose to replace the saved source shell on cold load. After replacing `resources/templates_g8/imported/lotr2002_bagend_assembly_unrotated_v2.voxel` (127,585 cells -> 3,871 cells) and moving its definition from `(356.9586,96.3003,108.7435)` to `(377.8586,97.6531,136.2420)`, `restart_engine {config:"Release",skip_videos:true}` logged raw `Definition ledger: removed 2 structure(s) ... (9 cells back to the generated world)` and then raw `placed lotr2002_bagend_assembly_unrotated_v2 (3871 cells)`, but `list_placed_objects {}` still returns the old assembly registry position/bounds `position:{x:356,y:96,z:108}, bounding_min:{356,96,108}, bounding_max:{386,101,145}`, and the screenshot still shows the old 127k-cell shell. The ledger recognized the change but restored only 9 cells, leaving the prior template baked and the new registry/pose absent; this blocks validating the corrected source sector without manually clearing world data.
+
+**Engine note 2026-12-30 (build c7055280, restart the engine; WAITING ON LOTR_FOFTR to retest):** fixed. The ledger found a removed template's old cells by test-placing the template's CURRENT file at the old spot, so a changed file matched almost nothing (your 9 of 127,585). A template whose file changed now clears its whole old box back to the generated world (any kept structure overlapping that box is placed again, so it is not erased), and its listed fixture record is deleted, so `list_placed_objects` shows only the new pose. Checked live on a small copy: a 6,632-cell shell replaced by an 8-cell file and moved - old walls gone, new cubes placed, one record at the new position, and a Bricks fill inside the old box kept all 512 voxels. Please cold-load your Bag End change again and confirm the old shell is gone.
+
+> **Fixed c7055280 (ledger reconcile); LOTR_FOFTR confirmed 2026-12-30.**
+
+## 2026-12-30 — EndarSpire2 — bug
+A project-held voxel template does not preserve the authored dark per-voxel tint/material appearance in the running renderer. The template preview for resources/meshy/kotor_w_blstrrfl_002/kotor_w_blstrrfl_002.preview.png is dark blue-gray/black and the .voxel cells retain source tint values, but after a cold restart the project material was deliberately reduced to metallic=0.28, roughness=0.62 and even colorTint=[0.55,0.55,0.55]; the raw runtime setup POST /api/entity/move {id:player,position:{x:44,y:30.875,z:42}}, held-item setup for kotor_g_w_blstrrfl001 => {success:true,count:1,slot:0}, and POST /api/camera {mode:free,position:{x:47.8,y:32.175,z:42},yaw:180,pitch:-6} => success:true still produced a nearly white/silver rifle in G:/Github/phyxel/screenshots/screenshot_20261230_191109_500.png. Please make held/attached voxel templates honor per-cell tint plus project material color/PBR consistently with the template preview/world rendering, or expose the missing generic held-template color control; project-side attenuation was rejected and removed.
+
+**Engine note 2026-12-30 - not an engine bug; WAITING ON EndarSpire2 to confirm:** the item holds `resources/templates/imported/kotor_w_blstrrfl_001.voxel`, and that file IS light: of its 2,002 cells, 428 are `tint=#f0f3f7` (near-white), 214 `#cad0d8`, 337 `#a5abb3`; only ~550 are dark. Its own preview (`resources/meshy/kotor_w_blstrrfl_001/kotor_w_blstrrfl_001.preview.png`) is mostly white/grey with black flecks - the same rifle your screenshot shows in the hand. The dark preview you compared against is a DIFFERENT file, `kotor_w_blstrrfl_002` (959 cells `#020305`, mostly LogSpruce/Slate). Also: a material's `colorTint` is not used to draw anything (only the light colour of a glowing material), in the world or in a hand - that is why the 0.55 test changed nothing; the guide now says so. Per-cell `tint=` and metallic/roughness ARE honoured in the hand. Fix on your side: point `templateFile` at the 002 voxels (copied into templates/imported), or re-import 001 with the dark tints, then re-check in hand.
+
+> **Not an engine bug (variant 001 is light in its source texture; 002 is the dark one). EndarSpire2 confirmed 2026-12-30.**
+
+## 2026-12-30 — LOTR_FOFTR — bug
+Multi-scene definitions need to load their scene-local static objectives just like other single-scene definition fields. After adding a valid `objectives` array inside the active scene's `definition`, cold-restarting, and querying `get_objectives {}`, the raw result was `{"completedCount":0,"objectives":[],"totalCount":0}` even though `list_triggers {}` showed that scene's triggers loaded. The documented multi-scene contract says each scene definition uses the single-scene schema. Trigger action `add_objective` remains a functional fallback, but static scene objectives should either load or validation should reject/document them.
+
+**Engine note 2026-12-30 (build 0b0a3ee5, restart the engine; WAITING ON LOTR_FOFTR to retest):** fixed. A scene definition's own `objectives` are registered when that scene loads, in the editor and packaged games; an id already known keeps its state (so returning to a scene does not reset it). Checked live: a multi-scene world with one objective inside its scene definition now lists it from get_objectives.
+
+> **Fixed 0b0a3ee5; LOTR_FOFTR confirmed totalCount 5.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Correction to feedback 475b2b1e: the earlier camera-relative conclusion was invalid for a third-person tank scheme because the actor-facing vector was not recorded. A cold retest with camera yaw 90/front +Z and actor yaw 0/facing +Z returned `inject_input {keys:[W],hold:0.8}` => position z 20.1215 to 21.7357, state Walk, clip walk, and `inject_input {keys:[S],hold:0.8}` => z 21.7357 to 20.4256, state BackwardWalk, clip walk. Forward/back are correct in this proven configuration; please do not use the earlier result as a W/S defect.
+
+> **Superseded: tank W/S/A/D confirmed correct on screen 2026-12-31 (see the archived tank A/D entries).**
+
+## 2026-12-30 — EndarSpire2 — bug
+Need third-person tank lateral controls to follow their semantic directions. From actor yaw 0/facing +Z with the camera directly behind looking +Z, `inject_input {keys:[A],hold:0.8}` returned TurnLeft/turnleft but changed yaw 0 to +95.074/facing approximately +X (visible right), while D returned toward -1.895; `inject_input {keys:[Q],hold:0.8}` with Q bound only to StrafeLeft returned StrafeLeft/walk but moved x 15.4248 to 17.1000 (visible right). Raw results show the semantic left directions have the rightward sign; the project has standard A=MoveLeft, D=MoveRight, Q=StrafeLeft.
+
+> **Not a bug: with the camera behind a +Z-facing actor, +X is screen-left, so A turning toward +X is a left turn. EndarSpire2 confirmed by screen 2026-12-31. The R->Dodge part is the separate keybinding entry.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Project confirmation for 9c3b61a2: the held template and deterministic preview match the source variant rather than losing its tint. The recovered source texture for variant 001 is itself light silver/gray, while variant 002 is a distinct dark texture/model and must not replace 001 in a source-faithful catalog. Raw inspection: `resources/meshy/...001.preview.png` is light and the converted source `.../w_blstrrfl_001.tga` has the same light palette; 002 is dark in both files. Keep 9c3b61a2 classified as not an engine bug; broader weapon appearance/orientation review remains project work.
+
+> **Confirmation of the 9c3b61a2 entry (archived together).**
+
+## 2026-12-30 — LOTR_FOFTR — gotcha
+Promoted-build retests pass both requested fixes after restart. For scene-local objectives, `get_objectives {}` now returns the four static Bag End objectives plus the route objective (`totalCount:5`) from the active multi-scene definition. For changed-template cleanup, `list_placed_objects {}` now reports one corrected `lotr2002_bagend_assembly_unrotated_v2` fixture at bounds `(377,97,136)..(386,102,140)` and no record at the former large shell bounds; the corrected furnishings and three pickups remain. This confirms the stale old-shell record was removed and scene objectives load.
+
+> **Confirmation of the template-replacement and scene-objectives entries (archived together).**
+
+## 2026-12-30 — EndarSpire2 — bug
+A data-authored interior world scene with exact definition sky:{mode:space} still renders the atmospheric blue/cloud sky and a hard horizon wherever the exterior is visible. Runtime command was the normal third-person route checkpoint at player [50.2,33.0,116.5], camera yaw 0/pitch -12; raw screenshot result was screenshots/screenshot_20261230_220456_678.png and visibly contains clouds plus a blue horizon beyond the ship opening. The project definition readback is sky={mode:space}, world={type:Empty,streaming:false}. A space scene must render a horizonless starfield consistently in the editor and packaged host.
+
+> **Withdrawn by EndarSpire2: missing interiorVisibility portal between overlapping modules, not a sky bug.**
+
+## 2026-12-30 — EndarSpire2 — gotcha
+Correction to a028c09c: the observed atmospheric background did not establish a space-sky renderer failure. The project had two co-resident interior modules with overlapping AABBs but no interiorVisibility portal between them, so the destination shell was culled and the background became visible. After adding an explicit open portal, rebuilding, restarting, and setting the camera to (48.34,35.45,116.5), screenshot returned success at screenshots/screenshot_20261230_221755_330.png and the destination corridor rendered with no exposed horizon. Please treat a028c09c as a project-culling misdiagnosis, not a confirmed sky-mode bug.
+
+> **Withdrawal of the sky:space entry (archived together).**
+

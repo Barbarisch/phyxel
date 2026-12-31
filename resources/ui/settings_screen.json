@@ -1324,6 +1324,36 @@
             "type": "rebind",
             "binding": "ToggleJournal"
           }
+        },
+        {
+          "type": "label",
+          "id": "lbl_Dodge",
+          "text": "Dodge",
+          "position": [
+            700,
+            631
+          ],
+          "size": [
+            240,
+            30
+          ]
+        },
+        {
+          "type": "button",
+          "id": "kb_Dodge",
+          "text": "{{keybind.Dodge}}",
+          "position": [
+            950,
+            628
+          ],
+          "size": [
+            210,
+            32
+          ],
+          "action": {
+            "type": "rebind",
+            "binding": "Dodge"
+          }
         }
       ]
     }

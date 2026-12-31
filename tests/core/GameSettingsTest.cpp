@@ -253,8 +253,12 @@ TEST(GameSettingsTest, LoadMergesActionsMissingFromTheFile) {
     EXPECT_EQ(s2.findBinding("ToggleCharacter")->key, 67);   // C
     ASSERT_NE(s2.findBinding("Interact"), nullptr);
     EXPECT_EQ(s2.findBinding("Interact")->key, 70) << "the file's rebind must win over the default";
-    for (const auto& d : GameSettings::defaultKeybindings())
+    // Every default merges except one whose key the file's rebind took: Interact moved to F, so the
+    // default Attack=F stays unbound rather than sharing the player's key (EndarSpire2 2026-12-30).
+    for (const auto& d : GameSettings::defaultKeybindings()) {
+        if (d.action == "Attack") { EXPECT_EQ(s2.findBinding(d.action), nullptr); continue; }
         EXPECT_NE(s2.findBinding(d.action), nullptr) << d.action;
+    }
     std::filesystem::remove(path);
 }
 
@@ -347,4 +351,15 @@ TEST(GameSettingsTest, TheActionBarOccupiesTheWowRowAndIsRebindable) {
     }
     ASSERT_TRUE(byAction.count("ToggleAbilities") > 0);
     EXPECT_EQ(byAction["ToggleAbilities"], GLFW_KEY_P);
+}
+
+// A default merged into an older settings file never takes a key the file gives another action.
+TEST(GameSettingsTest, MergedDefaultsNeverTakeASavedKey) {
+    nlohmann::json j = {{"controls", {{"keybindings", nlohmann::json::array({
+        Keybinding{"StrafeRight", GLFW_KEY_R, 0}.toJson()})}}}};
+    GameSettings s;
+    GameSettings::fromJson(j, s);
+    ASSERT_NE(s.findBinding("StrafeRight"), nullptr);
+    EXPECT_EQ(s.findBinding("Dodge"), nullptr) << "default Dodge=R is left unbound, not stacked on R";
+    EXPECT_NE(s.findBinding("Jump"), nullptr) << "defaults on free keys still merge";
 }

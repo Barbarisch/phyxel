@@ -18,6 +18,7 @@
 
 #include <GLFW/glfw3.h>
 #include <cmath>
+#include <algorithm>
 #include <memory>
 
 using namespace Phyxel;
@@ -585,4 +586,32 @@ TEST(MmoControlsTest, TankChasesTheBodyUnlessTheRightButtonOrbits) {
     EXPECT_TRUE(tank.sample(input, kDt).followWhenMoving) << "no button held: the camera chases the body";
     input.injectMouseButton(GLFW_MOUSE_BUTTON_RIGHT, 10.0f);
     EXPECT_FALSE(tank.sample(input, kDt).followWhenMoving) << "RMB orbits: the camera holds the view";
+}
+
+// EndarSpire2 2026-12-30: settings bound R only to StrafeRight, but the tank scheme read R raw as Dodge.
+// Saved bindings now win their key; a default action whose key a saved binding takes stays unbound.
+TEST(SavedKeybindingsTest, ASavedKeyWinsOverADefaultActionOnTheSameKey) {
+    Input::InputManager input;
+    Input::TankScheme tank;
+    const auto dropped = input.applyKeybindings({{"StrafeLeft", {GLFW_KEY_Q, 0}}, {"StrafeRight", {GLFW_KEY_R, 0}}});
+    EXPECT_NE(std::find(dropped.begin(), dropped.end(), "Dodge"), dropped.end()) << "Dodge lost R to the saved StrafeRight";
+    input.injectKey(GLFW_KEY_R, 10.0f);
+    auto in = tank.sample(input, kDt);
+    EXPECT_FALSE(in.dodge) << "R is StrafeRight now, never Dodge";
+    EXPECT_GT(in.strafe, 0.0f) << "R strafes right";
+    input.tickInjection(20.0f); input.tickInjection(20.0f);
+    input.injectKey(GLFW_KEY_Q, 10.0f);
+    in = tank.sample(input, kDt);
+    EXPECT_LT(in.strafe, 0.0f) << "Q strafes left";
+}
+
+TEST(SavedKeybindingsTest, WithNoSavedBindingsRDodgesAndEStaysInteract) {
+    Input::InputManager input;
+    Input::TankScheme tank;
+    input.applyKeybindings({});
+    input.injectKey(GLFW_KEY_R, 10.0f);
+    EXPECT_TRUE(tank.sample(input, kDt).dodge) << "default Dodge = R";
+    input.tickInjection(20.0f); input.tickInjection(20.0f);
+    input.injectKey(GLFW_KEY_E, 10.0f);
+    EXPECT_FLOAT_EQ(tank.sample(input, kDt).strafe, 0.0f) << "the stock E is Interact, not a strafe, in the tank scheme";
 }

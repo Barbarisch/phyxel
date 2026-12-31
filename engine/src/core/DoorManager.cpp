@@ -236,6 +236,10 @@ bool DoorManager::registerSlidingDoor(const std::string& placedObjectId, const g
             p.worldPos = glm::vec3((lo.x + hi.x) * 0.5f, lo.y + std::min(1.0f, (hi.y - lo.y) * 0.5f),
                                    (lo.z + hi.z) * 0.5f);
             p.objectRotation = baseRotation;
+            // Reach covers the whole closed doorway, not just its centre: the hinged-door 2 m from the centre of a
+            // wide double door left a player standing squarely in front of one leaf out of range (EndarSpire2
+            // 2026-12-30: 1.9 m in front of a 4 m door, E did nothing).
+            p.interactionRadius = 2.0f + 0.5f * std::max(hi.x - lo.x, hi.z - lo.z);
             obj->interactionPoints.push_back(std::move(p));
         }
     }

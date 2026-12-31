@@ -119,6 +119,9 @@ struct MenuActions {
     /// order, newest first) and {"type":"delete_slot", same}. Text tokens {{save.count}} / {{save.<n>.name}} etc.
     std::function<void(const std::string& slotOrIndex)> onLoadSlot;
     std::function<void(const std::string& slotOrIndex)> onDeleteSlot;
+    /// {"type":"select_slot","index":<n>} highlights a save row: {{save.selected.*}} / {{save.<n>.selected}} then
+    /// follow it, and load_slot / delete_slot with neither "slot" nor "index" act on it. The host refreshes the menu.
+    std::function<void(int index)> onSelectSlot;
     std::function<void()> onContinue;   // a blocking card's acknowledgement (action "continue"): the
                                         // narrative screen's button (G-116); the host decides what follows
     /// Settings widgets (slider/checkbox/dropdown carrying a "setting" key):

@@ -54,3 +54,22 @@ TEST(SaveSlotsTest, RefusesNamesThatAreNotPlainFileNames) {
     EXPECT_FALSE(SaveSlots::remove(p.str(), "..\\x"));
     EXPECT_EQ(SaveSlots::formatPlaytime(3725), "1:02:05");
 }
+
+// One list, one shared Load / Delete / preview (EndarSpire2 2026-12-30): a selected row drives the
+// {{save.selected.*}} tokens and the "selected" slot.
+TEST(SaveSlotsTest, TheSelectedRowDrivesTokensAndResolve) {
+    TempProject p;
+    ASSERT_TRUE(SaveSlots::write(p.str(), "old", {{"name", "Older"}, {"saved_at", "2026-12-30 10:00:00"}}, {{"scene", "a"}}));
+    ASSERT_TRUE(SaveSlots::write(p.str(), "new", {{"name", "Newer"}, {"saved_at", "2026-12-30 11:00:00"}}, {{"scene", "b"}}));
+    SaveSlots::select(0);
+    EXPECT_EQ(*SaveSlots::token(p.str(), "save.selected.name"), "Newer");
+    SaveSlots::select(1);
+    EXPECT_EQ(*SaveSlots::token(p.str(), "save.selected"), "1");
+    EXPECT_EQ(*SaveSlots::token(p.str(), "save.selected.name"), "Older");
+    EXPECT_EQ(*SaveSlots::token(p.str(), "save.1.selected"), "1");
+    EXPECT_EQ(*SaveSlots::token(p.str(), "save.0.selected"), "0");
+    EXPECT_EQ(SaveSlots::resolve(p.str(), "selected"), "old");
+    ASSERT_TRUE(SaveSlots::remove(p.str(), "old"));
+    EXPECT_EQ(SaveSlots::resolve(p.str(), "selected"), "new") << "a deleted last row falls back to the row above";
+    SaveSlots::select(0);
+}

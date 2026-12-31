@@ -108,27 +108,41 @@ std::string formatPlaytime(double seconds) {
     return buf;
 }
 
+namespace { int g_selected = 0; }
+
+void select(int index) { g_selected = index < 0 ? 0 : index; }
+
+int selected(const std::string& projectDir) {
+    const int n = static_cast<int>(list(projectDir).size());
+    return n == 0 ? 0 : std::min(g_selected, n - 1);
+}
+
 std::optional<std::string> token(const std::string& projectDir, const std::string& tok) {
     if (tok.rfind("save.", 0) != 0) return std::nullopt;
     const auto slots = list(projectDir);
-    const std::string rest = tok.substr(5);
+    std::string rest = tok.substr(5);
     if (rest == "count") return std::to_string(slots.size());
+    if (rest == "selected") return std::to_string(selected(projectDir));
+    if (rest.rfind("selected.", 0) == 0) rest = std::to_string(selected(projectDir)) + rest.substr(8);
     const size_t dot = rest.find('.');
     if (dot == std::string::npos) return std::nullopt;
     const std::string idxS = rest.substr(0, dot), field = rest.substr(dot + 1);
     if (idxS.empty() || !std::all_of(idxS.begin(), idxS.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
         return std::nullopt;
     const size_t i = static_cast<size_t>(std::stoul(idxS));
-    if (i >= slots.size()) return field == "exists" ? std::string("0") : std::string();
+    if (i >= slots.size()) return field == "exists" || field == "selected" ? std::string("0") : std::string();
     const auto& m = slots[i];
     if (field == "exists") return std::string("1");
+    if (field == "selected") return static_cast<int>(i) == selected(projectDir) ? std::string("1") : std::string("0");
     if (field == "playtime") return formatPlaytime(m.value("playtime_s", 0.0));
     if (field == "playtime_s") return std::to_string(static_cast<long>(m.value("playtime_s", 0.0)));
     if (m.contains(field) && m[field].is_string()) return m[field].get<std::string>();
     return std::string();
 }
 
-std::string resolve(const std::string& projectDir, const std::string& slotOrIndex) {
+std::string resolve(const std::string& projectDir, const std::string& slotOrIndexIn) {
+    const std::string slotOrIndex =
+        slotOrIndexIn == "selected" ? std::to_string(selected(projectDir)) : slotOrIndexIn;
     if (!slotOrIndex.empty() &&
         std::all_of(slotOrIndex.begin(), slotOrIndex.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
         const auto slots = list(projectDir);

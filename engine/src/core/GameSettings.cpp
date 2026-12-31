@@ -130,8 +130,20 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
             // (ToggleCharacter, Ravenmere G-133 - every existing install showed it
             // "(unbound)"). Merge the defaults for the missing actions; the file's own
             // bindings, rebinds included, stay as written.
-            for (const auto& d : defaultKeybindings())
-                if (!s.findBinding(d.action)) s.keybindings.push_back(d);
+            // A default whose key the player REBOUND another action onto stays unbound: the player's
+            // own binding wins (EndarSpire2 2026-12-30: StrafeRight moved to R, default Dodge=R). Keys two
+            // actions share in the defaults themselves (Interact / StrafeRight on E) still merge.
+            const auto defs = defaultKeybindings();
+            auto defaultKey = [&](const std::string& a) {
+                for (const auto& d : defs) if (d.action == a) return d.key;
+                return -1;
+            };
+            for (const auto& d : defs) {
+                if (s.findBinding(d.action)) continue;
+                bool taken = false;
+                for (const auto& kb : s.keybindings) taken = taken || (kb.key == d.key && defaultKey(kb.action) != kb.key);
+                if (!taken) s.keybindings.push_back(d);
+            }
         }
     }
 
@@ -258,6 +270,9 @@ std::vector<Keybinding> GameSettings::defaultKeybindings() {
         {"ActionSlot12",   GLFW_KEY_EQUAL,   0},
         {"ToggleAbilities",GLFW_KEY_P,       0},
         {"ToggleJournal",  GLFW_KEY_L,       0},   // G-168: the quest journal window
+        // Dodge/roll (FPS + tank schemes). Was a raw R check that a saved binding could never move or
+        // free (EndarSpire2 2026-12-30: R bound to StrafeRight still rolled).
+        {"Dodge",          GLFW_KEY_R,       0},
     };
 }
 

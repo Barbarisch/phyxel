@@ -899,6 +899,8 @@ private:
     Core::GameSettings m_menuSettings;      // a menu scene's settings widgets (<project>/settings.json)
     bool m_menuSettingsLoaded = false;
     void bindMenuSettings(UI::MenuActions& acts);
+    /// <project>/settings.json controls.keybindings -> the InputManager action map (both project-open paths).
+    void applyProjectKeybindings(const std::string& projectDir);
     std::string m_pendingMainMenuScene;   // pause menu "Main Menu" -> this menu scene, next frame   // a multi-scene session applied its first world scene's inventory
     void seedPlayerInventory(const nlohmann::json& player);
     nlohmann::json usePlayerItem(const std::string& itemId);   // core/ItemUse.h: UseItem key + use_item API

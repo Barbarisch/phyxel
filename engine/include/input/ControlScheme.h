@@ -86,7 +86,7 @@ public:
             in.heavy  = lmb && shift;
         }
         in.block  = input.isMouseButtonPressed(GLFW_MOUSE_BUTTON_RIGHT);
-        in.dodge  = input.isKeyPressed(GLFW_KEY_R);
+        in.dodge  = input.isActionPressed("Dodge");
         in.yaw    = input.getYaw();
         in.pitch  = input.getPitch();
         in.coupleFacingToYaw = true;
@@ -113,7 +113,11 @@ public:
         if (input.isActionPressed("MoveBackward")) in.forward += mag;
         if (input.isActionPressed("MoveLeft"))     in.turn    -= 1.0f;
         if (input.isActionPressed("MoveRight"))    in.turn    += 1.0f;
-        if (input.isKeyPressed(GLFW_KEY_Q))        in.strafe  -= mag;
+        // Strafes are the rebindable StrafeLeft / StrafeRight actions (default Q / E). StrafeRight only
+        // counts when it is not also the Interact key, so the stock E stays "interact" here.
+        if (input.isActionPressed("StrafeLeft"))   in.strafe  -= mag;
+        if (input.isActionPressed("StrafeRight") &&
+            input.getActionKey("StrafeRight") != input.getActionKey("Interact")) in.strafe += mag;
         in.sprint = sprint;
         in.crouch = input.isActionPressed("Crouch");
         in.jump   = input.isActionPressed("Jump");
@@ -124,7 +128,7 @@ public:
         }
         // RMB is the camera-orbit hold in tank mode, so guard goes on ALT.
         in.block  = input.isKeyPressed(GLFW_KEY_LEFT_ALT);
-        in.dodge  = input.isKeyPressed(GLFW_KEY_R);
+        in.dodge  = input.isActionPressed("Dodge");
         in.yaw    = input.getYaw();
         in.pitch  = input.getPitch();
         in.coupleFacingToYaw = false;

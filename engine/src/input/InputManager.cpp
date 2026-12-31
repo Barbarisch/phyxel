@@ -393,6 +393,30 @@ void InputManager::clearActionBindings() {
     actionBindings_.clear();
 }
 
+std::vector<std::string> InputManager::applyKeybindings(
+        const std::vector<std::pair<std::string, std::pair<int, int>>>& saved) {
+    std::vector<std::string> dropped;
+    if (saved.empty()) { actionBindings_.clear(); seedDefaultActionBindings(); return dropped; }
+    actionBindings_.clear();
+    const auto defs = Core::GameSettings::defaultKeybindings();
+    auto defaultKey = [&](const std::string& a) {
+        for (const auto& d : defs) if (d.action == a) return d.key;
+        return -1;
+    };
+    // Keys the player moved an action ONTO (a rebind); stock shared keys (Interact / StrafeRight on E) stay shared.
+    std::unordered_set<int> rebound;
+    for (const auto& [action, km] : saved) {
+        actionBindings_[action] = KeyboardKey{km.first, km.second};
+        if (defaultKey(action) != km.first) rebound.insert(km.first);
+    }
+    for (const auto& d : defs) {
+        if (actionBindings_.count(d.action)) continue;
+        if (rebound.count(d.key)) { dropped.push_back(d.action); continue; }
+        actionBindings_[d.action] = KeyboardKey{d.key, d.modifiers};
+    }
+    return dropped;
+}
+
 bool InputManager::isActionPressed(const std::string& action) const {
     auto it = actionBindings_.find(action);
     if (it == actionBindings_.end()) return false;

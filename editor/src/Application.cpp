@@ -3320,6 +3320,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                         if (gameEventLog) gameEventLog->emit(ok ? "save_slot_deleted" : "save_slot_delete_failed", {{"slot", name}});
                         m_pendingMenuReload = std::make_unique<Core::SceneDefinition>(scene);   // refresh the {{save.*}} text
                     };
+                    acts.onSelectSlot = [this, scene](int i) {
+                        Core::SaveSlots::select(i);
+                        const std::string pd = Core::AssetManager::instance().projectDir();
+                        if (gameEventLog) gameEventLog->emit("save_slot_selected",
+                            {{"index", Core::SaveSlots::selected(pd)}, {"slot", Core::SaveSlots::resolve(pd, "selected")}});
+                        m_pendingMenuReload = std::make_unique<Core::SceneDefinition>(scene);   // refresh {{save.selected.*}}
+                    };
                     acts.onResolveVariable = [this](const std::string& token) -> std::optional<std::string> {
                         if (token.rfind("save.", 0) == 0)
                             return Core::SaveSlots::token(Core::AssetManager::instance().projectDir(), token);
@@ -3789,6 +3796,9 @@ void Application::applyProjectSelection(const std::string& projectPath) {
             atlas.setProjectResourcesDir(newRes);
         }
     }
+    // The project's saved keybindings (<project>/settings.json controls.keybindings) drive the game view, as
+    // they do in the packaged game (EndarSpire2 2026-12-30: the editor ignored them, so R stayed Dodge).
+    applyProjectKeybindings(projPath.string());
     // Floating developer tools are session state, not project content. Never
     // carry a panel opened for the previous project into a newly created or
     // newly opened project. They remain available from the View menu.
@@ -8659,6 +8669,7 @@ void Application::autoLoadGameDefinition() {
     if (defPath.empty() || !std::filesystem::exists(defPath)) return;
 
     LOG_INFO("Application", "Auto-loading game definition: {}", defPath);
+    applyProjectKeybindings(projectDir_);   // the --project boot path (open_project has its own call)
 
     try {
         std::ifstream f(defPath);
@@ -18251,6 +18262,22 @@ void Application::startMultiSceneSession(const nlohmann::json& rootDef, const Co
     // (EndarSpire2 2026-12-27: no playerDefaults -> the 36 palette stacks stayed and take_all said "full").
     seedPlayerInventory(manifest.playerDefaults.is_object() ? manifest.playerDefaults : nlohmann::json::object());
     m_sceneInventorySeeded = false;   // the first world scene's own player.inventory, if it has one, applies
+}
+
+void Application::applyProjectKeybindings(const std::string& projectDir) {
+    if (!inputManager || projectDir.empty()) return;
+    Core::GameSettings gs;
+    std::vector<std::pair<std::string, std::pair<int, int>>> saved;
+    const auto file = std::filesystem::path(projectDir) / "settings.json";
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(file, ec) && Core::GameSettings::loadFromFile(file.string(), gs))
+        for (const auto& kb : gs.keybindings) saved.push_back({kb.action, {kb.key, kb.modifiers}});
+    const auto dropped = inputManager->applyKeybindings(saved);
+    std::string d;
+    for (const auto& a : dropped) d += (d.empty() ? "" : ", ") + a;
+    LOG_INFO("Application", "Project keybindings: {} saved{}", saved.size(),
+             d.empty() ? std::string() : " (default actions left unbound by a saved key: " + d + ")");
+    m_menuSettingsLoaded = false;   // the settings screen re-reads this project's file
 }
 
 void Application::bindMenuSettings(UI::MenuActions& acts) {
