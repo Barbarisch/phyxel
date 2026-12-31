@@ -345,9 +345,9 @@ def test_equipped_item_prefers_fine_template_over_same_named_grid8_twin(
         output / "resources" / "templates" / "weapons" / "sword_short.voxel"
     )
     assert packaged.read_bytes() == fine
-    assert not (
-        output / "resources" / "templates_g8" / "weapons" / "sword_short.voxel"
-    ).exists()
+    # The held item resolves to the fine source under templates/. Since 2026-12-31 the project's whole
+    # resources/ tree ships (so its grid-8 world twin is in the package too, as it is in the editor); the
+    # contract is only that the item is not swapped for the twin.
 
 
 def test_package_copies_template_for_behavior_owned_npc_weapon(tmp_path, monkeypatch):
@@ -686,3 +686,28 @@ def test_icon_only_items_package_but_world_items_still_need_a_template(tmp_path,
     bad = package_game.package_game(name="IconGame", output_dir=tmp_path / "dist2", project_dir=project)
     assert not bad["success"]
     assert any("repair_parts" in e and "placed in the world or held" in e for e in bad["errors"]), bad["errors"]
+
+
+def test_project_resources_overlay_ships_everything_game_json_names(tmp_path):
+    """Feedback 2026-12-31 (EndarSpire2): 75 of 181 referenced project files (UI images, a bitmap font,
+    door templates) were missing from the package. The whole project resources/ tree is laid over the
+    engine's, and a referenced file still missing is reported."""
+    project = tmp_path / "project"
+    out = tmp_path / "out"
+    _write(project / "resources" / "ui" / "kotor" / "menu" / "bg.png")
+    _write(project / "resources" / "fonts" / "dialog.png")
+    _write(project / "resources" / "fonts" / "dialog.txi")
+    _write(project / "resources" / "templates" / "doors" / "leaf_a.voxel")
+    _write(project / "resources" / "meshy" / "source.obj")          # import source: not shipped
+    (project / "game.json").write_text(json.dumps({
+        "hud": [{"image": "resources/ui/kotor/menu/bg.png"}, {"font": "fonts/dialog.txi"}],
+        "doors": [{"template": "resources/templates/doors/leaf_a.voxel"}],
+    }), encoding="utf-8")
+
+    assert len(package_game.missing_project_references(project, out)) == 3
+    package_game.overlay_project_resources(project, out)
+    assert (out / "resources" / "ui" / "kotor" / "menu" / "bg.png").is_file()
+    assert (out / "resources" / "fonts" / "dialog.png").is_file()
+    assert (out / "resources" / "templates" / "doors" / "leaf_a.voxel").is_file()
+    assert not (out / "resources" / "meshy").exists()
+    assert package_game.missing_project_references(project, out) == []

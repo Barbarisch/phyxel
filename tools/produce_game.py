@@ -334,6 +334,7 @@ def produce(
     smoke_port: int = 18090,
     startup_timeout: float = 180.0,
     prebake_world: bool = False,
+    include_all_resources: bool = False,
 ) -> dict:
     root = Path(__file__).resolve().parent.parent
     project_dir = project_dir.resolve()
@@ -424,12 +425,27 @@ def produce(
         config=config,
         project_dir=project_dir,
         strict=strict,
+        include_all_resources=include_all_resources,
     )
     result["stages"]["package"] = packaged
     if not packaged["success"]:
         return result
 
-    if prebake_world:
+    multi_scene = False
+    try:
+        multi_scene = isinstance(json.loads((project_dir / "game.json").read_text(encoding="utf-8-sig"))
+                                 .get("scenes"), list)
+    except (OSError, ValueError, AttributeError):
+        pass
+    if prebake_world and multi_scene:
+        # Feedback 2026-12-31 (EndarSpire2): a multi-scene game keeps one world database per scene
+        # (worlds/<scene>.db) and may start on a menu, so the single default.db bake waited for a world that
+        # never came and failed the whole package. Each scene builds its world on first entry instead.
+        result["stages"]["prebake"] = {
+            "success": True, "skipped": True,
+            "reason": "multi-scene game: each scene builds worlds/<scene>.db on first entry; "
+                      "a single default.db pre-bake does not apply"}
+    elif prebake_world:
         output_dir.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(
             prefix=f".{name}-prebake-", dir=output_dir.parent
@@ -565,6 +581,8 @@ def main() -> int:
         action="store_true",
         help="Generate and package the standalone switched-world database before smoke",
     )
+    parser.add_argument("--all-resources", action="store_true",
+                        help="Ship every engine resource, not only those the definition references")
     args = parser.parse_args()
 
     if args.from_project is not None:
@@ -593,6 +611,7 @@ def main() -> int:
         smoke_port=args.smoke_port,
         startup_timeout=args.startup_timeout,
         prebake_world=args.prebake_world,
+        include_all_resources=args.all_resources,
     )
     print(json.dumps(result, indent=2))
     return 0 if result["success"] else 1

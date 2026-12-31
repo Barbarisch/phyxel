@@ -9549,7 +9549,7 @@ async def _package_game(args: dict) -> dict:
     if source_project and not (Path(source_project) / "CMakeLists.txt").exists() \
             and (Path(source_project) / "game.json").is_file():
         produce = (name, Path(source_project), output_path, args.get("config", "Release"),
-                   bool(args.get("skipSmoke", False)), bool(prebake))
+                   bool(args.get("skipSmoke", False)), bool(prebake), bool(all_resources))
         if args.get("background", True):
             return _start_package_job(*produce)
         return await _produce_from_project(*produce)
@@ -9627,7 +9627,7 @@ def _write_package_job_record(job_id: str, job: dict) -> None:
 
 
 def _start_package_job(name: str, project: Path, output_path, config: str, skip_smoke: bool,
-                       prebake: bool) -> dict:
+                       prebake: bool, all_resources: bool = False) -> dict:
     """Feedback 2026-12-29 (EndarSpire2): producing an editor project outlived the client's 300 s tool timeout,
     the build finished orphaned and its stage results were lost. Run it as a job and keep the record."""
     import time as _time, uuid as _uuid
@@ -9637,7 +9637,7 @@ def _start_package_job(name: str, project: Path, output_path, config: str, skip_
     async def _run():
         try:
             job["result"] = await _produce_from_project(name, project, output_path, config, skip_smoke, prebake,
-                                                        sink=job["lines"])
+                                                        all_resources, sink=job["lines"])
             job["state"] = "done" if job["result"].get("success") else "failed"
         except Exception as e:  # report, never lose the progress so far
             job["state"], job["error"] = "failed", f"{type(e).__name__}: {e}"
@@ -9679,7 +9679,8 @@ def _package_job_stage(lines: list) -> str | None:
 
 
 async def _produce_from_project(name: str, project: Path, output_path: str | None, config: str,
-                                skip_smoke: bool, prebake: bool, sink: list | None = None) -> dict:
+                                skip_smoke: bool, prebake: bool, all_resources: bool = False,
+                                sink: list | None = None) -> dict:
     """Run tools/produce_game.py --from-project (build + package + smoke) off the event loop."""
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name or ""):
         return {"success": False, "error": f"name '{name}' must be a C++ identifier (letters, digits, _) - it "
@@ -9692,6 +9693,8 @@ async def _produce_from_project(name: str, project: Path, output_path: str | Non
         cmd.append("--skip-smoke")
     if prebake:
         cmd.append("--prebake-world")
+    if all_resources:  # feedback 2026-12-31 (EndarSpire2): this flag was dropped on the way to the producer
+        cmd.append("--all-resources")
     proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(PROJECT_ROOT),
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     chunks: list = []

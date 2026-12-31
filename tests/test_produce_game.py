@@ -423,3 +423,34 @@ def test_steps_relay_their_output_and_stage_live_on_stderr(capsys, tmp_path):
     assert result["success"] and "linking" in result["output_tail"]
     assert "[stage] build" in captured.err and "compiling a.cpp" in captured.err
     assert captured.out == ""
+
+
+def test_multi_scene_prebake_is_skipped_not_failed(tmp_path, monkeypatch):
+    """Feedback 2026-12-31 (EndarSpire2): a menu-start multi-scene game failed the whole package waiting
+    for a default.db world. Each scene builds its own worlds/<scene>.db, so the bake is skipped."""
+    project = tmp_path / "project"
+    output = tmp_path / "dist" / "MenuGame"
+    project.mkdir()
+    (project / "CMakeLists.txt").write_text("fixture", encoding="utf-8")
+    (project / "game.json").write_text(json.dumps({"scenes": [{"id": "main_menu"}, {"id": "world"}]}),
+                                       encoding="utf-8")
+    monkeypatch.setattr(produce_game, "find_cmake", lambda: "cmake")
+    monkeypatch.setattr(produce_game, "_run", lambda command, cwd: {"success": True, "returncode": 0,
+                                                                    "command": command, "output_tail": ""})
+    seen = {}
+
+    def fake_package(**kwargs):
+        seen.update(kwargs)
+        kwargs["output_dir"].mkdir(parents=True)
+        return {"success": True, "errors": [], "warnings": [], "files_copied": 1}
+
+    def no_prebake(*_a, **_k):
+        raise AssertionError("multi-scene games must not run the default.db pre-bake")
+
+    monkeypatch.setattr(produce_game.package_game, "package_game", fake_package)
+    monkeypatch.setattr(produce_game, "prebake_standalone", no_prebake)
+    result = produce_game.produce("MenuGame", project, output, run_smoke=False, prebake_world=True,
+                                  include_all_resources=True)
+    assert result["success"]
+    assert result["stages"]["prebake"]["skipped"]
+    assert seen["include_all_resources"] is True

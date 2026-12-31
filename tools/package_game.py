@@ -412,6 +412,73 @@ def copy_tree_files(src_root: Path, dst_root: Path, keep=None) -> int:
     return copied
 
 
+# Project resource folders packaged by their own merge step (or never shipped: import sources).
+_OVERLAY_HANDLED = {"sounds", "locale", "textures", "videos", "meshy"}
+_OVERLAY_HANDLED_FILES = {"materials.json"}
+_RESOURCE_EXTS = (".png", ".jpg", ".jpeg", ".txi", ".voxel", ".anim", ".json", ".wav", ".ogg", ".mp3",
+                  ".mpg", ".mpeg", ".mp4", ".ttf", ".otf", ".py", ".txt", ".csv")
+
+
+def overlay_project_resources(project_dir: Path, output_dir: Path) -> int:
+    """Copy the project's whole resources/ tree over the engine's in the package.
+
+    Feedback 2026-12-31 (EndarSpire2): only the folders the packager knew about were copied, so 75 of 181
+    files the game used (project UI images, a bitmap font, door templates) were missing and the game fell
+    back to engine assets. The editor resolves the project's resources first, then the engine's, so the
+    package is the engine's resources with the project's laid over them. Folders that have their own merge
+    (sounds, locale, materials/textures, videos) and import sources (meshy) are left to their own step."""
+    source = project_dir / "resources"
+    if not source.is_dir():
+        return 0
+    copied = 0
+    for src in source.rglob("*"):
+        if not src.is_file():
+            continue
+        rel = src.relative_to(source)
+        if rel.parts[0] in _OVERLAY_HANDLED or (len(rel.parts) == 1 and rel.name in _OVERLAY_HANDLED_FILES):
+            continue
+        if "__pycache__" in rel.parts:
+            continue
+        if copy_file_safe(src, output_dir / "resources" / rel):
+            copied += 1
+    return copied
+
+
+def missing_project_references(project_dir: Path, output_dir: Path) -> list[str]:
+    """Every string in game.json that names an existing project file must name a packaged file too."""
+    try:
+        definition = json.loads((project_dir / "game.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    found: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+        elif isinstance(node, str) and node.lower().endswith(_RESOURCE_EXTS) and len(node) < 260:
+            found.add(node.replace("\\", "/"))
+
+    walk(definition)
+    missing = []
+    for ref in sorted(found):
+        rel = ref.lstrip("/")
+        for base in (project_dir, project_dir / "resources"):
+            src = base / rel
+            try:
+                if src.is_file():
+                    dst = output_dir / src.relative_to(project_dir)
+                    if not dst.is_file():
+                        missing.append(str(src.relative_to(project_dir)).replace("\\", "/"))
+                    break
+            except (OSError, ValueError):
+                break
+    return missing
+
+
 def overlay_project_sounds(project_dir: Path, output_dir: Path) -> int:
     """Overlay a game's private/original audio without losing engine events.
 
@@ -1074,6 +1141,15 @@ def package_game(
         videos_src = Path(project_dir) / "resources" / "videos"
         if videos_src.is_dir():
             files_copied += copy_tree_files(videos_src, output_dir / "resources" / "videos")
+
+    # Every other project resource (UI images, fonts, templates, rigs, dialogue...), laid over the engine's.
+    if is_game_project and project_dir:
+        files_copied += overlay_project_resources(Path(project_dir), output_dir)
+        lost = missing_project_references(Path(project_dir), output_dir)
+        if lost:
+            result["errors"].append(
+                f"{len(lost)} project file(s) named in game.json are not in the package: "
+                + ", ".join(lost[:10]) + (" ..." if len(lost) > 10 else ""))
 
     # ── 10. Recipe files (story system) ─────────────────────────────────
     if include_all_resources or needs.get("has_story"):
