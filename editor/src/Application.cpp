@@ -30,6 +30,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/JournalScreenHud.h"
 #include "ui/MinimapHud.h"
 #include "ui/PartyQueueHud.h"
+#include "ui/StoryHud.h"
 #include "core/SaveSlots.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
@@ -987,6 +988,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             std::string err;
             if (!Core::HostActions::objectiveAction(a, &objectiveTracker, &err)) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "adjust_story_variable") {
+            // +/- with bounds and a point pool (Core::HostActions, shared with the standalone)
+            std::string err;
+            if (!Core::HostActions::adjustStoryVariable(a, storyEngine ? &storyEngine->getWorldState() : nullptr, &err)) {
+                LOG_INFO("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
         } else if (type == "set_story_variable") {
@@ -8936,6 +8944,10 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         pq.displayName = [](const std::string& id) { return id.rfind("npc_", 0) == 0 ? id.substr(4) : id; };
         UI::registerPartyQueueHud(hud, std::move(pq));
     }
+    // "story.<name>": any story variable, for data-authored setup menus (ui/StoryHud.h, shared with packaged games).
+    UI::registerStoryHud(hud, [this]() -> Story::WorldState* {
+        return storyEngine ? &storyEngine->getWorldState() : nullptr;
+    });
     // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
     // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
     hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });

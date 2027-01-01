@@ -110,6 +110,8 @@ public:
     /// Set a drawn slider / checkbox / dropdown's value as a player would (its onChange runs). False + why if the
     /// widget is missing, disabled or not a value widget. (Deterministic settings tests, feedback 2026-12-27.)
     bool setWidgetValue(const std::string& id, float value, std::string& why, const std::string& screen = "");
+    /// Type into a text input as a player would: replaces its text (clipped to maxLength) and fires onChange.
+    bool setWidgetText(const std::string& id, const std::string& text, std::string& why, const std::string& screen = "");
     void forEachDrawnWidget(const std::function<void(const std::string&, UIWidget&)>& fn);
 
     // ── Screen management ───────────────────────────────────────

@@ -245,6 +245,7 @@
      "bind": "item.label",
      "actionBind": "dialogue.choose",
      "transparent": true,
+     "wrap": true,
      "textAlign": "left",
      "hoverTextColor": [1.0, 0.85, 0.4, 1.0],
      "text": "",

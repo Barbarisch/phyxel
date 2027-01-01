@@ -181,6 +181,10 @@ public:
     /// from the named float provider each frame (>0.5 → visible). Used to show a HUD
     /// element only in certain states (e.g. "combat.inCombat").
     std::string visibleWhen;
+    /// Same expression language as visibleWhen, for `enabled` ("story.points_left >= 1 && story.str < 18").
+    std::string enabledWhen;
+    /// A text input's story variable: its text follows the variable while unfocused, and edits set it.
+    std::string storyVariable;
 
     /// G-182: a MODAL HUD root panel (the journal, a full-screen sheet) owns the screen while
     /// it is visible - applyModalOverlays() hides every other non-modal HUD panel and the
@@ -400,6 +404,12 @@ public:
     /// Grow the width so the label fits (text + 2*padding); `size.x` is the minimum.
     /// For data-driven labels (action bar rows) whose length isn't known when authored.
     bool fitText = false;
+    /// JSON "wrap": true: a caption wider than the frame wraps inside it and the button grows taller to fit
+    /// (dialogue choice rows, whose length is not known when authored). `size.y` is the one-line height.
+    bool wrapCaption = false;
+    float authoredHeight = 0.0f;   ///< size.y as authored, so a shorter caption shrinks the row back
+    /// The caption as drawn: wrapped to the inner width when `wrapCaption`, else the text as is.
+    std::string drawnCaption(const BitmapFont* font, const UITheme& theme) const;
 
     // ── ICON (Ravenmere G-148) ──────────────────────────────────
     // A button may show a PNG instead of its label: JSON "icon" for a fixed path, or

@@ -1,5 +1,6 @@
 #include "core/DoorManager.h"
 #include "core/HostActions.h"
+#include "story/StoryTypes.h"
 #include "core/ItemPropManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/Party.h"
@@ -28,6 +29,7 @@
 #include <filesystem>
 #include <glm/gtc/quaternion.hpp>
 #include <optional>
+#include <variant>
 
 namespace Phyxel {
 namespace Core {
@@ -527,6 +529,51 @@ bool ragdollAction(const nlohmann::json& action, NPCManager* npcs, Scene::Animat
     return true;
 }
 
+bool adjustStoryVariable(const nlohmann::json& action, Story::WorldState* world, std::string* error) {
+    const char* verb = "adjust_story_variable";
+    if (!world) return fail(error, std::string(verb) + ": no story engine");
+    const std::string name = action.value("name", std::string());
+    if (name.empty()) return fail(error, std::string(verb) + ": missing 'name'");
+    if (!action.contains("delta") || !action["delta"].is_number())
+        return fail(error, std::string(verb) + ": 'delta' must be a number");
+    // A numeric variable's value (missing -> fallback); nullopt when it holds a string.
+    auto numberOf = [world](const std::string& key, double fallback, bool& isInt) -> std::optional<double> {
+        const auto* v = world->getVariable(key);
+        if (!v) return fallback;
+        if (auto p = std::get_if<int>(&v->value)) { isInt = true; return *p; }
+        if (auto p = std::get_if<float>(&v->value)) { isInt = false; return *p; }
+        if (auto p = std::get_if<bool>(&v->value)) { isInt = true; return *p ? 1.0 : 0.0; }
+        return std::nullopt;
+    };
+    const bool deltaInt = action["delta"].is_number_integer();
+    const double delta = action["delta"].get<double>();
+    bool valueInt = deltaInt && (!action.contains("start") || action["start"].is_number_integer());
+    const auto cur = numberOf(name, action.value("start", 0.0), valueInt);
+    if (!cur) return fail(error, std::string(verb) + ": '" + name + "' is not a number");
+    const double next = *cur + delta;
+    if (action.contains("min") && action["min"].is_number() && next < action["min"].get<double>() - 1e-9)
+        return fail(error, std::string(verb) + ": '" + name + "' is at its minimum");
+    if (action.contains("max") && action["max"].is_number() && next > action["max"].get<double>() + 1e-9)
+        return fail(error, std::string(verb) + ": '" + name + "' is at its maximum");
+    const std::string pool = action.value("pool", std::string());
+    double poolNext = 0.0;
+    bool poolInt = deltaInt;
+    if (!pool.empty()) {
+        const auto p = numberOf(pool, 0.0, poolInt);
+        if (!p) return fail(error, std::string(verb) + ": pool '" + pool + "' is not a number");
+        poolNext = *p - delta;
+        if (poolNext < action.value("poolMin", 0.0) - 1e-9)
+            return fail(error, std::string(verb) + ": not enough '" + pool + "'");
+    }
+    auto store = [world](const std::string& key, double v, bool asInt) {
+        if (asInt) world->setVariable(key, static_cast<int>(std::lround(v)));
+        else world->setVariable(key, static_cast<float>(v));
+    };
+    store(name, next, valueInt && deltaInt);
+    if (!pool.empty()) store(pool, poolNext, poolInt && deltaInt);
+    return true;
+}
+
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
     NpcBody b;
     if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
@@ -821,7 +868,7 @@ bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json
 
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
-        "add_objective", "add_party_member", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
+        "add_objective", "add_party_member", "adjust_story_variable", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
         "fill_region", "complete_objective", "equip_npc_item",
         "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
         "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "pause_path", "play_camera_track",

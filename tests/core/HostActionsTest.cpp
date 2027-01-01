@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "core/HostActions.h"
+#include "story/StoryTypes.h"
 #include "core/Party.h"
 #include "core/ObjectiveTracker.h"
 #include "core/NPCManager.h"
@@ -729,4 +730,34 @@ TEST(HostActionsTest, PartySelectionTakesAProjectScreenAndPortraits) {
     EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"portraits", {{"npc_Nobody", "a.png"}}}}, &party, &card, &err));
     EXPECT_NE(err.find("npc_Nobody"), std::string::npos) << err;
     EXPECT_FALSE(HostActions::partySelectionCard({{"id", "p"}, {"portraits", {{"npc_Carth", 3}}}}, &party, &card, &err));
+}
+
+// EndarSpire2 2027-01-01: character-creation +/- buttons with min/max and a point budget, in both hosts.
+TEST(HostActionsTest, AdjustStoryVariableRespectsBoundsAndThePool) {
+    Story::WorldState ws;
+    std::string err;
+    ws.setVariable("points_left", 2);
+    const nlohmann::json up = {{"name", "str"}, {"delta", 1}, {"start", 10}, {"min", 8}, {"max", 18},
+                               {"pool", "points_left"}};
+    EXPECT_TRUE(HostActions::adjustStoryVariable(up, &ws, &err)) << err;
+    EXPECT_EQ(std::get<int>(ws.getVariable("str")->value), 11) << "a missing variable starts at 'start'";
+    EXPECT_EQ(std::get<int>(ws.getVariable("points_left")->value), 1);
+    EXPECT_TRUE(HostActions::adjustStoryVariable(up, &ws, &err)) << err;
+    EXPECT_FALSE(HostActions::adjustStoryVariable(up, &ws, &err)) << "the pool is empty";
+    EXPECT_NE(err.find("points_left"), std::string::npos) << err;
+    EXPECT_EQ(std::get<int>(ws.getVariable("str")->value), 12) << "a refused step changes nothing";
+    EXPECT_EQ(std::get<int>(ws.getVariable("points_left")->value), 0);
+
+    nlohmann::json down = up;
+    down["delta"] = -1;
+    for (int i = 0; i < 4; ++i) EXPECT_TRUE(HostActions::adjustStoryVariable(down, &ws, &err)) << err;
+    EXPECT_EQ(std::get<int>(ws.getVariable("str")->value), 8);
+    EXPECT_EQ(std::get<int>(ws.getVariable("points_left")->value), 4) << "lowering a stat refunds the pool";
+    EXPECT_FALSE(HostActions::adjustStoryVariable(down, &ws, &err)) << "at the minimum";
+    EXPECT_EQ(std::get<int>(ws.getVariable("str")->value), 8);
+
+    ws.setVariable("name", std::string("Bastila"));
+    EXPECT_FALSE(HostActions::adjustStoryVariable({{"name", "name"}, {"delta", 1}}, &ws, &err));
+    EXPECT_FALSE(HostActions::adjustStoryVariable({{"name", "str"}}, &ws, &err)) << "no delta";
+    EXPECT_FALSE(HostActions::adjustStoryVariable(up, nullptr, &err));
 }

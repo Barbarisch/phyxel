@@ -409,6 +409,28 @@ void SceneManager::executeLoad() {
             }
         }
 
+        // A menu scene with no world still seeds its story variables (EndarSpire2 2027-01-01: a character-creation
+        // menu needs its starting stats and point budget). Same rule as world scenes: only variables the game has
+        // not set yet, so a value chosen earlier survives coming back to the menu.
+        if (subsystems_->storyEngine && !scene->definition.contains("world")) {
+            const auto& def = scene->definition;
+            const nlohmann::json* vars = nullptr;
+            if (def.contains("story") && def["story"].is_object() && def["story"].contains("world") &&
+                def["story"]["world"].is_object() && def["story"]["world"].contains("variables") &&
+                def["story"]["world"]["variables"].is_object())
+                vars = &def["story"]["world"]["variables"];
+            if (vars) {
+                auto& ws = subsystems_->storyEngine->getWorldState();
+                for (auto& [key, val] : vars->items()) {
+                    if (ws.getVariable(key)) continue;
+                    if (val.is_boolean()) ws.setVariable(key, val.get<bool>());
+                    else if (val.is_number_integer()) ws.setVariable(key, val.get<int>());
+                    else if (val.is_number_float()) ws.setVariable(key, val.get<float>());
+                    else if (val.is_string()) ws.setVariable(key, val.get<std::string>());
+                }
+            }
+        }
+
         // Notify host so it can build and show the menu UI
         if (callbacks_.onMenuSceneLoaded) {
             callbacks_.onMenuSceneLoaded(*scene);

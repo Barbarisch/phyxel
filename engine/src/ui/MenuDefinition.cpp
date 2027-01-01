@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <vector>
 #include <fstream>
 
@@ -228,7 +229,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         readButtonSkin(*w, j);
         static const char* kButtonKeys[] = {"type", "id", "text", "bind", "actionBind", "scale", "visible", "enabled",
             "size", "position", "color", "bg", "bgHover", "colorHover", "color_hover", "bgPressed", "colorPressed",
-            "color_pressed", "textColor", "text_color", "fitText", "icon", "iconBind", "iconPadding", "frame",
+            "color_pressed", "textColor", "text_color", "fitText", "wrap", "icon", "iconBind", "iconPadding", "frame",
             "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick", "payload",
             "action", "keyHint", "drag", "dragBind", "dropBind", "showIfToken", "font", "animation",
             "animation_delay", "animation_duration", "skin", "skinSlice", "transparent", "textAlign", "hoverTextColor"};
@@ -240,6 +241,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
                                        "colorPressed/bgPressed, textColor)", w->id, it.key());
         }
         w->fitText       = j.value("fitText", false);
+        w->wrapCaption   = j.value("wrap", false);
         // G-148: an icon button. "icon" is a fixed PNG path, "iconBind" pulls one per
         // repeater row ("item.icon"). With an icon the label is not drawn.
         w->iconPath      = j.value("icon", "");
@@ -532,6 +534,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidget(const nlohmann::json& j) {
         // Every widget type honors visibleWhen (EndarSpire2 2026-12-30: a HUD button's gate was a known key but never
         // read, so a hidden button stayed clickable over the one shown in its place).
         if (w->visibleWhen.empty()) w->visibleWhen = j.value("visibleWhen", "");
+        w->enabledWhen = j.value("enabledWhen", "");
         // "font": "title" is the GameMenuRenderer title style; any other name is a project font.
         if (j.contains("font") && j["font"].is_string() && j["font"].get<std::string>() != "title")
             w->fontName = j["font"].get<std::string>();
@@ -674,19 +677,53 @@ nlohmann::json MenuDefinition::toJson(const UIPanel& panel) {
 // HUD data binding application
 // ════════════════════════════════════════════════════════════════
 
+namespace {
+std::string trimTerm(const std::string& s) {
+    const size_t b = s.find_first_not_of(" \t");
+    const size_t e = s.find_last_not_of(" \t");
+    return b == std::string::npos ? std::string() : s.substr(b, e - b + 1);
+}
+// "key OP rhs" (OP one of <= >= == != < >), rhs a number or another key. EndarSpire2 2027-01-01: setup menus gate
+// their +/- buttons on bounds and a point budget. Returns false when the term has no operator.
+bool splitComparison(const std::string& term, std::string& lhs, std::string& op, std::string& rhs) {
+    static const char* ops[] = {"<=", ">=", "==", "!=", "<", ">"};
+    for (const char* o : ops) {
+        const size_t at = term.find(o, term[0] == '!' ? 1 : 0);
+        if (at == std::string::npos || at == 0) continue;
+        lhs = trimTerm(term.substr(0, at));
+        op = o;
+        rhs = trimTerm(term.substr(at + std::strlen(o)));
+        return !lhs.empty() && !rhs.empty();
+    }
+    return false;
+}
+std::optional<float> operandValue(const std::string& s, const HudDataContext& ctx) {
+    char* end = nullptr;
+    const float n = std::strtof(s.c_str(), &end);
+    if (end && *end == '\0' && end != s.c_str()) return n;
+    return ctx.resolveFloat(s);
+}
+}  // namespace
+
 bool evalVisibleWhen(const std::string& expr, const HudDataContext& ctx) {
     size_t pos = 0;
     while (pos <= expr.size()) {
         size_t amp = expr.find("&&", pos);
-        std::string term = expr.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
-        // trim
-        const size_t b = term.find_first_not_of(" \t");
-        const size_t e = term.find_last_not_of(" \t");
-        term = (b == std::string::npos) ? std::string() : term.substr(b, e - b + 1);
+        std::string term = trimTerm(expr.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos));
         if (term.empty()) return false;   // malformed ("a &&") stays hidden, fail-closed
-        const bool negate = term[0] == '!';
-        auto v = ctx.resolveFloat(negate ? term.substr(1) : term);
-        if (!(v && ((*v > 0.5f) != negate))) return false;
+        std::string lhs, op, rhs;
+        if (splitComparison(term, lhs, op, rhs)) {
+            // A missing operand fails closed, like a missing provider.
+            const auto a = operandValue(lhs, ctx), b = operandValue(rhs, ctx);
+            if (!a || !b) return false;
+            const bool ok = op == "<=" ? *a <= *b : op == ">=" ? *a >= *b : op == "==" ? std::fabs(*a - *b) < 1e-4f
+                          : op == "!=" ? std::fabs(*a - *b) >= 1e-4f : op == "<" ? *a < *b : *a > *b;
+            if (!ok) return false;
+        } else {
+            const bool negate = term[0] == '!';
+            auto v = ctx.resolveFloat(negate ? term.substr(1) : term);
+            if (!(v && ((*v > 0.5f) != negate))) return false;
+        }
         if (amp == std::string::npos) break;
         pos = amp + 2;
     }
@@ -701,7 +738,11 @@ std::vector<std::string> visibleWhenKeys(const std::string& expr) {
         std::string term = expr.substr(pos, amp == std::string::npos ? std::string::npos : amp - pos);
         const size_t b = term.find_first_not_of(" \t!");
         const size_t e = term.find_last_not_of(" \t");
-        if (b != std::string::npos) keys.push_back(term.substr(b, e - b + 1));
+        if (b != std::string::npos) {
+            std::string key = term.substr(b, e - b + 1), lhs, op, rhs;
+            if (splitComparison(key, lhs, op, rhs)) key = lhs;   // a comparison's key is its left side
+            keys.push_back(key);
+        }
         if (amp == std::string::npos) break;
         pos = amp + 2;
     }
@@ -711,6 +752,13 @@ std::vector<std::string> visibleWhenKeys(const std::string& expr) {
 // Apply a context's scalar value/visibility bindings to one widget.
 static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
     if (!w) return;
+    if (!w->enabledWhen.empty()) w->enabled = evalVisibleWhen(w->enabledWhen, ctx);
+    // A text input bound to a value follows it while the player is not typing in it.
+    if (w->type() == WidgetType::TextInput && !w->bind.empty()) {
+        auto* ti = static_cast<UITextInput*>(w);
+        if (!ti->focused)
+            if (auto s = ctx.resolveText(w->bind)) ti->text = *s;
+    }
     if (!w->visibleWhen.empty()) {
         // Fail-closed: a gated element with no provider registered stays hidden
         // (so e.g. combat panels don't show empty in hosts that lack combat state).
@@ -1229,6 +1277,13 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
                 if ((!cb && !menuOnly) || list.empty()) w->enabled = false;
             }
             else if (at == "rebind")       { auto cb = actions.onRebindKey; std::string b = a.value("binding", ""); w->onClick = [cb, b] { if (cb) cb(b); }; if (!cb) w->enabled = false; }
+            else if (!at.empty()) {
+                // Any other type is a trigger action run by the host (EndarSpire2 2027-01-01: a menu button's
+                // adjust_story_variable was silently ignored - only the types above were wired).
+                auto cb = actions.onHostAction;
+                w->onClick = [cb, a] { if (cb) cb(a); };
+                if (!cb) w->enabled = false;
+            }
         }
         // Menu-scene schema (MCP add_menu_element / set_menu_element, samples/game_definitions/menu_demo.json):
         // "color" = the BUTTON'S BACKGROUND, "color_hover" = its hover background, "text_color" = the caption.
@@ -1238,6 +1293,9 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->customBgHover = parseElemColor(el, el.contains("color_hover") ? "color_hover" : "bgHover");
         w->customBgPressed = parseElemColor(el, el.contains("color_pressed") ? "color_pressed" : "bgPressed");
         w->customColor   = parseElemColor(el, el.contains("text_color") ? "text_color" : "textColor");
+        // An authored "enabled": false holds (EndarSpire2 2027-01-01: menu-scene buttons ignored it and stayed
+        // clickable). It only ever disables: a button the host could not wire stays disabled either way.
+        if (el.contains("enabled") && el["enabled"].is_boolean() && !el["enabled"].get<bool>()) w->enabled = false;
         return w;
     }
     // Settings widgets — slider / checkbox / dropdown carrying a "setting" key are
@@ -1299,6 +1357,19 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             w->onChange = [cb, key](const std::string& v) { if (cb) cb(key, v); };
             w->onSubmit = [cb, key](const std::string& v) { if (cb) cb(key, v); };
         }
+        // "variable": a story variable (EndarSpire2 2027-01-01: a character name field). The field shows it while
+        // not being typed in, and every edit sets it, so it carries into the next scene like any story variable.
+        const std::string var = el.value("variable", "");
+        if (!var.empty() && key.empty()) {
+            w->storyVariable = var;
+            w->bind = "story." + var;
+            auto host = actions.onHostAction;
+            auto set = [host, var](const std::string& v) {
+                if (host) host({{"type", "set_story_variable"}, {"name", var}, {"value", v}});
+            };
+            w->onChange = set;
+            w->onSubmit = set;
+        }
         return w;
     }
     return nullptr;
@@ -1316,6 +1387,12 @@ static std::unique_ptr<UIWidget> buildMenuElement(const nlohmann::json& el, floa
         // "font": a project font by name ("title" stays the title style).
         if (el.contains("font") && el["font"].is_string() && el["font"].get<std::string>() != "title")
             w->fontName = el["font"].get<std::string>();
+        // Live state for data-authored setup menus (EndarSpire2 2027-01-01): "bind" shows a value each frame
+        // ("story.<name>" is any story variable), "visibleWhen" / "enabledWhen" gate on expressions such as
+        // "story.points_left >= 1 && story.str < 18".
+        if (w->bind.empty() && el.contains("bind") && el["bind"].is_string()) w->bind = el["bind"].get<std::string>();
+        if (w->visibleWhen.empty()) w->visibleWhen = el.value("visibleWhen", "");
+        if (el.contains("enabledWhen") && el["enabledWhen"].is_string()) w->enabledWhen = el["enabledWhen"].get<std::string>();
     }
     return w;
 }

@@ -285,6 +285,7 @@ def create_project(
     extra_includes.append('#include "core/Inventory.h"')
     extra_includes.append('#include "ui/MinimapHud.h"')
     extra_includes.append('#include "ui/PartyQueueHud.h"')
+    extra_includes.append('#include "ui/StoryHud.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/LootContainerManager.h"')
     extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
@@ -848,6 +849,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     pq.displayName = [](const std::string& id) { return id.rfind("npc_", 0) == 0 ? id.substr(4) : id; };
                     Phyxel::UI::registerPartyQueueHud(renderCoordinator_->hudData(), std::move(pq));
                 }
+                // "story.<name>": any story variable, for data-authored setup menus (shared with the editor).
+                Phyxel::UI::registerStoryHud(renderCoordinator_->hudData(), [this]() -> Phyxel::Story::WorldState* {
+                    return storyEngine_ ? &storyEngine_->getWorldState() : nullptr;
+                });
                 auto& hud = renderCoordinator_->hudData();
                 hud.setText("player.goldText", [this]() {{ return wallet_.gold > 0 || wallet_.silver > 0 || wallet_.copper > 0 ? wallet_.toString() : std::string("0 gp"); }});
                 // Compass (G-117): heading from the camera (0 = north = +z, 90 = east = +x); the
@@ -2632,6 +2637,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }} else if (type == "cinematic_event") {{
                     cinematicTimeline_.onEvent(a.value("event", ""),
                         a.value("data", nlohmann::json::object()));
+                }} else if (type == "adjust_story_variable") {{
+                    // +/- with bounds and a point pool (Core::HostActions, shared with the editor)
+                    std::string err;
+                    if (!Phyxel::Core::HostActions::adjustStoryVariable(
+                            a, storyEngine_ ? &storyEngine_->getWorldState() : nullptr, &err)) {{
+                        LOG_INFO("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "set_story_variable") {{
                     // {{"type":"set_story_variable","name":"flag","value":true}}
                     const std::string name = a.value("name", "");

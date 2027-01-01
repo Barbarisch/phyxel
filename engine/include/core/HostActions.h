@@ -13,6 +13,7 @@
 namespace Phyxel {
 namespace UI { class DialogueSystem; class UISystem; }
 namespace Scene { class AnimatedVoxelCharacter; }
+namespace Story { struct WorldState; }
 class VfxSystem;   // Phyxel::VfxSystem (not Core)
 class VoxFoundWorld;
 namespace Core {
@@ -34,6 +35,13 @@ class Party;
 // "trigger_action_failed" event) so a failed action is observable, not a silent success.
 // ============================================================================
 namespace HostActions {
+
+/// {"type":"adjust_story_variable","name":"str","delta":1,"min":8,"max":18,"pool":"points_left","poolMin":0,
+///  "start":10} -- add `delta` to a numeric story variable (missing: `start`, default 0). Refused, changing nothing, when
+/// the result would leave [min, max] or, with `pool`, when the pool variable would drop below `poolMin` (default 0);
+/// the pool moves by -delta (spending points raises the stat). Integers stay integers. (EndarSpire2 2027-01-01:
+/// character-creation +/- buttons with a point budget.)
+bool adjustStoryVariable(const nlohmann::json& action, Story::WorldState* world, std::string* error);
 
 /// {"type":"start_dialogue","npc":"Guide"} -- start the named NPC's ALREADY-ATTACHED dialogue tree (the one its
 /// definition or set_npc_dialogue gave it). "npc_" prefixes are accepted. Fails when there is no such NPC, it has no

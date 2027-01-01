@@ -42,6 +42,14 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
 /// {"id", "screen"?} clicks that widget's centre; else {"x", "y"} as before. Returns null json when neither was given.
 inline nlohmann::json uiClickByIdJson(UISystem& ui, const nlohmann::json& params) {
     if (!params.contains("id")) return nullptr;
+    if (params.contains("text") && params["text"].is_string()) {   // type into a text input
+        std::string why;
+        const bool ok = ui.setWidgetText(params.value("id", std::string()), params["text"].get<std::string>(), why,
+                                         params.value("screen", std::string()));
+        nlohmann::json out = {{"success", ok}, {"id", params.value("id", std::string())}, {"text", params["text"]}};
+        if (!ok) out["error"] = why;
+        return out;
+    }
     if (params.contains("value") && params["value"].is_number()) {   // set a slider / checkbox / dropdown
         std::string why;
         const bool ok = ui.setWidgetValue(params.value("id", std::string()), params["value"].get<float>(), why,

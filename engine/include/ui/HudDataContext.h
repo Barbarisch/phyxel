@@ -63,23 +63,41 @@ public:
     void setText (const std::string& key, TextProvider  p) { textProviders_[key]  = std::move(p); }
     void setList (const std::string& key, ListProvider  p) { listProviders_[key]  = std::move(p); }
     void setAction(const std::string& key, ActionHandler h) { actionHandlers_[key] = std::move(h); }
+    /// Keys under a prefix answered by one resolver ("story." -> any story variable), used when no exact provider
+    /// exists. The resolver gets the key WITHOUT the prefix. (EndarSpire2 2027-01-01: menus bind story variables.)
+    using PrefixFloat = std::function<std::optional<float>(const std::string&)>;
+    using PrefixText  = std::function<std::optional<std::string>(const std::string&)>;
+    void setPrefix(const std::string& prefix, PrefixFloat f, PrefixText t) {
+        prefixFloat_[prefix] = std::move(f);
+        prefixText_[prefix] = std::move(t);
+    }
     std::optional<ActionHandler> resolveAction(const std::string& key) const {
         auto it = actionHandlers_.find(key);
         if (it == actionHandlers_.end() || !it->second) return std::nullopt;
         return it->second;
     }
 
-    void clear() { floatProviders_.clear(); textProviders_.clear(); listProviders_.clear(); registerWindowStateDefaults(); }
+    void clear() {
+        floatProviders_.clear(); textProviders_.clear(); listProviders_.clear();
+        prefixFloat_.clear(); prefixText_.clear();
+        registerWindowStateDefaults();
+    }
 
     std::optional<float> resolveFloat(const std::string& key) const {
         auto it = floatProviders_.find(key);
-        if (it == floatProviders_.end() || !it->second) return std::nullopt;
-        return it->second();
+        if (it != floatProviders_.end() && it->second) return it->second();
+        for (const auto& [prefix, f] : prefixFloat_)
+            if (f && key.size() > prefix.size() && key.compare(0, prefix.size(), prefix) == 0)
+                return f(key.substr(prefix.size()));
+        return std::nullopt;
     }
     std::optional<std::string> resolveText(const std::string& key) const {
         auto it = textProviders_.find(key);
-        if (it == textProviders_.end() || !it->second) return std::nullopt;
-        return it->second();
+        if (it != textProviders_.end() && it->second) return it->second();
+        for (const auto& [prefix, t] : prefixText_)
+            if (t && key.size() > prefix.size() && key.compare(0, prefix.size(), prefix) == 0)
+                return t(key.substr(prefix.size()));
+        return std::nullopt;
     }
     std::optional<std::vector<HudRecord>> resolveList(const std::string& key) const {
         auto it = listProviders_.find(key);
@@ -96,6 +114,8 @@ private:
     std::unordered_map<std::string, TextProvider>  textProviders_;
     std::unordered_map<std::string, ListProvider>  listProviders_;
     std::unordered_map<std::string, ActionHandler> actionHandlers_;
+    std::unordered_map<std::string, PrefixFloat>   prefixFloat_;
+    std::unordered_map<std::string, PrefixText>    prefixText_;
 };
 
 } // namespace UI

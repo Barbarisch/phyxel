@@ -541,8 +541,16 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
     }
     if (!enabled) bg = theme.panelBg;
 
-    float textW = font->measureText(text, textScaleFor(theme));
+    const std::string caption = drawnCaption(font, theme);
+    const bool multiline = caption.find('\n') != std::string::npos;
+    float textW = multiline ? size.x - 2.0f * theme.padding : font->measureText(text, textScaleFor(theme));
     if (fitText) size.x = std::max(size.x, textW + 2.0f * theme.padding);
+    if (wrapCaption) {
+        if (authoredHeight <= 0.0f) authoredHeight = size.y;
+        int lines = 1;
+        for (char c : caption) if (c == '\n') ++lines;
+        size.y = std::max(authoredHeight, font->lineHeight(textScaleFor(theme)) * static_cast<float>(lines) + 4.0f);
+    }
     // Skin: the state's image (or the normal one) replaces the fill; a failed load falls back to the fill.
     int skinIdx = -2;
     {
@@ -593,7 +601,9 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
         // word rather than an empty square you cannot identify.
     }
 
-    float textH = font->lineHeight(textScaleFor(theme));
+    int captionLines = 1;
+    for (char c : caption) if (c == '\n') ++captionLines;
+    float textH = font->lineHeight(textScaleFor(theme)) * static_cast<float>(captionLines);
     const float textX = captionAlign == 0 ? pos.x + theme.padding
                       : captionAlign == 2 ? pos.x + size.x - textW - theme.padding
                                           : pos.x + (size.x - textW) * 0.5f;
@@ -601,7 +611,14 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
     glm::vec4 textColor = enabled ? theme.buttonText : theme.disabledColor;
     if (enabled && customColor.a > 0.0f) textColor = customColor;
     if (enabled && hovered && hoverTextColor.a > 0.0f) textColor = hoverTextColor;
-    font->drawText(renderer, text, textPos, textColor, textScaleFor(theme));
+    font->drawText(renderer, caption, textPos, textColor, textScaleFor(theme));
+}
+
+std::string UIButton::drawnCaption(const BitmapFont* font, const UITheme& theme) const {
+    if (!wrapCaption || !font) return text;
+    const float inner = size.x - 2.0f * theme.padding;
+    if (inner <= 0.0f || font->measureText(text, textScaleFor(theme)) <= inner) return text;
+    return UILabel::wrapLines(font, text, textScaleFor(theme), inner);
 }
 
 bool UIButton::handleClick(glm::vec2 mousePos, glm::vec2 widgetPos, const UITheme& /*theme*/) {

@@ -1559,6 +1559,21 @@ they draw on top of each other:
      variables the game does not already have.
    - Root `"holdAcquiredItems": false` holds for the whole game. A scene definition (or a partial spawn load) changes
      it only when it names the key itself.
+   - **Character-creation state** (story variables as the menu's state):
+     - `"enabled": false` on a button disables it (it draws dimmed, takes no click, and `ui_widgets` reports
+       `enabled:false, interactive:false`).
+     - `"bind": "story.<name>"` on a label or button shows a story variable live; `"enabledWhen"` / `"visibleWhen"`
+       gate on an expression each frame: terms joined by `&&`, each a flag (`story.rolled`, `!story.rolled`) or a
+       comparison `<= >= == != < >` against a number or another key
+       (`"enabledWhen": "story.points_left >= 1 && story.str < 18"`). A missing variable fails closed.
+     - `{"type": "textinput", "variable": "player_name", "maxLength": 24}` is an editable field bound to a story
+       variable: it shows the variable while not being typed in, and every edit sets it.
+     - `{"type": "adjust_story_variable", "name": "str", "delta": 1, "start": 10, "min": 8, "max": 18,
+       "pool": "points_left", "poolMin": 0}` steps a number. It is refused (changing nothing, with a
+       `trigger_action_failed` event) past `min`/`max` or when the pool would drop below `poolMin`; the pool moves by
+       `-delta`, so raising a stat spends points and lowering it refunds them. Use it inside `run_actions` with
+       `set_story_variable` / `open_submenu` to build a wizard.
+     - Testing: `ui_click {"id": "name", "text": "Revan"}` types into a text input; `ui_widgets` returns its `text`.
 
 Pick one. If your `startScene` is a menu scene, the engine uses pattern 2 and the
 built-in shell stays hidden; if it is a world scene, the built-in shell drives.

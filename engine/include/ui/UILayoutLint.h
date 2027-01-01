@@ -184,7 +184,17 @@ inline void lintTextFit(const UIWidget& w, const BitmapFont* font, const UITheme
     } else if (const auto* btn = dynamic_cast<const UIButton*>(&w)) {
         const float inner = w.size.x - theme.padding * 2.0f;
         if (!btn->text.empty() && inner > 0.0f && !buttonDrawsIcon(*btn)) {
-            const float tw = font->measureText(btn->text, btn->textScaleFor(theme));
+            // A wrapping button is judged by its widest DRAWN line, as a label is.
+            float tw = 0.0f;
+            const std::string cap = btn->drawnCaption(font, theme);
+            size_t a = 0;
+            while (a <= cap.size()) {
+                const size_t e = cap.find('\n', a);
+                tw = std::max(tw, font->measureText(cap.substr(a, e == std::string::npos ? std::string::npos : e - a),
+                                                    btn->textScaleFor(theme)));
+                if (e == std::string::npos) break;
+                a = e + 1;
+            }
             if (tw > inner + 0.5f) {
                 const std::string id = textName(w, btn->text);
                 out.push_back({"text_overflow", id, "", tw - inner,

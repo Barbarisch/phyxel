@@ -363,12 +363,13 @@ std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
         d.id = w.id;
         d.index = seen[screen + "\n" + w.id]++;
         d.type = widgetTypeName(w.type());
-        d.interactive = interactive(w.type());
+        d.interactive = interactive(w.type()) && w.enabled;   // a disabled control takes no input
         d.enabled = w.enabled;
         d.hovered = w.hovered;
         d.setting = w.setting;
         if (w.type() == WidgetType::Button) d.text = static_cast<UIButton&>(w).text;
         if (w.type() == WidgetType::Label) d.text = static_cast<UILabel&>(w).text;   // bound labels too (EndarSpire2 2026-12-31)
+        if (w.type() == WidgetType::TextInput) d.text = static_cast<UITextInput&>(w).text;
         if (w.type() == WidgetType::Slider) { d.hasValue = true; d.value = static_cast<UISlider&>(w).value; }
         if (w.type() == WidgetType::Checkbox) { d.hasValue = true; d.value = static_cast<UICheckbox&>(w).checked ? 1.0f : 0.0f; }
         if (w.type() == WidgetType::Dropdown) {
@@ -384,6 +385,20 @@ std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
         out.push_back(std::move(d));
     });
     return out;
+}
+
+bool UISystem::setWidgetText(const std::string& id, const std::string& text, std::string& why, const std::string& screen) {
+    UIWidget* target = nullptr;
+    forEachDrawnWidget([&](const std::string& s, UIWidget& w) {
+        if (!target && w.id == id && (screen.empty() || s == screen)) target = &w;
+    });
+    if (!target) { why = "no drawn widget with id '" + id + "' on a visible screen"; return false; }
+    if (!target->enabled) { why = "the widget is disabled"; return false; }
+    if (target->type() != WidgetType::TextInput) { why = "'" + id + "' is not a text input"; return false; }
+    auto& t = static_cast<UITextInput&>(*target);
+    t.text = text.substr(0, t.maxLength);
+    if (t.onChange) t.onChange(t.text);
+    return true;
 }
 
 bool UISystem::setWidgetValue(const std::string& id, float value, std::string& why, const std::string& screen) {
@@ -434,7 +449,9 @@ UISystem::WidgetClick UISystem::clickWidget(const std::string& id, const std::st
     const float wdt = std::max(target->size.x, target->measureWidth(&font_, theme_));
     const glm::vec2 centre = toWindow(target->lastDrawPos + glm::vec2(wdt, target->size.y) * 0.5f);
     r.x = centre.x; r.y = centre.y;
-    r.consumed = injectClick(centre);
+    // A disabled control takes no click: report that, rather than "consumed" because the panel behind it swallowed
+    // the click (EndarSpire2 2027-01-01 read a disabled button's consumed:true as "it ran").
+    r.consumed = r.enabled ? injectClick(centre) : false;
     return r;
 }
 
