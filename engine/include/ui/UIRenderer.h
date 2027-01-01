@@ -154,6 +154,14 @@ public:
     void setViewportRect(float x, float y, float w, float h) {
         viewportX_ = x; viewportY_ = y; viewportW_ = w; viewportH_ = h;
     }
+    /// Where the UI canvas lands in the captured frame (GET /api/screenshot is the whole window; in the editor the
+    /// game view is a docked sub-rect). Logical canvas point p -> frame pixel rectOrigin + p * scale.
+    bool canvasToFrame(glm::vec2 logical, glm::vec2& out) const {
+        if (viewportW_ <= 0.0f || viewportH_ <= 0.0f || screenWidth_ == 0 || screenHeight_ == 0) { out = logical; return false; }
+        out = {viewportX_ + logical.x * viewportW_ / static_cast<float>(screenWidth_),
+               viewportY_ + logical.y * viewportH_ / static_cast<float>(screenHeight_)};
+        return true;
+    }
 
 private:
     bool createPipeline(VkRenderPass renderPass);

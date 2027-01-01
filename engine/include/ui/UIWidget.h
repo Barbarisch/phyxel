@@ -432,6 +432,8 @@ public:
     /// in the box and its colour under the mouse (feedback EndarSpire2 2026-12-31: clickable dialogue choice rows).
     int captionAlign = 1;
     glm::vec4 hoverTextColor = {0, 0, 0, 0};
+    glm::vec4 pressedTextColor = {0, 0, 0, 0};    ///< caption while pressed (unset = the hover / normal caption)
+    glm::vec4 disabledTextColor = {0, 0, 0, 0};   ///< caption while disabled (unset = the theme's disabled grey)
     /// The background state drawn this frame: 0 normal, 1 hover, 2 pressed, 3 disabled.
     int backgroundState() const { return !enabled ? 3 : pressedFrames > 0 ? 2 : hovered ? 1 : 0; }
     /// Inset of the icon inside the button box, in px per side.

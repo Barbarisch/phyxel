@@ -32,10 +32,17 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
         if (w.hasValue) e["value"] = w.value;
         if (!w.selected.empty()) e["selected"] = w.selected;
         if (!w.setting.empty()) e["setting"] = w.setting;
+        // The same rect in GET /api/screenshot pixels (EndarSpire2 2027-01-01 measured a hover in the editor at the
+        // canvas rect and found "Movies" there: the editor's game view is a docked sub-rect of the captured window).
+        glm::vec2 a, b;
+        ui.getRenderer()->canvasToFrame({w.x, w.y}, a);
+        ui.getRenderer()->canvasToFrame({w.x + w.w, w.y + w.h}, b);
+        e["screenshot_rect"] = {{"x", a.x}, {"y", a.y}, {"w", b.x - a.x}, {"h", b.y - a.y}};
         list.push_back(std::move(e));
     }
     return {{"success", true}, {"widgets", list}, {"count", list.size()}, {"screens", ui.visibleScreenNames()},
-            {"note", "widgets drawn in the last UI frame on visible screens; x/y/w/h are the pixels POST /api/ui/click "
+            {"note", "widgets drawn in the last UI frame on visible screens; screenshot_rect is each one in GET /api/screenshot "
+                     "pixels; x/y/w/h are the pixels POST /api/ui/click "
                      "{x, y} takes. Click by id with POST /api/ui/click {\"id\": ...}."}};
 }
 

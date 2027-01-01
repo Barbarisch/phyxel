@@ -454,3 +454,30 @@ def test_multi_scene_prebake_is_skipped_not_failed(tmp_path, monkeypatch):
     assert result["success"]
     assert result["stages"]["prebake"]["skipped"]
     assert seen["include_all_resources"] is True
+
+
+def test_a_volume_too_small_is_refused_before_the_build(tmp_path, monkeypatch):
+    # EndarSpire2 2027-01-01: a job compiled for 17 minutes, then died copying (WinError 112, 0.05 GB free).
+    project = tmp_path / "Game"
+    (project / "resources").mkdir(parents=True)
+    (project / "resources" / "big.bin").write_bytes(b"x" * 4096)
+    ran = []
+    monkeypatch.setattr(produce_game, "_run", lambda *a, **k: ran.append(a) or {"success": True})
+    monkeypatch.setattr(produce_game.shutil, "disk_usage",
+                        lambda p: type("U", (), {"free": 50 * 1024 * 1024, "total": 0, "used": 0})())
+    result = produce_game.produce("Game", project, tmp_path / "dist" / "Game")
+    pre = result["stages"]["preflight"]
+    assert result["success"] is False and pre["success"] is False
+    assert pre["required_bytes"] > pre["free_bytes"] == 50 * 1024 * 1024
+    assert "not enough disk space" in pre["error"]
+    assert "scaffold" not in result["stages"] and not ran, "nothing was built"
+
+
+def test_the_preflight_counts_the_smoke_copy(tmp_path):
+    project = tmp_path / "Game"
+    (project / "resources").mkdir(parents=True)
+    engine = tmp_path / "engine_res"
+    engine.mkdir()
+    one = produce_game.disk_preflight(project, tmp_path / "out", engine, False, run_smoke=False, prebake_world=False)
+    two = produce_game.disk_preflight(project, tmp_path / "out", engine, False, run_smoke=True, prebake_world=False)
+    assert two["estimate"]["copies"] == 2 and two["required_bytes"] > one["required_bytes"]

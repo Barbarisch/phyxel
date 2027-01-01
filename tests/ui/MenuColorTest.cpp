@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include "ui/MenuDefinition.h"
 #include "ui/UISystem.h"
+#include "ui/UIWidget.h"
 
 using namespace Phyxel::UI;
 
@@ -50,4 +51,26 @@ TEST(MenuColors, SetMenuElementColorChangesTheBackgroundNotTheCaption) {
     EXPECT_EQ(setMenuElement(ui, "new_game", {{"text_color", {1, 0, 0, 1}}}), "");
     EXPECT_NE(setMenuElement(ui, "frame", {{"color_hover", {1, 0, 0, 1}}}), "") << "panels have no hover colour";
     EXPECT_NE(setMenuElement(ui, "new_game", {{"color", {1, 0}}}), "") << "malformed colour refused";
+}
+
+// EndarSpire2 2027-01-01: a transparent source menu highlights its caption, not a box. The menu schema spells the
+// caption states text_color_hover / _pressed / _disabled (HUD modules: hoverTextColor...).
+TEST(MenuColors, CaptionColoursPerStateTakeTheMenuSchemaNames) {
+    nlohmann::json l = layout();
+    auto& b = l["panels"]["main"]["children"][0];
+    b["transparent"] = true;
+    b["text_color_hover"] = {1.0, 0.85, 0.4, 1.0};
+    b["text_color_pressed"] = {0.5, 0.5, 0.5};
+    b["text_color_disabled"] = {0.2, 0.2, 0.2, 0.6};
+    UISystem ui(nullptr, 1280, 720);
+    loadMenuInto(ui, l, MenuActions{});
+    UIButton* btn = nullptr;
+    for (const auto& [name, vis] : ui.getScreenList())
+        if (auto* s = ui.getScreen(name))
+            if (auto* w = s->findChild("new_game")) btn = static_cast<UIButton*>(w);
+    ASSERT_NE(btn, nullptr);
+    EXPECT_NEAR(btn->hoverTextColor.g, 0.85f, 1e-5f);
+    EXPECT_NEAR(btn->pressedTextColor.r, 0.5f, 1e-5f);
+    EXPECT_NEAR(btn->pressedTextColor.a, 1.0f, 1e-5f) << "alpha defaults to 1";
+    EXPECT_NEAR(btn->disabledTextColor.a, 0.6f, 1e-5f);
 }

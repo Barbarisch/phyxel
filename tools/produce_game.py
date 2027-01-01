@@ -323,6 +323,50 @@ def prebake_standalone(executable: Path, port: int, startup_timeout: float) -> d
                 )
 
 
+def _dir_bytes(path: Path) -> int:
+    total = 0
+    for dirpath, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(dirpath, f))
+            except OSError:
+                pass
+    return total
+
+
+def _existing_parent(path: Path) -> Path:
+    p = path
+    while not p.exists() and p.parent != p:
+        p = p.parent
+    return p
+
+
+def disk_preflight(project_dir: Path, output_dir: Path, engine_resources: Path, include_all_resources: bool,
+                   run_smoke: bool, prebake_world: bool) -> dict:
+    """Refuse before the long compile when the output volume cannot hold the package (EndarSpire2 2027-01-01: a
+    job compiled for 17 minutes, then died copying with WinError 112 on a volume with 0.05 GB free).
+
+    Estimate: the project's resources, plus every engine resource (an upper bound; a referenced-only package ships
+    fewer), plus ~0.5 GB for the executable and runtime DLLs. The smoke test and the world pre-bake each copy the
+    whole package beside it, so each adds one more package. 10 % margin."""
+    project_res = _dir_bytes(project_dir / "resources") if (project_dir / "resources").is_dir() else 0
+    engine_res = _dir_bytes(engine_resources) if engine_resources.is_dir() else 0
+    package = project_res + engine_res + 512 * 1024 * 1024
+    copies = 1 + (1 if run_smoke else 0) + (1 if prebake_world else 0)
+    required = int(package * copies * 1.1)
+    volume = _existing_parent(output_dir)
+    free = shutil.disk_usage(volume).free
+    out = {"success": free >= required, "required_bytes": required, "free_bytes": free, "volume": str(volume),
+           "estimate": {"project_resources_bytes": project_res, "engine_resources_bytes": engine_res,
+                        "package_bytes": package, "copies": copies,
+                        "include_all_resources": include_all_resources}}
+    if not out["success"]:
+        out["error"] = (f"not enough disk space on {volume}: the package needs about {required / 2**30:.1f} GB "
+                        f"({copies} cop{'y' if copies == 1 else 'ies'} of ~{package / 2**30:.1f} GB), "
+                        f"{free / 2**30:.1f} GB free. Free space or pass another output folder.")
+    return out
+
+
 def produce(
     name: str,
     project_dir: Path,
@@ -340,6 +384,13 @@ def produce(
     project_dir = project_dir.resolve()
     output_dir = output_dir.resolve()
     result = {"success": False, "name": name, "stages": {}}
+
+    stage("preflight")
+    preflight = disk_preflight(project_dir, output_dir, root / "resources", include_all_resources,
+                               run_smoke, prebake_world)
+    result["stages"]["preflight"] = preflight
+    if not preflight["success"]:
+        return result
 
     stage("scaffold")
     if not (project_dir / "CMakeLists.txt").exists():
@@ -418,15 +469,22 @@ def produce(
         return result
 
     stage("package")
-    packaged = package_game.package_game(
-        name=name,
-        output_dir=output_dir,
-        definition_path=project_dir / "game.json",
-        config=config,
-        project_dir=project_dir,
-        strict=strict,
-        include_all_resources=include_all_resources,
-    )
+    try:
+        packaged = package_game.package_game(
+            name=name,
+            output_dir=output_dir,
+            definition_path=project_dir / "game.json",
+            config=config,
+            project_dir=project_dir,
+            strict=strict,
+            include_all_resources=include_all_resources,
+        )
+    except OSError as exc:
+        # A full disk (WinError 112 / ENOSPC) or another copy failure: a structured error, not a traceback.
+        free = shutil.disk_usage(_existing_parent(output_dir)).free
+        packaged = {"success": False, "error": f"{type(exc).__name__}: {exc}",
+                    "disk_full": getattr(exc, "winerror", None) == 112 or getattr(exc, "errno", None) == 28,
+                    "free_bytes": free, "file": getattr(exc, "filename", None)}
     result["stages"]["package"] = packaged
     if not packaged["success"]:
         return result

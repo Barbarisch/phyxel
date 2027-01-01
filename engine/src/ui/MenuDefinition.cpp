@@ -53,13 +53,21 @@ static void readButtonSkin(UIButton& w, const nlohmann::json& j) {
         const std::string a = j["textAlign"].get<std::string>();
         w.captionAlign = a == "left" ? 0 : a == "right" ? 2 : 1;
     }
-    if (j.contains("hoverTextColor") && j["hoverTextColor"].is_array() && j["hoverTextColor"].size() >= 3) {
-        const auto& c = j["hoverTextColor"];
-        bool ok = true;
-        for (const auto& v : c) ok = ok && v.is_number();
-        if (ok) w.hoverTextColor = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>(),
-                                    c.size() > 3 ? c[3].get<float>() : 1.0f};
-    }
+    // Caption colours per state. Both spellings: HUD modules say "hoverTextColor", the menu-scene schema says
+    // "text_color_hover" (EndarSpire2 2027-01-01: a transparent source menu highlights its caption, not a box).
+    auto caption = [&j](std::initializer_list<const char*> keys, glm::vec4& out) {
+        for (const char* key : keys) {
+            if (!j.contains(key) || !j[key].is_array() || j[key].size() < 3) continue;
+            const auto& c = j[key];
+            bool ok = true;
+            for (const auto& v : c) ok = ok && v.is_number();
+            if (ok) out = {c[0].get<float>(), c[1].get<float>(), c[2].get<float>(), c.size() > 3 ? c[3].get<float>() : 1.0f};
+            return;
+        }
+    };
+    caption({"hoverTextColor", "text_color_hover", "textColorHover"}, w.hoverTextColor);
+    caption({"pressedTextColor", "text_color_pressed", "textColorPressed"}, w.pressedTextColor);
+    caption({"disabledTextColor", "text_color_disabled", "textColorDisabled"}, w.disabledTextColor);
 }
 
 
@@ -232,7 +240,9 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
             "color_pressed", "textColor", "text_color", "fitText", "wrap", "icon", "iconBind", "iconPadding", "frame",
             "visibleWhen", "enabledWhen", "enabledBind", "tooltip", "tooltipBind", "anchor", "margin", "onClick", "payload",
             "action", "keyHint", "drag", "dragBind", "dropBind", "showIfToken", "font", "animation",
-            "animation_delay", "animation_duration", "skin", "skinSlice", "transparent", "textAlign", "hoverTextColor"};
+            "animation_delay", "animation_duration", "skin", "skinSlice", "transparent", "textAlign", "hoverTextColor", "text_color_hover", "textColorHover",
+            "pressedTextColor", "text_color_pressed", "textColorPressed", "disabledTextColor", "text_color_disabled",
+            "textColorDisabled"};
         static std::set<std::string> warned;   // repeater rows are rebuilt from the same JSON: say it once
         for (auto it = j.begin(); it != j.end(); ++it) {
             bool known = false;

@@ -3478,6 +3478,20 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             };
 
             cb.onMenuSceneLoaded = [this](const Core::SceneDefinition& scene) { m_menuSceneLoadedHook(scene); };
+            // A game screen (victory, tutorial card, party selection...) belongs to the scene that opened it. Leaving
+            // the scene left it latched: back at the main menu game_screen still read "victory" and the menu never
+            // showed (EndarSpire2 2027-01-01).
+            cb.onTransitionBegin = [this]() {
+                if (m_editorGameScreen.empty()) return;
+                LOG_INFO("TriggerSystem", "Closing the '{}' screen: the scene is changing", m_editorGameScreen);
+                closeEditorGameScreen();
+                m_narrativeCard = nlohmann::json();
+                m_partySelectCard = nlohmann::json();
+                m_pendingGameScreen.reset();
+                m_pendingGameScreenClose = false;
+                m_pendingNarrativeClose = false;
+                m_pendingPartyPick = -2;
+            };
 
             cb.onTransitionFailed = [this](const Core::SceneTransitionResult& r) {
                 const nlohmann::json d = {{"from", r.fromScene}, {"to", r.toScene}, {"error", r.error}};

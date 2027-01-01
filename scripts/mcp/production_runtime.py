@@ -439,8 +439,15 @@ def run(project_dir, base_url, milestone=None) -> dict:
         v = fn(base_url)
         v["milestone"] = name
         results.append(v)
-        if pt.apply_validation(project_dir, ms[name], name, v):
-            upgraded.append(name)
-    pt.save(project_dir, prod)
+    # Apply to a FRESH read under the tracker lock: the validators take seconds, and saving the copy read before them
+    # dropped every change another production call made meanwhile.
+    with pt.LOCK:
+        prod = pt.load(project_dir)
+        ms = prod.get("milestones", {})
+        for v in results:
+            name = v["milestone"]
+            if name in ms and pt.apply_validation(project_dir, ms[name], name, v):
+                upgraded.append(name)
+        pt.save(project_dir, prod)
     return {"ran": True, "engine": base_url, "target": "standalone" if on_standalone else "editor",
             "upgraded": upgraded, "results": results}

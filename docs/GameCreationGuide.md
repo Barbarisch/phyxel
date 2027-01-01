@@ -1574,6 +1574,12 @@ they draw on top of each other:
        `-delta`, so raising a stat spends points and lowering it refunds them. Use it inside `run_actions` with
        `set_story_variable` / `open_submenu` to build a wizard.
      - Testing: `ui_click {"id": "name", "text": "Revan"}` types into a text input; `ui_widgets` returns its `text`.
+   - Button colours: `color` / `color_hover` / `color_pressed` are the background, `text_color` the caption, and
+     `text_color_hover` / `text_color_pressed` / `text_color_disabled` the caption per state (HUD-module spelling
+     `hoverTextColor` etc. also accepted). `"transparent": true` draws no box, so a caption-only highlight reads.
+     `"wrap": true` wraps a caption wider than the button and grows the button's height.
+   - A game screen opened by a trigger (victory, tutorial or narrative card, party selection) closes when the scene
+     changes; it never carries into the next scene.
 
 Pick one. If your `startScene` is a menu scene, the engine uses pattern 2 and the
 built-in shell stays hidden; if it is a world scene, the built-in shell drives.

@@ -9,6 +9,7 @@ consistent. ASCII-only output (flows through MCP / arbitrary consoles).
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 _LEVELS = {"L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 4}
@@ -17,6 +18,12 @@ FEELS = ("n/a", "pending", "passed")
 STAGES = ("concept", "vertical_slice", "feature_complete", "content_complete", "shippable")
 OPS = ("status", "report", "set", "validate", "sweep",
        "add_milestone", "remove_milestone", "advance_stage")
+
+
+# Every load-modify-save of production.json holds this lock. Concurrent production calls in one MCP session (a
+# runtime validation running in a worker thread while another call sets a milestone) each saved the whole file they
+# had read, so the last writer dropped the others' changes (EndarSpire2 2027-01-01: main_menu and credits vanished).
+LOCK = threading.RLock()
 
 
 def _path(project_dir) -> Path:
@@ -334,9 +341,10 @@ def handle(op: str, project_dir, args: dict) -> dict:
     """Dispatch one production op. Raises FileNotFoundError/ValueError on bad input."""
     if op not in _HANDLERS:
         raise ValueError(f"unknown op '{op}'. valid: {', '.join(OPS)}")
-    prod = load(project_dir)
-    fn = _HANDLERS[op]
-    # status/report take (project_dir, prod); mutating ops take (project_dir, prod, args).
-    if op in ("status", "report"):
-        return fn(project_dir, prod)
-    return fn(project_dir, prod, args)
+    with LOCK:
+        prod = load(project_dir)
+        fn = _HANDLERS[op]
+        # status/report take (project_dir, prod); mutating ops take (project_dir, prod, args).
+        if op in ("status", "report"):
+            return fn(project_dir, prod)
+        return fn(project_dir, prod, args)

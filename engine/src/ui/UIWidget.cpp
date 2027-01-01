@@ -611,6 +611,8 @@ void UIButton::render(UIRenderer* renderer, const BitmapFont* font,
     glm::vec4 textColor = enabled ? theme.buttonText : theme.disabledColor;
     if (enabled && customColor.a > 0.0f) textColor = customColor;
     if (enabled && hovered && hoverTextColor.a > 0.0f) textColor = hoverTextColor;
+    if (enabled && pressedFrames > 0 && pressedTextColor.a > 0.0f) textColor = pressedTextColor;
+    if (!enabled && disabledTextColor.a > 0.0f) textColor = disabledTextColor;
     font->drawText(renderer, caption, textPos, textColor, textScaleFor(theme));
 }
 
