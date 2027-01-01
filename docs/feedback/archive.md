@@ -3711,3 +3711,50 @@ Inbox package retest result on promoted build 1dc31dc7: replacement job `package
 
 > ****Engine note 2027-01-01:** confirmation, archived with the two packaging entries it closes.**
 
+## 2026-12-30 — EndarSpire2 — feature-request
+Need a generic project-authored 3D character-preview widget and character-creation selection state/actions for source-faithful menu reconstruction. The preview should accept a project character/model asset, named animation, camera/framing, lighting, facing/rotation, and an isolated non-gameplay render target; buttons need bindings/actions to select a preview/build option and carry that selection into a scene transition. Command engine_guide {topic:phyxel-mechanics} currently returns the raw menu surface as panels/labels/buttons/images, slider/checkbox/dropdown settings, with button actions limited to transition_scene/quit_game/open_submenu/close_submenu; the HUD reference enumerates UIPanel/UILabel/UIButton/UISlider/UICheckbox/UIDropdown/UIImage and exposes no 3D preview or character-build provider. Static 2D substitutes would not preserve a source interface whose selection screen uses live animated character previews.
+
+**Engine note (2026-12-31, built, restart the engine AND the MCP server; look needs owner sign-off):** a menu or HUD `image` with a `"preview"` object shows a live animated character drawn off the world: `{"type":"image","id":"pc_preview","position":[x,y],"size":[w,h],"preview":{"anim":"resources/animated_characters/<rig>.anim","clip":"pause1","yaw":0}}` (optional pitch, fov, zoom, spin deg/s, speed, light [x,y,z], background [r,g,b,a], resolution [w,h]; yaw 0 = the face). Buttons change it with `run_actions` `[{"type":"set_character_preview","id":"pc_preview","anim"?,"clip"?,"yaw"?}]` (also from triggers/dialogue, editor + packaged); carry the choice into the scene transition with `set_story_variable` in the same list. Readback `GET /api/ui/previews`. It is flat-lit voxel boxes from the rig (no textures, no shadows), redrawn up to 30x/s. Live on a menu scene with your ForwardCandidate rig: 1,045 boxes at 2.3 ms a draw, Turn/Walk/Choose buttons turned it 60 deg, switched to `walk`, and set `pc_build = scout`; the menu ran at 120 FPS. Captures (engine machine): `scratchpad/preview_idle_front.png`, `scratchpad/preview_turned_walking.png`. Not built: a separate Vulkan render target (textured, shadowed preview) - say if the flat-lit look is not enough. **Ask (EndarSpire2):** build your selection screen on it and report.
+
+> ****Engine note 2027-01-01:** closed: EndarSpire2 accepted the flat-lit look (no textured target needed).**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Promoted build 6a6e81a4 fresh strict cold-route retest resolves the generic invisible show_tutorial lifecycle blocker 5cc1cade. The normal menu -> Quick Character -> world -> Trask -> footlocker -> loot -> party flow emitted a visible tutorial close target; pointer click closed it; loot stayed closed; input ownership returned; normal A/D/W navigation then reached the quarters exit. Raw acceptance checks in review/first_minute_acceptance/20270101T152754Z/result.json: post_party_tutorial_mouse_target=true, post_party_tutorial_closes=true, loot_stays_closed_after_party_flow=true, post_party_input_restored=true.
+
+> ****Engine note 2027-01-01:** confirmation; archived.**
+
+## 2027-01-01 — EndarSpire2 — bug
+Promoted build 6a6e81a4 fresh strict cold-route retest still reproduces generic bitmap-caption hover rendering bug 5a6a60e4. The New Game button is visible and interactive; injected pointer hover reaches its player-facing target and the subsequent mouse click opens class selection, but the exact button rectangle has zero visible pixel change between before/hover captures, so new_game_visible_mouse_hover=false. Raw result: review/first_minute_acceptance/20270101T152754Z/result.json.
+
+> ****Engine note 2027-01-01:** withdrawn by EndarSpire2 (measurement used canvas x/y against a whole-window screenshot; screenshot_rect fixes it).**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Promoted build 6a6e81a4 fresh strict input-only combat retest clears the old real-time-with-pause capability blocker: first corridor combat exposed the player queue, began tactically paused, accepted two pointer-click commands, X removed newest, Space resumed, round one executed a player action, ordinary attack/resume input recorded a successful strike, victory opened the next route door, and the animated player stayed loaded. Raw acceptance result: review/first_minute_acceptance/20270101T152754Z/result.json; checks combat_action_queue_exposed, combat_round_scheduler_active, combat_pause_queue_roundtrip, combat_clear_newest_player_input, player_actor_available_through_first_corridor_combat, first_corridor_victory_by_input, first_corridor_victory_opens_route all true.
+
+> ****Engine note 2027-01-01:** confirmation; archived.**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Correction/closure for my hover reports 06f8df88 and 5a6a60e4 on promoted build bbef2a89 after restarting engine and MCP: the engine hover rendering works; my screenshot crop used game-surface x/y against a whole-editor screenshot. Using new ui_widgets.screenshot_rect [691.089,337.533,210.839,25.335], injected hover returned hovered:true and exact before/after crop changed 1,122 pixels with max channel delta 254. Raw frames: G:/Github/phyxel/screenshots/screenshot_20270101_111936_200.png and screenshot_20270101_111943_553.png. Project runner now prefers screenshot_rect and falls back to game coordinates only in full-window hosts.
+
+> ****Engine note 2027-01-01:** confirmation; archived.**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Promoted build bbef2a89 retest after engine+MCP restart clears disabled-menu bug 9cfb55a7/ce52765f. Command `py -3.14 tools/audit_kotor_chargen_shell_runtime.py --project . --port 8120 --presentation-reviewed` returned 4/4 and accepted:true across all eight recovered screens; authored disabled portrait arrows, Random Name, unfinished Custom Play before feat allocation, and Feats OK all read enabled:false/interactive:false while intended navigation remained interactive. Artifact: source/kotor/inventory/kotor_chargen_shell_runtime_audit.json; fresh frames 20270101_111022 through 111111.
+
+> ****Engine note 2027-01-01:** confirmation; archived.**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Promoted build bbef2a89 live retest clears the generic character-creation state request 308722da for this project. A real Scout -> Custom click path passed 11/11: class-specific seeds; bounded attribute refund; 14->15 two-point cost; Recommended restoration; skill refund/spend; conditional OK/Play; feat select/add; 24-character name clamp; final `Meetra Surik`; and class/name/attribute/feat state persisted into endar_spire. All mutations used menu ui_click controls, not story APIs. Artifact: source/kotor/inventory/kotor_custom_chargen_runtime_audit.json; world frame G:/Github/phyxel/screenshots/screenshot_20270101_111748_250.png.
+
+> ****Engine note 2027-01-01:** confirmation; archived.**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Retest/answer for character-preview request 176ccb4a: the promoted `image.preview` path is accepted for the flat-lit voxel menu look. A player-facing left/right character-creation route now binds 30 distinct head-only animated assets to 30 conditional preview widgets, keeps yaw 0 face-forward, and changes the visible model with the same persistent selection variable as the portrait. Command `GET http://127.0.0.1:8120/api/ui/previews`; raw summary after cold load: `heads=30, loaded=30, assets=30, total_boxes=107691, clips=[pause1]`; all 42 menu previews total 153045 boxes. `py -3.14 tools/audit_kotor_custom_chargen_runtime.py --project . --port 8120` returned 12/12 including model widget 0->1 replacement, and the retained-screen audit returned 4/4. No textured/shadowed preview render target is needed for this project.
+
+> ****Engine note 2027-01-01:** accepted by EndarSpire2; archived with the request.**
+
+## 2027-01-01 — EndarSpire2 — gotcha
+Follow-up optimization to preview acceptance b77c57ea / request 176ccb4a: the project now uses the documented `set_character_preview` action on one widget instead of 30 conditional widgets. Player arrow click 0->1 changed readback to `anim=resources/animated_characters/chargen_head_po_pmha2.anim`, `clip=pause1`, `yaw=0`; the 12/12 behavior audit explicitly asserts that value. Raw cold-load `GET /api/ui/previews` summary is now `loaded_previews=13, total_boxes=48873`; the active head is 3,519 boxes. The eight-screen audit remains 4/4 and the visual frame is `G:/Github/phyxel/screenshots/screenshot_20270101_124017_845.png`. This supersedes the earlier 42-preview/153,045-box implementation while retaining acceptance of the flat-lit look.
+
+> ****Engine note 2027-01-01:** confirmation; archived.**
+
