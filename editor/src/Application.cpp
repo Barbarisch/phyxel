@@ -990,6 +990,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
             }
+        } else if (type == "set_story_variable_random_choice") {
+            // One of an authored list into a story string (Core::HostActions, shared with the standalone)
+            std::string err;
+            if (!Core::HostActions::randomChoiceStoryVariable(a, storyEngine ? &storyEngine->getWorldState() : nullptr, &err)) {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
         } else if (type == "adjust_story_variable") {
             // +/- with bounds and a point pool (Core::HostActions, shared with the standalone)
             std::string err;
@@ -1434,6 +1441,10 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     m_rtPlayerCombat.setEntityRegistry(entityRegistry.get());
     m_rtPlayerCombat.setBodyProvider(bodyProvider);
     m_rtPlayerCombat.setWeaponItemProvider([this] { return m_heldItemId; });
+    // EndarSpire2 2027-01-01: with no route the default-attack approach walked a straight line at the target and
+    // the step-up climbed the corridor wall onto the roof. Route through the same NavGraph the NPCs and the
+    // packaged game's combat use (ClickToMove::planPath there); no route -> the action cancels, never a wall climb.
+    m_rtPlayerCombat.setPathProvider([this](const glm::vec3& from, const glm::vec3& to) { return combatRoute(from, to); });
     m_partyCommands.setParty(&m_rpgParty);
     m_partyCommands.setExecutor([this](const Core::PartyCommandController::Command& c, float dt) {
         return executePartyCommand(c, dt);
@@ -5614,6 +5625,19 @@ void Application::update(float deltaTime) {
             if (gameEventLog) gameEventLog->emit(m_journalOpen ? "journal_opened" : "journal_closed", nlohmann::json::object());
         }
         m_journalKeyDown = jDown;
+        // ToggleCharacter (C by default): the player's equipment screen (the hud_equipment module, or a project's
+        // own screen gated by equipment.open), opened/closed as show_equipment / equipment.close do. EndarSpire2
+        // 2027-01-01: C did nothing in either host while the HUD carried an equipment screen.
+        const bool cDown = inputManager->isActionPressed("ToggleCharacter");
+        if (cDown && !m_characterKeyDown && !(dialogueSystem && dialogueSystem->isActive()) && m_equipmentScreen) {
+            if (m_equipmentScreen->isOpen()) {
+                if (renderCoordinator)
+                    if (auto h = renderCoordinator->hudData().resolveAction("equipment.close")) (*h)(UI::HudRecord{});
+            } else {
+                showEquipmentScreen(nlohmann::json{{"type", "show_equipment"}, {"character", "player"}}, "");
+            }
+        }
+        m_characterKeyDown = cDown;
     }
 
     // Advance music playlist (plays next track when current finishes)
@@ -7860,6 +7884,19 @@ bool Application::stageBestiaryHall(const glm::vec3& origin, float groundY,
     return ok;
 }
 
+std::vector<glm::vec3> Application::combatRoute(const glm::vec3& from, const glm::vec3& to) const {
+    const Core::NavGraph* graph = npcManager ? npcManager->getNavGraph() : nullptr;
+    if (!graph) return {to};
+    Core::NavAgentProfile agent;
+    auto res = graph->findPath(from, to, agent);
+    if (!res.found || res.waypoints.empty()) return {};
+    std::vector<glm::vec3> wps = res.waypoints.size() > 2 ? graph->smoothWaypoints(res.waypoints, agent)
+                                                         : res.waypoints;
+    if (wps.empty()) return {};
+    wps.back() = glm::vec3(to.x, wps.back().y, to.z);
+    return wps;
+}
+
 void Application::toggleCameraMode() {
     if (camera) {
         // V returns to the mode-derived rigs â€” drop any panel/MCP rig override
@@ -8290,6 +8327,7 @@ Core::PartyCommandController::ExecutionStatus Application::executePartyCommand(
             owned->setCombatDirector(&m_combatDirector);
             owned->setEntityRegistry(entityRegistry.get());
             owned->setCombatSystem(combatSystem.get());
+            owned->setPathProvider([this](const glm::vec3& from, const glm::vec3& to) { return combatRoute(from, to); });
             owned->setBodyProvider([this](Scene::Entity* e) -> Core::ITurnActorBody* {
                 Scene::AnimatedVoxelCharacter* ch = nullptr;
                 if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) ch = npc->getAnimatedCharacter();

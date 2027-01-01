@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <set>
 
 #include "core/HostActions.h"
 #include "story/StoryTypes.h"
@@ -760,4 +761,37 @@ TEST(HostActionsTest, AdjustStoryVariableRespectsBoundsAndThePool) {
     EXPECT_FALSE(HostActions::adjustStoryVariable({{"name", "name"}, {"delta", 1}}, &ws, &err));
     EXPECT_FALSE(HostActions::adjustStoryVariable({{"name", "str"}}, &ws, &err)) << "no delta";
     EXPECT_FALSE(HostActions::adjustStoryVariable(up, nullptr, &err));
+}
+
+// EndarSpire2 2027-01-01: a Random Name button picks one of an authored list into a story string.
+TEST(HostActionsTest, RandomChoiceStoresOneOfTheListAndSeedsDeterministically) {
+    using namespace Phyxel;
+    const nlohmann::json a = {{"type", "set_story_variable_random_choice"}, {"name", "player_name"},
+                              {"choices", {"Revan", "Bastila", "Carth", "Mission"}}, {"seed_variable", "name_seed"}};
+    auto run = [&](int seed, int clicks) {
+        Story::WorldState w;
+        w.setVariable("name_seed", seed);
+        std::vector<std::string> picks;
+        for (int i = 0; i < clicks; ++i) {
+            std::string err, chosen;
+            EXPECT_TRUE(Core::HostActions::randomChoiceStoryVariable(a, &w, &err, &chosen)) << err;
+            picks.push_back(chosen);
+            const auto* v = w.getVariable("player_name");
+            EXPECT_TRUE(v && std::get<std::string>(v->value) == chosen);
+        }
+        EXPECT_EQ(std::get<int>(w.getVariable("name_seed")->value), seed + clicks) << "the seed advances per click";
+        return picks;
+    };
+    const auto first = run(7, 12);
+    EXPECT_EQ(first, run(7, 12)) << "same seed, same sequence";
+    std::set<std::string> seen(first.begin(), first.end());
+    EXPECT_GE(seen.size(), 3u) << "the pick varies";
+    for (size_t i = 1; i < first.size(); ++i) EXPECT_NE(first[i], first[i - 1]) << "never repeats the stored value";
+    for (const auto& p : first) EXPECT_TRUE(p == "Revan" || p == "Bastila" || p == "Carth" || p == "Mission");
+
+    Story::WorldState w;
+    std::string err;
+    EXPECT_FALSE(Core::HostActions::randomChoiceStoryVariable({{"name", "x"}, {"choices", nlohmann::json::array()}}, &w, &err));
+    EXPECT_NE(err.find("choices"), std::string::npos);
+    EXPECT_FALSE(Core::HostActions::randomChoiceStoryVariable({{"name", "x"}, {"choices", {"a", 3}}}, &w, &err));
 }

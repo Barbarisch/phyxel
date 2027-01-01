@@ -62,6 +62,7 @@
 #include "ui/DialogueSystem.h"
 #include "ui/DialogueData.h"
 #include "story/StoryEngine.h"
+#include <variant>
 #include "story/StoryWorldLoader.h"
 #include "story/StoryDirectorTypes.h"
 #include "story/CharacterProfile.h"
@@ -2423,10 +2424,43 @@ void GameDefinitionLoader::loadDoors(const json& doors, GameSubsystems& sub,
 // Player
 // ============================================================================
 
-void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub, GameDefinitionResult& result) {
+void GameDefinitionLoader::loadPlayer(const json& playerDefIn, GameSubsystems& sub, GameDefinitionResult& result) {
     if (!sub.entitySpawner) {
         LOG_WARN("GameDefinitionLoader", "Skipping player: no entity spawner configured");
         return;
+    }
+    // A chosen appearance (EndarSpire2 2027-01-01): "appearances" {id: animFile | {animFile, ...visual keys}} and
+    // "appearanceVariable" (a story string, e.g. set by a character-creation menu). When the variable names an
+    // entry, that entry's keys replace the player's animFile / visual keys for this load; an unknown id warns and keeps
+    // the authored look. Applied where the player is spawned, so a choice made in a menu scene shows in the next scene.
+    json playerDef = playerDefIn;
+    std::string appearanceApplied;
+    if (playerDefIn.contains("appearances") && playerDefIn["appearances"].is_object()) {
+        const std::string var = playerDefIn.value("appearanceVariable", std::string("player_appearance_id"));
+        std::string chosen;
+        if (sub.storyEngine)
+            if (const auto* v = sub.storyEngine->getWorldState().getVariable(var))
+                if (auto s = std::get_if<std::string>(&v->value)) chosen = *s;
+        if (!chosen.empty()) {
+            const auto& table = playerDefIn["appearances"];
+            if (!table.contains(chosen)) {
+                result.warnings.push_back("player: appearance '" + chosen + "' (story variable '" + var +
+                                          "') is not in player.appearances; the authored look is kept");
+            } else {
+                const auto& entry = table[chosen];
+                if (entry.is_string()) {
+                    playerDef["animFile"] = entry;
+                    for (const char* k : {"race", "raceId", "appearance", "preset"}) playerDef.erase(k);
+                } else if (entry.is_object()) {
+                    if (entry.contains("animFile"))
+                        for (const char* k : {"race", "raceId", "appearance", "preset"}) playerDef.erase(k);
+                    for (auto it = entry.begin(); it != entry.end(); ++it) playerDef[it.key()] = it.value();
+                }
+                appearanceApplied = chosen;
+                LOG_INFO("GameDefinitionLoader", "Player appearance '{}' (story '{}'): {}", chosen, var,
+                         playerDef.value("animFile", std::string("(visual keys)")));
+            }
+        }
     }
 
     std::string type = playerDef.value("type", "animated");
@@ -2456,6 +2490,9 @@ void GameDefinitionLoader::loadPlayer(const json& playerDef, GameSubsystems& sub
     // its faction and appearance, exactly as a fresh one would.
     Scene::Entity* existing = sub.entityRegistry ? sub.entityRegistry->getEntity(playerName) : nullptr;
     Scene::Entity* entity = existing ? existing : sub.entitySpawner(type, glm::vec3(x, y, z), visual.animFile);
+    if (existing && !appearanceApplied.empty())
+        result.warnings.push_back("player: appearance '" + appearanceApplied + "' applies when the player is spawned "
+                                  "(the next scene load); this reload reused the existing player's rig");
     if (existing) {
         existing->setPosition(glm::vec3(x, y, z));
         LOG_INFO("GameDefinitionLoader", "Player '{}' already exists: reused and moved to the definition's position",

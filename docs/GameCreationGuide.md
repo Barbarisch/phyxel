@@ -1263,7 +1263,7 @@ Standalone games use the standard `GameSettings::defaultKeybindings()`:
 | V | Toggle camera mode (1st/3rd/free) |
 | Tab | Inventory |
 | ESC | Pause menu / back |
-| C | Character sheet (`ToggleCharacter`; stats/saves/skills from the CharacterSheet, `resources/ui/character_screen.json`) |
+| C | `ToggleCharacter`: the player's equipment screen when the game's `hud` draws one (a screen gated on `equipment.open`) and always in the editor; otherwise, in packaged games, the character sheet (`resources/ui/character_screen.json`) |
 
 ### Combat rounds (real-time with pause)
 
@@ -1573,6 +1573,20 @@ they draw on top of each other:
        `trigger_action_failed` event) past `min`/`max` or when the pool would drop below `poolMin`; the pool moves by
        `-delta`, so raising a stat spends points and lowering it refunds them. Use it inside `run_actions` with
        `set_story_variable` / `open_submenu` to build a wizard.
+     - `{"type": "set_story_variable_random_choice", "name": "player_name", "choices": ["Revan", "Carth"],
+       "seed_variable": "name_seed"}` stores one of `choices` in a story string (a Random Name button); it never
+       repeats the value already stored when there is another choice. With `seed_variable` the pick is repeatable:
+       that integer variable seeds it and advances by one per click (set it in a test for a fixed sequence).
+   - Choosing the player's look: give `player` an `"appearances"` table, `{id: animFile}` or `{id: {animFile, ...}}`
+     (any player visual keys), and `"appearanceVariable"` (default `player_appearance_id`). When that story string
+     names an entry, the player spawns with it instead of the authored `animFile`; an unknown id warns and keeps the
+     authored look. It applies where the player is spawned: set the variable in the character-creation menu, and the
+     next scene's player uses it. Position, health, inventory and equipment are the player's own, not the rig's.
+     There is no swap of the rig in the middle of a scene.
+   - Project bitmap fonts: `resources/fonts/<name>.png` + `<name>.txi`, used as `"font": "<name>"` on a label or
+     button. The engine draws each glyph from the `.txi` rectangles. A source font whose table addresses a different
+     grid than its image draws thin fragments; `python tools/font_txi_from_atlas.py <png> <txi> --check` tells
+     you, and without `--check` it rebuilds the rectangles from the image (16 columns by default, `.txi.orig` kept).
      - Testing: `ui_click {"id": "name", "text": "Revan"}` types into a text input; `ui_widgets` returns its `text`.
    - Button colours: `color` / `color_hover` / `color_pressed` are the background, `text_color` the caption, and
      `text_color_hover` / `text_color_pressed` / `text_color_disabled` the caption per state (HUD-module spelling

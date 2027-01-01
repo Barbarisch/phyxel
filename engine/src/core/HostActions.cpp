@@ -30,6 +30,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <optional>
 #include <variant>
+#include <random>
 
 namespace Phyxel {
 namespace Core {
@@ -574,6 +575,48 @@ bool adjustStoryVariable(const nlohmann::json& action, Story::WorldState* world,
     return true;
 }
 
+bool randomChoiceStoryVariable(const nlohmann::json& action, Story::WorldState* world, std::string* error,
+                               std::string* chosen) {
+    const char* verb = "set_story_variable_random_choice";
+    if (!world) return fail(error, std::string(verb) + ": no story engine");
+    const std::string name = action.value("name", std::string());
+    if (name.empty()) return fail(error, std::string(verb) + ": missing 'name'");
+    if (!action.contains("choices") || !action["choices"].is_array() || action["choices"].empty())
+        return fail(error, std::string(verb) + ": 'choices' must be a non-empty list of strings");
+    std::vector<std::string> choices;
+    for (const auto& c : action["choices"]) {
+        if (!c.is_string()) return fail(error, std::string(verb) + ": every choice must be a string");
+        choices.push_back(c.get<std::string>());
+    }
+    std::string current;
+    if (const auto* v = world->getVariable(name))
+        if (auto p = std::get_if<std::string>(&v->value)) current = *p;
+    std::vector<std::string> pool;
+    if (action.value("avoid_repeat", true) && choices.size() > 1)
+        for (const auto& c : choices) { if (c != current) pool.push_back(c); }
+    if (pool.empty()) pool = choices;
+    uint64_t seed;
+    const std::string seedVar = action.value("seed_variable", std::string());
+    if (!seedVar.empty()) {
+        int s = 0;
+        if (const auto* v = world->getVariable(seedVar)) {
+            if (auto p = std::get_if<int>(&v->value)) s = *p;
+            else if (auto f = std::get_if<float>(&v->value)) s = static_cast<int>(*f);
+            else return fail(error, std::string(verb) + ": seed_variable '" + seedVar + "' is not a number");
+        }
+        seed = static_cast<uint64_t>(static_cast<uint32_t>(s)) * 0x9E3779B97F4A7C15ull + 0x632BE59BD9B4E019ull;
+        world->setVariable(seedVar, s + 1);
+    } else {
+        seed = std::random_device{}();
+        seed = (seed << 32) ^ std::random_device{}();
+    }
+    seed ^= seed >> 31; seed *= 0xBF58476D1CE4E5B9ull; seed ^= seed >> 27;   // splitmix-style finish
+    const std::string pick = pool[static_cast<size_t>(seed % pool.size())];
+    world->setVariable(name, pick);
+    if (chosen) *chosen = pick;
+    return true;
+}
+
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
     NpcBody b;
     if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
@@ -868,7 +911,7 @@ bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json
 
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
-        "add_objective", "add_party_member", "adjust_story_variable", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
+        "add_objective", "add_party_member", "adjust_story_variable", "set_story_variable_random_choice", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
         "fill_region", "complete_objective", "equip_npc_item",
         "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
         "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "pause_path", "play_camera_track",

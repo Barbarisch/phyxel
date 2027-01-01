@@ -1015,3 +1015,47 @@ TEST(GameDefinitionTest, PickupsAreValidatedWithTheirProblemNamed) {
     EXPECT_EQ(GameDefinitionLoader::pickupProblem(json::parse(R"({"item":"key","position":[1,2,3]})"), &id), "");
     EXPECT_EQ(id, "key@1.000,2.000,3.000") << "no id: one from the item and position";
 }
+
+// EndarSpire2 2027-01-01: a character-creation menu stores player_appearance_id; the world scene's player spawns with
+// the matching entry of player.appearances instead of the fixed animFile.
+TEST(GameDefinitionTest, PlayerAppearanceFollowsTheStoryChoice) {
+    Phyxel::Core::EntityRegistry registry;
+    Phyxel::Story::StoryEngine story;
+    std::vector<std::unique_ptr<StubEntity>> spawned;
+    std::vector<std::string> rigs;
+    Phyxel::Core::GameSubsystems sub;
+    sub.entityRegistry = &registry;
+    sub.storyEngine = &story;
+    sub.entitySpawner = [&](const std::string&, const glm::vec3& pos, const std::string& anim) -> Phyxel::Scene::Entity* {
+        rigs.push_back(anim);
+        spawned.push_back(std::make_unique<StubEntity>());
+        spawned.back()->setPosition(pos);
+        return spawned.back().get();
+    };
+    nlohmann::json def = {{"name", "Chargen"},
+                          {"player", {{"type", "stub"}, {"animFile", "resources/animated_characters/default.anim"},
+                                      {"appearances", {{"scout_f", "resources/animated_characters/scout_f.anim"},
+                                                       {"soldier_m", {{"animFile", "resources/animated_characters/soldier_m.anim"}}}}}}}};
+    Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_EQ(rigs.size(), 1u);
+    EXPECT_EQ(rigs.back(), "resources/animated_characters/default.anim") << "no choice -> the authored rig";
+
+    registry.unregisterEntity("player");
+    story.getWorldState().setVariable("player_appearance_id", std::string("scout_f"));
+    Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    ASSERT_EQ(rigs.size(), 2u);
+    EXPECT_EQ(rigs.back(), "resources/animated_characters/scout_f.anim");
+
+    registry.unregisterEntity("player");
+    story.getWorldState().setVariable("player_appearance_id", std::string("soldier_m"));
+    Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    EXPECT_EQ(rigs.back(), "resources/animated_characters/soldier_m.anim");
+
+    registry.unregisterEntity("player");
+    story.getWorldState().setVariable("player_appearance_id", std::string("wookiee"));
+    auto unknown = Phyxel::Core::GameDefinitionLoader::load(def, sub);
+    EXPECT_EQ(rigs.back(), "resources/animated_characters/default.anim");
+    bool warned = false;
+    for (const auto& w : unknown.warnings) warned |= w.find("wookiee") != std::string::npos;
+    EXPECT_TRUE(warned);
+}

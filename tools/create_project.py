@@ -406,6 +406,7 @@ def create_project(
     extra_members.append("    nlohmann::json partySelect_;           // the party-selection card shown (ScreenState::Narrative, screen party_select)")
     extra_members.append("    int pendingPartyPick_ = -2;            // -2 none, -1 cancelled, >= 0 the chosen row (run next frame)")
     extra_members.append("    Phyxel::Core::EquipmentScreen equipScreen_;   // show_equipment (ScreenState::Inventory, module hud_equipment)")
+    extra_members.append("    bool characterKeyOpensEquipment_ = false;   // game.json hud gates a screen on equipment.open")
     extra_members.append("    Phyxel::Core::EquipmentSlots playerArmor_;   // the player's head/chest/legs/feet/off-hand slots (saved)")
     extra_members.append("    bool partySelectKeyHeld_ = false;      // edge guard for keys 1-8 on the party selection")
     extra_members.append("    bool narrativePageHeld_ = false;       // edge guard for PageUp / PageDown on the card")
@@ -2637,6 +2638,14 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }} else if (type == "cinematic_event") {{
                     cinematicTimeline_.onEvent(a.value("event", ""),
                         a.value("data", nlohmann::json::object()));
+                }} else if (type == "set_story_variable_random_choice") {{
+                    // One of an authored list into a story string (Core::HostActions, shared with the editor)
+                    std::string err;
+                    if (!Phyxel::Core::HostActions::randomChoiceStoryVariable(
+                            a, storyEngine_ ? &storyEngine_->getWorldState() : nullptr, &err)) {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
                 }} else if (type == "adjust_story_variable") {{
                     // +/- with bounds and a point pool (Core::HostActions, shared with the editor)
                     std::string err;
@@ -3644,6 +3653,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 if (auto* hudUi = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr) {{
                     Phyxel::UI::loadHudInto(*hudUi,
                         gameDef.contains("hud") ? &gameDef["hud"] : nullptr);
+                    // A project HUD that draws an equipment screen (visibleWhen equipment.open) makes ToggleCharacter
+                    // open it, as the editor does (EndarSpire2 2027-01-01); otherwise C keeps the character sheet.
+                    characterKeyOpensEquipment_ = gameDef.contains("hud") &&
+                        gameDef["hud"].dump().find("equipment.open") != std::string::npos;
                     // Wire the data-driven AI conversation box (hud_ai_dialogue panel):
                     // providers + the text field's submit. Replaces the ImGui dialogue
                     // box for AI conversations. (docs/HudSystem.md §11a.)
@@ -4324,7 +4337,16 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             {{
                 const bool charDown = input->isActionPressed("ToggleCharacter");
                 const bool inDialogue = dialogueSystem_ && dialogueSystem_->isActive();
-                if (charDown && !characterKeyDown_ && !inDialogue &&
+                if (charDown && !characterKeyDown_ && !inDialogue && characterKeyOpensEquipment_) {{
+                    if (equipScreen_.isOpen()) {{
+                        if (renderCoordinator_)
+                            if (auto h = renderCoordinator_->hudData().resolveAction("equipment.close"))
+                                (*h)(Phyxel::UI::HudRecord{{}});
+                    }} else if (state == Phyxel::UI::ScreenState::Playing) {{
+                        triggers_.executeHostAction(nlohmann::json{{{{"type", "show_equipment"}}, {{"character", "player"}}}}, "input");
+                    }}
+                    updateCursorMode(engine);
+                }} else if (charDown && !characterKeyDown_ && !inDialogue &&
                     (state == Phyxel::UI::ScreenState::Playing || state == Phyxel::UI::ScreenState::Character)) {{
                     screen_.toggleCharacter();
                     updateCursorMode(engine);

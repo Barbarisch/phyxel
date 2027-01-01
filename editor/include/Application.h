@@ -583,6 +583,9 @@ private:
     // owns per-member typed actions and the combat-round clock (game.json combat.round_seconds); each member's
     // attack runs through a RealTimePlayerCombat executor (approach + swing + CombatSystem resolution).
     Core::RealTimePlayerCombat   m_rtPlayerCombat;
+    /// A walkable route for a combat approach (NavGraph, smoothed, ends at `to`); empty = no route. Straight line only
+    /// when the scene has no navigation at all.
+    std::vector<glm::vec3> combatRoute(const glm::vec3& from, const glm::vec3& to) const;
     Core::PartyCommandController m_partyCommands;
     std::unordered_map<std::string, std::unique_ptr<Core::RealTimePlayerCombat>> m_partyCombatants;
     std::unordered_set<uint64_t> m_partyDispatched;
@@ -946,6 +949,7 @@ private:
     bool m_abilitiesKeyDown = false;
     bool m_journalOpen = false;        // ToggleJournal (L): journal.visible, as packaged games publish it
     bool m_journalKeyDown = false;
+    bool m_characterKeyDown = false;   // ToggleCharacter (C) edge guard
     // Save slots (core/SaveSlots.h): a slot saved in another scene loads once that scene is ready; a menu that deleted a
     // slot is rebuilt the next frame (outside the widget callback) to refresh its {{save.*}} text.
     std::string m_pendingSlotLoad;

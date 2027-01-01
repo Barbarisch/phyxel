@@ -42,6 +42,13 @@ namespace HostActions {
 /// the pool moves by -delta (spending points raises the stat). Integers stay integers. (EndarSpire2 2027-01-01:
 /// character-creation +/- buttons with a point budget.)
 bool adjustStoryVariable(const nlohmann::json& action, Story::WorldState* world, std::string* error);
+/// set_story_variable_random_choice {name, choices: [strings], seed_variable?}: stores one of `choices` in the story
+/// string variable `name` (EndarSpire2 2027-01-01, a Random Name button). With `seed_variable` the pick is
+/// deterministic: that integer story variable seeds it and is advanced by one, so each click gives the next pick of a
+/// repeatable sequence (tests set it). Without it the pick is random. `avoid_repeat` (default true) never picks the
+/// value already stored when there is another choice.
+bool randomChoiceStoryVariable(const nlohmann::json& action, Story::WorldState* world, std::string* error,
+                               std::string* chosen = nullptr);
 
 /// {"type":"start_dialogue","npc":"Guide"} -- start the named NPC's ALREADY-ATTACHED dialogue tree (the one its
 /// definition or set_npc_dialogue gave it). "npc_" prefixes are accepted. Fails when there is no such NPC, it has no
