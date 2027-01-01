@@ -1,0 +1,90 @@
+// Scripted XP + manual level-up (EndarSpire2 2027-01-01): a story gate grants an exact XP amount with auto-level
+// off, a HUD shows the pending level, and an ordinary button takes it. Shared by the editor and packaged games.
+#include <gtest/gtest.h>
+
+#include "core/ClassDefinition.h"
+#include "core/PlayerProgression.h"
+#include "ui/HudDataContext.h"
+
+using namespace Phyxel::Core;
+namespace PP = Phyxel::Core::PlayerProgression;
+
+namespace {
+CharacterSheet fighter() {
+    if (ClassRegistry::instance().count() == 0) ClassRegistry::instance().loadFromDirectory("resources/classes");
+    CharacterSheet s;
+    EXPECT_TRUE(PP::configure(s, nlohmann::json{{"class", "fighter"}, {"race", "human"}}));
+    return s;
+}
+bool has(const PP::Events& ev, const std::string& name) {
+    for (const auto& e : ev) if (e.first == name) return true;
+    return false;
+}
+}  // namespace
+
+TEST(PlayerProgressionTest, AwardWithAutoLevelOffLeavesTheLevelPendingUntilTaken) {
+    CharacterSheet s = fighter();
+    ASSERT_EQ(s.totalLevel(), 1);
+    PP::Events ev;
+    std::string err;
+    ASSERT_TRUE(PP::runAction({{"type", "award_xp"}, {"amount", 1000}}, &s, /*autoLevel*/ false, &ev, &err, nullptr)) << err;
+    EXPECT_EQ(s.experiencePoints, 1000);
+    EXPECT_EQ(s.totalLevel(), 1);                     // not taken
+    EXPECT_EQ(PP::pendingLevels(s), 2);               // 300 -> L2, 900 -> L3
+    EXPECT_TRUE(has(ev, "player_xp_gained"));
+    EXPECT_TRUE(has(ev, "player_level_pending"));
+    EXPECT_FALSE(has(ev, "player_level_up"));
+
+    ev.clear();
+    ASSERT_TRUE(PP::runAction({{"type", "level_up_player"}}, &s, false, &ev, &err, nullptr)) << err;
+    EXPECT_EQ(s.totalLevel(), 2);
+    EXPECT_EQ(PP::pendingLevels(s), 1);
+    EXPECT_TRUE(has(ev, "player_level_up"));
+    ASSERT_TRUE(PP::levelUp(s, "", &ev, &err)) << err;
+    EXPECT_EQ(s.totalLevel(), 3);
+    EXPECT_FALSE(PP::levelUp(s, "", &ev, &err));      // none pending: refused, named
+    EXPECT_NE(err.find("no level is pending"), std::string::npos);
+}
+
+TEST(PlayerProgressionTest, AutoLevelTakesEveryEarnedLevelAndSetXpIsExact) {
+    CharacterSheet s = fighter();
+    PP::Events ev;
+    std::string err;
+    ASSERT_TRUE(PP::setXp(s, 2700, /*autoLevel*/ true, &ev, &err)) << err;
+    EXPECT_EQ(s.experiencePoints, 2700);
+    EXPECT_EQ(s.totalLevel(), 4);
+    EXPECT_EQ(PP::pendingLevels(s), 0);
+}
+
+TEST(PlayerProgressionTest, BadActionsAndMissingProgressionAreRefused) {
+    CharacterSheet none;
+    PP::Events ev;
+    std::string err;
+    bool handled = false;
+    EXPECT_FALSE(PP::runAction({{"type", "award_xp"}, {"amount", 10}}, &none, true, &ev, &err, &handled));
+    EXPECT_TRUE(handled);
+    EXPECT_NE(err.find("no progression"), std::string::npos);
+    CharacterSheet s = fighter();
+    EXPECT_FALSE(PP::runAction({{"type", "award_xp"}, {"amount", -5}}, &s, true, &ev, &err, nullptr));
+    EXPECT_FALSE(PP::runAction({{"type", "award_xp"}}, &s, true, &ev, &err, nullptr));
+    EXPECT_FALSE(PP::runAction({{"type", "set_story_variable"}}, &s, true, &ev, &err, &handled));
+    EXPECT_FALSE(handled);
+}
+
+TEST(PlayerProgressionTest, HudShowsPendingAndTheButtonTakesALevel) {
+    CharacterSheet s = fighter();
+    Phyxel::UI::HudDataContext hud;
+    PP::Events seen;
+    PP::publishHud(hud, [&] { return &s; }, [&](const PP::Events& ev) { seen = ev; });
+    EXPECT_EQ(hud.resolveFloat("player.levelPending").value_or(-1), 0.0f);
+    std::string err;
+    ASSERT_TRUE(PP::awardXp(s, 300, false, nullptr, &err)) << err;
+    EXPECT_EQ(hud.resolveFloat("player.levelPending").value_or(-1), 1.0f);
+    auto h = hud.resolveAction("progression.level_up");
+    ASSERT_TRUE(h.has_value());
+    (*h)(Phyxel::UI::HudRecord{});
+    EXPECT_EQ(s.totalLevel(), 2);
+    EXPECT_EQ(hud.resolveFloat("player.level").value_or(-1), 2.0f);
+    EXPECT_EQ(hud.resolveFloat("player.levelPending").value_or(-1), 0.0f);
+    EXPECT_TRUE(has(seen, "player_level_up"));
+}

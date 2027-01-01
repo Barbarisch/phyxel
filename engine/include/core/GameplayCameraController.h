@@ -89,6 +89,10 @@ public:
     /// gesture claimed it first; while the UI owns it, look is off. The host sets this
     /// each frame from UISystem::dragActive().
     void setLookSuppressed(bool v) { lookSuppressed_ = v; }
+    /// Space is combat time control (tactical pause / End Turn) while a fight runs: the Jump action must not also
+    /// fire (EndarSpire2 2027-01-01: resuming the pause jumped the player 2.5 m, through a 1/8 m ceiling, onto the
+    /// roof). The edge is still tracked, so a key held across the switch does not jump when it ends.
+    void setJumpSuppressed(bool v) { jumpSuppressed_ = v; }
     /// Feedback 2026-12-20: an editor host asks always-on look (fps) to wait for an explicit engage (a click into
     /// the viewport) instead of capturing on the first driving frame; setLookEngaged(false) releases it (Esc,
     /// focus lost). Standalone games leave it off and capture at once.
@@ -189,7 +193,7 @@ public:
 
             // Edge-trigger jump so holding the key doesn't re-fire every frame
             // (matches the editor's spaceWasPressed guard).
-            if (in.jump) { if (!jumpHeld_) character->jump(); jumpHeld_ = true; }
+            if (in.jump) { if (!jumpHeld_ && !jumpSuppressed_) character->jump(); jumpHeld_ = true; }
             else         { jumpHeld_ = false; }
 
             // Attacks are edge-triggered on the MOUSE BUTTON, not on the
@@ -332,6 +336,7 @@ private:
     bool lookWhileNotDriving_ = false;
     bool alwaysOnNeedsEngage_ = false;   // editor: fps look waits for a viewport click
     bool lookEngaged_ = false;
+    bool jumpSuppressed_ = false;   // a fight owns Space (setJumpSuppressed)
     bool lookSuppressed_ = false;   // G-150: the UI is dragging with the button held
     bool attackSuppressed_ = false;
     bool followExternalMotion_ = false;

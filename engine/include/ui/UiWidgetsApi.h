@@ -83,4 +83,30 @@ inline nlohmann::json uiClickByIdJson(UISystem& ui, const nlohmann::json& params
     return out;
 }
 
+/// {"id", "screen"?, "index"?} hovers that drawn widget's centre (as clicking by id does; EndarSpire2 2027-01-01:
+/// a body without x/y used to read the live hover instead, so a documented hover-by-id silently did nothing).
+/// Returns null json when no id was given.
+inline nlohmann::json uiHoverByIdJson(UISystem& ui, const nlohmann::json& params) {
+    if (!params.contains("id") || params.contains("x")) return nullptr;
+    const std::string id = params.value("id", std::string());
+    const std::string screen = params.value("screen", std::string());
+    const int index = params.value("index", 0);
+    const auto drawn = ui.drawnWidgets();
+    for (const auto& w : drawn) {
+        if (w.id != id || w.index != index) continue;
+        if (!screen.empty() && w.screen != screen) continue;
+        const float x = w.x + w.w * 0.5f, y = w.y + w.h * 0.5f;
+        const std::string tip = ui.injectHover(glm::vec2(x, y));
+        return {{"success", true}, {"id", id}, {"index", index}, {"screen", w.screen}, {"x", x}, {"y", y},
+                {"source", "injected"}, {"tooltip", tip}, {"has_tooltip", !tip.empty()}};
+    }
+    nlohmann::json ids = nlohmann::json::array();
+    for (const auto& w : drawn)
+        if (w.interactive && !w.id.empty()) ids.push_back(w.id);
+    return {{"success", false},
+            {"error", "no drawn widget with id '" + id + "'" + (index ? " at index " + std::to_string(index) : std::string()) +
+                          (screen.empty() ? std::string() : " on screen '" + screen + "'")},
+            {"visible_interactive_ids", ids}, {"screens", ui.visibleScreenNames()}};
+}
+
 }  // namespace Phyxel::UI

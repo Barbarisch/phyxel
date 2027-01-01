@@ -190,6 +190,10 @@ def create_project(
     extra_members.append("    bool interactionCycleKeyDown_ = false; // Tab/Shift+Tab selected-interactable cycle")
     extra_members.append("    bool interactionClearKeyDown_ = false; // Backspace clears an explicit interaction lock")
     extra_members.append("    bool characterKeyDown_ = false;         // edge guard for the ToggleCharacter action (G-133)")
+    extra_members.append("    bool panelCursorDirty_ = false;         // an authored HUD panel opened/closed: recheck the cursor")
+    extra_members.append("    bool progressionAutoLevel_ = true;      // game.json progression.auto_level")
+    extra_members.append("    void emitProgressionEvents(const Phyxel::Core::PlayerProgression::Events& ev);")
+    extra_members.append("    void onProgressionEvents(const std::vector<std::pair<std::string, nlohmann::json>>& ev) override { emitProgressionEvents(ev); }")
     extra_members.append("    bool inventoryKeyDown_ = false;         // edge guard for the ToggleInventory action")
     extra_members.append("    std::optional<std::string> characterSheetToken(const std::string& key) const;  // {{sheet.*}} for character_screen.json")
     extra_members.append("    std::unique_ptr<Phyxel::RaycastVisualizer> raycastVisualizer_;   // world-space line pass (target rings)")
@@ -465,6 +469,7 @@ def create_project(
     # AI conversation service (always available — uses API key from settings/env)
     extra_includes.append('#include "ai/AIConversationService.h"')
     extra_includes.append('#include "core/GameSettings.h"')
+    extra_includes.append('#include "core/PlayerProgression.h"')   # award_xp / set_xp / level_up_player
     extra_members.append("    std::unique_ptr<Phyxel::AI::AIConversationService> aiConversationService_;")
     extra_members.append("    Phyxel::Core::GameSettings settings_;")
 
@@ -1382,6 +1387,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             // so does turn-based combat (BG3-style click-targeting under the
             // tactical camera).
             bool shouldCapture = !menuSceneActive_ && !pointerMode_ &&
+                                 !(renderCoordinator_ && renderCoordinator_->hudData().anyPanelOpen()) &&
                                  !Phyxel::UI::isMouseFree(screen_.getState()) && !inDialogue &&
                                  !combatDirector_.inCombat();
             // Pointer-driven games: the cursor is free, and disappears only while a
@@ -2287,6 +2293,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 return playerCharacter_ ? bodyProvider(playerCharacter_) : nullptr;
             }});
             clickToMove_.setGraphProvider([this]() -> const Phyxel::Core::NavGraph* {{
+                // A scene with no graph yet builds one on first use (EndarSpire2 2027-01-01: without it a combat
+                // approach walked a straight line and the step-up climbed the wall), as the editor does.
+                if (npcManager_ && !npcManager_->getNavGraph()) npcManager_->buildNavGrid();
                 return npcManager_ ? npcManager_->getNavGraph() : nullptr;
             }});
             // The world continues past the play-area wall (streamed surround); a click out
@@ -2638,6 +2647,29 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 }} else if (type == "cinematic_event") {{
                     cinematicTimeline_.onEvent(a.value("event", ""),
                         a.value("data", nlohmann::json::object()));
+                }} else if (type == "award_xp" || type == "set_xp" || type == "level_up_player") {{
+                    // Scripted progression (Core::PlayerProgression, shared with the editor)
+                    Phyxel::Core::PlayerProgression::Events ev;
+                    std::string err;
+                    bool handled = false;
+                    if (Phyxel::Core::PlayerProgression::runAction(a, &playerSheet_, progressionAutoLevel_, &ev, &err, &handled))
+                        emitProgressionEvents(ev);
+                    else {{
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }}
+                }} else if (type == "hud_panel") {{
+                    // Open/close/toggle an authored HUD panel ("visibleWhen": "panel.<name>"), as the editor does.
+                    const std::string name = a.value("name", std::string());
+                    const std::string op = a.value("op", std::string("toggle"));
+                    if (name.empty() || (op != "open" && op != "close" && op != "toggle") || !renderCoordinator_) {{
+                        const std::string err = "hud_panel needs name and op open|close|toggle";
+                        LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
+                        triggers_.reportActionFailure(type, tid, err);
+                    }} else {{
+                        auto& hd = renderCoordinator_->hudData();
+                        hd.setPanelOpen(name, op == "open" ? true : op == "close" ? false : !hd.panelOpen(name));
+                    }}
                 }} else if (type == "set_story_variable_random_choice") {{
                     // One of an authored list into a story string (Core::HostActions, shared with the editor)
                     std::string err;
@@ -3451,6 +3483,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                              playerSheet_.attributes.get(Phyxel::Core::AbilityType::Intelligence).total(),
                              playerSheet_.attributes.get(Phyxel::Core::AbilityType::Wisdom).total(),
                              playerSheet_.attributes.get(Phyxel::Core::AbilityType::Charisma).total());
+                    progressionAutoLevel_ = prog.value("auto_level", true);
                     killXp_      = prog.value("kill_xp", 0);
                     objectiveXp_ = prog.value("objective_xp", 0);
                     // "spells": authored castable list (SpellRegistry ids) — the
@@ -3657,6 +3690,26 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     // open it, as the editor does (EndarSpire2 2027-01-01); otherwise C keeps the character sheet.
                     characterKeyOpensEquipment_ = gameDef.contains("hud") &&
                         gameDef["hud"].dump().find("equipment.open") != std::string::npos;
+                    // Authored panels (EndarSpire2 2027-01-01): "hudKeys" binds keys to HUD actions; a panel change
+                    // updates the cursor and is an event for triggers, as in the editor.
+                    {{
+                        std::vector<std::pair<int, std::string>> keys;
+                        if (gameDef.contains("hudKeys") && gameDef["hudKeys"].is_object())
+                            for (const auto& [k, v] : gameDef["hudKeys"].items()) {{
+                                const int code = Phyxel::Core::stringToKey(k);
+                                if (code == GLFW_KEY_UNKNOWN || !v.is_string()) {{
+                                    LOG_WARN("{class_name}", "hudKeys: '{{}}' is not a key name or its action is not a string", k);
+                                    continue;
+                                }}
+                                keys.emplace_back(code, v.get<std::string>());
+                            }}
+                        auto& hd = renderCoordinator_->hudData();
+                        hd.setHudKeys(std::move(keys));
+                        hd.onPanelChanged = [this](const std::string& name, bool open) {{
+                            panelCursorDirty_ = true;
+                            triggers_.onEvent(open ? "hud_panel_opened" : "hud_panel_closed", nlohmann::json{{{{"panel", name}}}});
+                        }};
+                    }}
                     // Wire the data-driven AI conversation box (hud_ai_dialogue panel):
                     // providers + the text field's submit. Replaces the ImGui dialogue
                     // box for AI conversations. (docs/HudSystem.md §11a.)
@@ -3924,6 +3977,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                               {{{{"from", r.fromScene}}, {{"to", r.toScene}}, {{"error", r.error}}}});
                         }};
                         cb.onSceneReady = [this](const std::string& sceneId) {{
+                            if (renderCoordinator_) renderCoordinator_->hudData().closeAllPanels();   // panels are per scene
                             auto* smgr = engine_ ? engine_->getSceneManager() : nullptr;
                             const auto* active = smgr ? smgr->getActiveScene() : nullptr;
                             bool isMenu = active && active->sceneType == Phyxel::Core::SceneType::Menu;
@@ -4352,6 +4406,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     updateCursorMode(engine);
                 }}
                 characterKeyDown_ = charDown;
+                // game.json "hudKeys": keys bound to HUD actions (panel.toggle:map ...).
+                if (renderCoordinator_)
+                    renderCoordinator_->hudData().pollHudKeys([&](int k) {{ return input->isKeyPressed(k); }}, inDialogue);
+                if (panelCursorDirty_) {{ panelCursorDirty_ = false; updateCursorMode(engine); }}
                 // Player inventory (ToggleInventory, Tab by default): Playing <-> Inventory, the UISystem
                 // "hud_inventory" screen. Not while a conversation owns the keyboard or a container is open.
                 const bool invDown = input->isActionPressed("ToggleInventory");
@@ -5201,6 +5259,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     auto* dragUi = renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr;
                     gameplayCamera().setLookSuppressed(dragUi && dragUi->dragActive());
                 }}
+                // Space is combat time control while a fight runs (End Turn / tactical pause), never also a jump.
+                gameplayCamera().setJumpSuppressed(combatDirector_.inCombat());
                 // A click-to-move walk owns the body until it ends; WASD cancels it.
                 // It still counts as movement for the MMO camera's behind-body
                 // follow, even though the controller must not drive the body.
@@ -6743,15 +6803,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
         void {class_name}::grantXP(int xp, const char* why) {{
             if (playerSheet_.classes.empty()) return;   // no progression authored
-            Phyxel::Core::DiceSystem dice;
-            const int before = playerSheet_.totalLevel();
-            const bool leveled = Phyxel::Core::CharacterProgression::awardXP(
-                playerSheet_, xp, dice, /*autoLevel=*/true, /*useAverageHP=*/true);
+            Phyxel::Core::PlayerProgression::Events ev;
+            std::string err;
+            if (!Phyxel::Core::PlayerProgression::awardXp(playerSheet_, xp, progressionAutoLevel_, &ev, &err)) return;
             LOG_INFO("{class_name}", "+{{}} XP ({{}}) — total {{}} XP, level {{}}",
                      xp, why, playerSheet_.experiencePoints, playerSheet_.totalLevel());
-            if (leveled) {{
-                LOG_INFO("{class_name}", "LEVEL UP! {{}} -> {{}}", before, playerSheet_.totalLevel());
-                triggers_.onEvent("player_level_up", {{{{"level", playerSheet_.totalLevel()}}}});
+            emitProgressionEvents(ev);
+        }}
+
+        void {class_name}::emitProgressionEvents(const Phyxel::Core::PlayerProgression::Events& ev) {{
+            for (const auto& [name, data] : ev) {{
+                if (name == "player_level_up") LOG_INFO("{class_name}", "LEVEL UP! -> {{}}", playerSheet_.totalLevel());
+                triggers_.onEvent(name, data);
             }}
         }}
 

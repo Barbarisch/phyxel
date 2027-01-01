@@ -15,6 +15,7 @@
 #include "graphics/CameraManager.h"
 #include "core/GameplayCameraController.h"
 #include "core/HostActions.h"
+#include "core/CharacterSheet.h"
 #include "scene/VoxelInteractionSystem.h"
 #include "physics/PhysicsWorld.h"
 #include "utils/Timer.h"
@@ -950,6 +951,10 @@ private:
     bool m_journalOpen = false;        // ToggleJournal (L): journal.visible, as packaged games publish it
     bool m_journalKeyDown = false;
     bool m_characterKeyDown = false;   // ToggleCharacter (C) edge guard
+    // The player's progression (game.json "progression"; Core::PlayerProgression, shared with packaged games).
+    Core::CharacterSheet m_playerSheet;
+    bool m_progressionAutoLevel = true;
+    void emitProgressionEvents(const std::vector<std::pair<std::string, nlohmann::json>>& ev);
     // Save slots (core/SaveSlots.h): a slot saved in another scene loads once that scene is ready; a menu that deleted a
     // slot is rebuilt the next frame (outside the widget callback) to refresh its {{save.*}} text.
     std::string m_pendingSlotLoad;

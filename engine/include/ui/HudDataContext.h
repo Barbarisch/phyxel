@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <functional>
@@ -73,19 +74,69 @@ public:
     }
     std::optional<ActionHandler> resolveAction(const std::string& key) const {
         auto it = actionHandlers_.find(key);
-        if (it == actionHandlers_.end() || !it->second) return std::nullopt;
-        return it->second;
+        if (it != actionHandlers_.end() && it->second) return it->second;
+        // Authored panels (EndarSpire2 2027-01-01: a project's full-screen map had no open/close route):
+        // "panel.open:<name>" / "panel.close:<name>" / "panel.toggle:<name>" from any button's actionBind.
+        for (const char* op : {"panel.open:", "panel.close:", "panel.toggle:"}) {
+            const std::string p = op;
+            if (key.size() > p.size() && key.compare(0, p.size(), p) == 0) {
+                const std::string name = key.substr(p.size());
+                const char mode = p[6];   // 'o'pen / 'c'lose / 't'oggle
+                auto* self = const_cast<HudDataContext*>(this);
+                return ActionHandler([self, name, mode](const HudRecord&) {
+                    self->setPanelOpen(name, mode == 'o' ? true : mode == 'c' ? false : !self->panelOpen(name));
+                });
+            }
+        }
+        return std::nullopt;
+    }
+
+    // ---- Authored panels: a HUD module gated "visibleWhen": "panel.<name>" is shown while the panel is open. ----
+    bool panelOpen(const std::string& name) const { return openPanels_.count(name) != 0; }
+    bool anyPanelOpen() const { return !openPanels_.empty(); }
+    const std::set<std::string>& openPanels() const { return openPanels_; }
+    /// Returns true when the state changed; a change calls onPanelChanged (hosts free the cursor, emit events).
+    bool setPanelOpen(const std::string& name, bool open) {
+        if (name.empty() || panelOpen(name) == open) return false;
+        if (open) openPanels_.insert(name); else openPanels_.erase(name);
+        if (onPanelChanged) onPanelChanged(name, open);
+        return true;
+    }
+    void closeAllPanels() {
+        const auto open = openPanels_;
+        for (const auto& n : open) setPanelOpen(n, false);
+    }
+    std::function<void(const std::string&, bool)> onPanelChanged;
+    /// Keys bound to HUD actions (game.json "hudKeys": {"M": "panel.toggle:map"}): glfw key -> action key.
+    void setHudKeys(std::vector<std::pair<int, std::string>> keys) {
+        hudKeys_ = std::move(keys);
+        hudKeysDown_.assign(hudKeys_.size(), false);
+    }
+    const std::vector<std::pair<int, std::string>>& hudKeys() const { return hudKeys_; }
+    /// Fire each bound action on its key's press edge. `held(key)` is the host's key query; `blocked` (a dialogue
+    /// owns the keyboard, say) still tracks the edge but fires nothing. Returns how many actions fired.
+    int pollHudKeys(const std::function<bool(int)>& held, bool blocked = false) {
+        int fired = 0;
+        for (size_t i = 0; i < hudKeys_.size(); ++i) {
+            const bool down = held(hudKeys_[i].first);
+            if (down && !hudKeysDown_[i] && !blocked)
+                if (auto h = resolveAction(hudKeys_[i].second)) { (*h)(HudRecord{}); ++fired; }
+            hudKeysDown_[i] = down;
+        }
+        return fired;
     }
 
     void clear() {
         floatProviders_.clear(); textProviders_.clear(); listProviders_.clear();
         prefixFloat_.clear(); prefixText_.clear();
+        openPanels_.clear();
         registerWindowStateDefaults();
     }
 
     std::optional<float> resolveFloat(const std::string& key) const {
         auto it = floatProviders_.find(key);
         if (it != floatProviders_.end() && it->second) return it->second();
+        if (key.size() > 6 && key.compare(0, 6, "panel.") == 0) return panelOpen(key.substr(6)) ? 1.0f : 0.0f;
         for (const auto& [prefix, f] : prefixFloat_)
             if (f && key.size() > prefix.size() && key.compare(0, prefix.size(), prefix) == 0)
                 return f(key.substr(prefix.size()));
@@ -116,6 +167,9 @@ private:
     std::unordered_map<std::string, ActionHandler> actionHandlers_;
     std::unordered_map<std::string, PrefixFloat>   prefixFloat_;
     std::unordered_map<std::string, PrefixText>    prefixText_;
+    std::set<std::string> openPanels_;
+    std::vector<std::pair<int, std::string>> hudKeys_;
+    std::vector<bool> hudKeysDown_;
 };
 
 } // namespace UI

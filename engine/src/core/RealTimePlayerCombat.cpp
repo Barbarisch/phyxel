@@ -1,4 +1,5 @@
 #include "core/RealTimePlayerCombat.h"
+#include <cstdio>
 
 #include "core/AttackResolver.h"
 #include "core/CombatDirector.h"
@@ -168,7 +169,15 @@ bool RealTimePlayerCombat::beginApproach(Scene::Entity& target, bool recovery) {
     if (recovery) ++approachReplans_;
     haveLastBodyPos_ = false;
     noProgressTimer_ = 0.0f;
-    emit("approach", current_.targetId);
+    // The route in the event (readback for a route that goes somewhere unexpected): from, waypoints, to.
+    auto fmt = [](const glm::vec3& p) {
+        char b[64];
+        std::snprintf(b, sizeof b, "(%.2f,%.2f,%.2f)", p.x, p.y, p.z);
+        return std::string(b);
+    };
+    std::string route = "from " + fmt(from) + " via";
+    for (const glm::vec3& w : path_) route += " " + fmt(w);
+    emit("approach", current_.targetId, 0.0f, route);
     return true;
 }
 

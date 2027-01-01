@@ -235,6 +235,8 @@ protected:
     /// The host's left click at viewport pixels (pointer_click). Default: not available.
     virtual nlohmann::json        apiPointerClick(float, float, const std::string&) { return nlohmann::json{{"error", "no pointer click handler"}}; }
     virtual CharacterSheet*       apiPlayerSheet()    { return nullptr; }  // progression
+    /// What a HUD level-up button did (PlayerProgression events) - a host forwards them to its triggers.
+    virtual void onProgressionEvents(const std::vector<std::pair<std::string, nlohmann::json>>&) {}
     virtual Party*                apiParty()          { return nullptr; }  // companions (G-161)
     virtual ObjectiveTracker*     apiObjectiveTracker() { return nullptr; } // journal (G-168)
     virtual Inventory*            apiInventory()      { return nullptr; }  // loot/persistence

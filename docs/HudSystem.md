@@ -214,7 +214,20 @@ the panel it belongs to. A `
 
 Harness hook: `POST /api/ui/hover {x,y}` (editor) and the `ui_hover` command (shipped `--test`
 host) move the pointer WITHOUT clicking and return the tooltip text, so hover behaviour is
-assertable instead of read off a screenshot.
+assertable instead of read off a screenshot. `{"id", "screen"?, "index"?}` hovers that drawn
+widget's centre, as `ui/click {"id"}` clicks it (an unknown id fails and lists the visible ids);
+a body with neither reads the live hover without moving it.
+
+### Authored panels (map, codex, any project screen)
+
+A HUD module gated `"visibleWhen": "panel.<name>"` is shown while that panel is open. Any button
+opens or closes it with `"actionBind": "panel.open:<name>"`, `"panel.close:<name>"` or
+`"panel.toggle:<name>"`; a trigger or dialogue does it with
+`{"type": "hud_panel", "name": "<name>", "op": "open|close|toggle"}`; a key does it with
+game.json `"hudKeys": {"M": "panel.toggle:map"}` (key names as in input bindings; not while a
+conversation owns the keyboard). An open panel frees the pointer so its buttons can be clicked,
+every change is a `hud_panel_opened` / `hud_panel_closed` event (`{"panel": name}`) for
+triggers, and panels close when the scene changes. Both hosts behave the same.
 
 First customer: `hud_action_bar` is now a row of 52 px icon slots (`iconBind: item.icon`,
 `tooltipBind: item.tooltip`), its icons generated from `resources/spells/*.json` by

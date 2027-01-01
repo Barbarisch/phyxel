@@ -1,5 +1,6 @@
 #include <chrono>
 #include "core/GameShell.h"
+#include "core/PlayerProgression.h"
 #include "ui/JournalScreenHud.h"
 #include "core/DoorManager.h"
 #include "core/voxfound/VoxFoundWorld.h"
@@ -309,34 +310,11 @@ void GameShell::applyMmoBindings(Input::InputManager& input, bool mmo) {
 void GameShell::publishProgressionHud() {
     auto* rc = apiRenderCoordinator();
     if (!rc) return;
-    auto& hud = rc->hudData();
-
-    // Captured as `this`, not as a sheet pointer: a game may swap sheets on load or on a new
-    // character, and a captured pointer would quietly keep drawing the old one.
-    hud.setFloat("player.xpPercent", [this]() -> float {
-        auto* sheet = apiPlayerSheet();
-        return sheet ? progressionHud(*sheet).percent : 0.0f;
-    });
-    hud.setFloat("player.level", [this]() -> float {
-        auto* sheet = apiPlayerSheet();
-        return sheet ? static_cast<float>(progressionHud(*sheet).level) : 1.0f;
-    });
-    hud.setFloat("player.xp", [this]() -> float {
-        auto* sheet = apiPlayerSheet();
-        return sheet ? static_cast<float>(progressionHud(*sheet).xpTotal) : 0.0f;
-    });
-    hud.setText("player.xpText", [this]() -> std::string {
-        auto* sheet = apiPlayerSheet();
-        return sheet ? progressionHud(*sheet).text : std::string("Lv 1  -  0 XP");
-    });
-    // Lets a HUD hide the bar entirely for a game with no progression authored, rather than
-    // showing every such game a permanently empty bar.
-    hud.setFloat("player.hasProgression", [this]() -> float {
-        auto* sheet = apiPlayerSheet();
-        return (sheet && !sheet->classes.empty()) ? 1.0f : 0.0f;
-    });
-
-    LOG_INFO("GameShell", "progression HUD published (player.xpPercent/level/xp/xpText)");
+    // Shared with the editor (PlayerProgression): the XP bar values, levelPending and the level-up button.
+    // Captured as `this`, not as a sheet pointer: a game may swap sheets on load or on a new character.
+    PlayerProgression::publishHud(rc->hudData(), [this] { return apiPlayerSheet(); },
+                                  [this](const PlayerProgression::Events& ev) { onProgressionEvents(ev); });
+    LOG_INFO("GameShell", "progression HUD published (player.xpPercent/level/xp/xpText/levelPending)");
 }
 
 void GameShell::publishPartyHud() {

@@ -1687,6 +1687,7 @@ void GameApiService::registerCommands() {
     reg.on("ui_hover", [this](const APICommand& cmd, json& r) {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { r = {{"error", "UISystem not available"}}; return; }
+        if (auto byId = UI::uiHoverByIdJson(*ui, cmd.params); !byId.is_null()) { r = byId; return; }
         // No coordinates = READ the live hover state instead of injecting one. That is how
         // a harness checks what the REAL cursor is pointing at, which is the only way to
         // show the engine drew the tooltip rather than the harness supplying it.

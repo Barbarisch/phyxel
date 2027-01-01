@@ -59,6 +59,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/QualitySettings.h"
 #include "core/TraversalProbe.h"
 #include "core/GameSettings.h"   // Core::stringToKey for inject_input
+#include "core/PlayerProgression.h"
 #include "core/AtlasManager.h"
 #include "core/WorldInitializer.h"
 #include "core/VfxSystem.h"
@@ -989,6 +990,29 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             if (!Core::HostActions::objectiveAction(a, &objectiveTracker, &err)) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "award_xp" || type == "set_xp" || type == "level_up_player") {
+            // Scripted progression (Core::PlayerProgression, shared with the standalone)
+            Core::PlayerProgression::Events ev;
+            std::string err;
+            bool handled = false;
+            if (Core::PlayerProgression::runAction(a, &m_playerSheet, m_progressionAutoLevel, &ev, &err, &handled))
+                emitProgressionEvents(ev);
+            else {
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            }
+        } else if (type == "hud_panel") {
+            // Open/close/toggle an authored HUD panel ("visibleWhen": "panel.<name>"), as the panel.* button actions do.
+            const std::string name = a.value("name", std::string());
+            const std::string op = a.value("op", std::string("toggle"));
+            if (name.empty() || (op != "open" && op != "close" && op != "toggle") || !renderCoordinator) {
+                const std::string err = "hud_panel needs name and op open|close|toggle";
+                LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
+                triggerSystem->reportActionFailure(type, tid, err);
+            } else {
+                auto& hd = renderCoordinator->hudData();
+                hd.setPanelOpen(name, op == "open" ? true : op == "close" ? false : !hd.panelOpen(name));
             }
         } else if (type == "set_story_variable_random_choice") {
             // One of an authored list into a story string (Core::HostActions, shared with the standalone)
@@ -3493,6 +3517,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             // the scene left it latched: back at the main menu game_screen still read "victory" and the menu never
             // showed (EndarSpire2 2027-01-01).
             cb.onTransitionBegin = [this]() {
+                if (renderCoordinator) renderCoordinator->hudData().closeAllPanels();
                 if (m_editorGameScreen.empty()) return;
                 LOG_INFO("TriggerSystem", "Closing the '{}' screen: the scene is changing", m_editorGameScreen);
                 closeEditorGameScreen();
@@ -5638,6 +5663,10 @@ void Application::update(float deltaTime) {
             }
         }
         m_characterKeyDown = cDown;
+        // game.json "hudKeys": keys bound to HUD actions (panel.toggle:map ...), not while a conversation owns them.
+        if (renderCoordinator)
+            renderCoordinator->hudData().pollHudKeys([this](int k) { return inputManager->isKeyPressed(k); },
+                                                     dialogueSystem && dialogueSystem->isActive());
     }
 
     // Advance music playlist (plays next track when current finishes)
@@ -6218,6 +6247,7 @@ void Application::update(float deltaTime) {
                         m_gameLookButtonsDown = down;
                         cameraCtl_.setLookEngaged(m_gameLookEngaged);
                     }
+                    cameraCtl_.setJumpSuppressed(roundCombatActive());   // Space is the tactical pause in a fight
                     if (!m_video.active() && m_editorGameScreen != "narrative")   // a video or a story card holds the controls
                         cameraCtl_.update(deltaTime, *inputManager, animatedCharacter,
                                           *camera, /*advanceCharacter=*/false);
@@ -7885,13 +7915,21 @@ bool Application::stageBestiaryHall(const glm::vec3& origin, float groundY,
 }
 
 std::vector<glm::vec3> Application::combatRoute(const glm::vec3& from, const glm::vec3& to) const {
+    // A scene entered by a transition has no graph until something asks for one (the load builds it only when the
+    // world already has NPCs). EndarSpire2 2027-01-01: the first corridor fight ran before any nav query, so the
+    // approach fell back to a straight line and the step-up walked the player up the wall onto the roof.
+    if (npcManager && !npcManager->getNavGraph()) npcManager->buildNavGrid();
     const Core::NavGraph* graph = npcManager ? npcManager->getNavGraph() : nullptr;
-    if (!graph) return {to};
+    if (!graph) {
+        LOG_WARN("Combat", "combat route: no navigation graph could be built; the approach is cancelled");
+        return {};
+    }
     Core::NavAgentProfile agent;
     auto res = graph->findPath(from, to, agent);
     if (!res.found || res.waypoints.empty()) return {};
     std::vector<glm::vec3> wps = res.waypoints.size() > 2 ? graph->smoothWaypoints(res.waypoints, agent)
                                                          : res.waypoints;
+    LOG_DEBUG("Combat", "combat route: {} raw -> {} smoothed waypoints", res.waypoints.size(), wps.size());
     if (wps.empty()) return {};
     wps.back() = glm::vec3(to.x, wps.back().y, to.z);
     return wps;
@@ -8816,7 +8854,24 @@ Core::GameSubsystems Application::buildGameSubsystems() {
     return subsystems;
 }
 
+void Application::emitProgressionEvents(const std::vector<std::pair<std::string, nlohmann::json>>& ev) {
+    for (const auto& [name, data] : ev) {
+        LOG_INFO("Progression", "{} {}", name, data.dump());
+        if (gameEventLog) gameEventLog->emit(name, data);
+        if (triggerSystem) triggerSystem->onEvent(name, data);
+    }
+}
+
 void Application::setupGameHud(const nlohmann::json& gameDef) {
+    // The player's progression (EndarSpire2 2027-01-01: the editor kept no player sheet, so XP/level readbacks and
+    // scripted XP existed only in packaged games). Same module packaged games use.
+    m_playerSheet = Core::CharacterSheet{};
+    m_progressionAutoLevel = true;
+    if (gameDef.contains("progression") && Core::PlayerProgression::configure(m_playerSheet, gameDef["progression"]))
+        m_progressionAutoLevel = gameDef["progression"].value("auto_level", true);
+    if (renderCoordinator)
+        Core::PlayerProgression::publishHud(renderCoordinator->hudData(), [this] { return &m_playerSheet; },
+                                            [this](const Core::PlayerProgression::Events& ev) { emitProgressionEvents(ev); });
     if (!renderCoordinator) return;
     auto* uiSystem = renderCoordinator->getUISystem();
     if (!uiSystem) return;
@@ -9125,6 +9180,27 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     // Load HUD panels: a game's own "hud" overrides the engine default HUD that
     // ships out of the box. Shared with standalone hosts via UI::loadHudInto.
     UI::loadHudInto(*uiSystem, gameDef.contains("hud") ? &gameDef["hud"] : nullptr);
+    // Authored panels (EndarSpire2 2027-01-01): "hudKeys" {"M": "panel.toggle:map"} binds keys to HUD actions; an
+    // opened panel frees the pointer so its buttons can be clicked, and both changes are events for triggers.
+    {
+        std::vector<std::pair<int, std::string>> keys;
+        if (gameDef.contains("hudKeys") && gameDef["hudKeys"].is_object())
+            for (const auto& [k, v] : gameDef["hudKeys"].items()) {
+                const int code = Core::stringToKey(k);
+                if (code == GLFW_KEY_UNKNOWN || !v.is_string()) {
+                    LOG_WARN("Application", "hudKeys: '{}' is not a key name or its action is not a string", k);
+                    continue;
+                }
+                keys.emplace_back(code, v.get<std::string>());
+            }
+        hud.setHudKeys(std::move(keys));
+        hud.onPanelChanged = [this](const std::string& name, bool open) {
+            if (open) setGameLookEngaged(false);
+            const nlohmann::json d = {{"panel", name}};
+            if (gameEventLog) gameEventLog->emit(open ? "hud_panel_opened" : "hud_panel_closed", d);
+            if (triggerSystem) triggerSystem->onEvent(open ? "hud_panel_opened" : "hud_panel_closed", d);
+        };
+    }
 
     // Data-driven AI conversation box (hud_ai_dialogue panel): providers + the
     // text field's submit. Replaces the ImGui renderDialogueBox AI branch.
@@ -12486,6 +12562,7 @@ bool Application::dispatchItemAPICommand(const Core::APICommand& cmd, nlohmann::
     if (cmd.action == "ui_hover") {
         auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
         if (!ui) { response = {{"error", "UISystem not available"}}; return true; }
+        if (auto byId = UI::uiHoverByIdJson(*ui, cmd.params); !byId.is_null()) { response = byId; return true; }
         if (!cmd.params.contains("x")) {   // no coords = read the LIVE hover, do not move
             const std::string& live = ui->hoverTooltip();
             response = {{"success", true}, {"source", "live"},

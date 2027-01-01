@@ -911,7 +911,7 @@ bool setNpcPinned(const nlohmann::json& action, NPCManager* npcs, nlohmann::json
 
 const std::vector<std::string>& knownActionTypes() {
     static const std::vector<std::string> k = {
-        "add_objective", "add_party_member", "adjust_story_variable", "set_story_variable_random_choice", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
+        "add_objective", "add_party_member", "adjust_story_variable", "set_story_variable_random_choice", "hud_panel", "award_xp", "set_xp", "level_up_player", "attach_effect", "camera_shake", "clear_region", "clear_subtitle", "close_door",
         "fill_region", "complete_objective", "equip_npc_item",
         "fail_objective", "hide_menu", "hide_objective", "join_party", "leave_party", "leave_seat", "lock_door",
         "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "pause_path", "play_camera_track",

@@ -394,6 +394,20 @@ static constexpr float kControllerHeadClearance = 0.05f;
                     if (!m_kinGrounded)
                         m_kinVelocity.y -= 9.81f * dt;
                     worldPosition.y += m_kinVelocity.y * dt;
+                    // Ceiling: a rise stops at solid over the head. The band the head swept this frame is tested
+                    // whole, so a fast jump or a long frame cannot tunnel a thin ceiling (EndarSpire2 2027-01-01:
+                    // a jump in a 2.5 m corridor went through its 1/8 m ceiling and landed on the roof).
+                    if (m_kinVelocity.y > 0.0f && voxelWorld) {
+                        const float inset = 0.02f;
+                        const float headBefore = prevFeetY + 2.0f * halfH;
+                        const float headAfter  = worldPosition.y + 2.0f * halfH;
+                        const glm::vec3 lo(worldPosition.x - halfW + inset, headBefore, worldPosition.z - halfW + inset);
+                        const glm::vec3 hi(worldPosition.x + halfW - inset, headAfter,  worldPosition.z + halfW - inset);
+                        if (headAfter > headBefore && voxelWorld->anyStaticSolidInAABB(lo, hi)) {
+                            worldPosition.y = prevFeetY;   // no rise this frame; gravity brings it down
+                            m_kinVelocity.y = 0.0f;
+                        }
+                    }
                 }
 
                 // --- Ground resolution ---
