@@ -1207,9 +1207,26 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
                 if (at == "run_actions" && a.contains("actions") && a["actions"].is_array()) list = a["actions"];
                 else if (at == "run_action" && a.contains("action") && a["action"].is_object()) list.push_back(a["action"]);
                 else if (at == "play_video") list.push_back(a);
+                // open_submenu / close_submenu compose with host actions, in order, in this menu's namespace
+                // (EndarSpire2 2026-12-31: a class-select button must set its choice AND go on to the next panel).
                 auto cb = actions.onHostAction;
-                w->onClick = [cb, list] { if (cb) for (const auto& x : list) cb(x); };
-                if (!cb || list.empty()) w->enabled = false;
+                w->onClick = [cb, list, uip, startPanel, nsPrefix] {
+                    for (const auto& x : list) {
+                        const std::string t = x.is_object() ? x.value("type", "") : std::string();
+                        if (t == "open_submenu")
+                            showOnlyInNamespace(*uip, nsPrefix, nsPrefix + x.value("target", ""));
+                        else if (t == "close_submenu")
+                            showOnlyInNamespace(*uip, nsPrefix, nsPrefix + startPanel);
+                        else if (cb)
+                            cb(x);
+                    }
+                };
+                bool menuOnly = !list.empty();
+                for (const auto& x : list) {
+                    const std::string t = x.is_object() ? x.value("type", "") : std::string();
+                    if (t != "open_submenu" && t != "close_submenu") menuOnly = false;
+                }
+                if ((!cb && !menuOnly) || list.empty()) w->enabled = false;
             }
             else if (at == "rebind")       { auto cb = actions.onRebindKey; std::string b = a.value("binding", ""); w->onClick = [cb, b] { if (cb) cb(b); }; if (!cb) w->enabled = false; }
         }

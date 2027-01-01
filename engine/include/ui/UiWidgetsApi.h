@@ -26,7 +26,7 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
     for (const auto& w : ui.drawnWidgets()) {
         if (interactiveOnly && !w.interactive) continue;
         nlohmann::json e = {{"screen", w.screen}, {"id", w.id}, {"index", w.index}, {"type", w.type}, {"interactive", w.interactive},
-                            {"enabled", w.enabled}, {"x", w.x}, {"y", w.y}, {"w", w.w}, {"h", w.h},
+                            {"enabled", w.enabled}, {"hovered", w.hovered}, {"x", w.x}, {"y", w.y}, {"w", w.w}, {"h", w.h},
                             {"center", {{"x", w.x + w.w * 0.5f}, {"y", w.y + w.h * 0.5f}}}};
         if (!w.text.empty()) e["text"] = w.text;
         if (w.hasValue) e["value"] = w.value;

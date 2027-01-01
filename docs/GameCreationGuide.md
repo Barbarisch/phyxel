@@ -1294,7 +1294,19 @@ Both hosts (the editor and packaged games) run the same party queue (`core/Party
     on-the-spot swing.
   - Packaged games keep their existing keys: K selects a member, F attacks, Z ability, H item, X cancel,
     V promote, O AI policy, Space pause.
+  - X clears the selected member's newest waiting action in both hosts during a real-time encounter (else the
+    running one). It never dissolves the player there; outside a real-time encounter the editor keeps X as its debug
+    "derez character" key.
   - While paused the world stands still; queuing, cancelling and reordering still work.
+- **HUD bindings** (both hosts, `ui/PartyQueueHud`), for a project's own queue cells and buttons:
+  - floats `combat.paused`, `combat.round`, `combat.roundTime`, `combat.roundSeconds`, `combat.roundProgress` (0..1),
+    `party.selected.queueCount` (waiting actions), `party.selected.hasCurrent`;
+  - texts `party.selected.id`, `party.selected.name`, `party.selected.current` (running action label),
+    `party.selected.policy`;
+  - lists `party.members` (`id, name, current, policy`; `selected, alive, queued`) and `party.selected.queue`
+    (waiting actions, oldest first: `sequence, type, action, target, targetName, label`; `slot`, `default`);
+  - button `actionBind`s `party.select` (record `id`), `party.next`, `party.previous`, `party.clearNewest`,
+    `party.cancel` / `party.promote` (record `sequence`), `combat.pause`, `combat.resume`, `combat.togglePause`.
 - **API:**
   - `GET /api/rpg/combat/state` adds `party_commands` (per-member queues, `rounds {enabled, round, time_in_round,
     ...}`, the event stream), `real_time_player` and, in the editor, `tactical_paused`.
@@ -1456,6 +1468,11 @@ glTF reader cannot tell an omitted factor from an explicit 1) and keeps the engi
 reports a character's `surfaces` (roughness, metallic, source rig|appearance, part count). The response shows in direct
 sunlight (the character shader's metallic term darkens diffuse and strengthens the sun highlight), not in shade.
 
+Textures may be embedded or separate files beside a `.gltf` (PNG, JPG or DDS; external `.bin` buffers too). A root
+bone with no "Hips"/"Root" name gets its root motion from the top-level bone that carries translation keys. To pull
+textures (or meshes) out of Bethesda archives, use `python tools/bsa_archive.py list|extract <archive.bsa> ...`: BSA
+versions 103/104 (zlib) and 105 (Skyrim SE, LZ4 frames), pure Python, no extra package.
+
 The scale is never guessed: give `target_height` (standing height, metres), `target_length` (the largest dimension, metres - for creatures longer than they are tall, such as a dragon or a horse) or `scale`. The reply reports `bind_size_m` `{x, y_height, z}` and `render_budget` `{parts_at_full_detail, default_shared_part_capacity, share}`: every character drawn in a frame shares one buffer of parts (one voxel box = one part at full detail); a character that does not fit is not drawn at all and `get_render_stats` counts it in `characters.dropped` beside `characters.part_capacity`. A rig over a quarter of the capacity is warned about - use a larger `voxel_size`. A z-up export needs `rotate_x: -90`. Nothing is
 written unless the conversion, a height check and the `.anim` lint pass; `dry_run` reports bones, clips, root motion and
 height without writing. The state machine plays clips by name (`idle`, `walk`, `run`, `jump`, `death` ...), so rename
@@ -1535,6 +1552,13 @@ they draw on top of each other:
    (via the data-driven `UISystem` — `loadMenuInto`; no ImGui), so the two no longer collide. Use `transition_scene`
    to a world scene from the main menu's "New Game" button, and `transition_scene`
    to a credits **menu** scene to end the game.
+   - A button `{"type": "run_actions", "actions": [...]}` runs its steps in order. The steps can be any trigger
+     action plus `{"type": "open_submenu", "target": "<panel>"}` / `{"type": "close_submenu"}`, so one click can
+     record a choice and move to the next panel (character-creation wizards), or record it and `transition_scene`.
+   - Story variables set in a menu carry into the next scene: a scene's `story.world.variables` only seeds
+     variables the game does not already have.
+   - Root `"holdAcquiredItems": false` holds for the whole game. A scene definition (or a partial spawn load) changes
+     it only when it names the key itself.
 
 Pick one. If your `startScene` is a menu scene, the engine uses pattern 2 and the
 built-in shell stays hidden; if it is a world scene, the built-in shell drives.
@@ -1592,7 +1616,7 @@ executes only the subset noted.
 | Any trigger `then` action: `"delay": seconds` | trigger system (both hosts) | Defers that individual action from the instant its trigger fires while preserving authored order among actions that become ready together. The executor receives the action without the scheduling metadata. Clearing the trigger system cancels queued actions, so scene teardown cannot leak a delayed consequence into the next scene. |
 | `play_npc_animation` `{name|id, clip, suspend_behavior?}` | both hosts (`Core::HostActions`) | Plays a case-insensitively resolved clip on an authored NPC. With `suspend_behavior: true`, the shell suspends AI and clears both retained behavior velocity and control input before `Preview` takes ownership, preventing Follow/Patrol locomotion from replacing the scripted clip on its first frame. |
 | `look_npc` `{name|id, direction | yaw/pitch | target {x,y,z} | entity, duration?, turn?}` (aliases `look_npc_at`, `turn_npc_head`) | both hosts (`Core::HostActions`) | Turns an NPC's HEAD and neck only - the body keeps playing whatever clip it is in (walk, idle, a `play_npc_animation`). `direction`: `left` / `right` (60 deg), `up` / `down` (25 deg) or `forward` (look ahead again); or `yaw` / `pitch` in degrees (+ = right / up, relative to the body); or `target` (a world point, re-aimed as the NPC moves) or `entity` (another NPC by name). Clamped to yaw +-75, pitch +-40. `duration` seconds, then it turns back (default: holds until the next `look_npc`). `turn` = seconds per 90 deg (default 0.35) - it eases, never snaps. A rig without a head bone, an unknown NPC or direction is refused. |
-| `set_npc_dead` `{name|id, backward?}` | both hosts (`Core::HostActions`) | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. A rig with neither `death_front` nor `death_back` is refused (nothing changes; `trigger_action_failed` names the clips it has) -- it would otherwise enter Death standing up. |
+| `set_npc_dead` `{name|id, backward?, clip?}` | both hosts (`Core::HostActions`) | Suspends an authored NPC, clears retained movement, enters the character FSM's terminal Death state, and holds the final `death_front` or `death_back` pose. An `animationMapping` `"Death"` entry overrides that choice; add a `"DeathBack"` entry for `backward: true`, or name the clip with `clip` (it becomes that NPC's Death mapping; an unknown clip is refused with the rig's clip list). The clip plays from its first frame, so a death clip with a slow start reads as standing for that long: time the camera cut on the clip, or pick a faster clip. Use this for cinematic casualties that remain visible before a delayed `remove_npc`; a generic `play_npc_animation` runs in looping Preview mode and is not a death-state substitute. A rig with neither `death_front` nor `death_back` is refused (nothing changes; `trigger_action_failed` names the clips it has) -- it would otherwise enter Death standing up. |
 | `set_camera_pose` `{position, yaw?, pitch?, projection?, fov?, ortho_scale?}` / `release_camera` | both hosts (`Core::HostActions`) | Parks the gameplay camera at a fixed authored world pose for a short story shot, using perspective by default. `release_camera` hands control back to the active gameplay rig and reapplies its authored projection/tuning. Fixed poses are not collision corrected, so validate them against representative world geometry. |
 | `set_world_overlays_visible` `{visible}` | both hosts (`Core::HostActions`) | Shows or suppresses world-anchored nameplates, speech bubbles, and interaction prompts for authored camera beats without hiding mission HUD or compass feedback. New Game restores visibility; explicitly restore it when releasing a cinematic camera. |
 | `set_spawn_point` `{x,y,z | position}` / `respawn_player` `{x,y,z | position}?` | both hosts (`Core::HostActions::parseSpawnPoint`) | `set_spawn_point` moves where a dead player comes back (a checkpoint). `respawn_player` brings the player back now at full health, out of the Death state, at the given point (which also becomes the spawn point) or the current one; in a standalone game it also leaves the game-over screen, so `"lose": {"auto_game_over": false}` + a `player_died` trigger with `respawn_player` (and a `delay`) scripts a checkpoint respawn. A missing or non-numeric position, or no player, is a reported failure. |

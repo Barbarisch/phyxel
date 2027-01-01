@@ -4,6 +4,7 @@
 
 #include <string>
 #include "core/GameDefinitionLoader.h"
+#include "story/StoryEngine.h"
 #include "core/ChunkManager.h"
 #include "core/EntityRegistry.h"
 #include "scene/Entity.h"
@@ -14,6 +15,7 @@
 #include "graphics/Camera.h"
 #include "physics/PhysicsWorld.h"
 #include "utils/Logger.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 
@@ -116,6 +118,35 @@ static nlohmann::json withSceneVisibility(nlohmann::json w, const nlohmann::json
         }
     return w;
 }
+
+// The story world persists across scenes (arcs, variables, events). A scene definition's story.world block only
+// SEEDS variables the game has not set yet: loading it used to replace the whole world state, so a menu button's
+// set_story_variable before transition_scene was wiped by the world scene's initial variables (EndarSpire2 2026-12-31).
+namespace {
+struct StoryCarry {
+    Story::StoryEngine* engine = nullptr;
+    std::unordered_map<std::string, Story::WorldVariable> variables;
+    std::vector<Story::WorldEvent> events;
+    float worldTime = 0.0f;
+    float tension = 0.0f;
+    explicit StoryCarry(Story::StoryEngine* e) : engine(e) {
+        if (!engine) return;
+        const auto& w = engine->getWorldState();
+        variables = w.variables;
+        events = w.eventHistory;
+        worldTime = w.worldTime;
+        tension = w.dramaTension;
+    }
+    void restore() {
+        if (!engine) return;
+        auto& w = engine->getWorldState();
+        for (auto& [k, v] : variables) w.variables[k] = v;   // the live value wins over the scene's seed
+        if (w.eventHistory.size() < events.size()) w.eventHistory = events;
+        w.worldTime = std::max(w.worldTime, worldTime);
+        w.dramaTension = tension;
+    }
+};
+}  // namespace
 
 nlohmann::json SceneManager::sceneWorldWithContentBox(const nlohmann::json& definition) {
     return withSceneVisibility(sceneWorldContentBoxOnly(definition), definition);
@@ -365,7 +396,9 @@ void SceneManager::executeLoad() {
                 callbacks_.switchedWorldLoad(withSceneVisibility(scene->definition["world"], scene->definition));
             if (opened) {
                 subsystems_->activeSceneIdForLoad = scene->id;   // G-171: for the slain ledger
+                StoryCarry carry(subsystems_->storyEngine);
                 auto result = GameDefinitionLoader::load(scene->definition, *subsystems_);
+                carry.restore();
                 if (result.success) {
                     LOG_INFO("SceneManager", "menuWorld loaded behind menu scene '{}'",
                              scene->id);
@@ -456,7 +489,9 @@ void SceneManager::executeLoad() {
 
     // 3. Load via GameDefinitionLoader (world → structures → player → camera → NPCs → story)
     subsystems_->activeSceneIdForLoad = scene->id;   // G-171: the loader cannot know this itself
+    StoryCarry carry(subsystems_->storyEngine);
     auto result = GameDefinitionLoader::load(defToLoad, *subsystems_);
+    carry.restore();
     if (!result.success) {
         lastResult_.success = false;
         lastResult_.error = "GameDefinitionLoader failed: " + result.error;

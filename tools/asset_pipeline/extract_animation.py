@@ -5,6 +5,7 @@ import os
 import math
 import numpy as np
 import argparse
+from pathlib import Path
 
 # Try to import local voxelizer module
 try:
@@ -189,6 +190,7 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
 
     print(f"Loading {gltf_path}...")
     gltf = GLTF2().load(gltf_path)
+    gltf._phx_dir = Path(gltf_path).resolve().parent   # external textures / .bin resolve beside the file
 
     # 1. Extract Skeleton (Nodes)
     # We need to find the root node of the skeleton. 
@@ -538,6 +540,7 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
             
             try:
                 extra_gltf = GLTF2().load(load_path)
+                extra_gltf._phx_dir = Path(load_path).resolve().parent
                 # Use filename (without extension) as animation name
                 anim_name = os.path.splitext(os.path.basename(extra_file))[0]
                 process_gltf_animations(extra_gltf, anim_name, os.path.basename(extra_file))
@@ -588,7 +591,22 @@ def extract_animation_data(gltf_path, output_path, scale_factor=1.0, style='voxe
         if "Hips" in name or "Root" in name or "mixamorig:Hips" in name:
             hips_id = idx
             break
-            
+    if hips_id == -1:
+        # No humanoid-named root (a spider, a dragon...): use the top-level bone that carries translation keys
+        # (feedback 2026-12-31 LOTR_FOFTR: a spider walk kept its travel in the skeleton and wrote no Speed).
+        moving = {ch['boneIndex'] for anim in animations_out for ch in anim['channels']
+                  if ch['type'] == 'translation' and len(ch['keys']) > 1}
+        for i, b in enumerate(bones):
+            if b['parent'] == -1 and i in moving:
+                hips_id = i
+                break
+        if hips_id == -1:
+            # a root with no keys of its own: its first keyed child carries the travel (armature -> pelvis)
+            for i, b in enumerate(bones):
+                if i in moving and b['parent'] != -1 and bones[b['parent']]['parent'] == -1:
+                    hips_id = i
+                    break
+
     if hips_id != -1:
         print(f"Found root bone: {bones[hips_id]['name']} (ID: {hips_id})")
         
@@ -1217,7 +1235,17 @@ def _buffer_blob(gltf, buffer_index):
     if buf.uri.startswith("data:"):
         import base64
         return base64.b64decode(buf.uri.split(",", 1)[1])
-    return None   # external .bin (unused by these packs)
+    return _external_bytes(gltf, buf.uri)
+
+
+def _external_bytes(gltf, uri):
+    """A relative file next to the .gltf (an external .bin or texture), or None."""
+    base = getattr(gltf, "_phx_dir", None)
+    if base is None or not uri:
+        return None
+    from urllib.parse import unquote
+    f = Path(base) / unquote(uri)
+    return f.read_bytes() if f.is_file() else None
 
 
 _texture_cache = {}
@@ -1251,6 +1279,12 @@ def load_material_texture(gltf, material_index):
             elif image.uri and image.uri.startswith("data:"):
                 import base64
                 data = base64.b64decode(image.uri.split(",", 1)[1])
+            elif image.uri:
+                # A texture file beside the .gltf (PNG/JPG, or DDS - Pillow decodes DXT/BC), e.g. one extracted with
+                # tools/bsa_archive.py (feedback 2026-12-31 skytest: source colours were lost).
+                data = _external_bytes(gltf, image.uri)
+                if data is None:
+                    print(f"  texture file not found beside the model: {image.uri}")
             if data:
                 img_obj = Image.open(io.BytesIO(data)).convert("RGB")
     except Exception as e:

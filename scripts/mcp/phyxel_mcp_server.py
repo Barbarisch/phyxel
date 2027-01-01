@@ -9736,7 +9736,9 @@ async def _produce_from_project(name: str, project: Path, output_path: str | Non
         cmd.append("--prebake-world")
     if all_resources:  # feedback 2026-12-31 (EndarSpire2): this flag was dropped on the way to the producer
         cmd.append("--all-resources")
-    proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(PROJECT_ROOT),
+    # limit: one output line can be very long (a shutil.Error lists every failed file); the 64 KiB default raised
+    # "Separator is found, but chunk is longer than limit" and hid the real error (EndarSpire2 2026-12-31).
+    proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(PROJECT_ROOT), limit=64 * 1024 * 1024,
                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     chunks: list = []
     err_chunks: list = []

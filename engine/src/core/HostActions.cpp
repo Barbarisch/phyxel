@@ -530,6 +530,26 @@ bool ragdollAction(const nlohmann::json& action, NPCManager* npcs, Scene::Animat
 bool setNpcDead(const nlohmann::json& action, NPCManager* npcs, std::string* error) {
     NpcBody b;
     if (!findNpc("set_npc_dead", action, npcs, &b, error)) return false;
+    // Feedback EndarSpire2 2026-12-31: an animationMapping "Death" entry decides the clip (clipForState layer 1), so a
+    // mapped rig ignored `backward` and a cinematic could not choose its death clip. "clip" names the clip for this
+    // death; `backward` uses the mapping's "DeathBack" entry when it has one. Both become the NPC's Death mapping.
+    if (action.contains("clip")) {
+        if (!action["clip"].is_string() || action["clip"].get<std::string>().empty())
+            return fail(error, "set_npc_dead: 'clip' must be a clip name");
+        const std::string wanted = action["clip"].get<std::string>();
+        const std::string resolved = findClip(*b.ch, wanted);
+        if (resolved.empty()) {
+            std::string have;
+            for (const auto& n : b.ch->getAnimationNames()) have += (have.empty() ? "" : ", ") + n;
+            return fail(error, "set_npc_dead: NPC '" + b.npc->getName() + "' has no clip '" + wanted +
+                               "' (its clips: " + (have.empty() ? std::string("none") : have) + ")");
+        }
+        b.ch->setAnimationMapping("Death", resolved);
+    } else if (action.value("backward", false)) {
+        const std::string back = mappedClipName(*b.ch, "DeathBack");
+        const std::string resolved = back.empty() ? std::string() : findClip(*b.ch, back);
+        if (!resolved.empty()) b.ch->setAnimationMapping("Death", resolved);
+    }
     if (b.ch->ragdollConfig().enabled) {   // death goes to physics: no death clip needed
         b.npc->setBehaviorSuspended(true);
         stopMoving(*b.ch);

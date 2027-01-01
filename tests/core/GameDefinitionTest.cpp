@@ -5,6 +5,7 @@
 #include "core/ChunkManager.h"
 #include "core/NPCManager.h"
 #include "core/ItemRegistry.h"
+#include "core/Inventory.h"
 #include "graphics/Camera.h"
 #include "story/StoryEngine.h"
 #include <cstdint>
@@ -177,6 +178,22 @@ TEST(GameDefinitionTest, LoadsPerMaterialNavigationMetadataIntoRuntimeOwner) {
     ASSERT_TRUE(GameDefinitionLoader::load(json::object(), subs).success);
     EXPECT_TRUE(npcs.navigationMetadata().permitsSupport({0, 0, 0}, "Ceiling"))
         << "scene metadata leaked into the next definition";
+}
+
+// EndarSpire2 2026-12-31: a manifest root's holdAcquiredItems:false was reset to true by every scene load (a scene
+// definition carries no key) and by partial spawn loads ({"npcs": [...]}). Only a definition that names it sets it.
+TEST(GameDefinitionTest, HoldAcquiredItemsChangesOnlyWhenTheDefinitionNamesIt) {
+    struct Restore { ~Restore() { Inventory::setHoldAcquiredItems(true); } } restore;  // process-wide policy
+    NPCManager npcs;
+    GameSubsystems subs;
+    subs.npcManager = &npcs;
+    Inventory::setHoldAcquiredItems(false);
+    ASSERT_TRUE(GameDefinitionLoader::load(json::object(), subs).success);
+    EXPECT_FALSE(Inventory::holdAcquiredItems()) << "a scene definition without the key reset the root policy";
+    ASSERT_TRUE(GameDefinitionLoader::load({{"npcs", json::array()}}, subs).success);
+    EXPECT_FALSE(Inventory::holdAcquiredItems());
+    ASSERT_TRUE(GameDefinitionLoader::load({{"holdAcquiredItems", true}}, subs).success);
+    EXPECT_TRUE(Inventory::holdAcquiredItems());
 }
 
 TEST(GameDefinitionTest, ValidateStructuresMissingType) {

@@ -189,6 +189,11 @@ bool UISystem::handleInput(Input::InputManager* input) {
     double mx, my;
     input->getCurrentMousePosition(mx, my);
     glm::vec2 mousePos = toLogical(mouseToSurface({static_cast<float>(mx), static_cast<float>(my)}));
+    lastRealPointer_ = mousePos;
+    if (injectedPointerActive_) {
+        if (glm::length(mousePos - realPointerAtInject_) < 1.0f) mousePos = injectedPointer_;
+        else injectedPointerActive_ = false;   // the real mouse moved: it owns the pointer again
+    }
     lastMousePos_ = mousePos;        // G-148: where a tooltip would be drawn
     hoverTooltip_.clear();
 
@@ -360,6 +365,7 @@ std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
         d.type = widgetTypeName(w.type());
         d.interactive = interactive(w.type());
         d.enabled = w.enabled;
+        d.hovered = w.hovered;
         d.setting = w.setting;
         if (w.type() == WidgetType::Button) d.text = static_cast<UIButton&>(w).text;
         if (w.type() == WidgetType::Label) d.text = static_cast<UILabel&>(w).text;   // bound labels too (EndarSpire2 2026-12-31)
@@ -462,6 +468,9 @@ std::string UISystem::injectHover(glm::vec2 pos) {
     if (!initialized_) return {};
     pos = toLogical(pos);   // window px -> the logical canvas
     lastMousePos_ = pos;
+    injectedPointerActive_ = true;
+    injectedPointer_ = pos;
+    realPointerAtInject_ = lastRealPointer_;
     hoverTooltip_.clear();
 
     glm::vec2 screenSize(static_cast<float>(screenWidth_), static_cast<float>(screenHeight_));

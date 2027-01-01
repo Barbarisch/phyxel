@@ -242,6 +242,9 @@ public:
     Scene::AnimatedVoxelCharacter* createAnimatedCharacter(const glm::vec3& pos, const std::string& animFile);
     void setControlTarget(const std::string& targetName);
     void derezCharacter(float duration = 2.0f);
+    /// X key: in a real-time (party queue) game it clears the selected member's newest queued action, as packaged
+    /// games do; only outside such a game is it the debug derez (EndarSpire2 2026-12-31: X dissolved the player).
+    void handleXKey();
     void gatherRubble();   // G: settled debris near the player -> inventory (DebrisInteractionPlan 6b)
     /// Unregister + erase the animated character (both derez completion paths use this).
     void removeAnimatedCharacterFromScene();

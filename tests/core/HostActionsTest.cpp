@@ -385,6 +385,43 @@ TEST(HostActionsTest, ActorActionsResolveThroughTheAnimationMapping) {
     EXPECT_NE(err.find("no_such_clip"), std::string::npos) << err;
 }
 
+// EndarSpire2 2026-12-31: a mapped Death clip overrode `backward` and a cinematic could not pick its death clip.
+// `backward` now uses the mapping's "DeathBack" entry, and "clip" names the clip (an unknown one is refused).
+TEST(HostActionsTest, SetNpcDeadPicksTheBackwardOrNamedDeathClip) {
+    Physics::PhysicsWorld physics;
+    physics.initialize();
+    EntityRegistry registry;
+    NPCManager npcs;
+    npcs.setPhysicsWorld(&physics);
+    npcs.setEntityRegistry(&registry);
+    const std::string rig = "resources/animated_characters/character_spider.anim";
+    auto spawn = [&](const std::string& name, float x) {
+        auto* n = npcs.spawnNPC(name, rig, {x, 16.0f, 0.0f}, NPCBehaviorType::Idle);
+        EXPECT_NE(n, nullptr);
+        n->getAnimatedCharacter()->setAnimationMapping("Death", "Spider_Armature|die");
+        n->getAnimatedCharacter()->setAnimationMapping("DeathBack", "Spider_Armature|die_2");
+        return n->getAnimatedCharacter();
+    };
+    std::string err;
+    auto* back = spawn("Back", 0.0f);
+    ASSERT_TRUE(HostActions::setNpcDead({{"name", "Back"}, {"backward", true}}, &npcs, &err)) << err;
+    EXPECT_EQ(back->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|die_2");
+
+    auto* front = spawn("Front", 4.0f);
+    ASSERT_TRUE(HostActions::setNpcDead({{"name", "Front"}}, &npcs, &err)) << err;
+    EXPECT_EQ(front->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|die");
+
+    auto* named = spawn("Named", 8.0f);
+    ASSERT_TRUE(HostActions::setNpcDead({{"name", "Named"}, {"clip", "Spider_Armature|fall"}}, &npcs, &err)) << err;
+    EXPECT_EQ(named->clipForState(Scene::AnimatedCharacterState::Death, false), "Spider_Armature|fall");
+
+    auto* bad = npcs.spawnNPC("Bad", rig, {12.0f, 16.0f, 0.0f}, NPCBehaviorType::Idle);
+    ASSERT_NE(bad, nullptr);
+    EXPECT_FALSE(HostActions::setNpcDead({{"name", "Bad"}, {"clip", "no_such_clip"}}, &npcs, &err));
+    EXPECT_NE(err.find("no clip 'no_such_clip'"), std::string::npos) << err;
+    EXPECT_TRUE(bad->getHealthComponent()->isAlive()) << "a refused set_npc_dead changes nothing";
+}
+
 // EndarSpire2 2026-12-27: party membership as shared trigger / dialogue actions.
 TEST(HostActionsTest, PartyActionsAddRemoveAndHandOverTheLead) {
     Party party;

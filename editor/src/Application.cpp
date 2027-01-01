@@ -29,6 +29,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/EquipmentHud.h"
 #include "ui/JournalScreenHud.h"
 #include "ui/MinimapHud.h"
+#include "ui/PartyQueueHud.h"
 #include "core/SaveSlots.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
@@ -8474,6 +8475,20 @@ void Application::removeAnimatedCharacterFromScene() {
     animatedCharacter = nullptr;
 }
 
+void Application::handleXKey() {
+    if (m_combatDirector.mode() == Core::CombatMode::RealTime) {
+        if (dialogueSystem && dialogueSystem->isActive()) return;
+        const std::string member = m_partyCommands.selectedMember();
+        if (member.empty()) return;
+        if (!m_partyCommands.cancelNewest(member, "Cancelled by player")) {
+            const auto& queue = m_partyCommands.queue(member);
+            if (!queue.empty()) m_partyCommands.cancelAction(queue.back().sequence, "Cancelled by player");
+        }
+        return;   // never a derez in a real-time game: X is its clear key
+    }
+    derezCharacter();
+}
+
 void Application::derezCharacter(float duration) {
     if (!animatedCharacter) {
         LOG_WARN("Application", "Cannot derez: no animated character");
@@ -8912,6 +8927,15 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         ms.locations = [this]() { return locationRegistry; };
         UI::registerMinimapHud(hud, std::move(ms));
     }
+    {
+        // The party queue as HUD data + button actions, shared with packaged games (ui/PartyQueueHud.h).
+        UI::PartyQueueHudHost pq;
+        pq.commands = [this]() { return &m_partyCommands; };
+        pq.paused = [this]() { return m_tacticalPaused; };
+        pq.setPaused = [this](bool on) { setTacticalPaused(on, "hud"); };
+        pq.displayName = [](const std::string& id) { return id.rfind("npc_", 0) == 0 ? id.substr(4) : id; };
+        UI::registerPartyQueueHud(hud, std::move(pq));
+    }
     // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
     // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
     hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });
@@ -9197,6 +9221,7 @@ void Application::autoLoadGameDefinition() {
             }
         };
 
+        Core::Inventory::setHoldAcquiredItems(gameDef.value("holdAcquiredItems", true));   // a game (re)load starts from its root policy
         auto result = Core::GameDefinitionLoader::load(gameDef, subsystems);
         if (result.playerSpawnPointSet) {   // game.json player.spawnPoint, else the player's start
             respawnSystem.setSpawnPoint(result.playerSpawnPoint);
@@ -21327,6 +21352,7 @@ void Application::processAPICommands() {
                                 aiSystem->createAINPC(entity, entityId, recipe, p);
                             };
 
+                            Core::Inventory::setHoldAcquiredItems(defJson.value("holdAcquiredItems", true));   // a game (re)load starts from its root policy
                             auto loadResult = Core::GameDefinitionLoader::load(defJson, subsystems);
                             if (loadResult.playerSpawnPointSet) {
                                 respawnSystem.setSpawnPoint(loadResult.playerSpawnPoint);
@@ -22972,6 +22998,7 @@ void Application::processAPICommands() {
                     aiSystem->createAINPC(entity, entityId, recipe, p);
                 };
 
+                Core::Inventory::setHoldAcquiredItems(cmd.params.value("holdAcquiredItems", true));   // a game (re)load starts from its root policy
                 auto loadResult = Core::GameDefinitionLoader::load(cmd.params, subsystems);
                 if (loadResult.playerSpawnPointSet) {
                     respawnSystem.setSpawnPoint(loadResult.playerSpawnPoint);

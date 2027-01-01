@@ -284,6 +284,7 @@ def create_project(
     # Inventory: loot via the give_item trigger action; persists in the profile blob.
     extra_includes.append('#include "core/Inventory.h"')
     extra_includes.append('#include "ui/MinimapHud.h"')
+    extra_includes.append('#include "ui/PartyQueueHud.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/LootContainerManager.h"')
     extra_includes.append('#include "core/interactions/LootContainerInteractionHandler.h"')
@@ -832,6 +833,20 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     ms.npcs = [this]() { return npcManager_.get(); };
                     ms.locations = [this]() { return engine_ ? engine_->getLocationRegistry() : nullptr; };
                     Phyxel::UI::registerMinimapHud(renderCoordinator_->hudData(), std::move(ms));
+                }
+                {
+                    // The party queue as HUD data + button actions, same as the editor (ui/PartyQueueHud.h).
+                    Phyxel::UI::PartyQueueHudHost pq;
+                    pq.commands = [this]() { return &partyCommands_; };
+                    pq.paused = [this]() { return realTimePlayerCombat_.paused(); };
+                    pq.setPaused = [this](bool on) {
+                        if (realTimePlayerCombat_.paused() == on) return;
+                        realTimePlayerCombat_.setPaused(on);
+                        triggers_.onEvent(on ? "combat_auto_paused" : "combat_resumed",
+                                          {{"reason", "hud"}, {"round", partyCommands_.round()}});
+                    };
+                    pq.displayName = [](const std::string& id) { return id.rfind("npc_", 0) == 0 ? id.substr(4) : id; };
+                    Phyxel::UI::registerPartyQueueHud(renderCoordinator_->hudData(), std::move(pq));
                 }
                 auto& hud = renderCoordinator_->hudData();
                 hud.setText("player.goldText", [this]() {{ return wallet_.gold > 0 || wallet_.silver > 0 || wallet_.copper > 0 ? wallet_.toString() : std::string("0 gp"); }});

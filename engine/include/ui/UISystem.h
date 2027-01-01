@@ -91,7 +91,7 @@ public:
     struct DrawnWidget {
         std::string screen, id, type, text;
         int index = 0;   ///< nth drawn widget with this id on this screen (repeater rows share one id)
-        bool interactive = false, enabled = true;
+        bool interactive = false, enabled = true, hovered = false;
         float x = 0, y = 0, w = 0, h = 0;
         bool hasValue = false;   ///< slider value / checkbox 0|1 / dropdown index (settings readback)
         float value = 0.0f;
@@ -310,6 +310,12 @@ private:
 
     // Input state
     glm::vec2 lastMousePos_{0.0f, 0.0f};   // logical canvas px, where the tooltip anchors
+    // POST /api/ui/hover holds its pointer until the REAL mouse moves (EndarSpire2 2026-12-31: the next frame put
+    // the live pointer back, so a separately queued screenshot never showed the hover state).
+    bool injectedPointerActive_ = false;
+    glm::vec2 injectedPointer_{0.0f, 0.0f};
+    glm::vec2 realPointerAtInject_{0.0f, 0.0f};
+    glm::vec2 lastRealPointer_{0.0f, 0.0f};
     std::string hoverTooltip_;             // G-148: text under the pointer this frame
     // G-150 drag state. The source's drop handler is held BY VALUE, not as a widget
     // pointer: a repeater rebuilds its rows whenever the row count changes, so a pointer

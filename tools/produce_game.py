@@ -488,11 +488,39 @@ def produce(
             prefix=f".{name}-smoke-", dir=output_dir.parent
         ) as temp_root:
             smoke_dir = Path(temp_root) / name
-            shutil.copytree(output_dir, smoke_dir)
+            try:
+                shutil.copytree(output_dir, smoke_dir)
+            except shutil.Error as exc:
+                # shutil.Error carries one (src, dst, why) per failed file; its str() is one huge line (EndarSpire2
+                # 2026-12-31: it broke the job reader and was reported as a "chunk is longer than limit" ValueError).
+                failures = exc.args[0] if exc.args and isinstance(exc.args[0], list) else []
+                result["stages"]["smoke"] = {
+                    "success": False,
+                    "error": f"copying the package for the launch check failed for {len(failures)} file(s); "
+                             "the package in the output folder is unchanged",
+                    "copy_failures": [{"file": str(f[0]), "why": str(f[2])[:300]} for f in failures[:20]],
+                }
+                return result
             stage("smoke")
             smoke = smoke_test_standalone.smoke_test(
                 smoke_dir / f"{name}.exe", smoke_port, startup_timeout
             )
+            if not smoke.get("success"):
+                # The copy is deleted with the temp folder: keep what the failed run wrote (crash reports, logs)
+                # beside the package so the failure can be read (EndarSpire2 2026-12-31: "crash file not preserved").
+                kept = output_dir.parent / f"{name}-smoke-failure"
+                shutil.rmtree(kept, ignore_errors=True)
+                kept.mkdir(parents=True, exist_ok=True)
+                saved = []
+                for pattern in ("crashes/*", "*.log", "logs/*", "*.dmp"):
+                    for f in smoke_dir.glob(pattern):
+                        if f.is_file():
+                            dest = kept / f.relative_to(smoke_dir)
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(f, dest)
+                            saved.append(str(dest))
+                smoke["failure_files"] = saved
+                smoke["failure_dir"] = str(kept)
         smoke["isolated_package_copy"] = True
         result["stages"]["smoke"] = smoke
         if not smoke["success"]:

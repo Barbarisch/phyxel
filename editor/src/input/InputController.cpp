@@ -133,9 +133,9 @@ void InputController::setupKeyboardBindings() {
         m_app->cycleCameraSlotReverse();
     });
 
-    // X - Derez Character
-    m_inputManager->registerAction(GLFW_KEY_X, "Derez Character", [this]() {
-        m_app->derezCharacter();
+    // X - clear the newest queued action in a real-time-with-pause game; otherwise Derez Character (debug)
+    m_inputManager->registerAction(GLFW_KEY_X, "Clear Queued Action / Derez Character", [this]() {
+        m_app->handleXKey();
     });
 
     // G - Gather settled rubble (GPU debris) around the player into the inventory (6b)
