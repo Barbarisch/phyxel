@@ -168,6 +168,11 @@ public:
     /// that is showing there ("" = none). This is the hover path a harness has, since an
     /// automated run has no physical mouse (Ravenmere G-148/G-149).
     std::string injectHover(glm::vec2 pos);
+    /// Per-frame hover from the REAL cursor (window px), for hosts that do not run handleInput while playing.
+    /// Same rule as handleInput: an injected pointer (injectHover / test API ui_hover) holds until the real mouse
+    /// moves. Calling injectHover with the real cursor every frame overwrote a test hover on the next frame, so a
+    /// packaged game's `ui_hover {id}` landed on the widget but its `hovered` readback stayed false (2027-01-01).
+    std::string hoverRealPointer(glm::vec2 windowPos);
 
     /// The tooltip under the pointer as of the last input pass ("" = none). Set by
     /// handleInput/injectHover, drawn by render().

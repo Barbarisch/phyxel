@@ -502,6 +502,26 @@ std::string UISystem::injectHover(glm::vec2 pos) {
     return hoverTooltip_;
 }
 
+std::string UISystem::hoverRealPointer(glm::vec2 windowPos) {
+    if (!initialized_) return {};
+    const glm::vec2 real = toLogical(windowPos);
+    lastRealPointer_ = real;
+    if (injectedPointerActive_ && glm::length(real - realPointerAtInject_) >= 1.0f)
+        injectedPointerActive_ = false;   // the real mouse moved: it owns the pointer again
+    const glm::vec2 pos = injectedPointerActive_ ? injectedPointer_ : real;   // an injected pointer holds
+    lastMousePos_ = pos;
+    hoverTooltip_.clear();
+    glm::vec2 screenSize(static_cast<float>(screenWidth_), static_cast<float>(screenHeight_));
+    for (auto* entry : visibleScreenSnapshot()) {
+        auto* panel = entry->panel.get();
+        panel->applyAutoSize(&font_, theme_);
+        glm::vec2 panelPos = resolveAnchor(panel->anchor, {0, 0}, screenSize, panel->size, panel->offset);
+        panel->handleHover(pos, panelPos, theme_);
+        if (std::string t = hoveredTooltip(panel); !t.empty()) hoverTooltip_ = std::move(t);
+    }
+    return hoverTooltip_;
+}
+
 UISystem::DragResult UISystem::injectDrag(glm::vec2 from, glm::vec2 to) {
     DragResult out;
     if (!initialized_) return out;

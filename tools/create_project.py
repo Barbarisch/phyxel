@@ -5870,7 +5870,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         }} else if (auto* hin = engine.getInputManager()) {{
                             double hx = 0.0, hy = 0.0;
                             hin->getCurrentMousePosition(hx, hy);
-                            ui->injectHover({{static_cast<float>(hx), static_cast<float>(hy)}});
+                            ui->hoverRealPointer({{static_cast<float>(hx), static_cast<float>(hy)}});
                         }}
                         auto* win = engine.getWindowManager();
                         float sw = win ? static_cast<float>(win->getWidth()) : 1280.0f;
