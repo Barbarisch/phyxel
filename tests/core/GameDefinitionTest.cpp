@@ -1059,3 +1059,15 @@ TEST(GameDefinitionTest, PlayerAppearanceFollowsTheStoryChoice) {
     for (const auto& w : unknown.warnings) warned |= w.find("wookiee") != std::string::npos;
     EXPECT_TRUE(warned);
 }
+
+// Packaged smoke 2027-01-01: a player authored 1 m above a flat floor with no structures was held in the air for
+// the whole 15 s stage hold (W did nothing). Restaged characters wait for the floor only while structures arrive.
+TEST(GameDefinitionTest, RestageWaitsForTheFloorOnlyWhileStructuresArrive) {
+    using Phyxel::Core::GameDefinitionLoader;
+    EXPECT_FALSE(GameDefinitionLoader::restageWaitsForFloor(nlohmann::json()));
+    EXPECT_FALSE(GameDefinitionLoader::restageWaitsForFloor(nlohmann::json::array()));
+    EXPECT_FALSE(GameDefinitionLoader::restageWaitsForFloor(nlohmann::json::object()));
+    EXPECT_TRUE(GameDefinitionLoader::restageWaitsForFloor(
+        nlohmann::json::array({{{"template", "tavern"}, {"position", {0, 0, 0}}}})));
+    EXPECT_TRUE(GameDefinitionLoader::restageWaitsForFloor(nlohmann::json{{"hall", {{"template", "hall"}}}}));
+}

@@ -1045,6 +1045,10 @@ std::vector<std::string> GameDefinitionLoader::applyLocalization(const json& def
 }
 bool GameDefinitionLoader::hasDeferred() { return s_deferred.has; }
 
+bool GameDefinitionLoader::restageWaitsForFloor(const json& deferredStructures) {
+    return (deferredStructures.is_array() || deferredStructures.is_object()) && !deferredStructures.empty();
+}
+
 json GameDefinitionLoader::applyDeferred() {
     if (!s_deferred.has) return {{"deferred", false}};
     Deferred d = std::move(s_deferred);
@@ -1070,6 +1074,7 @@ json GameDefinitionLoader::applyDeferred() {
         }
     }
     int restaged = 0;
+    const bool waitForFloor = restageWaitsForFloor(d.structures);
     for (const auto& rs : d.restage) {
         Scene::Entity* e = nullptr;
         if (rs.player) e = d.sub.entityRegistry ? d.sub.entityRegistry->getEntity(rs.id) : nullptr;
@@ -1081,7 +1086,14 @@ json GameDefinitionLoader::applyDeferred() {
         Scene::AnimatedVoxelCharacter* body = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
         if (!body)
             if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) body = npc->getAnimatedCharacter();
-        if (body) body->holdUntilGround();
+        // The spawn (before the world booted) set a hold too: with no structures still to arrive the world's
+        // collision is in now, so end it. Left running, it froze a player authored 1 m above open ground for the
+        // hold's whole 15 s (packaged smoke 2027-01-01). setPinned(false) on an unpinned body is exactly "end the
+        // hold, unfreeze"; a pinned actor is left pinned.
+        if (body) {
+            if (waitForFloor) body->holdUntilGround();
+            else if (!body->isPinned()) body->setPinned(false);
+        }
         ++restaged;
     }
     if (restaged)

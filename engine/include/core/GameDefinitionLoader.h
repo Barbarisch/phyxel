@@ -261,6 +261,11 @@ public:
     static json applyDeferred();
     /// True while a load's structures / doors / pickups wait for the switched world (applyDeferred not run yet).
     static bool hasDeferred();
+    /// Do restaged characters wait for the floor (holdUntilGround) after the deferred content is applied? Only when
+    /// structures are placed then: their cells and collision arrive over the next frames. With none, the terrain
+    /// is already solid and a hold only froze a player authored above open ground for its whole 15 s timeout
+    /// (packaged smoke 2027-01-01: spawned 1 m over a flat floor, W did nothing until the hold ran out).
+    static bool restageWaitsForFloor(const json& deferredStructures);
     /// Localization catalogs + the definition's "localization" block (docs/Localization.md). load() calls it; a
     /// multi-scene host calls it with the ROOT definition at session start. Returns warnings.
     static std::vector<std::string> applyLocalization(const json& definition);
