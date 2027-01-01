@@ -75,6 +75,3 @@ Surface-wear decals need receiver-integrated shading modes rather than only an i
 
 **Engine note 2026-12-30 (evening):** EndarSpire2 accepted multiply decals (opacity 0.7 on their floor, cold load, 26 decals, surface keeps its colour, detail, lighting and shadow; overlay not needed - archived). Waiting only on the owner's sign-off on the look.
 
-## 2027-01-01 — EndarSpire2 — bug
-A game session needed restart_engine to cold-reload a newly generated game definition while preserving --skip-videos and --mute. The command returned success with a new PID, but after restarting the MCP transport the engine was gone and engine_identity reported engine_reachable false; launch_engine was then required. Command: restart_engine {skip_videos:true,mute:true}. Raw result: {success:true,pid:70532,executable:"G:\\Github\\phyxel\\.phyxel-runtime\\20270101-103149-Release\\phyxel.exe",args:["--skip-videos","--mute","--project","C:\\Users\\jack\\Documents\\PhyxelProjects\\EndarSpire2","--port","8120"]}; next engine_identity: {engine_reachable:false,engine_project:null,engine_pid:null,match:false}; next engine_running: {process_alive:false,api_responsive:false,pid:null,window:null,ready:false}.
-

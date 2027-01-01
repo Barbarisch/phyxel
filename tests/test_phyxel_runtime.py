@@ -155,9 +155,12 @@ seen = []
 class P:
     pid = 1
     def poll(self): return None
-def fake_popen(args, **kw):
-    seen.append(args[0]); return P()
-s.subprocess.Popen = fake_popen
+def fake_spawn(cmd, cwd, **kw):
+    seen.append(cmd[0]); return P(), []
+# The launch checks who owns the port (netstat) and starts the engine through engine_spawn's helper:
+# fake both at the seam instead of subprocess.Popen, which the port check also uses.
+s.engine_port.port_owner = lambda port: None
+s.engine_spawn.spawn_detached = fake_spawn
 r1 = asyncio.run(s._launch_engine({{}}))
 s._engine_process = None
 r2 = asyncio.run(s._launch_engine({{"config": "Debug"}}))
@@ -169,4 +172,8 @@ print(json.dumps(seen))
     assert out.returncode == 0, out.stderr
     seen = json.loads(out.stdout.strip().splitlines()[-1])
     assert seen[0] == rec["binary"], "game session did not run the promoted engine"
-    assert seen[1].endswith(os.path.join("Debug", "phyxel.exe")), "explicit config ignored"
+    # An explicit config runs that build - through its shadow copy (shadow/Debug-<stamp>/phyxel.exe) so a
+    # rebuild can overwrite build/editor/Debug while the engine runs.
+    dbg = Path(seen[1])
+    assert dbg.name == "phyxel.exe" and (dbg.parent.name == "Debug" or dbg.parent.name.startswith("Debug-")), \
+        f"explicit config ignored: {seen[1]}"

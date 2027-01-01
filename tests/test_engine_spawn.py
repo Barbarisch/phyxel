@@ -88,3 +88,30 @@ def test_window_state_is_none_without_a_window():
     assert engine_spawn.window_state(None) is None
     assert engine_spawn.window_state(999_999_999) is None
     assert engine_spawn.show_window(None)["success"] is False
+
+
+def test_engine_outlives_a_tree_kill_of_the_server():
+    """EndarSpire2 2027-01-01: restart_engine reported a new pid and the next MCP reconnect killed the engine.
+    A client that stops its server with a process-TREE kill walks parent ids, job or not; breakaway alone did
+    not help. The engine is now started by a helper that exits at once, so the server's tree does not hold it."""
+    server_code = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "import engine_spawn, time\n"
+        "p, w = engine_spawn.spawn_detached([sys.executable, '-c', 'import time; time.sleep(60)'], cwd='.')\n"
+        "print(p.pid, len(w), p.poll(), flush=True)\n"
+        "time.sleep(60)\n" % str(MCP_DIR))
+    server = subprocess.Popen([sys.executable, "-c", server_code], stdout=subprocess.PIPE, text=True)
+    pid_s, warn, polled = server.stdout.readline().split()
+    engine_pid = int(pid_s)
+    assert polled == "None", "the handle must report a running engine"
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(server.pid)], capture_output=True)
+    time.sleep(1.5)
+    alive = _alive(engine_pid)
+    subprocess.run(["taskkill", "/PID", str(engine_pid), "/F"], capture_output=True)
+    assert alive, "a tree kill of the MCP server took the engine with it"
+
+
+def test_the_handle_sees_the_engine_exit():
+    p, _ = engine_spawn.spawn_detached([sys.executable, "-c", "import sys; sys.exit(3)"], cwd=".")
+    assert p.wait(timeout=20) == 3
+    assert p.poll() == 3
