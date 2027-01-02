@@ -4855,6 +4855,7 @@ void RenderCoordinator::drawFrame() {
         m_voxFoundShadowCullRecorded[0] = m_voxFoundShadowCullRecorded[1] = false;
         if (m_voxFoundPreview && m_voxFoundPreview->shown && m_voxFoundShadowMdi) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Shadow Cull");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "VoxFound Shadow Cull");
             recordVoxFoundShadowCull(cmd, 0, lightSpaceMatrix, shadowCullCenter, shadowCullRadius + 160.0f);
             if (shadowMapNear && s_nearShadowEnabled)
                 recordVoxFoundShadowCull(cmd, 1, m_nearLightSpaceMatrix, m_nearShadowCullCenter,
@@ -4862,11 +4863,13 @@ void RenderCoordinator::drawFrame() {
         }
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Shadow Mid");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Shadow Mid");
             renderShadowPass(cmd, *shadowMap, lightSpaceMatrix, shadowCullCenter,
                              shadowCullRadius, kCascadeMid);
         }
         if (shadowMapNear && s_nearShadowEnabled) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Shadow Near");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Shadow Near");
             renderShadowPass(cmd, *shadowMapNear, m_nearLightSpaceMatrix,
                              m_nearShadowCullCenter, m_nearShadowCullRadius, kCascadeNear);
         }
@@ -4876,6 +4879,7 @@ void RenderCoordinator::drawFrame() {
         // lockstep (the flicker fix depends on this pairing).
         if (shadowMapFar && s_farShadowEnabled && m_farRenderThisFrame) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Shadow Far");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Shadow Far");
             renderShadowPass(cmd, *shadowMapFar, m_farLightSpaceMatrix,
                              m_farShadowCullCenter, m_farShadowCullRadius, kCascadeFar);
         }
@@ -4929,6 +4933,7 @@ void RenderCoordinator::drawFrame() {
     // Mirror reflection pass: render scene from reflected camera before the main scene pass.
     if (hasMirrorVoxels && renderPipeline->getMirrorPipeline() != VK_NULL_HANDLE) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Reflection Pass");  // D0: was untimed
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "Reflection Pass");
         renderReflectionPass(currentFrame);
     }
 
@@ -4947,8 +4952,10 @@ void RenderCoordinator::drawFrame() {
     // barrier itself; see the note there about why that is spelled out rather than assumed.
     if (m_giProbes && m_giEnabled && camera) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), vulkanDevice->getCommandBuffer(currentFrame), "GI Probes");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "GI Probes");
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Dispatch");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Dispatch");
             m_giProbes->recordUpdate(cmd,
                                      vulkanDevice->getDescriptorSet(currentFrame),
                                      glm::vec3(GiProbeField::gridFor(camera->getPosition())),
@@ -4968,6 +4975,7 @@ void RenderCoordinator::drawFrame() {
         }
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Visibility Barrier");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Visibility Barrier");
             m_giProbes->recordReadBarrier(cmd);
         }
     }
@@ -4975,6 +4983,7 @@ void RenderCoordinator::drawFrame() {
     // F2.11: the 1/8 m preview's GPU draw-building pass (compute, so outside the render pass)
     {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), vulkanDevice->getCommandBuffer(currentFrame), "VoxFound Cull");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "VoxFound Cull");
         recordVoxFoundCull(vulkanDevice->getCommandBuffer(currentFrame));
     }
 
@@ -4991,6 +5000,7 @@ void RenderCoordinator::drawFrame() {
         // keeps the sky independent of the scene's reverse-Z depth convention.
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Sky");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Sky");
             drawSky(cmd);
         }
 
@@ -5064,39 +5074,46 @@ void RenderCoordinator::drawFrame() {
         // F2.2 1/8 m face preview (debug; off unless the editor set one)
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Preview");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "VoxFound Preview");
             renderVoxFoundPreview();
         }
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Bodies");   // F5.3
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "VoxFound Bodies");
             renderVoxFoundBodies();
         }
         // F2.3 its leaf sprigs as today's leaf cards (separate scope: card cost is measured on its own)
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VoxFound Sprigs");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "VoxFound Sprigs");
             renderVoxFoundSprigs();
         }
 
         // Grass blades on grass-topped terrain (opaque cutout; reuses the just-computed visible set)
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Grass");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Grass");
             renderGrass();
         }
 
         // Leaf foliage cards on trees/bushes (opaque cutout; reuses the same visible set)
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Foliage");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Foliage");
             renderFoliage();
         }
 
         // Far-terrain LOD tiles (after static geometry: near chunks fill depth first)
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Far Terrain");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Far Terrain");
             renderFarTerrain();
         }
 
         // Render dynamic subcubes with separate pipeline
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Dynamic Subcubes");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Dynamic Subcubes");
             renderDynamicSubcubes();
         }
 
@@ -5107,6 +5124,7 @@ void RenderCoordinator::drawFrame() {
         // Render entities (Characters)
         {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Entities");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "Entities");
             renderEntities(vulkanDevice->getCommandBuffer(currentFrame));
         }
         
@@ -5136,6 +5154,7 @@ void RenderCoordinator::drawFrame() {
     // Render raycast visualization if enabled
     if (raycastVisualizer && (raycastVisualizationEnabled || raycastVisualizer->hasLines())) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Debug Lines");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "Debug Lines");
         // Bind debug line pipeline
         renderPipeline->bindDebugLinePipeline(vulkanDevice->getCommandBuffer(currentFrame));
         
@@ -5152,6 +5171,7 @@ void RenderCoordinator::drawFrame() {
     // Render VFX particles (additive glow — after opaque geometry)
     if (vfxPipeline && vfxSystem && vfxSystem->getActiveCount() > 0) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "VFX");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "VFX");
         vfxPipeline->render(
             vulkanDevice->getCommandBuffer(currentFrame),
             *camera,
@@ -5174,6 +5194,7 @@ void RenderCoordinator::drawFrame() {
         }
         if (!m_kinematicObjects->getObjects().empty()) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "KinematicVoxels");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "KinematicVoxels");
             kinematicPipeline->setVisibleSet(&m_kinVisibleMain);  // built pre-shadow
             kinematicPipeline->render(
                 vulkanDevice->getCommandBuffer(currentFrame),
@@ -5199,6 +5220,7 @@ void RenderCoordinator::drawFrame() {
     // they go after every opaque / entity draw of the scene pass and before see-through surfaces (the OIT pass).
     if (kinematicPipeline && m_kinematicObjects && kinematicPipeline->multiplyObjectCount() > 0) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "MultiplyDecals");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "MultiplyDecals");
         kinematicPipeline->setVisibleSet(&m_kinVisibleMain);
         kinematicPipeline->renderMultiply(vulkanDevice->getCommandBuffer(currentFrame),
                                           m_kinematicObjects->getObjects(),
@@ -5222,6 +5244,7 @@ void RenderCoordinator::drawFrame() {
     // SSAO pass (samples the depth buffer written by scene pass)
     {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "SSAO");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "SSAO");
         postProcessor->renderSSAO(vulkanDevice->getCommandBuffer(currentFrame), cachedProjectionMatrix);
     }
 
@@ -5286,21 +5309,26 @@ void RenderCoordinator::drawFrame() {
         // Snapshot the scene colour for refraction BEFORE the pass begins (outside any pass).
         if (drawCoreMesh) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterRefractCapture");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "WaterRefractCapture");
             postProcessor->captureRefraction(vulkanDevice->getCommandBuffer(currentFrame));
         }
         postProcessor->beginWaterRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
 
         if (drawCoreMesh) {
             GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterSurface");
+            CPU_PROFILE_SCOPE(&m_cpuTiming, "WaterSurface");
             if (drawCoreTiles) {
                 GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water Tiles");
+                CPU_PROFILE_SCOPE(&m_cpuTiming, "Water Tiles");
                 waterSurfacePipeline->renderTiles(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterTiler, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
             } else {
                 GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water Mesh");
+                CPU_PROFILE_SCOPE(&m_cpuTiming, "Water Mesh");
                 waterSurfacePipeline->render(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, m_waterCoreMesh, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
             }
             if (drawGpuSurfaces) {   // 29 S1
                 GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Water GPU Surfaces");
+                CPU_PROFILE_SCOPE(&m_cpuTiming, "Water GPU Surfaces");
                 waterSurfacePipeline->renderGpuSurfaces(vulkanDevice->getCommandBuffer(currentFrame), vulkanDevice->getDescriptorSet(currentFrame), *camera, cachedProjectionMatrix, *m_waterCoreGpuSurfaces, vulkanDevice->getSwapChainExtent(), static_cast<uint32_t>(currentFrame));
             }
         }
@@ -5312,6 +5340,7 @@ void RenderCoordinator::drawFrame() {
             const float submergence = cameraSubmergence(depthBelow);
             if (submergence > 0.0f) {
                 GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "WaterUnderwater");
+                CPU_PROFILE_SCOPE(&m_cpuTiming, "WaterUnderwater");
                 // v4 W2: which water are we IN? Same query the surface shading's texture was
                 // packed from (Phyxel::waterProfileAt), so the two cannot disagree — and the
                 // water_look override applies here too, or the positive control would show a
@@ -5358,6 +5387,7 @@ void RenderCoordinator::drawFrame() {
     // OIT transparent pass (reads depth in read-only mode, writes accum + reveal)
     if (renderPipeline->getOITPipeline() != VK_NULL_HANDLE) {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "OIT");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "OIT");
         postProcessor->beginOITRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
         renderTransparentGeometryOIT(currentFrame);
         postProcessor->endOITRenderPass(vulkanDevice->getCommandBuffer(currentFrame));
@@ -5365,6 +5395,7 @@ void RenderCoordinator::drawFrame() {
 
     {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Post Process");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "Post Process");
         // Composite (bloom + SSAO + OIT + tonemap) into the GRADE image rather than straight to
         // the swapchain. The editor viewport samples that same image (getGradeImageView), so the
         // editor and a packaged game now show identical composited pixels -- which is the whole
@@ -5405,6 +5436,7 @@ void RenderCoordinator::drawFrame() {
     // Lighting controls rendering is handled in Application::run() before endFrame()
     {
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "ImGui");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "ImGui");
         imguiRenderer->render(currentFrame, imageIndex);
     }
 
@@ -5420,9 +5452,13 @@ void RenderCoordinator::drawFrame() {
         // truth — hosts register providers on hudData(); widgets just mirror values).
         // Applied to every screen so independently-anchored HUD panels (health,
         // combat round/turn/action, …) all bind; menu screens have no binds (no-op).
+        m_cpuTiming.push("HUD Bindings");
+        m_hudData.beginProfileFrame();
         for (const auto& [name, vis] : m_uiSystem->getScreenList()) {
-            if (auto* s = m_uiSystem->getScreen(name)) UI::applyHudBindings(s, m_hudData);
+            if (auto* s = m_uiSystem->getScreen(name)) UI::applyHudBindings(s, m_hudData, vis);
         }
+        m_cpuTiming.pop();   // HUD Bindings
+        m_cpuTiming.push("Modal Overlays");
         // G-182: a modal overlay (the journal) owns the screen - the other HUD panels and the
         // world-space name labels hide while it is up. Labels are queued by the host BEFORE
         // this point in the frame, so the suppression set here takes effect from the next
@@ -5430,7 +5466,9 @@ void RenderCoordinator::drawFrame() {
         // A full-window game screen suppresses labels without being a modal, so drop on the flag, not the return.
         UI::applyModalOverlays(*m_uiSystem);
         if (m_uiSystem->worldLabelsSuppressed()) m_uiSystem->dropQueuedWorldLabels();
+        m_cpuTiming.pop();   // Modal Overlays
         GPU_PROFILE_SCOPE(gpuProfiler.get(), cmd, "Custom UI");
+        CPU_PROFILE_SCOPE(&m_cpuTiming, "Custom UI");
         m_uiSystem->render(vulkanDevice->getCommandBuffer(currentFrame));
     }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -133,7 +134,43 @@ public:
         registerWindowStateDefaults();
     }
 
+    /// Provider cost readback (off by default): while on, every resolve* times its provider per key; the host calls
+    /// beginProfileFrame() once per frame, and lastFrameCost() is the previous frame's {ms, calls} per key. Found
+    /// EndarSpire2's 167 ms/frame of HUD bindings (2027-01-02). GET /api/debug/hud_cost.
+    void setProfiling(bool on) const { profiling_ = on; costNow_.clear(); costLast_.clear(); }
+    bool profiling() const { return profiling_; }
+    /// True while the widget being bound is actually drawn (its screen and every parent panel visible). Costly
+    /// providers (the CPU-rasterised character preview) skip their redraw when false and keep their last image.
+    /// Set by UI::applyHudBindings; true outside a binding walk. EndarSpire2 2027-01-02: 19 previews on hidden
+    /// menu screens redrew every frame, ~117 ms of a 167 ms frame in the quarters.
+    void setBindingShown(bool shown) const { bindingShown_ = shown; }
+    bool bindingShown() const { return bindingShown_; }
+    void beginProfileFrame() const { if (profiling_) { costLast_.swap(costNow_); costNow_.clear(); } }
+    const std::unordered_map<std::string, std::pair<double, int>>& lastFrameCost() const { return costLast_; }
+
     std::optional<float> resolveFloat(const std::string& key) const {
+        if (profiling_) return timed(key, [&] { return resolveFloatImpl(key); });
+        return resolveFloatImpl(key);
+    }
+    std::optional<std::string> resolveText(const std::string& key) const {
+        if (profiling_) return timed(key, [&] { return resolveTextImpl(key); });
+        return resolveTextImpl(key);
+    }
+    std::optional<std::vector<HudRecord>> resolveList(const std::string& key) const {
+        if (profiling_) return timed(key, [&] { return resolveListImpl(key); });
+        return resolveListImpl(key);
+    }
+
+private:
+    template <class F> auto timed(const std::string& key, F&& f) const {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto r = f();
+        auto& c = costNow_[key];
+        c.first += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++c.second;
+        return r;
+    }
+    std::optional<float> resolveFloatImpl(const std::string& key) const {
         auto it = floatProviders_.find(key);
         if (it != floatProviders_.end() && it->second) return it->second();
         if (key.size() > 6 && key.compare(0, 6, "panel.") == 0) return panelOpen(key.substr(6)) ? 1.0f : 0.0f;
@@ -142,7 +179,7 @@ public:
                 return f(key.substr(prefix.size()));
         return std::nullopt;
     }
-    std::optional<std::string> resolveText(const std::string& key) const {
+    std::optional<std::string> resolveTextImpl(const std::string& key) const {
         auto it = textProviders_.find(key);
         if (it != textProviders_.end() && it->second) return it->second();
         for (const auto& [prefix, t] : prefixText_)
@@ -150,11 +187,12 @@ public:
                 return t(key.substr(prefix.size()));
         return std::nullopt;
     }
-    std::optional<std::vector<HudRecord>> resolveList(const std::string& key) const {
+    std::optional<std::vector<HudRecord>> resolveListImpl(const std::string& key) const {
         auto it = listProviders_.find(key);
         if (it == listProviders_.end() || !it->second) return std::nullopt;
         return it->second();
     }
+public:
 
     // The widget-tree application (scalars, visibleWhen, repeaters) lives in
     // MenuDefinition (UI::applyHudBindings) where JSON item-template building is
@@ -170,6 +208,9 @@ private:
     std::set<std::string> openPanels_;
     std::vector<std::pair<int, std::string>> hudKeys_;
     std::vector<bool> hudKeysDown_;
+    mutable bool profiling_ = false;
+    mutable bool bindingShown_ = true;
+    mutable std::unordered_map<std::string, std::pair<double, int>> costNow_, costLast_;
 };
 
 } // namespace UI

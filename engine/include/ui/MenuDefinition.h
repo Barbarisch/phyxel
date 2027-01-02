@@ -82,7 +82,8 @@ std::vector<std::string> visibleWhenKeys(const std::string& expr);
 /// Apply a HudDataContext to a HUD widget tree: scalar value binds, `visibleWhen`
 /// visibility, and Repeater list-expansion. Call once per frame before rendering.
 /// Lives here (not in HudDataContext) because repeater expansion needs JSON building.
-void applyHudBindings(UIWidget* root, const HudDataContext& ctx);
+/// shown = whether root's screen is visible; binds under a hidden screen or panel run with HudDataContext::bindingShown() false.
+void applyHudBindings(UIWidget* root, const HudDataContext& ctx, bool shown = true);
 
 class UISystem;  // forward decl
 

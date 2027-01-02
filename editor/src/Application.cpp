@@ -1466,6 +1466,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 } else if ((ok = Core::HostActions::buildEncounter(a, entityRegistry.get(), allies, &combatants, &err))) {
                     Core::DiceSystem dice;
                     m_combatDirector.beginEncounter(combatants, dice);
+                    Core::HostActions::assignCombatSides(combatants, entityRegistry.get());
                     m_activeEncounterId = a.value("encounter_id", tid);
                     if (gameEventLog)
                         gameEventLog->emit("combat_started", {{"trigger", tid}, {"combatants", combatants.size()},
@@ -2155,6 +2156,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             if (m_combatDirector.inCombat()) m_combatDirector.endEncounter();
             Core::DiceSystem dice;
             m_combatDirector.beginEncounter(combatants, dice);
+            Core::HostActions::assignCombatSides(combatants, entityRegistry.get());
             return json{{"ok", true}, {"state", m_combatDirector.toJson()}};
         }
         if (action == "combat/next_turn") {
@@ -20141,6 +20143,25 @@ void Application::registerEffectsCommands() {
     // I3: light census (GET /api/debug/light_stats).
     reg.on("get_light_stats", [this](const Core::APICommand&, nlohmann::json& r) {
         r = Core::PerfApi::lightStats(renderCoordinator.get());
+    });
+
+    // HUD provider cost per key, last frame (GET /api/debug/hud_cost). EndarSpire2 2027-01-02: 167 ms/frame of bindings.
+    reg.on("get_hud_cost", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        if (!renderCoordinator) { r = {{"success", false}, {"error", "no renderer"}}; return; }
+        const auto& hud = renderCoordinator->hudData();
+        const bool want = cmd.params.value("on", true);
+        if (want != hud.profiling()) hud.setProfiling(want);
+        std::vector<std::pair<std::string, std::pair<double, int>>> rows(hud.lastFrameCost().begin(), hud.lastFrameCost().end());
+        std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.first > b.second.first; });
+        double total = 0.0;
+        nlohmann::json keys = nlohmann::json::array();
+        for (const auto& [k, v] : rows) {
+            total += v.first;
+            if (keys.size() < 40) keys.push_back({{"key", k}, {"ms", v.first}, {"calls", v.second}});
+        }
+        r = {{"success", true}, {"profiling", hud.profiling()}, {"keys_timed", rows.size()}, {"total_ms", total},
+             {"slowest", keys},
+             {"note", rows.empty() ? "timing is on from the next frame: read again" : "last complete frame"}};
     });
 
     // I1: GPU scope timing history (GET /api/debug/gpu_timing?frames=N).

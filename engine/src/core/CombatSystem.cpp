@@ -202,6 +202,7 @@ std::vector<DamageEvent> CombatSystem::performAttack(
         if (entity == params.attackerEntity) continue;
         if (entityId == params.attackerId) continue;
         if (attackerHasSide && entity->faction() == attackerFaction) continue;   // same side
+        if (attacker && attacker->sameCombatSide(*entity)) continue;   // fought on one side (EndarSpire2 2027-01-02)
 
         // Skip if in invulnerability frames (post-hit timer, or an external
         // predicate such as dodge i-frames).

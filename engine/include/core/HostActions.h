@@ -249,6 +249,11 @@ bool resolveCameraPose(const nlohmann::json& action, const CameraContext& ctx, C
 bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, const std::vector<std::string>& allies,
                     std::vector<CombatDirector::Combatant>* out, std::string* error);
 
+/// Records each combatant's side on its entity ("player" / "enemy", Entity::setCombatSide) so same-side combatants
+/// never target or hit one another, during the encounter and after it. When any combatant is player side, the
+/// "player" entity joins that side even if unlisted. Every host calls it right after CombatDirector::beginEncounter.
+void assignCombatSides(const std::vector<CombatDirector::Combatant>& combatants, EntityRegistry* entities);
+
 /// The objective actions, one implementation for both hosts (feedback 2026-12-19: add_objective was an unknown action in
 /// the editor; the standalone only logged a failed one):
 ///   add_objective {id, title, description?, category? ("main"), priority? (0), hidden? (false)} - refused when the id

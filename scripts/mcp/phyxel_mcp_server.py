@@ -66,7 +66,9 @@ import acceptance_runner  # noqa: E402
 # Target engine: PHYXEL_API_URL (full override) wins; else build from PHYXEL_API_PORT
 # (set by the `phyxel-mcp` launcher per project for multi-instance); else the 8090 default.
 _api_port = os.environ.get("PHYXEL_API_PORT")
-_default_api_url = f"http://localhost:{_api_port}" if _api_port else "http://localhost:8090"
+# 127.0.0.1, not "localhost": on Windows "localhost" tries ::1 first, and against an IPv4-only engine (every build
+# before 2027-01-02) each call waited ~2 s for that refused connect.
+_default_api_url = f"http://127.0.0.1:{_api_port}" if _api_port else "http://127.0.0.1:8090"
 ENGINE_API_URL = os.environ.get("PHYXEL_API_URL", _default_api_url)
 ENGINE_API_TIMEOUT = float(os.environ.get("PHYXEL_API_TIMEOUT", "10"))
 
@@ -8219,7 +8221,7 @@ async def _launch_asset_editor(args: dict) -> dict:
         if _asset_editor_process.poll() is not None:
             return {"error": "Asset editor process exited unexpectedly"}
         try:
-            async with httpx.AsyncClient(base_url=f"http://localhost:{port}", timeout=2.0) as c:
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=2.0) as c:
                 resp = await c.get("/api/status")
                 if resp.status_code == 200:
                     return {
@@ -8292,7 +8294,7 @@ async def _reload_asset_editor(args: dict) -> dict:
 async def _api_get_port(path: str, port: int) -> dict:
     """api_get but targets the given port instead of the default 8090."""
     try:
-        async with httpx.AsyncClient(base_url=f"http://localhost:{port}", timeout=10.0) as c:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=10.0) as c:
             resp = await c.get(path)
             resp.raise_for_status()
             return resp.json()
@@ -8303,7 +8305,7 @@ async def _api_get_port(path: str, port: int) -> dict:
 async def _api_post_port(path: str, body: dict, port: int, timeout: float = 10.0) -> dict:
     """api_post but targets the given port."""
     try:
-        async with httpx.AsyncClient(base_url=f"http://localhost:{port}", timeout=timeout) as c:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=timeout) as c:
             resp = await c.post(path, json=body)
             resp.raise_for_status()
             return resp.json()

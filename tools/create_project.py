@@ -5187,6 +5187,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             for (const auto& c : combatants) if (!c.isPlayerSide) encounterHostiles_.push_back(c.entityId);
             Phyxel::Core::DiceSystem dice;
             combatDirector_.beginEncounter(combatants, dice);
+            Phyxel::Core::HostActions::assignCombatSides(combatants, entityRegistry_.get());
             faceCombatants();   // square off — everyone faces the enemy
             LOG_INFO("{class_name}", "Combat encounter started: {{}} combatants ({{}})", combatants.size(), reason);
         }}

@@ -17,7 +17,7 @@ from . import paths
 
 def _ping(port: int, timeout: float = 1.0) -> bool:
     try:
-        with urllib.request.urlopen(f"http://localhost:{port}/api/status", timeout=timeout) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=timeout) as r:
             return 200 <= getattr(r, "status", 200) < 300
     except (urllib.error.URLError, OSError):
         return False
@@ -26,7 +26,7 @@ def _ping(port: int, timeout: float = 1.0) -> bool:
 def engine_project(port: int, timeout: float = 1.0):
     """The project dir the engine on `port` reports it has loaded (None if none/unreachable)."""
     try:
-        with urllib.request.urlopen(f"http://localhost:{port}/api/engine/status",
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/engine/status",
                                     timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8")).get("loaded_project")
     except (urllib.error.URLError, OSError, ValueError):

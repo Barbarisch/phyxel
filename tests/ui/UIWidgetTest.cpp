@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <set>
+#include <map>
 #include <fstream>
 #include <iostream>
 #include "ui/UIWidget.h"
@@ -1890,4 +1891,38 @@ TEST(UIMinimapTest, PlacesWorldPointsNorthUpAroundThePlayer) {
     ASSERT_TRUE(east.has_value());
     EXPECT_FLOAT_EQ(east->x, 75.0f);
     EXPECT_FALSE(m.toWidget(61.0f, 20.0f).has_value());             // outside the radius
+}
+
+// EndarSpire2 2027-01-02: 19 character previews on HIDDEN menu screens re-rasterised every frame (~117 ms of a 167 ms
+// frame in the quarters). A bind now resolves knowing whether its widget is drawn, so costly providers can skip work.
+TEST(UILayoutTest, ABindKnowsWhetherItsWidgetIsShown) {
+    auto panel = Phyxel::UI::MenuDefinition::buildWidget(nlohmann::json::parse(R"({
+        "type":"panel","id":"root","size":[200,200],"children":[
+          {"type":"image","id":"open","size":[10,10],"bind":"img.open"},
+          {"type":"panel","id":"gated","size":[50,50],"visibleWhen":"gate.on","children":[
+            {"type":"image","id":"inner","size":[10,10],"bind":"img.inner"}]},
+          {"type":"image","id":"self","size":[10,10],"visibleWhen":"gate.on","bind":"img.self"}]})"));
+    ASSERT_NE(panel, nullptr);
+    Phyxel::UI::HudDataContext ctx;
+    float gate = 0.0f;
+    std::map<std::string, bool> seen;
+    ctx.setFloat("gate.on", [&] { return gate; });
+    for (const char* k : {"img.open", "img.inner", "img.self"})
+        ctx.setFloat(k, [&, k] { seen[k] = ctx.bindingShown(); return 1.0f; });
+
+    Phyxel::UI::applyHudBindings(panel.get(), ctx, true);
+    EXPECT_TRUE(seen["img.open"]) << "a visible image on a shown screen is drawn";
+    EXPECT_FALSE(seen["img.inner"]) << "under a hidden panel it is not";
+    EXPECT_FALSE(seen["img.self"]) << "its own visibleWhen off: not drawn";
+    EXPECT_TRUE(ctx.bindingShown()) << "the flag is restored after the walk";
+
+    gate = 1.0f;
+    Phyxel::UI::applyHudBindings(panel.get(), ctx, true);
+    EXPECT_TRUE(seen["img.inner"]);
+    EXPECT_TRUE(seen["img.self"]);
+
+    Phyxel::UI::applyHudBindings(panel.get(), ctx, false);
+    EXPECT_FALSE(seen["img.open"]) << "a hidden screen draws none of its widgets";
+    EXPECT_FALSE(seen["img.inner"]);
+    EXPECT_TRUE(ctx.bindingShown());
 }

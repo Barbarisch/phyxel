@@ -87,7 +87,16 @@ public:
     /// True when these two should fight: different NAMED factions are hostile;
     /// an unaligned side (empty tag) is hostile to all, including its own kind;
     /// "neutral" is hostile to nobody and attacked by nobody.
+    /// The side a combat encounter put this entity on ("player" / "enemy"; empty = never in one). It outlives the
+    /// encounter, so allies who fought beside the player do not turn on them at victory (EndarSpire2 2027-01-02:
+    /// player_side "republic" allies hunted and killed the faction-less player after combat_victory). The next
+    /// encounter that lists the entity reassigns it.
+    void setCombatSide(const std::string& s) { combatSide_ = s; }
+    const std::string& combatSide() const { return combatSide_; }
+    bool sameCombatSide(const Entity& other) const { return !combatSide_.empty() && combatSide_ == other.combatSide_; }
+
     bool hostileTo(const Entity& other) const {
+        if (sameCombatSide(other)) return false;   // fought on one side: allies, whatever their factions say
         if (faction_ == kNeutralFaction || other.faction_ == kNeutralFaction) return false;
         return faction_.empty() || other.faction_.empty() || faction_ != other.faction_;
     }
@@ -120,6 +129,7 @@ protected:
     glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
     glm::vec3 scale = glm::vec3(1.0f);
     std::string faction_;   ///< team tag; empty = unaligned (hostile to all)
+    std::string combatSide_;   ///< set by a combat encounter; same side = never hostile
 };
 
 } // namespace Scene

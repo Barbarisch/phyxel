@@ -153,7 +153,17 @@ void EngineAPIServer::stop() {
 
 void EngineAPIServer::serverThread() {
     m_running.store(true);
-    bool ok = m_impl->server.listen("0.0.0.0", m_port);
+    // Dual stack: "localhost" resolves to ::1 FIRST on Windows, and an IPv4-only listener made every client that
+    // used it (Python urllib/httpx, the MCP server, the sessions' audit scripts) wait ~2 s for the refused IPv6
+    // connect before falling back to 127.0.0.1 -- 2.1 s per call vs 15 ms (EndarSpire2 2027-01-02: an audit's
+    // "0.1 s" samples were 2 s apart, so a 0.8 s held key had ended by the second sample). Plain IPv4 if the host
+    // has no IPv6.
+    m_impl->server.set_ipv6_v6only(false);
+    bool ok = m_impl->server.listen("::", m_port);
+    if (!ok && !m_shouldStop.load()) {
+        LOG_WARN("EngineAPIServer", "dual-stack listen on [::]:{} failed; trying IPv4 only", m_port);
+        ok = m_impl->server.listen("0.0.0.0", m_port);
+    }
     if (!ok && !m_shouldStop.load()) {
         LOG_ERROR("EngineAPIServer", "listen() failed on port {} — port may be in use", m_port);
         m_listenFailed.store(true);
@@ -5333,6 +5343,14 @@ void EngineAPIServer::setupRoutes() {
         json params = json::object();
         if (req.has_param("frames")) params["frames"] = req.get_param_value("frames");
         res.set_content(queueAndWait("get_cpu_timing", params).dump(), "application/json");
+    });
+
+    // GET /api/debug/hud_cost[?on=0|1] -- HUD provider cost per key over the LAST frame (ms, calls), slowest first.
+    // The first call turns the timing on (read again a frame later); on=0 turns it off.
+    srv.Get("/api/debug/hud_cost", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = json::object();
+        if (req.has_param("on")) params["on"] = req.get_param_value("on") != "0";
+        res.set_content(queueAndWait("get_hud_cost", params).dump(), "application/json");
     });
 
     // ---- City benchmark tooling (docs/PerfProgram2026-09.md section 16) ----

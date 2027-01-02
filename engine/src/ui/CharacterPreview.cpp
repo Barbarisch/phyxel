@@ -277,6 +277,8 @@ void bindProvider(Registry& r, const std::string& id) {
         auto it = rr.previews.find(id);
         if (it == rr.previews.end() || !rr.renderer) return -1.0f;
         Preview& p = *it->second;
+        // Not on screen (a hidden menu, or a panel gated off): keep the last image, draw nothing, hold the clock.
+        if (rr.hud && !rr.hud->bindingShown()) { p.haveLast = false; return (float)p.texture; }
         const auto now = std::chrono::steady_clock::now();
         float dt = p.haveLast ? std::chrono::duration<float>(now - p.last).count() : 0.0f;
         const bool due = !p.haveLast || dt >= 1.0f / 30.0f || p.texture < 0;

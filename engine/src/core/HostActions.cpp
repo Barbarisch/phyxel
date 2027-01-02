@@ -1236,6 +1236,17 @@ bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, cons
     return true;
 }
 
+void assignCombatSides(const std::vector<CombatDirector::Combatant>& combatants, EntityRegistry* entities) {
+    if (!entities) return;
+    bool anyPlayerSide = false;
+    for (const auto& c : combatants) {
+        anyPlayerSide = anyPlayerSide || c.isPlayerSide;
+        if (auto* e = entities->getEntity(c.entityId)) e->setCombatSide(c.isPlayerSide ? "player" : "enemy");
+    }
+    if (anyPlayerSide)
+        if (auto* p = entities->getEntity("player")) p->setCombatSide("player");
+}
+
 bool isObjectiveAction(const std::string& type) {
     return type == "add_objective" || type == "complete_objective" || type == "fail_objective" ||
            type == "remove_objective" || type == "reveal_objective" || type == "hide_objective";

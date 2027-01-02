@@ -744,3 +744,43 @@ TEST(CombatSystemTest, TheItemsReachFromTheBodyLandsWhenTheHandStaysBack) {
         EXPECT_EQ(events.size(), withBody ? 1u : 0u) << (withBody ? "body reach" : "hand only");
     }
 }
+
+// EndarSpire2 2027-01-02: "republic" allies listed player_side:true hit the faction-less player beside them, then
+// hunted and killed them after combat_victory. An encounter records each combatant's side on the entity; same side
+// never hits and is never hostile, during the fight and after it.
+#include "core/HostActions.h"
+TEST(CombatSystemTest, EncounterAlliesNeverHitOrHuntThePlayer) {
+    CombatSystem combat;
+    EntityRegistry registry;
+    auto ally = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    auto player = std::make_unique<TestEntity>(glm::vec3(0.3f, 0, -1.0f));
+    auto boarder = std::make_unique<TestEntity>(glm::vec3(-0.3f, 0, -1.0f));
+    ally->setFaction("republic");        // the player has no faction: "hostile to all" on factions alone
+    boarder->setFaction("boarders");
+    registry.registerEntity(ally.get(), "npc_Trask", "test");
+    registry.registerEntity(player.get(), "player", "test");
+    registry.registerEntity(boarder.get(), "npc_Boarder", "test");
+
+    EXPECT_TRUE(ally->hostileTo(*player)) << "before any encounter the factions alone decide (unchanged)";
+
+    CombatDirector::Combatant a; a.entityId = "npc_Trask"; a.isPlayerSide = true;
+    CombatDirector::Combatant e; e.entityId = "npc_Boarder"; e.isPlayerSide = false;
+    HostActions::assignCombatSides({a, e}, &registry);   // the player is unlisted: it still joins the player side
+    EXPECT_EQ(player->combatSide(), "player");
+    EXPECT_FALSE(ally->hostileTo(*player)) << "an ally never targets the player";
+    EXPECT_FALSE(player->hostileTo(*ally));
+    EXPECT_TRUE(ally->hostileTo(*boarder));
+
+    CombatSystem::AttackParams params;
+    params.attackerId = "npc_Trask";
+    params.attackerPos = glm::vec3(0, 0, 0);
+    params.attackerForward = glm::vec3(0, 0, -1);
+    params.damage = 25.0f;
+    params.reach = 3.0f;
+    params.coneAngleDeg = 150.0f;
+    std::vector<std::string> hit;
+    for (const auto& ev : combat.performAttack(params, registry)) hit.push_back(ev.targetId);
+    EXPECT_EQ(std::count(hit.begin(), hit.end(), "player"), 0) << "the swing at the boarder spares the player beside it";
+    EXPECT_EQ(std::count(hit.begin(), hit.end(), "npc_Boarder"), 1);
+    EXPECT_FLOAT_EQ(player->m_health.getHealth(), 100.0f);
+}

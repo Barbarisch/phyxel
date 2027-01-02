@@ -812,6 +812,10 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
         }
     }
     if (w->bind.empty()) return;
+    // The bind resolves while the widget itself is known shown or not (visibleWhen above just ran).
+    const bool parentShown = ctx.bindingShown();
+    ctx.setBindingShown(parentShown && w->visible);
+    struct RestoreShown { const HudDataContext& c; bool v; ~RestoreShown() { c.setBindingShown(v); } } restoreShown{ctx, parentShown};
     switch (w->type()) {
         case WidgetType::ProgressBar:
             if (auto v = ctx.resolveFloat(w->bind)) static_cast<UIProgressBar*>(w)->value = *v;
@@ -1066,9 +1070,14 @@ bool applyModalOverlays(UISystem& ui) {
     return anyModal;
 }
 
-void applyHudBindings(UIWidget* root, const HudDataContext& ctx) {
+void applyHudBindings(UIWidget* root, const HudDataContext& ctx, bool shown) {
     if (!root) return;
-    applyScalarBind(root, ctx);
+    const bool outerShown = ctx.bindingShown();
+    ctx.setBindingShown(shown);
+    applyScalarBind(root, ctx);   // evaluates root->visibleWhen, then resolves its bind with shown && visible
+    shown = shown && root->visible;
+    ctx.setBindingShown(shown);
+    struct Restore { const HudDataContext& c; bool v; ~Restore() { c.setBindingShown(v); } } restore{ctx, outerShown};
 
     if (root->type() == WidgetType::Repeater) {
         auto* rep = static_cast<UIRepeater*>(root);
@@ -1093,7 +1102,7 @@ void applyHudBindings(UIWidget* root, const HudDataContext& ctx) {
     }
 
     if (root->type() == WidgetType::Panel) {
-        for (auto& c : static_cast<UIPanel*>(root)->children) applyHudBindings(c.get(), ctx);
+        for (auto& c : static_cast<UIPanel*>(root)->children) applyHudBindings(c.get(), ctx, shown);
     }
 }
 

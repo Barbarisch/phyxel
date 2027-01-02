@@ -25,6 +25,7 @@
 #include "core/TriggerSystem.h"
 #include "core/EntityRegistry.h"
 #include "core/CombatDirector.h"
+#include "core/HostActions.h"
 #include "core/CombatAISystem.h"
 #include "core/PlayerTurnController.h"
 #include "core/ClickToMove.h"
@@ -1130,6 +1131,7 @@ void GameApiService::registerCommands() {
         if (combatDirector->inCombat()) combatDirector->endEncounter();
         DiceSystem dice;
         combatDirector->beginEncounter(combatants, dice);
+        HostActions::assignCombatSides(combatants, entityRegistry);
         r = {{"ok", true}, {"state", combatDirector->toJson()}};
     });
 
