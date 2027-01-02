@@ -17,6 +17,8 @@
 // texture: no Vulkan pass, isolated from the world, about 1-3 ms for a 1,000-box rig at 256x384, at most 30
 // redraws a second. Box colours come from the rig; uncoloured boxes use a neutral tone.
 #include <nlohmann/json.hpp>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,12 @@ bool renderCharacterPreview(const std::string& id, float dt, int w, int h, std::
 
 /// Forget every preview (a project reload).
 void clearCharacterPreviews();
+
+/// "entity": "player" (or any entity id) in a preview spec makes it follow that live character: its current rig
+/// (the appearance it spawned with) and its current clip, re-read at every redraw. The host supplies the lookup.
+struct PreviewSource { std::string anim; std::string clip; };
+using PreviewSourceResolver = std::function<std::optional<PreviewSource>(const std::string& entityId)>;
+void setCharacterPreviewSourceResolver(PreviewSourceResolver resolver);
 
 }  // namespace UI
 }  // namespace Phyxel

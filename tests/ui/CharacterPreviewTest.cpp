@@ -78,3 +78,28 @@ TEST(CharacterPreview, ABadUpdateKeepsTheOldRig) {
     EXPECT_FALSE(setCharacterPreview("", {{"anim", kRig}}, &err));
     clearCharacterPreviews();
 }
+
+// EndarSpire2 2027-01-02: a character-record screen shows the live actor, not a fixed rig.
+TEST(CharacterPreview, AnEntityPreviewFollowsTheLiveActorsRigAndClip) {
+    clearCharacterPreviews();
+    std::string rig = kRig, clip = "idle";
+    setCharacterPreviewSourceResolver([&](const std::string& id) -> std::optional<PreviewSource> {
+        if (id != "player") return std::nullopt;
+        return PreviewSource{rig, clip};
+    });
+    std::string err;
+    ASSERT_TRUE(setCharacterPreview("rec", {{"entity", "player"}}, &err)) << err << " (no anim: the actor supplies it)";
+    std::vector<unsigned char> px;
+    ASSERT_TRUE(renderCharacterPreview("rec", 0.0f, 96, 96, px));
+    EXPECT_GT(covered(px), 0) << "drew the actor's rig";
+    auto st = characterPreviewState();
+    EXPECT_EQ(st[0]["entity"], "player");
+    EXPECT_TRUE(st[0]["loaded"].get<bool>());
+
+    rig = "resources/animated_characters/bull.anim";   // the actor changed appearance
+    ASSERT_TRUE(renderCharacterPreview("rec", 0.0f, 96, 96, px));
+    st = characterPreviewState();
+    EXPECT_EQ(st[0]["anim"], rig);
+    setCharacterPreviewSourceResolver(nullptr);
+    clearCharacterPreviews();
+}

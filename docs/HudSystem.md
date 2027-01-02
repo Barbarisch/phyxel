@@ -147,7 +147,9 @@ of named providers the host wires once; widgets reference them by binding key.
 |-------------------|---------------|
 | `player.health`, `player.maxHealth`, `player.resource.*` | `HealthComponent` / shared `playerHealth` |
 | `player.hotbar[*]`, `player.selectedSlot` | hotbar / `EquipmentSystem` |
-| `player.xpPercent`, `player.level`, `player.xp`, `player.xpText`, `player.hasProgression` | `CharacterSheet` via `Core::progressionHud()`, published by `GameShell::publishProgressionHud()` (G-172) |
+| `player.xpPercent`, `player.level`, `player.xp`, `player.xpText`, `player.hasProgression` | `CharacterSheet` via `Core::progressionHud()`, published by `GameShell::publishProgressionHud()` (G-172) |
+| `sheet.<key>` - numbers `ac`/`defense`, `level`, `xp`, `proficiency`, `initiative`, `speed`, `hp`, `maxhp`, `temphp`, `str` `dex` `con` `int` `wis` `cha`, `<ability>_mod`, `save_<ability>`; text `name`, `race`, `class`, and `<any number>_text` (signed, e.g. `"+2"`) | the player's `CharacterSheet`, `PlayerProgression::publishHud` (both hosts) - for character-record screens |
+| `preview.<id>.texture` | a live character image (`ui/CharacterPreview.h`). `"preview": {"entity": "player"}` (or an NPC id) follows that actor's current rig and clip instead of a fixed `anim` |
 | `party` (list of member records), `party.any` | `Core::Party` via `Core::partyHudRecords()`, published by `GameShell::publishPartyHud()` (G-161) |
 | `combat.inCombat`, `combat.round`, `combat.isPlayerTurn`, `combat.currentEntityId` | `CombatDirector` |
 | `combat.turn_order` (list of portrait records) | `CombatDirector` / `InitiativeTracker` |

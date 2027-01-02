@@ -38,6 +38,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
+#include "scene/CharacterRigPath.h"
 #include "ui/CharacterPreview.h"
 #include "core/VideoPlayback.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
@@ -9351,6 +9352,19 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     UI::registerSubtitleHud(hud, &m_subtitles);
     UI::registerVideoHud(hud, &m_video, uiSystem ? uiSystem->getRenderer() : nullptr);
     UI::registerCharacterPreviewHud(hud, uiSystem ? uiSystem->getRenderer() : nullptr);
+    // "entity" previews follow a live actor's rig + clip (EndarSpire2 2027-01-02: a character-record screen).
+    UI::setCharacterPreviewSourceResolver([this](const std::string& id) -> std::optional<UI::PreviewSource> {
+        Scene::AnimatedVoxelCharacter* c = nullptr;
+        if (id == "player") c = animatedCharacter;
+        else if (entityRegistry) {
+            Scene::Entity* e = entityRegistry->getEntity(id);
+            if (!e && id.rfind("npc_", 0) != 0) e = entityRegistry->getEntity("npc_" + id);
+            c = dynamic_cast<Scene::AnimatedVoxelCharacter*>(e);
+            if (!c) if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) c = npc->getAnimatedCharacter();
+        }
+        if (!c) return std::nullopt;
+        return UI::PreviewSource{Scene::loadedRigPath(c), c->getCurrentClipName()};
+    });
 
     hud.setList("hotbar", [this]() {
         std::vector<UI::HudRecord> rows;

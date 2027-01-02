@@ -158,6 +158,53 @@ void publishHud(UI::HudDataContext& hud, std::function<CharacterSheet*()> sheetF
         auto* s = (*sheet)();
         return s ? progressionHud(*s).text : std::string("Lv 1  -  0 XP");
     });
+    // "sheet.<key>": the player's character sheet for record / status screens (EndarSpire2 2027-01-02).
+    //   numbers: ac (alias defense), level, xp, proficiency, initiative, speed, hp, maxhp, temphp,
+    //            str dex con int wis cha (scores), <ability>_mod, save_<ability> (saving-throw bonus)
+    //   text:    name, race, class ("soldier 3 / scout 1"), <ability>_mod_text and save_<ability>_text ("+2")
+    static const std::pair<const char*, AbilityType> kAb[] = {
+        {"str", AbilityType::Strength}, {"dex", AbilityType::Dexterity}, {"con", AbilityType::Constitution},
+        {"int", AbilityType::Intelligence}, {"wis", AbilityType::Wisdom}, {"cha", AbilityType::Charisma}};
+    auto sheetNumber = [](const CharacterSheet& s, const std::string& k) -> std::optional<float> {
+        if (k == "ac" || k == "defense") return float(s.armorClass);
+        if (k == "level") return float(s.totalLevel());
+        if (k == "xp") return float(s.experiencePoints);
+        if (k == "proficiency") return float(s.proficiencyBonus());
+        if (k == "initiative") return float(s.initiative);
+        if (k == "speed") return float(s.speed);
+        if (k == "hp") return float(s.currentHP);
+        if (k == "maxhp") return float(s.maxHP);
+        if (k == "temphp") return float(s.temporaryHP);
+        for (const auto& [n, a] : kAb) {
+            if (k == n) return float(s.attributes.score(a));
+            if (k == std::string(n) + "_mod") return float(s.attributes.modifier(a));
+            if (k == std::string("save_") + n) return float(s.savingThrowBonus(a));
+        }
+        return std::nullopt;
+    };
+    hud.setPrefix("sheet.",
+        [sheet, sheetNumber](const std::string& k) -> std::optional<float> {
+            auto* s = (*sheet)();
+            return s ? sheetNumber(*s, k) : std::nullopt;
+        },
+        [sheet, sheetNumber](const std::string& k) -> std::optional<std::string> {
+            auto* s = (*sheet)();
+            if (!s) return std::nullopt;
+            if (k == "name") return s->name;
+            if (k == "race") return s->raceId;
+            if (k == "class") {
+                std::string out;
+                for (const auto& c : s->classes)
+                    out += (out.empty() ? "" : " / ") + c.classId + " " + std::to_string(c.level);
+                return out;
+            }
+            auto signedText = [](float v) { const int i = int(v); return (i >= 0 ? "+" : "") + std::to_string(i); };
+            const std::string suffix = "_text";
+            if (k.size() > suffix.size() && k.compare(k.size() - suffix.size(), suffix.size(), suffix) == 0)
+                if (auto v = sheetNumber(*s, k.substr(0, k.size() - suffix.size()))) return signedText(*v);
+            if (auto v = sheetNumber(*s, k)) return std::to_string(int(*v));
+            return std::nullopt;
+        });
     // Lets a HUD hide the bar for a game with no progression authored.
     hud.setFloat("player.hasProgression", [sheet]() -> float {
         auto* s = (*sheet)();

@@ -138,3 +138,23 @@ TEST(PlayerProgressionTest, AProjectXpTableReplacesTheBuiltInOne) {
     EXPECT_EQ(CharacterProgression::maxLevel(), 20);
     EXPECT_EQ(CharacterProgression::xpForLevel(2), 300);
 }
+
+// EndarSpire2 2027-01-02: a character-record screen binds the sheet's derived values.
+TEST(PlayerProgressionTest, SheetValuesAreHudBindings) {
+    CharacterSheet s = fighter();
+    s.attributes.get(AbilityType::Strength).base = 16;
+    s.recalculate();
+    Phyxel::UI::HudDataContext hud;
+    PP::publishHud(hud, [&] { return &s; }, nullptr);
+    const int str = s.attributes.score(AbilityType::Strength), mod = s.attributes.modifier(AbilityType::Strength);
+    EXPECT_GE(str, 16);
+    EXPECT_EQ(hud.resolveFloat("sheet.str").value_or(-99), float(str));
+    EXPECT_EQ(hud.resolveFloat("sheet.str_mod").value_or(-99), float(mod));
+    EXPECT_EQ(hud.resolveText("sheet.str_mod_text").value_or(""), "+" + std::to_string(mod));
+    EXPECT_EQ(hud.resolveFloat("sheet.ac").value_or(-99), float(s.armorClass));
+    EXPECT_EQ(hud.resolveFloat("sheet.defense").value_or(-99), float(s.armorClass));
+    EXPECT_EQ(hud.resolveFloat("sheet.save_str").value_or(-99), float(s.savingThrowBonus(AbilityType::Strength)));
+    EXPECT_EQ(hud.resolveFloat("sheet.level").value_or(-99), 1.0f);
+    EXPECT_NE(hud.resolveText("sheet.class").value_or("").find("fighter 1"), std::string::npos);
+    EXPECT_FALSE(hud.resolveFloat("sheet.nonsense").has_value());
+}

@@ -20,7 +20,7 @@ namespace UI {
 namespace {
 
 struct Preview {
-    std::string id, anim, animResolved, clipWanted;
+    std::string id, anim, animResolved, clipWanted, entity;
     float yawDeg = 0.0f, pitchDeg = 5.0f, fovDeg = 30.0f, zoom = 1.0f, spinDegPerSec = 0.0f, speed = 1.0f;
     glm::vec3 light = glm::normalize(glm::vec3(-0.4f, 0.8f, 0.6f));
     glm::vec4 background{0.0f, 0.0f, 0.0f, 0.0f};
@@ -49,6 +49,7 @@ struct Registry {
     std::map<std::string, std::unique_ptr<Preview>> previews;
     HudDataContext* hud = nullptr;
     UIRenderer* renderer = nullptr;
+    PreviewSourceResolver source;
 };
 Registry& reg() { static Registry r; return r; }
 
@@ -158,11 +159,16 @@ bool applySpec(Preview& p, const nlohmann::json& spec, std::string* err) {
         }
         p.width = (int)r[0]; p.height = (int)r[1];
     }
+    if (spec.contains("entity")) {
+        if (!spec["entity"].is_string()) { if (err) *err = "set_character_preview: 'entity' must be a string"; return false; }
+        p.entity = spec["entity"].get<std::string>();
+    }
     const bool newAnim = spec.contains("anim") && spec["anim"].is_string() && spec["anim"].get<std::string>() != p.anim;
     if (spec.contains("clip")) {
         if (!spec["clip"].is_string()) { if (err) *err = "set_character_preview: 'clip' must be a string"; return false; }
         p.clipWanted = spec["clip"].get<std::string>();
     }
+    if (!newAnim && !p.loaded && p.anim.empty() && !p.entity.empty()) return true;   // the live actor supplies the rig
     if (newAnim || !p.loaded) {
         const std::string prev = p.anim;
         if (newAnim) p.anim = spec["anim"].get<std::string>();
@@ -269,6 +275,23 @@ void draw(Preview& p, int W, int H, std::vector<unsigned char>& rgba) {
     ++p.frames;
 }
 
+// An "entity" preview takes the live actor's rig and clip before each redraw.
+void followEntity(Registry& r, Preview& p) {
+    if (p.entity.empty() || !r.source) return;
+    auto src = r.source(p.entity);
+    if (!src) return;
+    if (!src->anim.empty() && src->anim != p.animResolved && src->anim != p.anim) {
+        const std::string prev = p.anim;
+        p.anim = src->anim;
+        std::string e;
+        if (!loadRig(p, &e)) p.anim = prev;
+    }
+    if (!src->clip.empty() && src->clip != p.clipWanted) {
+        p.clipWanted = src->clip;
+        p.clipIndex = pickClip(p.clips, p.clipWanted);
+    }
+}
+
 void bindProvider(Registry& r, const std::string& id) {
     if (!r.hud) return;
     r.hud->setFloat("preview." + id + ".texture", [id]() -> float {
@@ -285,6 +308,7 @@ void bindProvider(Registry& r, const std::string& id) {
         if (!due) return (float)p.texture;
         dt = std::min(dt, 0.25f);
         p.last = now; p.haveLast = true;
+        followEntity(rr, p);
         p.time += dt * p.speed;
         p.yawDeg += dt * p.spinDegPerSec;
         if (p.texture < 0 || p.texW != p.width || p.texH != p.height) {
@@ -309,6 +333,12 @@ void registerCharacterPreviewHud(HudDataContext& hud, UIRenderer* renderer) {
         p->texture = -1;   // a new renderer: the old texture index means nothing
         bindProvider(r, id);
     }
+}
+
+void setCharacterPreviewSourceResolver(PreviewSourceResolver resolver) {
+    Registry& r = reg();
+    std::lock_guard<std::mutex> lk(r.m);
+    r.source = std::move(resolver);
 }
 
 bool setCharacterPreview(const std::string& id, const nlohmann::json& spec, std::string* err) {
@@ -340,7 +370,7 @@ nlohmann::json characterPreviewState() {
     for (const auto& [id, p] : r.previews) {
         nlohmann::json clips = nlohmann::json::array();
         for (const auto& c : p->clips) clips.push_back(c.name);
-        out.push_back({{"id", id}, {"anim", p->anim}, {"loaded", p->loaded},
+        out.push_back({{"id", id}, {"anim", p->anim}, {"entity", p->entity}, {"loaded", p->loaded},
                        {"clip", p->clipIndex >= 0 ? nlohmann::json(p->clips[p->clipIndex].name) : nlohmann::json(nullptr)},
                        {"clip_requested", p->clipWanted}, {"clips", clips}, {"yaw", p->yawDeg},
                        {"boxes", p->model.shapes.size()}, {"resolution", {p->width, p->height}},
@@ -354,6 +384,7 @@ bool renderCharacterPreview(const std::string& id, float dt, int w, int h, std::
     std::lock_guard<std::mutex> lk(r.m);
     auto it = r.previews.find(id);
     if (it == r.previews.end()) return false;
+    followEntity(r, *it->second);
     it->second->time += dt * it->second->speed;
     draw(*it->second, w, h, rgba);
     return true;

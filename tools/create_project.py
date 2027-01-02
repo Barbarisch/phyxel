@@ -236,6 +236,7 @@ def create_project(
     extra_includes.append('#include "core/VideoPlayback.h"')
     extra_includes.append('#include "ui/VideoHud.h"')
     extra_includes.append('#include "ui/CharacterPreview.h"')
+    extra_includes.append('#include "scene/CharacterRigPath.h"')
     extra_includes.append('#include "core/Props.h"')
     extra_includes.append('#include "core/CinematicCameraSolver.h"')
     extra_includes.append('#include "core/SemanticAnimationResolver.h"')
@@ -1334,6 +1335,19 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                                                 ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
                 Phyxel::UI::registerCharacterPreviewHud(hud, renderCoordinator_ && renderCoordinator_->getUISystem()
                                                                 ? renderCoordinator_->getUISystem()->getRenderer() : nullptr);
+                Phyxel::UI::setCharacterPreviewSourceResolver(
+                    [this](const std::string& id) -> std::optional<Phyxel::UI::PreviewSource> {{
+                        Phyxel::Scene::AnimatedVoxelCharacter* c = nullptr;
+                        if (id == "player") c = playerCharacter_;
+                        else if (entityRegistry_) {{
+                            Phyxel::Scene::Entity* e = entityRegistry_->getEntity(id);
+                            if (!e && id.rfind("npc_", 0) != 0) e = entityRegistry_->getEntity("npc_" + id);
+                            c = dynamic_cast<Phyxel::Scene::AnimatedVoxelCharacter*>(e);
+                            if (!c) if (auto* npc = dynamic_cast<Phyxel::Scene::NPCEntity*>(e)) c = npc->getAnimatedCharacter();
+                        }}
+                        if (!c) return std::nullopt;
+                        return Phyxel::UI::PreviewSource{{Phyxel::Scene::loadedRigPath(c), c->getCurrentClipName()}};
+                    }});
                 hud.setAction("loot.button", [this](const Phyxel::UI::HudRecord& r) {
                     auto it = r.texts.find("action");
                     const std::string action = it == r.texts.end() ? std::string() : it->second;

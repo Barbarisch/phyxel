@@ -1,6 +1,9 @@
 #include "core/AssetManager.h"
 #include "core/LoadProgress.h"
 #include "scene/AnimatedVoxelCharacter.h"
+#include "scene/CharacterRigPath.h"
+#include <mutex>
+#include <unordered_map>
 #include "scene/motion/MotionOracleSampling.h"
 #include "graphics/ClipMetaSchema.h"
 #include <cctype>
@@ -1002,6 +1005,7 @@ static constexpr float kControllerHeadClearance = 0.05f;
         // A project-relative path ("resources/animated_characters/x.anim") names the open project's own rig when the
         // project has that file (imported characters live there), else the engine's (feedback 2026-12-16).
         const std::string animFile = Core::AssetManager::instance().resolveProjectRelative(requestedAnimFile);
+        recordLoadedRigPath(this, animFile);
         // Parse archetype from .anim file header (e.g. "# archetype: humanoid_normal")
         {
             std::ifstream animIn(animFile);
@@ -6841,3 +6845,18 @@ static constexpr float kControllerHeadClearance = 0.05f;
 
 }
 }
+
+namespace Phyxel {
+namespace Scene {
+namespace {
+std::mutex& rigPathMutex() { static std::mutex m; return m; }
+std::unordered_map<const AnimatedVoxelCharacter*, std::string>& rigPaths() {
+    static std::unordered_map<const AnimatedVoxelCharacter*, std::string> m; return m; }
+}  // namespace
+void recordLoadedRigPath(const AnimatedVoxelCharacter* c, const std::string& path) {
+    std::lock_guard<std::mutex> lk(rigPathMutex()); rigPaths()[c] = path; }
+std::string loadedRigPath(const AnimatedVoxelCharacter* c) {
+    std::lock_guard<std::mutex> lk(rigPathMutex());
+    auto it = rigPaths().find(c); return it == rigPaths().end() ? std::string() : it->second; }
+}  // namespace Scene
+}  // namespace Phyxel
