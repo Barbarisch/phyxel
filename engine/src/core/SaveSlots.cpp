@@ -153,6 +153,27 @@ std::string resolve(const std::string& projectDir, const std::string& slotOrInde
     return slotOrIndex;
 }
 
+std::string resolveForWrite(const std::string& projectDir, const std::string& slot) {
+    auto fresh = [&] {
+        for (int n = 1;; ++n) {
+            const std::string name = "save_" + std::to_string(n);
+            if (!read(projectDir, name)) return name;
+        }
+    };
+    if (slot == "new") return fresh();
+    if (slot == "selected") {
+        const std::string s = resolve(projectDir, "selected");
+        return (s.empty() || !read(projectDir, s)) ? fresh() : s;   // nothing selected yet: a new slot
+    }
+    return resolve(projectDir, slot);
+}
+
+void selectSlot(const std::string& projectDir, const std::string& slot) {
+    const auto slots = list(projectDir);
+    for (size_t i = 0; i < slots.size(); ++i)
+        if (slots[i].value("slot", std::string()) == slot) { select(static_cast<int>(i)); return; }
+}
+
 }  // namespace SaveSlots
 }  // namespace Core
 }  // namespace Phyxel

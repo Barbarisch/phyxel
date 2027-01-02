@@ -166,7 +166,7 @@ of named providers the host wires once; widgets reference them by binding key.
 
 **New HUD widget types** (added to the `UISystem` widget set):
 
-- `ProgressBar` — value/min/max + fill/track colors (health, resource bars).
+- `ProgressBar` — value/min/max + fill/track colors (health, resource bars). `"fillDirection"`: `"right"` (default), `"left"`, `"up"` (bottom-to-top) or `"down"` (top-to-bottom); `"orientation": "vertical"` alone means `"up"`. `ui_widgets` reports `value` and `fill_direction`.
 - `Icon` — atlas/PNG sprite (status icons, slot contents, dice faces). The `UIImage`
   widget, and since G-148 a `button` can draw one in place of its label (`icon` / `iconBind`).
 - `Repeater` — templated children bound to a `list` provider (turn order, hotbar, objectives).

@@ -2,6 +2,7 @@
 // off, a HUD shows the pending level, and an ordinary button takes it. Shared by the editor and packaged games.
 #include <gtest/gtest.h>
 
+#include "core/CharacterProgression.h"
 #include "core/ClassDefinition.h"
 #include "core/PlayerProgression.h"
 #include "core/GameDefinitionLoader.h"
@@ -101,4 +102,39 @@ TEST(PlayerProgressionTest, TheValidatorRefusesWhatTheHostRefuses) {
     nlohmann::json good = bad;
     good["triggers"][0]["then"][0] = {{"type", "set_xp"}, {"amount", 1000}};
     EXPECT_EQ(GameDefinitionLoader::unknownActionTypes(good), "");
+}
+
+// A project's own cumulative XP table (EndarSpire2 2027-01-02): [0,1000,3000] means level 2 at exactly 1000 XP,
+// max level 3; it drives level pending, the XP bar and level-up, and a load without a table restores the PHB one.
+TEST(PlayerProgressionTest, AProjectXpTableReplacesTheBuiltInOne) {
+    if (ClassRegistry::instance().count() == 0) ClassRegistry::instance().loadFromDirectory("resources/classes");
+    CharacterSheet s;
+    ASSERT_TRUE(PP::configure(s, nlohmann::json{{"class", "fighter"}, {"xp_thresholds", {0, 1000, 3000}}}));
+    PP::Events ev;
+    std::string err;
+    ASSERT_TRUE(PP::setXp(s, 999, false, &ev, &err)) << err;
+    EXPECT_EQ(PP::pendingLevels(s), 0);
+    ASSERT_TRUE(PP::setXp(s, 1000, false, &ev, &err)) << err;
+    EXPECT_EQ(PP::pendingLevels(s), 1);          // exactly one (the PHB table would give two: level 3 at 900)
+    ASSERT_TRUE(PP::setXp(s, 50000, false, &ev, &err)) << err;
+    EXPECT_EQ(PP::pendingLevels(s), 2);          // capped at the table's top level (3)
+    ASSERT_TRUE(PP::levelUp(s, "", &ev, &err)) << err;
+    ASSERT_TRUE(PP::levelUp(s, "", &ev, &err)) << err;
+    EXPECT_EQ(s.totalLevel(), 3);
+    EXPECT_FALSE(PP::levelUp(s, "", &ev, &err)); // nothing above the table
+    EXPECT_EQ(CharacterProgression::maxLevel(), 3);
+
+    // Validation (the host and validate_game_definition share it).
+    EXPECT_FALSE(CharacterProgression::thresholdsError(nlohmann::json{100, 1000}).empty());   // first not 0
+    EXPECT_FALSE(CharacterProgression::thresholdsError(nlohmann::json{0, 1000, 1000}).empty()); // not increasing
+    EXPECT_FALSE(CharacterProgression::thresholdsError(nlohmann::json{0}).empty());            // one level
+    EXPECT_TRUE(CharacterProgression::thresholdsError(nlohmann::json{0, 1000, 3000}).empty());
+    auto bad = GameDefinitionLoader::validate(nlohmann::json{{"progression", {{"xp_thresholds", {0, 5, 2}}}}});
+    EXPECT_FALSE(bad.first);
+
+    // A load without a table restores the PHB one.
+    CharacterSheet t;
+    ASSERT_TRUE(PP::configure(t, nlohmann::json{{"class", "fighter"}}));
+    EXPECT_EQ(CharacterProgression::maxLevel(), 20);
+    EXPECT_EQ(CharacterProgression::xpForLevel(2), 300);
 }

@@ -5,6 +5,7 @@
 #include "core/DiceSystem.h"
 #include "core/ProgressionHud.h"
 #include "ui/HudDataContext.h"
+#include "utils/Logger.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -35,6 +36,13 @@ void settle(CharacterSheet& sheet, bool autoLevel, int levelBefore, Events* ev) 
 }  // namespace
 
 bool configure(CharacterSheet& sheet, const nlohmann::json& prog) {
+    // The project's XP table, or the PHB table when it authors none (a load always resets it).
+    CharacterProgression::setXpThresholds({});
+    if (prog.is_object() && prog.contains("xp_thresholds")) {
+        const std::string why = CharacterProgression::thresholdsError(prog["xp_thresholds"]);
+        if (why.empty()) CharacterProgression::setXpThresholds(prog["xp_thresholds"].get<std::vector<int>>());
+        else LOG_ERROR("PlayerProgression", "progression.xp_thresholds {} - using the built-in table", why);
+    }
     if (!prog.is_object()) return false;
     if (ClassRegistry::instance().count() == 0 && std::filesystem::exists("resources/classes"))
         ClassRegistry::instance().loadFromDirectory("resources/classes");
@@ -59,7 +67,7 @@ bool configure(CharacterSheet& sheet, const nlohmann::json& prog) {
 
 int pendingLevels(const CharacterSheet& sheet) {
     if (sheet.classes.empty()) return 0;
-    const int earned = std::min(20, CharacterProgression::levelForXP(sheet.experiencePoints));
+    const int earned = CharacterProgression::levelForXP(sheet.experiencePoints);
     return std::max(0, earned - sheet.totalLevel());
 }
 

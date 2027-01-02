@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
+#include <set>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -62,9 +64,22 @@ public:
         bool pauseOnQueueEmpty = false;   ///< auto_pause.queue_empty: a Manual member's player-queued actions ran out
         bool pauseOnMemberDown = false;   ///< auto_pause.member_down
         bool pauseOnTargetKilled = false; ///< auto_pause.target_killed (the host calls notifyTargetKilled)
+        /// Event rules: "enemy_sighted" (a new enemy joins the fight, notifyEnemies), "action_menu" (the abilities
+        /// panel opens in combat), "target_selected" (the player picks a target in combat), and any project rule
+        /// ("hazard_sighted") that a trigger fires with {"type":"auto_pause_event","rule":...}. (EndarSpire2 2027-01-02)
+        std::map<std::string, bool> pauseOnEvent;
         /// combat.queue_full: "refuse" (default) or "replace_newest" -- a new command on a full queue takes the
         /// place of the newest waiting one (the running action is never replaced).
         bool replaceNewestWhenFull = false;
+        /// combat.queue_icons: icon image per queued action, keyed "<type>:<action>" (e.g. "ability:power_attack",
+        /// "item:medpac") or "<type>" ("attack", "ability", "item") as the fallback. (EndarSpire2 2027-01-02)
+        std::map<std::string, std::string> queueIcons;
+        /// The icon for a command of this type/action: "<type>:<action>", then "<type>", else "".
+        std::string iconFor(const std::string& type, const std::string& action) const {
+            if (!action.empty()) { auto it = queueIcons.find(type + ":" + action); if (it != queueIcons.end()) return it->second; }
+            auto it = queueIcons.find(type);
+            return it != queueIcons.end() ? it->second : std::string();
+        }
     };
     /// Read `round_seconds`, `default_attack` and `auto_pause` from a game.json `combat` block. An unknown
     /// auto_pause key or a negative round length is reported in `error` (and ignored).
@@ -87,6 +102,16 @@ public:
     /// Remove the member's newest WAITING action (never the running one). False when nothing is waiting.
     bool cancelNewest(const std::string& entityId, const std::string& reason = "Cleared newest action");
     void notifyTargetKilled(const std::string& targetId);
+
+    /// Auto-pause rules by name, for option screens: the five round/queue rules plus the event rules. An unknown
+    /// name is a project rule (off until set).
+    static const std::vector<std::string>& builtInAutoPauseRules();
+    bool autoPauseRule(const std::string& rule) const;
+    void setAutoPauseRule(const std::string& rule, bool on);
+    /// An event for a rule: pauses when the rule is on and a fight is running. True when it asked for a pause.
+    bool notifyAutoPauseEvent(const std::string& rule, const std::string& detail = "");
+    /// The host's current enemy list each frame; an id not seen before in this fight is "enemy_sighted".
+    void notifyEnemies(const std::vector<std::string>& enemyIds);
 
     void setParty(Party* party);
     Party* party() const { return party_; }
@@ -159,7 +184,8 @@ private:
     SelectedTarget selectedTarget_;
     bool combatActive_ = false;
     bool wasCombatActive_ = false;
-    bool pauseRequestedThisTick_ = false;  ///< nothing starts on the frame a pause is asked for
+    bool pauseRequestedThisTick_ = false;
+    std::set<std::string> knownEnemies_;   ///< enemies already seen in this fight (enemy_sighted)  ///< nothing starts on the frame a pause is asked for
     int round_ = 0;
     float roundTime_ = 0.0f;
     std::unordered_map<std::string, int> startedRound_;      ///< the round each member last started an action in

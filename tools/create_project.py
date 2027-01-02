@@ -289,6 +289,8 @@ def create_project(
     extra_includes.append('#include "core/Inventory.h"')
     extra_includes.append('#include "ui/MinimapHud.h"')
     extra_includes.append('#include "ui/PartyQueueHud.h"')
+    extra_includes.append('#include "ui/DisplayModesHud.h"')
+    extra_includes.append('#include "ui/KeybindingHud.h"')
     extra_includes.append('#include "ui/StoryHud.h"')
     extra_includes.append('#include "core/ItemRegistry.h"')
     extra_includes.append('#include "core/LootContainerManager.h"')
@@ -318,6 +320,8 @@ def create_project(
     extra_members.append("    bool dlgKeyDown_[6] = {};      // edge detectors for E, Enter, 1-4 (dialogue keys)")
     extra_members.append("    bool barKeyDown_[13] = {};     // G-150: edge detectors for the 12 bar keys + the spellbook toggle")
     extra_members.append("    bool spellbookOpen_ = false;   // G-150: the abilities panel you drag from")
+    extra_members.append("    bool autoPauseSpellbookWasOpen_ = false;   // edge detection: action_menu auto-pause")
+    extra_members.append("    std::string autoPauseLastTarget_;          // edge detection: target_selected auto-pause")
     extra_members.append("    bool victoryEmitted_ = false;  // combat_victory fired once per encounter (kill path OR escape path)")
     extra_members.append("    bool loseAutoGameOver_ = true; // player death -> game-over screen (game.json lose.auto_game_over)")
     extra_members.append("    bool deathRespawn_ = false;    // game.json player.deathPolicy \"respawn\": revive after respawnDelay_")
@@ -568,6 +572,7 @@ def create_project(
         f"    std::string pendingSlotLoad_;   // a slot saved in another scene, loaded when that scene is ready",
         f"    std::function<void()> pendingMenuReload_;   // rebuild a menu outside its widget callback (deleted slot)",
         f"    void applyAudioSettings();  // settings_ volumes -> EngineRuntime AudioSystem",
+        f"    void applyPlayerDisplaySettings();  // settings_ shadows / grass / swapMouseButtons -> renderer + input",
         f"    void fillSettingsActions(Phyxel::UI::MenuActions& a);  // settings widgets <-> settings_ (live)",
         f"    void grantXP(int xp, const char* why);  // awardXP + level-up log/event",
         f"    void faceToward(Phyxel::Scene::AnimatedVoxelCharacter* ch, const glm::vec3& at);",
@@ -857,6 +862,31 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     };
                     pq.displayName = [](const std::string& id) { return id.rfind("npc_", 0) == 0 ? id.substr(4) : id; };
                     Phyxel::UI::registerPartyQueueHud(renderCoordinator_->hudData(), std::move(pq));
+                }
+                {
+                    // The monitor's window sizes for a project's resolution list (same as the editor); a pick is
+                    // saved and applied to the window.
+                    Phyxel::UI::DisplayModesHost dm;
+                    dm.current = [this]() { return std::pair<int, int>{settings_.resolutionWidth, settings_.resolutionHeight}; };
+                    dm.select = [this](int w, int h) {
+                        settings_.resolutionWidth = w;
+                        settings_.resolutionHeight = h;
+                        if (auto* win = engine_ ? engine_->getWindowManager() : nullptr) win->setSize(w, h);
+                        settings_.saveToFile("settings.json");
+                        triggers_.onEvent("setting_changed", {{"key", "resolution"}, {"width", w}, {"height", h}});
+                    };
+                    Phyxel::UI::registerDisplayModesHud(renderCoordinator_->hudData(), std::move(dm));
+
+                    // Key rebinding for a project's key-map screen (same module as the editor).
+                    Phyxel::UI::KeybindingHost kb;
+                    kb.settings = [this]() -> Phyxel::Core::GameSettings* { return &settings_; };
+                    kb.input = [this]() { return engine_ ? engine_->getInputManager() : nullptr; };
+                    kb.ui = [this]() -> Phyxel::UI::UISystem* { return renderCoordinator_ ? renderCoordinator_->getUISystem() : nullptr; };
+                    kb.save = [this] { settings_.saveToFile("settings.json"); };
+                    kb.notify = [this](const std::string& ev, const std::string& action) {
+                        triggers_.onEvent(ev, {{"action", action}});
+                    };
+                    Phyxel::UI::registerKeybindingHud(renderCoordinator_->hudData(), std::move(kb));
                 }
                 // "story.<name>": any story variable, for data-authored setup menus (shared with the editor).
                 Phyxel::UI::registerStoryHud(renderCoordinator_->hudData(), [this]() -> Phyxel::Story::WorldState* {
@@ -1719,6 +1749,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 in->applyKeybindings(saved);
                 in->setInvertY(settings_.invertY);
             }}
+            applyPlayerDisplaySettings();   // shadows / grass / swapped mouse buttons (EndarSpire2 2027-01-02)
 
             // Apply persisted volume settings to the engine's AudioSystem at boot.
             // Without this the sliders only mutate settings_ fields and the mixer
@@ -1760,6 +1791,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 engine.getPerformanceProfiler(),
                 raycastVisualizer_.get(), nullptr
             );
+            applyPlayerDisplaySettings();   // again, now that the renderer exists (grass / foliage)
             // Deterministic emissive-circuit flicker may be gated by a story
             // variable. Keep this on the live world state so trigger actions
             // enable it without rebuilding or re-registering the light.
@@ -2756,13 +2788,32 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
                     }}
+                }} else if (type == "auto_pause_event") {{
+                    const std::string r = a.value("rule", std::string());
+                    if (r.empty()) triggers_.reportActionFailure(type, tid, "auto_pause_event needs a 'rule'");
+                    else partyCommands_.notifyAutoPauseEvent(r, a.value("detail", std::string()));
+                }} else if (type == "rebind") {{
+                    // {{"type":"rebind","binding":"<Action>"}} from a HUD module or a trigger (same as the editor).
+                    const std::string b = a.value("binding", std::string());
+                    if (b.empty()) triggers_.reportActionFailure(type, tid, "rebind needs a 'binding' (an action name)");
+                    else Phyxel::UI::beginRebind(b);
                 }} else if (type == "save_game") {{
                     // Authorable save point: {{"type":"save_game"}} persists the
                     // player profile to the active scene's world DB; with "slot" it is also a named save slot.
                     savePlayerProfile();
                     if (a.contains("slot") && a["slot"].is_string()) {{
-                        const nlohmann::json r = writeSaveSlot(a["slot"].get<std::string>(), a.value("name", a["slot"].get<std::string>()));
+                        // "new" / "selected" / a row index, and a display name from a story variable ("nameVar"),
+                        // same as the editor (EndarSpire2 2027-01-02: an in-game Save screen).
+                        const std::string pd = Phyxel::Core::AssetManager::instance().projectDir();
+                        const std::string slot = Phyxel::Core::SaveSlots::resolveForWrite(pd, a["slot"].get<std::string>());
+                        std::string name = a.value("name", slot);
+                        if (a.contains("nameVar") && a["nameVar"].is_string() && storyEngine_) {{
+                            const auto* v = storyEngine_->getWorldState().getVariable(a["nameVar"].get<std::string>());
+                            if (v) if (const auto* s = std::get_if<std::string>(&v->value); s && !s->empty()) name = *s;
+                        }}
+                        const nlohmann::json r = writeSaveSlot(slot, name);
                         if (r.contains("error")) triggers_.reportActionFailure(type, tid, r["error"].get<std::string>());
+                        else Phyxel::Core::SaveSlots::selectSlot(pd, slot);
                     }}
                 }} else if (type == "load_slot") {{
                     // {{"type":"load_slot","slot":"<name or list index>"}}
@@ -3139,7 +3190,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         : (pathMotion_.stop(pid) ? true : (err = "stop_path: no running path '" + pid + "'", false));
                     if (!ok) {{ LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid); triggers_.reportActionFailure(type, tid, err); }}
                 }} else {{
-                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "load_slot", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "set_character_preview", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
+                    static const std::vector<std::string> kKnown = {{"add_objective", "add_party_member", "join_party", "remove_party_member", "leave_party", "set_party_leader", "play_camera_track", "show_tutorial", "show_menu", "hide_menu", "cancel_cinematic", "cinematic_event", "clear_subtitle", "close_door", "set_ambient_vfx", "set_locale", "complete_objective", "equip_item", "equip_npc_item", "exit_semantic_pose", "fail_objective", "give_item", "hide_objective", "join_party", "leave_seat", "lock_door", "long_rest", "look_npc", "look_npc_at", "move_along_path", "move_npc", "open_door", "play_npc_animation", "play_player_animation", "play_semantic_pose", "play_sound", "play_video", "quit_game", "ragdoll", "ragdoll_recover", "release_camera", "remove_item", "remove_npc", "respawn_player", "reveal_objective", "remove_objective", "save_game", "load_slot", "rebind", "auto_pause_event", "seat_player", "set_ambient_emitter", "set_ambient_emitter_active", "set_camera_pose", "set_fixture_enabled", "set_nameplates_visible", "set_npc_active", "set_npc_behavior", "set_npc_dead", "set_npc_position", "set_player_position", "set_ragdoll", "set_spawn_point", "set_story_variable", "set_world_overlays_visible", "show_credits", "show_equipment", "show_game_over", "show_narrative", "set_character_preview", "show_party_selection", "show_subtitle", "show_victory", "spawn_effect", "spawn_npc", "start_cinematic", "start_combat", "start_dialogue", "stop_npc_walk", "stop_path", "stop_video", "take_seat", "toggle_door", "transition_scene", "turn_npc_head", "unequip_npc_item", "unlock_door", "walk_npc_to"}};
                     const std::string err = Phyxel::Core::HostActions::unknownActionError(type, kKnown);
                     LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                     triggers_.reportActionFailure(type, tid, err);
@@ -3494,6 +3545,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         partyCommands_.setRoundOptions(
                             Phyxel::Core::PartyCommandController::roundOptionsFromJson(gameDef["combat"], &roundError));
                         if (!roundError.empty()) LOG_WARN("{class_name}", "game.json: {{}}", roundError);
+                        // The player's own auto-pause choices ("autoPause.<rule>" options) override game.json.
+                        Phyxel::Core::GameSettings saved;
+                        Phyxel::Core::GameSettings::loadFromFile("settings.json", saved);
+                        for (const auto& [k, v] : saved.custom)
+                            if (k.rfind("autoPause.", 0) == 0) partyCommands_.setAutoPauseRule(k.substr(10), v > 0.5f);
                     }}
                     LOG_INFO("{class_name}", "Combat mode: {{}} (camera: {{}})", mode, combatCameraRig_);
                     // AI decision log -> its own JSONL file, separate from the
@@ -5411,6 +5467,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             playerTurn_.tick(dt);
             realTimePlayerCombat_.tick(dt);
             partyCommands_.setCombatActive(realTimePlayerCombat_.active());
+            {{   // event auto-pause rules: a new enemy, the abilities panel opening, a new target (same as the editor)
+                std::vector<std::string> enemies;
+                for (const auto& id : combatDirector_.combatantIds())
+                    if (!combatDirector_.isPlayerSide(id)) enemies.push_back(id);
+                partyCommands_.notifyEnemies(enemies);
+                if (spellbookOpen_ && !autoPauseSpellbookWasOpen_) partyCommands_.notifyAutoPauseEvent("action_menu");
+                autoPauseSpellbookWasOpen_ = spellbookOpen_;
+                const std::string tgt = realTimePlayerCombat_.selectedTarget();
+                if (!tgt.empty() && tgt != autoPauseLastTarget_) partyCommands_.notifyAutoPauseEvent("target_selected", tgt);
+                autoPauseLastTarget_ = tgt;
+            }}
             {{
                 const uint64_t before = partyCommands_.events().empty() ? 0 : partyCommands_.events().back().sequence;
                 partyCommands_.tick(dt);
@@ -6217,12 +6284,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             if (k == "brightness") return renderCoordinator_ ? renderCoordinator_->getAmbientLightStrength() : settings_.brightness;
             if (k == "invertY")    return settings_.invertY ? 1.0f : 0.0f;
+            if (k == "shadows")    return settings_.shadows ? 1.0f : 0.0f;
+            if (k == "grass")      return settings_.grass ? 1.0f : 0.0f;
+            if (k == "swapMouseButtons") return settings_.swapMouseButtons ? 1.0f : 0.0f;
+            if (k == "resolutionWidth")  return static_cast<float>(settings_.resolutionWidth);
+            if (k == "resolutionHeight") return static_cast<float>(settings_.resolutionHeight);
             if (k == "aiProvider") {{
                 if (settings_.aiProvider == "openai") return 1.0f;
                 if (settings_.aiProvider == "ollama") return 2.0f;
                 return 0.0f;  // anthropic
             }}
             if (auto it = settings_.custom.find(k); it != settings_.custom.end()) return it->second;  // project-defined
+            if (k.rfind("autoPause.", 0) == 0) return partyCommands_.autoPauseRule(k.substr(10)) ? 1.0f : 0.0f;
             return 0.0f;
         }};
         a.onHasSetting = [this](const std::string& k) {{
@@ -6267,7 +6340,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 settings_.aiProvider = provs[idx];
                 {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
             }}
+            else if (k == "shadows" || k == "grass" || k == "swapMouseButtons") {{
+                (k == "shadows" ? settings_.shadows : k == "grass" ? settings_.grass : settings_.swapMouseButtons) = (v > 0.5f);
+                applyPlayerDisplaySettings();
+            }}
+            else if (k == "resolutionWidth" || k == "resolutionHeight") {{
+                (k == "resolutionWidth" ? settings_.resolutionWidth : settings_.resolutionHeight) =
+                    std::max(k == "resolutionWidth" ? 640 : 480, static_cast<int>(v + 0.5f));
+                if (win) win->setSize(settings_.resolutionWidth, settings_.resolutionHeight);
+            }}
             else settings_.custom[k] = v;   // the game's own option (auto-level, autosave...): saved under "custom"
+            if (k.rfind("autoPause.", 0) == 0) partyCommands_.setAutoPauseRule(k.substr(10), v > 0.5f);   // live policy
             // Saved now, like the editor, so an option survives quitting without Back; triggers can act on it.
             settings_.saveToFile("settings.json");
             triggers_.onEvent("setting_changed", {{{{"key", k}}, {{"value", v}}}});
@@ -6283,37 +6366,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             else if (k == "aiApiKey") settings_.aiApiKey = v;
             {{ Phyxel::AI::LLMConfig cfg; cfg.provider = settings_.aiProvider; cfg.model = settings_.aiModel; cfg.apiKey = settings_.aiApiKey; if (aiConversationService_) aiConversationService_->setLLMConfig(cfg); }}
         }};
-        // Keybinding rebind: a "kb_<Action>" key button starts UISystem key
-        // capture; the captured key writes GameSettings + the live InputManager
-        // action map and refreshes the row label. ESC restores the old binding.
-        a.onRebindKey = [this](const std::string& action) {{
-            if (!renderCoordinator_) return;
-            auto* ui = renderCoordinator_->getUISystem();
-            auto* in = engine_ ? engine_->getInputManager() : nullptr;
-            if (!ui || !in) return;
-            auto setRowText = [ui, action](const std::string& s) {{
-                if (auto* p = ui->getScreen("settings:keybindings"))
-                    if (auto* w = p->findChild("kb_" + action))
-                        if (w->type() == Phyxel::UI::WidgetType::Button)
-                            static_cast<Phyxel::UI::UIButton*>(w)->text = s;
-            }};
-            auto bindingLabel = [this](const std::string& act) -> std::string {{
-                const auto* b = settings_.findBinding(act);
-                if (!b) return std::string("(unbound)");
-                std::string s = Phyxel::Core::keyToString(b->key);
-                if (b->modifiers) s = Phyxel::Core::modifiersToString(b->modifiers) + "+" + s;
-                return s;
-            }};
-            setRowText("< press a key >");
-            ui->beginKeyCapture(
-                [this, in, action, setRowText, bindingLabel](int key, int mods) {{
-                    settings_.setBinding(action, key, mods);
-                    in->bindAction(action, key, mods);
-                    settings_.saveToFile("settings.json");
-                    setRowText(bindingLabel(action));
-                }},
-                [action, setRowText, bindingLabel]() {{ setRowText(bindingLabel(action)); }});
-        }};
+        // Key capture, the live key labels, reset to defaults and staged Accept/Cancel: the module the editor
+        // uses too (ui/KeybindingHud.h); it also refreshes this screen's "kb_<Action>" buttons.
+        a.onRebindKey = [](const std::string& action) {{ Phyxel::UI::beginRebind(action); }};
+        }}
+
+        void {class_name}::applyPlayerDisplaySettings() {{
+            Phyxel::Graphics::RenderCoordinator::s_worldShadowsEnabled = settings_.shadows;
+            if (renderCoordinator_) {{
+                renderCoordinator_->setGrassEnabled(settings_.grass);
+                renderCoordinator_->setFoliageEnabled(settings_.grass);
+            }}
+            if (auto* in = engine_ ? engine_->getInputManager() : nullptr) in->setSwapMouseButtons(settings_.swapMouseButtons);
         }}
 
         void {class_name}::applyAudioSettings() {{

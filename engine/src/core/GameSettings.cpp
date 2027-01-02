@@ -74,6 +74,7 @@ nlohmann::json GameSettings::toJson() const {
     // Controls
     j["controls"]["mouse_sensitivity"] = mouseSensitivity;
     j["controls"]["invert_y"]          = invertY;
+    j["controls"]["swap_mouse_buttons"] = swapMouseButtons;
 
     // Keybindings
     nlohmann::json bindings = nlohmann::json::array();
@@ -84,6 +85,8 @@ nlohmann::json GameSettings::toJson() const {
 
     // Rendering
     j["rendering"]["render_distance"] = renderDistance;
+    j["rendering"]["shadows"] = shadows;
+    j["rendering"]["grass"] = grass;
 
     // AI (api_key intentionally excluded from serialization for security)
     j["ai"]["provider"] = aiProvider;
@@ -125,6 +128,7 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
         auto& c = j["controls"];
         s.mouseSensitivity = c.value("mouse_sensitivity", s.mouseSensitivity);
         s.invertY          = c.value("invert_y",          s.invertY);
+        s.swapMouseButtons = c.value("swap_mouse_buttons", s.swapMouseButtons);
 
         if (c.contains("keybindings") && c["keybindings"].is_array()) {
             s.keybindings.clear();
@@ -155,6 +159,8 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
     // Rendering
     if (j.contains("rendering")) {
         s.renderDistance = j["rendering"].value("render_distance", s.renderDistance);
+        s.shadows = j["rendering"].value("shadows", s.shadows);
+        s.grass = j["rendering"].value("grass", s.grass);
     }
 
     // AI
@@ -421,7 +427,9 @@ std::string modifiersToString(int mods) {
 bool Phyxel::Core::GameSettings::isEngineKey(const std::string& k) {
     static const char* const keys[] = {"masterVolume", "musicVolume", "sfxVolume", "voiceVolume", "ambienceVolume",
                                        "movieVolume", "fov", "mouseSensitivity", "invertY", "brightness", "fullscreen",
-                                       "vsync", "resolution", "aiProvider"};
+                                       "vsync", "resolution", "aiProvider", "shadows", "grass",
+                                       "swapMouseButtons", "resolutionWidth", "resolutionHeight"};
     for (const char* e : keys) if (k == e) return true;
-    return false;
+    // "autoPause.<rule>": the live combat auto-pause policy - always has a value (the player's, else game.json's).
+    return k.rfind("autoPause.", 0) == 0 && k.size() > 10;
 }

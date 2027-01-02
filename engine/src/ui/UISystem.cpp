@@ -396,6 +396,10 @@ std::vector<UISystem::DrawnWidget> UISystem::drawnWidgets() {
         if (w.type() == WidgetType::TextInput) d.text = static_cast<UITextInput&>(w).text;
         if (w.type() == WidgetType::Slider) { d.hasValue = true; d.value = static_cast<UISlider&>(w).value; }
         if (w.type() == WidgetType::Checkbox) { d.hasValue = true; d.value = static_cast<UICheckbox&>(w).checked ? 1.0f : 0.0f; }
+        if (w.type() == WidgetType::ProgressBar) {   // value + which way it fills (EndarSpire2 2027-01-02)
+            auto& pb = static_cast<UIProgressBar&>(w);
+            d.hasValue = true; d.value = pb.value; d.fillDirection = pb.fillDirection;
+        }
         if (w.type() == WidgetType::Dropdown) {
             auto& dd = static_cast<UIDropdown&>(w);
             d.hasValue = true;

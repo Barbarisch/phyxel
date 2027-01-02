@@ -110,7 +110,8 @@ bool InputManager::mouseHeld(int button) const {
     if (!window) return false;
     if (scriptingConsoleMode) return false;
     if (ImGui::GetIO().WantCaptureMouse && !m_viewportHovered) return false;
-    return glfwGetMouseButton(window, button) == GLFW_PRESS;
+    // Swapped buttons: the logical left button is the physical right one (logicalMouseButton is its own inverse).
+    return glfwGetMouseButton(window, logicalMouseButton(button)) == GLFW_PRESS;
 }
 
 void InputManager::tickInjection(float deltaTime) {
@@ -307,6 +308,7 @@ void InputManager::mouseButtonCallbackStatic(GLFWwindow* window, int button, int
 
 void InputManager::handleMouseButton(int button, int action, int mods) {
     if (scriptingConsoleMode) return;
+    button = logicalMouseButton(button);   // the player's swapMouseButtons setting
 
     // Handle right mouse button for camera rotation
     // Allow when viewport is hovered (even though ImGui "wants" the mouse for the viewport window)

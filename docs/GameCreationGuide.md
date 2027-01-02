@@ -1286,8 +1286,14 @@ Both hosts (the editor and packaged games) run the same party queue (`core/Party
   **`queue_full`**: `"refuse"` (default) or `"replace_newest"` (a new command takes the place of the newest waiting
   one; the running action is never replaced).
 - **`auto_pause`**: each rule engages the tactical pause. Rules: `combat_start`, `round_start`, `queue_empty`
-  (a manual member's player-queued actions ran out), `member_down`, `target_killed`. An unknown rule is reported
-  at load.
+  (a manual member's player-queued actions ran out), `member_down`, `target_killed`, `enemy_sighted` (a new
+  enemy joins the fight), `action_menu` (the abilities panel opens), `target_selected` (the player picks a new
+  target). Any other name is the project's own rule, fired by the trigger action
+  `{"type": "auto_pause_event", "rule": "hazard_sighted"}`; it pauses only when that rule is on and a fight is
+  running. A near miss of a built-in name ("round_strat") is refused at load.
+  - **Options screen:** a checkbox with `"setting": "autoPause.<rule>"` shows the live rule and changes it at
+    once. The player's choice is kept in `settings.json` (under `custom`) and overrides the game.json default
+    on the next load. `combat/state` → `rounds.auto_pause` lists every rule.
 - **Controls** with `round_seconds` set:
   - In the editor, left-click queues an attack on the foe under the cursor (else the selected or nearest foe) for
     the selected member, and Space toggles the tactical pause. Without `round_seconds`, the editor keeps the
@@ -1302,9 +1308,14 @@ Both hosts (the editor and packaged games) run the same party queue (`core/Party
   - floats `combat.paused`, `combat.round`, `combat.roundTime`, `combat.roundSeconds`, `combat.roundProgress` (0..1),
     `party.selected.queueCount` (waiting actions), `party.selected.hasCurrent`;
   - texts `party.selected.id`, `party.selected.name`, `party.selected.current` (running action label),
-    `party.selected.policy`;
-  - lists `party.members` (`id, name, current, policy`; `selected, alive, queued`) and `party.selected.queue`
-    (waiting actions, oldest first: `sequence, type, action, target, targetName, label`; `slot`, `default`);
+    `party.selected.policy`, `party.selected.currentIcon`, `party.selected.currentIconKey`;
+  - lists `party.members` (`id, name, current, currentIcon, policy`; `selected, alive, queued`) and
+    `party.selected.queue` (waiting actions, oldest first: `sequence, type, action, target, targetName, label, icon,
+    iconKey`; `slot`, `default`);
+  - icons come from `combat.queue_icons`: `{"attack": "ui/icons/attack.png", "item": "ui/icons/item.png",
+    "item:medpac": "ui/icons/medpac.png", "ability:flurry": "..."}` - a `"<type>:<action>"` key beats the `"<type>"`
+    fallback; `iconKey` is always `"<type>"` or `"<type>:<action>"` so a project can map it itself. Draw them with
+    `"iconBind": "item.icon"` in the repeater row;
   - button `actionBind`s `party.select` (record `id`), `party.next`, `party.previous`, `party.clearNewest`,
     `party.cancel` / `party.promote` (record `sequence`), `combat.pause`, `combat.resume`, `combat.togglePause`.
 - **API:**
@@ -1598,6 +1609,52 @@ they draw on top of each other:
 Pick one. If your `startScene` is a menu scene, the engine uses pattern 2 and the
 built-in shell stays hidden; if it is a world scene, the built-in shell drives.
 
+### Settings widgets
+
+A slider, checkbox or dropdown with `"setting": "<key>"` reads and changes a player setting live; every change is
+saved to `settings.json` and sends a `setting_changed` event. Same keys in the editor and packaged games:
+
+| Key | Kind | Effect |
+|---|---|---|
+| `masterVolume`, `musicVolume`, `sfxVolume`, `voiceVolume`, `ambienceVolume`, `movieVolume` | 0..1 | mixer channels |
+| `fov`, `brightness`, `mouseSensitivity` | number | camera zoom, ambient light, look speed |
+| `invertY` | checkbox | invert vertical look |
+| `swapMouseButtons` | checkbox | the right button acts as the left one and back, in play and in the game UI (injected test input is not swapped) |
+| `shadows` | checkbox | off = no sun/moon shadows (the shadow maps stay empty) |
+| `grass` | checkbox | off = no grass blades or foliage cards |
+| `fullscreen`, `vsync` (0 off, 1 on, 2 adaptive) | checkbox / dropdown | applied by packaged games; the editor saves them and keeps its own window |
+| `resolution` (0 = 1280x720, 1 = 1600x900, 2 = 1920x1080), `resolutionWidth`, `resolutionHeight` | dropdown / number | window size, same rule as fullscreen |
+| anything else | number | the game's own option, saved under `"custom"` |
+
+For a list of the monitor's real window sizes, a repeater bound to `settings.resolutions` gets one row per size
+(`label` "1920 x 1080"; `width`, `height`, `selected`); a row button with `"actionBind": "settings.resolution.select"`
+picks it. `settings.resolution` is the current size as text.
+
+**Key rebinding** (editor and packaged games): a button with `{"type": "rebind", "binding": "MoveForward"}` (or
+`"actionBind": "keybindings.rebind"` with `"payload": "MoveForward"`) waits for the next key; Esc cancels. Give the
+key button `"bind": "keybinding.MoveForward"` and it always shows the live key ("< press a key >" while capturing).
+`keybinding.capturing` is the action being captured. Buttons with `actionBind` `keybindings.reset_defaults`,
+`keybindings.accept` and `keybindings.cancel` restore the defaults, keep the changes, or put back the bindings from
+before the first change since the last Accept/Cancel (`keybinding.pending` is 1 while there is something to settle).
+Every change is live and saved at once. Events: `keybinding_capture_started`, `keybinding_changed`,
+`keybinding_capture_cancelled`, `keybindings_reset`, `keybindings_accepted`, `keybindings_cancelled` (`action`).
+The `rebind` action also works from a trigger. A HUD module runs only `actionBind` handlers, so on a HUD use the
+`actionBind` form; menus and game screens take both.
+
+**Save screen** (editor and packaged games): `{"type": "save_game", "slot": "new"}` writes the current checkpoint to
+the first unused `save_<n>`; `"slot": "selected"` overwrites the highlighted save (a new one when there is none);
+a number overwrites that row of the list. `"nameVar": "<story variable>"` takes the save's display name from it,
+so a text input with `"variable": "save_name"` names the save. The written slot becomes the selected row, and the
+`save.*` list refreshes.
+
+**Lists on menus:** a `"repeater"` bound to a HUD list (`settings.resolutions`, `save.slots`...) works on menu
+and game screens as on HUD modules; its item buttons run their `actionBind` handlers.
+
+**Loading screen:** a scene with `"transitionStyle": "loading_screen"` shows `resources/ui/loading_screen.json`
+(the project's own, else the engine's) in place of the previous menu while it loads, in the editor and in packaged
+games. `{{loading_target}}` is the target scene's name. Events `loading_screen_shown {scene}` and
+`loading_screen_hidden`.
+
 ### Packaging
 
 ```powershell
@@ -1640,7 +1697,7 @@ executes only the subset noted.
 | `add_objective` `{id, title, description?, category? ("main"), priority? (0), hidden? (false)}` / `complete_objective` / `fail_objective` / `remove_objective` / `reveal_objective` / `hide_objective` `{id}` | both hosts (`Core::HostActions`; trigger `then` + dialogue `actions`) | The objectives HUD shows each as `[ ] title` / `[x] title` (text, not colour only). An existing or empty id, a missing title or an unknown id fails the action with the reason. Author later quest steps `"hidden": true` and surface them from the previous step: `{"when":{"event":"objective_complete","id":"main_1"},"then":[{"type":"reveal_objective","id":"main_2"}]}`. Note: a trigger's `then` must be non-empty. |
 | `show_victory` / `show_credits` / `show_game_over` | both hosts | The end screens `resources/ui/victory_screen.json` / `credits_screen.json` / `game_over_screen.json` on the UISystem (`show_game_over` is the fail twin of `show_victory`). In the editor they draw in the game view so an ending can be checked before packaging: `get_screen_state` reports `screen` `victory` / `credits` / `game_over`, the `game_screen_shown` event fires (triggers can react to it), Credits opens the credits screen, Main Menu / Back returns to play (the editor has no main menu), Quit quits. Optional `title` replaces `{{title}}` (default: the project folder name). |
 | `set_ambient_emitter` `{id, active}` (alias `set_ambient_emitter_active`) | both hosts | Turns one `ambient_emitters` entry on/off - e.g. start a level's ambience from a `play_video` `on_complete`. |
-| `progression` (top level) `{"class", "race", "abilities", "armor_class", "kill_xp", "objective_xp", "auto_level"}` | both hosts (`Core::PlayerProgression`; the editor since 2027-01-01) | The player's character sheet. `auto_level` (default `true`) takes every earned level at once; `false` leaves them pending until the player takes them. HUD providers: `player.level`, `player.xp`, `player.xpPercent`, `player.xpText`, `player.hasProgression`, `player.levelPending` (levels earned, not taken); a button with `"actionBind": "progression.level_up"` takes one (a `class` text on its row picks the class). Kill/objective XP (`kill_xp`, `objective_xp`) runs in packaged games only. |
+| `progression` (top level) `{"class", "race", "abilities", "armor_class", "kill_xp", "objective_xp", "auto_level", "xp_thresholds"}` | both hosts (`Core::PlayerProgression`; the editor since 2027-01-01) | The player's character sheet. `auto_level` (default `true`) takes every earned level at once; `false` leaves them pending until the player takes them. HUD providers: `player.level`, `player.xp`, `player.xpPercent`, `player.xpText`, `player.hasProgression`, `player.levelPending` (levels earned, not taken); a button with `"actionBind": "progression.level_up"` takes one (a `class` text on its row picks the class). `xp_thresholds`: your own cumulative XP table, one whole number per level starting at 0, e.g. `[0, 1000, 3000, 6000]` (level 2 at 1000, top level 4); it replaces the built-in table for the pending level, the XP bar, scripted XP and level-up, and is validated. Kill/objective XP (`kill_xp`, `objective_xp`) runs in packaged games only. |
 | `award_xp` `{amount}` / `set_xp` `{amount}` / `level_up_player` `{class?}` | both hosts (`Core::PlayerProgression`) | Grant an exact amount at a story gate, set the total, or take one pending level (refused, with the reason, when none is pending or no progression is authored). Events: `player_xp_gained {amount, xp}`, `player_level_pending {level, pending}` (auto-level off), `player_level_up {level, from, class, hp_gained, pending}`. A level-up screen is an authored panel (`panel.open:levelup`, see docs/HudSystem.md) whose confirm button binds `progression.level_up`. |
 | (any unknown type) | both hosts | Fails with `unknown action type 'x' - did you mean 'y'?` naming the closest real action. |
 | `play_sound` `{event | file, channel?, volume?, position?}` | both hosts (`Core::HostActions`) | Plays a named `resources/sounds/sounds.json` event, or a sound file (`"file": "voices/line_01.wav"`, looked up in the project's `resources/sounds` first, then the engine's; `channel` sfx (default) / voice / music / ambience / master, case-insensitive; an unknown one fails naming these). A failed cue action inside a `move_along_path` is listed under `list_paths` `cue_failures`. Supply `{x,y,z}` for spatial playback or omit `position` for 2D. A missing file emits `trigger_action_failed`. |

@@ -83,3 +83,32 @@ TEST(PartyQueueHudTest, ActionsDriveTheControllerAndThePause) {
     rig.act("combat.resume");
     EXPECT_FALSE(rig.paused);
 }
+
+// combat.queue_icons (EndarSpire2 2027-01-02): every queued record carries icon + iconKey; a "<type>:<action>" key
+// beats the "<type>" fallback; a bad key or value is reported by the shared parser.
+TEST(PartyQueueHudTest, QueuedActionsCarryTheirAuthoredIcon) {
+    Rig rig;
+    std::string err;
+    auto opts = PCC::roundOptionsFromJson(nlohmann::json{{"queue_icons", {
+        {"attack", "ui/icons/attack.png"}, {"item", "ui/icons/item.png"}, {"item:medpac", "ui/icons/medpac.png"}}}}, &err);
+    EXPECT_TRUE(err.empty()) << err;
+    rig.commands.setRoundOptions(opts);
+    ASSERT_TRUE(rig.commands.queueSelected(PCC::ActionType::Attack, "", "enemy_a"));
+    ASSERT_TRUE(rig.commands.queueSelected(PCC::ActionType::Item, "medpac", ""));
+    ASSERT_TRUE(rig.commands.queueSelected(PCC::ActionType::Item, "grenade", "enemy_a"));
+    ASSERT_TRUE(rig.commands.queueSelected(PCC::ActionType::Ability, "flurry", "enemy_a"));
+    auto q = rig.hud.resolveList("party.selected.queue");
+    ASSERT_TRUE(q.has_value());
+    ASSERT_EQ(q->size(), 4u);
+    EXPECT_EQ((*q)[0].texts.at("icon"), "ui/icons/attack.png");
+    EXPECT_EQ((*q)[0].texts.at("iconKey"), "attack");
+    EXPECT_EQ((*q)[1].texts.at("icon"), "ui/icons/medpac.png");
+    EXPECT_EQ((*q)[1].texts.at("iconKey"), "item:medpac");
+    EXPECT_EQ((*q)[2].texts.at("icon"), "ui/icons/item.png");   // fallback to the type
+    EXPECT_EQ((*q)[3].texts.at("icon"), "");                    // nothing authored for abilities
+    EXPECT_EQ((*q)[3].texts.at("iconKey"), "ability:flurry");
+
+    std::string bad;
+    PCC::roundOptionsFromJson(nlohmann::json{{"queue_icons", {{"spell", "x.png"}}}}, &bad);
+    EXPECT_NE(bad.find("queue_icons key 'spell'"), std::string::npos) << bad;
+}

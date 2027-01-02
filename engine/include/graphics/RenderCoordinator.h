@@ -320,6 +320,9 @@ public:
     /// s_farShadowCadence frames (coarse + distant = staleness invisible).
     /// POST /api/debug/shadow {"far_enabled", "far_distance", "far_cadence"}.
     static bool  s_farShadowEnabled;
+    /// The player's "shadows" setting (EndarSpire2 2027-01-02): false = every cascade is cleared but no caster is
+    /// drawn, so the sun lights everything and the shadow draws cost nothing. Lighting itself is unchanged.
+    static bool  s_worldShadowsEnabled;
     static float s_farShadowDistance;
     static int   s_farShadowCadence;
     /// M5 (docs/ContinuousLodPlan.md §7b): draw shadow chunks with the 6-index quad instead

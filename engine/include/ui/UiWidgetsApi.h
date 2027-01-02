@@ -32,6 +32,7 @@ inline nlohmann::json uiWidgetsJson(UISystem& ui, bool interactiveOnly) {
         if (w.hasValue) e["value"] = w.value;
         if (!w.selected.empty()) e["selected"] = w.selected;
         if (!w.setting.empty()) e["setting"] = w.setting;
+        if (!w.fillDirection.empty()) e["fill_direction"] = w.fillDirection;
         // The same rect in GET /api/screenshot pixels (EndarSpire2 2027-01-01 measured a hover in the editor at the
         // canvas rect and found "Movies" there: the editor's game view is a docked sub-rect of the captured window).
         glm::vec2 a, b;

@@ -600,6 +600,9 @@ public:
     float minVal = 0.0f;
     float maxVal = 1.0f;
     bool  showValueText = true;    ///< Draw "cur/max" centered over the bar
+    /// Which way the fill grows: "right" (default), "left", "up" (bottom-to-top) or "down" (top-to-bottom).
+    /// JSON "fillDirection"; "orientation":"vertical" alone means "up". (EndarSpire2 2027-01-02)
+    std::string fillDirection = "right";
 
     glm::vec4 fillColor   = {0.75f, 0.20f, 0.20f, 1.0f}; ///< default: health red
     glm::vec4 trackColor  = {0.12f, 0.12f, 0.15f, 0.85f};

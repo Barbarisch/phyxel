@@ -3556,6 +3556,7 @@ float RenderCoordinator::s_nearShadowDistance = 40.0f;
 // 1600 u = the tree-mesh band end; cadence 4 = the caster pass records every 4th frame
 // (a 0.9 u texel a kilometre out cannot show quarter-second staleness).
 bool  RenderCoordinator::s_farShadowEnabled  = true;
+bool  RenderCoordinator::s_worldShadowsEnabled = true;
 float RenderCoordinator::s_farShadowDistance = 1600.0f;
 int   RenderCoordinator::s_farShadowCadence  = 4;
 bool  RenderCoordinator::s_shadowQuadDraw    = false;   // M5 A/B — OFF until pixel-derived
@@ -3668,6 +3669,10 @@ void RenderCoordinator::renderShadowPass(VkCommandBuffer commandBuffer, ShadowMa
     // bucketing win lives (single-winding 6-index quads → the skip is exact).
 
     map.beginRenderPass(commandBuffer);
+    if (!s_worldShadowsEnabled) {   // the "shadows" setting off: an empty (fully lit) map, no casters
+        map.endRenderPass(commandBuffer);
+        return;
+    }
 
     // Cull chunks to the fitted shadow volume (the view-frustum bounding sphere computed in
     // drawFrame). Pad by a chunk radius + caster margin so tall/edge casters aren't dropped.

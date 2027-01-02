@@ -61,6 +61,17 @@ public:
 
     // Invert vertical mouse look (settings "Invert Y").
     void setInvertY(bool invert) { invertY_ = invert; }
+    /// The player's "swapMouseButtons" setting (EndarSpire2 2027-01-02): the physical right button acts as the
+    /// left one and vice versa, for gameplay, the game UI and mouse actions. Injected test input is not swapped.
+    void setSwapMouseButtons(bool swap) { swapMouseButtons_ = swap; }
+    bool swapMouseButtons() const { return swapMouseButtons_; }
+    /// The logical button a physical one acts as (identity unless swapped).
+    int logicalMouseButton(int physical) const {
+        if (!swapMouseButtons_) return physical;
+        if (physical == 0) return 1;   // GLFW_MOUSE_BUTTON_LEFT -> RIGHT
+        if (physical == 1) return 0;
+        return physical;
+    }
     bool getInvertY() const { return invertY_; }
 
     // Query state
@@ -268,6 +279,7 @@ private:
     // Typed Unicode codepoints this frame (text input); cleared per frame.
     std::vector<unsigned int> typedChars_;
     bool invertY_ = false;  // settings "Invert Y"
+    bool swapMouseButtons_ = false;  // settings "swapMouseButtons"
 
     // Window handle
     GLFWwindow* window;

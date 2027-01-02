@@ -3,7 +3,10 @@
 #include "core/CharacterSheet.h"
 #include "core/DiceSystem.h"
 
+#include <nlohmann/json.hpp>
+
 #include <optional>
+#include <vector>
 #include <string>
 
 namespace Phyxel {
@@ -39,6 +42,16 @@ public:
 
     /// XP gap between current total and next level threshold.
     static int xpToNextLevel(int currentXP);
+
+    /// A project's own cumulative XP table (game.json progression.xp_thresholds, EndarSpire2 2027-01-02):
+    /// entry k is the total XP level k+1 needs, so [0, 1000, 3000] = level 2 at 1000, 3 at 3000, max level 3.
+    /// It replaces the PHB table for every query above (level pending, the XP bar, scripted XP, level-up).
+    /// Empty restores the PHB table. Use thresholdsError() first.
+    static void setXpThresholds(const std::vector<int>& cumulative);
+    /// Highest level the active table reaches (20 for the PHB table).
+    static int maxLevel();
+    /// "" if `j` is a usable table (2..20 whole numbers, first 0, strictly increasing), else why not.
+    static std::string thresholdsError(const nlohmann::json& j);
 
     // -----------------------------------------------------------------------
     // Leveling

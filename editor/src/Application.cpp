@@ -32,6 +32,8 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/PartyQueueHud.h"
 #include "ui/StoryHud.h"
 #include "core/PartyHud.h"
+#include "ui/DisplayModesHud.h"
+#include "ui/KeybindingHud.h"
 #include "core/SaveSlots.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
@@ -957,14 +959,40 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 triggerSystem->reportActionFailure(type, tid, "no ambient emitter '" + eid + "'");
             return;
         }
+        if (type == "auto_pause_event") {
+            // {"type":"auto_pause_event","rule":"hazard_sighted"}: pauses the fight when that rule is on.
+            const std::string r = a.value("rule", std::string());
+            if (r.empty()) triggerSystem->reportActionFailure(type, tid, "auto_pause_event needs a 'rule'");
+            else m_partyCommands.notifyAutoPauseEvent(r, a.value("detail", std::string()));
+            return;
+        }
+        if (type == "rebind") {
+            // {"type":"rebind","binding":"<Action>"} from a HUD module or a trigger, as on menu screens.
+            const std::string b = a.value("binding", std::string());
+            if (b.empty()) triggerSystem->reportActionFailure(type, tid, "rebind needs a 'binding' (an action name)");
+            else UI::beginRebind(b);
+            return;
+        }
         if (type == "save_game" || type == "load_slot") {
             // {"type":"save_game"} = the scene checkpoint (save_player); "slot" also writes a named save slot.
             // {"type":"load_slot","slot":"<name or list index>"} loads one (another scene changes there first).
             nlohmann::json p = nlohmann::json::object();
             if (a.contains("slot")) p["slot"] = a["slot"];
             if (a.contains("name")) p["name"] = a["name"];
+            const std::string pd = Core::AssetManager::instance().projectDir();
+            if (type == "save_game" && a.contains("slot") && a["slot"].is_string()) {
+                // "new" / "selected" / a row index (EndarSpire2 2027-01-02: an in-game Save screen), and the display
+                // name from a story variable a text input edits ("nameVar").
+                p["slot"] = Core::SaveSlots::resolveForWrite(pd, a["slot"].get<std::string>());
+                if (a.contains("nameVar") && a["nameVar"].is_string() && storyEngine) {
+                    const auto* v = storyEngine->getWorldState().getVariable(a["nameVar"].get<std::string>());
+                    if (v) if (const auto* s = std::get_if<std::string>(&v->value); s && !s->empty()) p["name"] = *s;
+                }
+            }
             const nlohmann::json r = runGameStateCommand(type == "save_game" ? "save_player_state" : "load_player_state", p);
             if (r.contains("error")) triggerSystem->reportActionFailure(type, tid, r["error"].get<std::string>());
+            else if (type == "save_game" && p.contains("slot") && p["slot"].is_string())
+                Core::SaveSlots::selectSlot(pd, p["slot"].get<std::string>());
             return;
         }
         if (type == "set_locale") {
@@ -3538,6 +3566,32 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                 m_pendingPartyPick = -2;
             };
 
+            // transitionStyle "loading_screen": the project's resources/ui/loading_screen.json (else the engine's)
+            // replaces the menu while the target loads, as in packaged games (EndarSpire2 2027-01-02: the editor set
+            // no callback, so the character-creation screen stayed up for the whole 26 s load).
+            cb.setLoadingScreen = [this](bool show, const std::string& sceneName) {
+                auto* ui = renderCoordinator ? renderCoordinator->getUISystem() : nullptr;
+                if (!ui) return;
+                if (show) {
+                    if (m_loadingScreenShown) return;
+                    m_showGameMenuPreview = false;
+                    UI::unloadMenuFrom(*ui);
+                    UI::MenuActions a;
+                    a.onResolveVariable = [sceneName](const std::string& t) -> std::optional<std::string> {
+                        if (t == "loading_target") return sceneName;
+                        return std::nullopt;
+                    };
+                    UI::loadGameScreenInto(*ui, "loading", a);
+                    m_loadingScreenShown = true;
+                    LOG_INFO("SceneManager", "Loading screen shown (-> '{}')", sceneName);
+                    if (gameEventLog) gameEventLog->emit("loading_screen_shown", {{"scene", sceneName}});
+                } else if (m_loadingScreenShown) {
+                    UI::unloadGameScreenFrom(*ui, "loading");
+                    m_loadingScreenShown = false;
+                    if (gameEventLog) gameEventLog->emit("loading_screen_hidden", nlohmann::json::object());
+                }
+            };
+
             cb.onTransitionFailed = [this](const Core::SceneTransitionResult& r) {
                 const nlohmann::json d = {{"from", r.fromScene}, {"to", r.toScene}, {"error", r.error}};
                 if (gameEventLog) gameEventLog->emit("scene_transition_failed", d);
@@ -5871,6 +5925,19 @@ void Application::update(float deltaTime) {
     {
         const bool rt = m_combatDirector.inCombat() && m_combatDirector.mode() == Core::CombatMode::RealTime;
         m_partyCommands.setCombatActive(rt);
+        // Event auto-pause rules (EndarSpire2 2027-01-02): a new enemy in the fight, the abilities panel opening,
+        // the player picking a new target. Each pauses only when its rule is on and the fight is real-time.
+        {
+            std::vector<std::string> enemies;
+            for (const auto& id : m_combatDirector.combatantIds())
+                if (!m_combatDirector.isPlayerSide(id)) enemies.push_back(id);
+            m_partyCommands.notifyEnemies(enemies);
+            if (m_spellbookOpen && !m_autoPauseSpellbookWasOpen) m_partyCommands.notifyAutoPauseEvent("action_menu");
+            m_autoPauseSpellbookWasOpen = m_spellbookOpen;
+            if (!m_rtSelectedTarget.empty() && m_rtSelectedTarget != m_autoPauseLastTarget)
+                m_partyCommands.notifyAutoPauseEvent("target_selected", m_rtSelectedTarget);
+            m_autoPauseLastTarget = m_rtSelectedTarget;
+        }
         const size_t before = m_partyCommands.events().empty() ? 0 : m_partyCommands.events().back().sequence;
         m_rtPlayerCombat.tick(deltaTime);
         m_partyCommands.tick(deltaTime);
@@ -8349,6 +8416,14 @@ void Application::applyCombatConfig(const nlohmann::json& gameDef) {
     std::string error;
     m_partyCommands.setRoundOptions(Core::PartyCommandController::roundOptionsFromJson(combat, &error));
     if (!error.empty()) LOG_WARN("Combat", "game.json: {}", error);
+    // The player's own auto-pause choices (an options screen's "autoPause.<rule>" checkboxes) override the
+    // game.json defaults; they live in settings.json under "custom".
+    if (!projectDir_.empty()) {
+        Core::GameSettings saved;
+        Core::GameSettings::loadFromFile(projectDir_ + "/settings.json", saved);
+        for (const auto& [k, v] : saved.custom)
+            if (k.rfind("autoPause.", 0) == 0) m_partyCommands.setAutoPauseRule(k.substr(10), v > 0.5f);
+    }
     const int maxQueue = std::max(1, combat.value("max_player_queue", 4));
     m_partyCommands.setMaxQueuedActions(static_cast<size_t>(maxQueue));
     m_rtPlayerCombat.setMaxQueuedActions(static_cast<size_t>(maxQueue));
@@ -9088,6 +9163,44 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         return storyEngine ? &storyEngine->getWorldState() : nullptr;
     });
     UI::registerSaveHud(hud, [] { return Core::AssetManager::instance().projectDir(); });
+    {
+        // The monitor's window sizes for a project's resolution list (shared with packaged games). The editor saves
+        // the pick for the packaged game and keeps its own window, as it does for fullscreen.
+        UI::DisplayModesHost dm;
+        auto file = [this] {
+            return (std::filesystem::path(projectDir_.empty() ? "." : projectDir_) / "settings.json").string();
+        };
+        dm.current = [this, file] {
+            if (!m_menuSettingsLoaded) { Core::GameSettings::loadFromFile(file(), m_menuSettings); m_menuSettingsLoaded = true; }
+            return std::pair<int, int>{m_menuSettings.resolutionWidth, m_menuSettings.resolutionHeight};
+        };
+        dm.select = [this, file](int w, int h) {
+            if (!m_menuSettingsLoaded) { Core::GameSettings::loadFromFile(file(), m_menuSettings); m_menuSettingsLoaded = true; }
+            m_menuSettings.resolutionWidth = w;
+            m_menuSettings.resolutionHeight = h;
+            m_menuSettings.saveToFile(file());
+            if (gameEventLog) gameEventLog->emit("setting_changed", {{"key", "resolution"}, {"width", w}, {"height", h}});
+            if (triggerSystem) triggerSystem->onEvent("setting_changed", {{"key", "resolution"}, {"width", w}, {"height", h}});
+        };
+        UI::registerDisplayModesHud(hud, std::move(dm));
+
+        // Key rebinding for a project's key-map screen (keybinding.<Action>, keybindings.*; shared).
+        UI::KeybindingHost kb;
+        kb.settings = [this, file]() -> Core::GameSettings* {
+            if (!m_menuSettingsLoaded) { Core::GameSettings::loadFromFile(file(), m_menuSettings); m_menuSettingsLoaded = true; }
+            if (m_menuSettings.keybindings.empty()) m_menuSettings.keybindings = Core::GameSettings::defaultKeybindings();
+            return &m_menuSettings;
+        };
+        kb.input = [this]() { return inputManager; };
+        kb.ui = [this]() -> UI::UISystem* { return renderCoordinator ? renderCoordinator->getUISystem() : nullptr; };
+        kb.save = [this, file] { m_menuSettings.saveToFile(file()); };
+        kb.notify = [this](const std::string& ev, const std::string& action) {
+            nlohmann::json d = {{"action", action}};
+            if (gameEventLog) gameEventLog->emit(ev, d);
+            if (triggerSystem) triggerSystem->onEvent(ev, d);
+        };
+        UI::registerKeybindingHud(hud, std::move(kb));
+    }
     // "party" / "party.any", as packaged games publish them (GameShell::publishPartyHud). The editor never did, so a
     // project module gated "party.any" stayed hidden however many members joined (EndarSpire2 2027-01-02).
     hud.setList("party", [this]() -> std::vector<UI::HudRecord> {
@@ -18955,6 +19068,15 @@ nlohmann::json Application::loadMultiSceneDefinition(const nlohmann::json& def) 
     return resp;
 }
 
+void Application::applyPlayerDisplaySettings(const Core::GameSettings& s) {
+    Graphics::RenderCoordinator::s_worldShadowsEnabled = s.shadows;
+    if (renderCoordinator) {
+        renderCoordinator->setGrassEnabled(s.grass);
+        renderCoordinator->setFoliageEnabled(s.grass);
+    }
+    if (inputManager) inputManager->setSwapMouseButtons(s.swapMouseButtons);
+}
+
 void Application::applyProjectKeybindings(const std::string& projectDir) {
     if (!inputManager || projectDir.empty()) return;
     Core::GameSettings gs;
@@ -18964,6 +19086,7 @@ void Application::applyProjectKeybindings(const std::string& projectDir) {
     if (std::filesystem::is_regular_file(file, ec) && Core::GameSettings::loadFromFile(file.string(), gs))
         for (const auto& kb : gs.keybindings) saved.push_back({kb.action, {kb.key, kb.modifiers}});
     const auto dropped = inputManager->applyKeybindings(saved);
+    applyPlayerDisplaySettings(gs);   // shadows / grass / swapped mouse buttons (EndarSpire2 2027-01-02)
     std::string d;
     for (const auto& a : dropped) d += (d.empty() ? "" : ", ") + a;
     LOG_INFO("Application", "Project keybindings: {} saved{}", saved.size(),
@@ -18996,12 +19119,21 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         if (k == "vsync") return static_cast<float>(s.vsync);
         if (k == "resolution") return s.resolutionWidth <= 1280 ? 0.0f : s.resolutionWidth >= 1920 ? 2.0f : 1.0f;
         if (k == "aiProvider") return s.aiProvider == "openai" ? 1.0f : s.aiProvider == "ollama" ? 2.0f : 0.0f;
+        if (k == "shadows") return s.shadows ? 1.0f : 0.0f;
+        if (k == "grass") return s.grass ? 1.0f : 0.0f;
+        if (k == "swapMouseButtons") return s.swapMouseButtons ? 1.0f : 0.0f;
+        if (k == "resolutionWidth") return static_cast<float>(s.resolutionWidth);
+        if (k == "resolutionHeight") return static_cast<float>(s.resolutionHeight);
         if (auto it = s.custom.find(k); it != s.custom.end()) return it->second;   // a project-defined setting
+        if (k.rfind("autoPause.", 0) == 0) return m_partyCommands.autoPauseRule(k.substr(10)) ? 1.0f : 0.0f;
         return 0.0f;
     };
     acts.onHasSetting = [this](const std::string& k) {
         return Core::GameSettings::isEngineKey(k) || m_menuSettings.custom.count(k) > 0;
     };
+    // A {"type":"rebind"} key button: one-shot capture, same module as packaged games (ui/KeybindingHud.h;
+    // EndarSpire2 2027-01-02 - it was disabled in the editor).
+    acts.onRebindKey = [](const std::string& action) { UI::beginRebind(action); };
     // Text fields and the window/present settings are SAVED for the packaged game, which applies them; the editor
     // keeps its own window and present mode (the same rule as fullscreen below).
     acts.onGetSettingText = [this](const std::string& k) -> std::string {
@@ -19040,10 +19172,18 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
             const int i = std::clamp(int(v + 0.5f), 0, 2);
             s.aiProvider = i == 1 ? "openai" : i == 2 ? "ollama" : "anthropic";
         }
+        else if (k == "shadows" || k == "grass" || k == "swapMouseButtons") {
+            (k == "shadows" ? s.shadows : k == "grass" ? s.grass : s.swapMouseButtons) = v > 0.5f;
+            applyPlayerDisplaySettings(s);
+        }
+        else if (k == "resolutionWidth") s.resolutionWidth = std::max(640, int(v + 0.5f));    // saved
+        else if (k == "resolutionHeight") s.resolutionHeight = std::max(480, int(v + 0.5f));  // saved
         else known = false;
         // Any other key is the project's own option (auto-level, autosave...): saved under "custom" in settings.json
         // and announced, so the game's triggers act on it (EndarSpire2 2026-12-31).
         if (!known) s.custom[k] = v;
+        // "autoPause.<rule>": the live combat auto-pause policy, applied now and kept in settings.json.
+        if (k.rfind("autoPause.", 0) == 0) m_partyCommands.setAutoPauseRule(k.substr(10), v > 0.5f);
         if (audioSystem) {
             audioSystem->setChannelVolume(Core::AudioChannel::Master, s.masterVolume);
             audioSystem->setChannelVolume(Core::AudioChannel::Music, s.musicVolume);

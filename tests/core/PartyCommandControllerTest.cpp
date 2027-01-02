@@ -310,6 +310,58 @@ TEST(PartyCommandRounds, AutoPauseRulesRequestAPauseWithTheReason) {
     EXPECT_EQ(reasons.back(), "target_killed:a");
 }
 
+TEST(PartyCommandRounds, EventAutoPauseRulesAreNamedSettableAndFireOnlyInCombat) {
+    // EndarSpire2 2027-01-02: an options screen reads and sets each rule by name; enemy sighted, action menu,
+    // target selected and the project's own rules (hazard_sighted) pause only when on and in a fight.
+    std::string err;
+    auto o = PartyCommandController::roundOptionsFromJson(
+        {{"auto_pause", {{"round_start", true}, {"enemy_sighted", true}, {"hazard_sighted", true}}}}, &err);
+    EXPECT_TRUE(err.empty()) << err;
+    auto typo = PartyCommandController::roundOptionsFromJson({{"auto_pause", {{"round_strat", true}}}}, &err);
+    EXPECT_NE(err.find("did you mean 'round_start'"), std::string::npos) << err;
+
+    PartyCommandRig rig;
+    rig.commands.setRoundOptions(o);
+    std::vector<std::string> reasons;
+    rig.commands.setPauseRequester([&](const std::string& r) { reasons.push_back(r); });
+    EXPECT_TRUE(rig.commands.autoPauseRule("round_start"));
+    EXPECT_TRUE(rig.commands.autoPauseRule("hazard_sighted"));
+    EXPECT_FALSE(rig.commands.autoPauseRule("action_menu"));
+
+    // Out of combat nothing pauses.
+    EXPECT_FALSE(rig.commands.notifyAutoPauseEvent("hazard_sighted"));
+    rig.commands.notifyEnemies({"a"});
+    EXPECT_TRUE(reasons.empty());
+
+    rig.commands.setCombatActive(true);
+    rig.commands.notifyEnemies({"a"});
+    ASSERT_EQ(reasons.size(), 1u);
+    EXPECT_EQ(reasons[0], "enemy_sighted:a");
+    rig.commands.notifyEnemies({"a"});              // the same enemy again: no second pause
+    EXPECT_EQ(reasons.size(), 1u);
+    rig.commands.notifyEnemies({"a", "b"});         // a new one joins
+    EXPECT_EQ(reasons.back(), "enemy_sighted:b");
+
+    EXPECT_FALSE(rig.commands.notifyAutoPauseEvent("action_menu"));   // off
+    rig.commands.setAutoPauseRule("action_menu", true);               // the option turned on, live
+    EXPECT_TRUE(rig.commands.notifyAutoPauseEvent("action_menu"));
+    EXPECT_EQ(reasons.back(), "action_menu");
+    rig.commands.setAutoPauseRule("hazard_sighted", false);
+    EXPECT_FALSE(rig.commands.notifyAutoPauseEvent("hazard_sighted"));
+
+    const auto state = rig.commands.telemetry();
+    EXPECT_EQ(state["rounds"]["auto_pause"]["action_menu"], true);
+    EXPECT_EQ(state["rounds"]["auto_pause"]["hazard_sighted"], false);
+    EXPECT_EQ(state["rounds"]["auto_pause"]["target_selected"], false);
+
+    // A new fight forgets the enemies already seen.
+    rig.commands.setCombatActive(false);
+    rig.commands.notifyEnemies({});
+    rig.commands.setCombatActive(true);
+    rig.commands.notifyEnemies({"a"});
+    EXPECT_EQ(reasons.back(), "enemy_sighted:a");
+}
+
 TEST(PartyCommandRounds, NothingStartsOnTheFrameACombatStartPauseIsRequested) {
     // Live check 2026-12-31: a default attack began in the same frame as the combat_start auto-pause, so the
     // player's first planned action ran in round 2.
@@ -445,7 +497,8 @@ TEST(PartyCommandRounds, ParsesTheGameJsonBlockAndNamesUnknownRules) {
     EXPECT_TRUE(o.pauseOnRoundStart);
     EXPECT_TRUE(o.pauseOnMemberDown);
     EXPECT_FALSE(o.pauseOnQueueEmpty);
+    // enemy_sighted is a rule since 2027-01-02; a near miss of a rule name is still named.
     PartyCommandController::roundOptionsFromJson(nlohmann::json::parse(
-        R"({"auto_pause": {"enemy_sighted": true}})"), &error);
-    EXPECT_NE(error.find("enemy_sighted"), std::string::npos);
+        R"({"auto_pause": {"member_dwn": true}})"), &error);
+    EXPECT_NE(error.find("member_dwn"), std::string::npos);
 }

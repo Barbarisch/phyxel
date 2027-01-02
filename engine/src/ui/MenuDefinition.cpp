@@ -374,6 +374,17 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->minVal = j.value("min", 0.0f);
         w->maxVal = j.value("max", 1.0f);
         w->showValueText = j.value("showValueText", true);
+        {
+            std::string dir = j.value("fillDirection", std::string());
+            if (dir.empty() && j.value("orientation", std::string()) == "vertical") dir = "up";
+            if (dir.empty()) dir = "right";
+            if (dir != "right" && dir != "left" && dir != "up" && dir != "down") {
+                LOG_WARN("MenuDefinition", "progressbar '{}': fillDirection '{}' is not right|left|up|down - using right",
+                         w->id, dir);
+                dir = "right";
+            }
+            w->fillDirection = dir;
+        }
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
         auto parseColor = [&](const char* key, glm::vec4& dst) {
@@ -668,6 +679,7 @@ nlohmann::json MenuDefinition::toJson(const UIPanel& panel) {
                 cj["value"] = w->value;
                 cj["min"] = w->minVal;
                 cj["max"] = w->maxVal;
+                if (w->fillDirection != "right") cj["fillDirection"] = w->fillDirection;
                 if (!w->bind.empty()) cj["bind"] = w->bind;
                 break;
             }
@@ -1368,6 +1380,14 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
             ? static_cast<int>(actions.onGetSetting(key) + 0.5f) : el.value("selected", 0);
         if (!key.empty()) { auto cb = actions.onSetSetting; w->onChange = [cb, key](int i) { if (cb) cb(key, static_cast<float>(i)); }; }
         readSettingSkins(w.get(), el);
+        return w;
+    }
+    if (type == "repeater") {
+        // A list bound to a HUD provider ("settings.resolutions", "save.slots", a journal...) on a menu or game screen
+        // (EndarSpire2 2027-01-02: a display-options modal's resolution list drew nothing - menus never built a
+        // repeater). The HUD builder makes it; item buttons run their actionBind handlers as on a HUD module.
+        auto w = MenuDefinition::buildWidget(el);
+        if (w) { w->position = posv; w->size = sizev; }
         return w;
     }
     if (type == "textinput") {

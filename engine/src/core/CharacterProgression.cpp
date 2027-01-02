@@ -59,22 +59,46 @@ const int CharacterProgression::ENCOUNTER_XP_DEADLY[20] = {
 // XP / level queries
 // ---------------------------------------------------------------------------
 
-int CharacterProgression::levelForXP(int xp) {
-    for (int lvl = 20; lvl >= 1; --lvl) {
-        if (xp >= XP_THRESHOLDS[lvl]) return lvl;
+namespace {
+std::vector<int> g_xpOverride;   // empty = the PHB table
+}
+
+void CharacterProgression::setXpThresholds(const std::vector<int>& cumulative) { g_xpOverride = cumulative; }
+
+int CharacterProgression::maxLevel() {
+    return g_xpOverride.empty() ? 20 : static_cast<int>(g_xpOverride.size());
+}
+
+std::string CharacterProgression::thresholdsError(const nlohmann::json& j) {
+    if (!j.is_array()) return "must be an array of cumulative XP totals, e.g. [0, 1000, 3000]";
+    if (j.size() < 2 || j.size() > 20) return "needs 2 to 20 entries (one per level)";
+    int prev = -1;
+    for (size_t i = 0; i < j.size(); ++i) {
+        if (!j[i].is_number_integer()) return "entry " + std::to_string(i) + " must be a whole number";
+        const int v = j[i].get<int>();
+        if (i == 0 && v != 0) return "entry 0 (level 1) must be 0";
+        if (i > 0 && v <= prev) return "entries must increase (entry " + std::to_string(i) + " is not above the one before)";
+        prev = v;
     }
+    return {};
+}
+
+int CharacterProgression::levelForXP(int xp) {
+    const int top = maxLevel();
+    for (int lvl = top; lvl >= 1; --lvl)
+        if (xp >= xpForLevel(lvl)) return lvl;
     return 1;
 }
 
 int CharacterProgression::xpForLevel(int level) {
-    level = std::clamp(level, 1, 20);
-    return XP_THRESHOLDS[level];
+    level = std::clamp(level, 1, maxLevel());
+    return g_xpOverride.empty() ? XP_THRESHOLDS[level] : g_xpOverride[static_cast<size_t>(level - 1)];
 }
 
 int CharacterProgression::xpToNextLevel(int currentXP) {
     int currentLevel = levelForXP(currentXP);
-    if (currentLevel >= 20) return 0;
-    return XP_THRESHOLDS[currentLevel + 1] - currentXP;
+    if (currentLevel >= maxLevel()) return 0;
+    return xpForLevel(currentLevel + 1) - currentXP;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,7 +209,7 @@ bool CharacterProgression::awardXP(CharacterSheet& sheet, int xp, DiceSystem& di
 
     int currentLevel  = sheet.totalLevel();
     int targetLevel   = levelForXP(sheet.experiencePoints);
-    if (targetLevel <= currentLevel || currentLevel >= 20) return false;
+    if (targetLevel <= currentLevel || currentLevel >= maxLevel()) return false;
 
     // Auto-level in first class
     const std::string& primaryClass = sheet.classes[0].classId;

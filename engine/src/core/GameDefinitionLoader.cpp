@@ -68,6 +68,7 @@
 #include "story/StoryDirectorTypes.h"
 #include "story/CharacterProfile.h"
 #include "utils/Logger.h"
+#include "core/CharacterProgression.h"
 
 #include <unordered_set>
 #include <algorithm>
@@ -634,6 +635,11 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
         }
         if (pl.contains("respawnDelay") && (!pl["respawnDelay"].is_number() || pl["respawnDelay"].get<double>() < 0.0))
             return {false, "'player.respawnDelay' must be a number of seconds >= 0"};
+    }
+    if (definition.contains("progression") && definition["progression"].is_object() &&
+        definition["progression"].contains("xp_thresholds")) {
+        const std::string why = CharacterProgression::thresholdsError(definition["progression"]["xp_thresholds"]);
+        if (!why.empty()) return {false, "'progression.xp_thresholds' " + why};
     }
 
     if (definition.contains("camera")) {

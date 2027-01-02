@@ -47,11 +47,14 @@ struct GameSettings {
     // -- Controls ---------------------------------------------------------
     float       mouseSensitivity  = 0.1f;   // degrees per pixel, 0.01–1.0
     bool        invertY           = false;
+    bool        swapMouseButtons  = false;  // "swapMouseButtons": right acts as left (EndarSpire2 2027-01-02)
     std::vector<Keybinding> keybindings;
 
     // -- Rendering --------------------------------------------------------
     // Doubles as the projection far plane; must reach past the far tiers (see EngineConfig).
     float       renderDistance    = 4096.0f;
+    bool        shadows           = true;   // "shadows": sun/moon shadows drawn (EndarSpire2 2027-01-02)
+    bool        grass             = true;   // "grass": grass blades + foliage cards drawn
 
     // -- AI ---------------------------------------------------------------
     std::string aiProvider        = "anthropic";  // "anthropic", "openai", "ollama"

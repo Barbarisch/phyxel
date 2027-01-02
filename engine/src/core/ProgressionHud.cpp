@@ -20,12 +20,12 @@ ProgressionHudValues progressionHud(const CharacterSheet& sheet) {
 
     const int here = CharacterProgression::xpForLevel(v.level);
 
-    if (v.level >= 20) {
+    if (v.level >= CharacterProgression::maxLevel()) {
         v.xpIntoLevel = std::max(v.xpTotal - here, 0);
         v.xpLevelSpan = 0;
         v.xpToNext    = 0;
         v.percent     = 100.0f;
-        v.text        = "Lv 20  -  MAX";
+        v.text        = "Lv " + std::to_string(v.level) + "  -  MAX";
         return v;
     }
 

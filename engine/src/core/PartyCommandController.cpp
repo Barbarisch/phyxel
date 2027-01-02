@@ -208,6 +208,21 @@ std::string PartyCommandController::completionMessage(const Command& command,
     return verb + (success ? " succeeded" : " failed");
 }
 
+namespace {
+// Levenshtein distance, for "did you mean" on auto_pause rule names.
+int editDistance(const std::string& a, const std::string& b) {
+    std::vector<int> prev(b.size() + 1), cur(b.size() + 1);
+    for (size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<int>(j);
+    for (size_t i = 1; i <= a.size(); ++i) {
+        cur[0] = static_cast<int>(i);
+        for (size_t j = 1; j <= b.size(); ++j)
+            cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)});
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+} // namespace
+
 PartyCommandController::RoundOptions PartyCommandController::roundOptionsFromJson(
         const nlohmann::json& combat, std::string* error) {
     RoundOptions options;
@@ -224,6 +239,21 @@ PartyCommandController::RoundOptions PartyCommandController::roundOptionsFromJso
         if (policy == "replace_newest") options.replaceNewestWhenFull = true;
         else if (policy != "refuse") fail("combat.queue_full must be \"refuse\" or \"replace_newest\"");
     }
+    if (combat.contains("queue_icons")) {
+        const auto& icons = combat["queue_icons"];
+        if (!icons.is_object()) {
+            fail("combat.queue_icons must be an object such as {\"attack\": \"ui/icons/attack.png\"}");
+        } else {
+            for (const auto& [key, value] : icons.items()) {
+                const std::string type = key.substr(0, key.find(':'));
+                if (type != "attack" && type != "ability" && type != "item")
+                    fail("combat.queue_icons key '" + key + "' must start with attack, ability or item");
+                else if (!value.is_string())
+                    fail("combat.queue_icons['" + key + "'] must be an image path");
+                else options.queueIcons[key] = value.get<std::string>();
+            }
+        }
+    }
     if (combat.contains("auto_pause")) {
         const auto& pause = combat["auto_pause"];
         if (!pause.is_object()) {
@@ -236,8 +266,15 @@ PartyCommandController::RoundOptions PartyCommandController::roundOptionsFromJso
                 else if (key == "queue_empty") options.pauseOnQueueEmpty = on;
                 else if (key == "member_down") options.pauseOnMemberDown = on;
                 else if (key == "target_killed") options.pauseOnTargetKilled = on;
-                else fail("combat.auto_pause has no rule '" + key +
-                          "' (use combat_start, round_start, queue_empty, member_down, target_killed)");
+                else {
+                    // Any other name is an event rule (enemy_sighted, action_menu, target_selected, or the
+                    // project's own, fired by auto_pause_event) - but a near miss of a built-in is a typo.
+                    std::string near;
+                    for (const auto& b : builtInAutoPauseRules())
+                        if (b != key && editDistance(b, key) <= 2) near = b;
+                    if (!near.empty()) fail("combat.auto_pause has no rule '" + key + "' - did you mean '" + near + "'?");
+                    else options.pauseOnEvent[key] = on;
+                }
             }
         }
     }
@@ -312,6 +349,46 @@ std::optional<PartyCommandController::Command> PartyCommandController::defaultAt
     }
     command.isDefault = true;
     return command;
+}
+
+const std::vector<std::string>& PartyCommandController::builtInAutoPauseRules() {
+    static const std::vector<std::string> k = {"combat_start", "round_start", "queue_empty", "member_down",
+                                               "target_killed", "enemy_sighted", "action_menu", "target_selected"};
+    return k;
+}
+
+bool PartyCommandController::autoPauseRule(const std::string& rule) const {
+    const auto& o = roundOptions_;
+    if (rule == "combat_start") return o.pauseOnCombatStart;
+    if (rule == "round_start") return o.pauseOnRoundStart;
+    if (rule == "queue_empty") return o.pauseOnQueueEmpty;
+    if (rule == "member_down") return o.pauseOnMemberDown;
+    if (rule == "target_killed") return o.pauseOnTargetKilled;
+    const auto it = o.pauseOnEvent.find(rule);
+    return it != o.pauseOnEvent.end() && it->second;
+}
+
+void PartyCommandController::setAutoPauseRule(const std::string& rule, bool on) {
+    auto& o = roundOptions_;
+    if (rule == "combat_start") o.pauseOnCombatStart = on;
+    else if (rule == "round_start") o.pauseOnRoundStart = on;
+    else if (rule == "queue_empty") o.pauseOnQueueEmpty = on;
+    else if (rule == "member_down") o.pauseOnMemberDown = on;
+    else if (rule == "target_killed") o.pauseOnTargetKilled = on;
+    else if (!rule.empty()) o.pauseOnEvent[rule] = on;
+}
+
+bool PartyCommandController::notifyAutoPauseEvent(const std::string& rule, const std::string& detail) {
+    if (!combatActive_ || !autoPauseRule(rule)) return false;
+    requestPause(detail.empty() ? rule : rule + ":" + detail);
+    return true;
+}
+
+void PartyCommandController::notifyEnemies(const std::vector<std::string>& enemyIds) {
+    if (!combatActive_) { knownEnemies_.clear(); return; }
+    std::string fresh;
+    for (const auto& id : enemyIds) if (knownEnemies_.insert(id).second && fresh.empty()) fresh = id;
+    if (!fresh.empty()) notifyAutoPauseEvent("enemy_sighted", fresh);
 }
 
 void PartyCommandController::notifyTargetKilled(const std::string& targetId) {
@@ -421,12 +498,12 @@ nlohmann::json PartyCommandController::telemetry(uint64_t since, size_t limit) c
             {"in_combat", combatActive_}, {"round", round_}, {"time_in_round", roundTime_},
             {"default_attack", roundOptions_.defaultAttack},
             {"queue_full", roundOptions_.replaceNewestWhenFull ? "replace_newest" : "refuse"},
-            {"auto_pause", {
-                {"combat_start", roundOptions_.pauseOnCombatStart},
-                {"round_start", roundOptions_.pauseOnRoundStart},
-                {"queue_empty", roundOptions_.pauseOnQueueEmpty},
-                {"member_down", roundOptions_.pauseOnMemberDown},
-                {"target_killed", roundOptions_.pauseOnTargetKilled}}},
+            {"auto_pause", [this] {
+                nlohmann::json a = nlohmann::json::object();
+                for (const auto& r : builtInAutoPauseRules()) a[r] = autoPauseRule(r);
+                for (const auto& [r, on] : roundOptions_.pauseOnEvent) a[r] = on;
+                return a;
+            }()},
         }},
     };
     nlohmann::json members = nlohmann::json::array();

@@ -33,8 +33,19 @@ std::string labelOf(const PartyQueueHudHost& h, const PCC::Command& c) {
     return target.empty() ? verb : verb + " " + target;
 }
 
-HudRecord recordOf(const PartyQueueHudHost& h, const PCC::Command& c, int slot) {
+std::string iconKeyOf(const PCC::Command& c) {
+    const std::string type = PCC::actionTypeName(c.type);
+    return c.actionId.empty() ? type : type + ":" + c.actionId;
+}
+
+std::string iconOf(const PCC* p, const PCC::Command& c) {
+    return p ? p->roundOptions().iconFor(PCC::actionTypeName(c.type), c.actionId) : std::string();
+}
+
+HudRecord recordOf(const PartyQueueHudHost& h, const PCC* p, const PCC::Command& c, int slot) {
     HudRecord r;
+    r.texts["iconKey"] = iconKeyOf(c);
+    r.texts["icon"] = iconOf(p, c);
     r.texts["sequence"] = std::to_string(c.sequence);
     r.texts["type"] = PCC::actionTypeName(c.type);
     r.texts["action"] = c.actionId;
@@ -79,6 +90,18 @@ void registerPartyQueueHud(HudDataContext& hud, PartyQueueHudHost host) {
         const PCC::Command* c = running(*p, p->selectedMember());
         return c ? labelOf(*h, *c) : std::string();
     });
+    hud.setText("party.selected.currentIcon", [pc] {
+        PCC* p = pc();
+        if (!p) return std::string();
+        const PCC::Command* c = running(*p, p->selectedMember());
+        return c ? iconOf(p, *c) : std::string();
+    });
+    hud.setText("party.selected.currentIconKey", [pc] {
+        PCC* p = pc();
+        if (!p) return std::string();
+        const PCC::Command* c = running(*p, p->selectedMember());
+        return c ? iconKeyOf(*c) : std::string();
+    });
     hud.setFloat("party.selected.hasCurrent", [pc] {
         PCC* p = pc();
         return (p && running(*p, p->selectedMember())) ? 1.0f : 0.0f;
@@ -97,7 +120,7 @@ void registerPartyQueueHud(HudDataContext& hud, PartyQueueHudHost host) {
         if (!p) return rows;
         int slot = 0;
         for (const auto& c : p->queue(p->selectedMember()))
-            if (!c.started) rows.push_back(recordOf(*h, c, ++slot));
+            if (!c.started) rows.push_back(recordOf(*h, p, c, ++slot));
         return rows;
     });
     hud.setList("party.members", [pc, h] {
@@ -110,6 +133,7 @@ void registerPartyQueueHud(HudDataContext& hud, PartyQueueHudHost host) {
             r.texts["name"] = m.name.empty() ? nameOf(*h, m.entityId) : m.name;
             const PCC::Command* c = running(*p, m.entityId);
             r.texts["current"] = c ? labelOf(*h, *c) : std::string();
+            r.texts["currentIcon"] = c ? iconOf(p, *c) : std::string();
             r.texts["policy"] = PCC::aiPolicyName(p->aiPolicy(m.entityId));
             r.floats["selected"] = m.entityId == p->selectedMember() ? 1.0f : 0.0f;
             r.floats["alive"] = m.isAlive ? 1.0f : 0.0f;

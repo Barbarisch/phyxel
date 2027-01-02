@@ -981,7 +981,14 @@ void UIProgressBar::render(UIRenderer* renderer, const BitmapFont* font,
     float t = (maxVal > minVal) ? (value - minVal) / (maxVal - minVal) : 0.0f;
     t = std::clamp(t, 0.0f, 1.0f);
     if (t > 0.0f) {
-        renderer->drawRect(inPos, {inSize.x * t, inSize.y}, fillColor);
+        if (fillDirection == "up")
+            renderer->drawRect({inPos.x, inPos.y + inSize.y * (1.0f - t)}, {inSize.x, inSize.y * t}, fillColor);
+        else if (fillDirection == "down")
+            renderer->drawRect(inPos, {inSize.x, inSize.y * t}, fillColor);
+        else if (fillDirection == "left")
+            renderer->drawRect({inPos.x + inSize.x * (1.0f - t), inPos.y}, {inSize.x * t, inSize.y}, fillColor);
+        else
+            renderer->drawRect(inPos, {inSize.x * t, inSize.y}, fillColor);
     }
 
     // Centered value text.

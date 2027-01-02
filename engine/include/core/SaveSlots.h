@@ -43,6 +43,13 @@ std::optional<std::string> token(const std::string& projectDir, const std::strin
 /// returned as is.
 std::string resolve(const std::string& projectDir, const std::string& slotOrIndex);
 
+/// The slot a save writes to: "new" -> the first unused "save_<n>"; "selected" -> the selected row's slot (a new one
+/// when there are no saves yet); an index -> that row's slot; any other string as is. (EndarSpire2 2027-01-02: an
+/// in-game Save button that overwrites the highlighted save or makes a new one.)
+std::string resolveForWrite(const std::string& projectDir, const std::string& slot);
+/// Highlight `slot`'s row (after a save, so the list shows what was just written).
+void selectSlot(const std::string& projectDir, const std::string& slot);
+
 /// The highlighted row of a save/load screen (EndarSpire2 2026-12-30: one list, one shared Load / Delete / preview).
 /// Process-wide, list() order; clamped to the list when read. Starts at row 0.
 void select(int index);

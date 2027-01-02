@@ -931,9 +931,14 @@ private:
     int loadWorldCollections(const nlohmann::json& def);   // lights, emitters, VFX, fixtures, containers, camera
     bool m_sceneInventorySeeded = false;
     Core::GameSettings m_menuSettings;      // a menu scene's settings widgets (<project>/settings.json)
+    bool m_loadingScreenShown = false;
+    bool m_autoPauseSpellbookWasOpen = false;   // edge detection for the action_menu auto-pause rule
+    std::string m_autoPauseLastTarget;          // ... and for target_selected      // the "loading:*" screen of a loading_screen transition is up
     bool m_menuSettingsLoaded = false;
     void bindMenuSettings(UI::MenuActions& acts);
     /// <project>/settings.json controls.keybindings -> the InputManager action map (both project-open paths).
+    /// The player's shadows / grass / swapMouseButtons settings, applied live (shared keys with packaged games).
+    void applyPlayerDisplaySettings(const Core::GameSettings& s);
     void applyProjectKeybindings(const std::string& projectDir);
     /// A "scenes" definition: manifest + HUD + session, then (re)enter its start scene. Used by both
     /// load_game_definition and the destructive reload (which used to hand it to the single-world loader).

@@ -2868,7 +2868,11 @@ def _all_tools() -> list[Tool]:
             description=("Named save slots (<project>/saves/<slot>.json, written by save_player {slot}). action list "
                          "(default): every slot's meta {slot, name, scene, scene_name, playtime_s, saved_at, screenshot?}, "
                          "newest first - the order menu tokens {{save.<n>.name}} and button actions "
-                         "{\"type\":\"load_slot\",\"index\":n} use. action delete + slot: remove one."),
+                         "{\"type\":\"load_slot\",\"index\":n} use. action delete + slot: remove one. "
+                         "An in-game Save button: {\"type\":\"save_game\",\"slot\":\"selected\"} overwrites the "
+                         "highlighted save (a new one when there are none), \"slot\":\"new\" writes the first unused "
+                         "save_<n>; \"nameVar\":\"<story variable>\" takes the display name from it (a text input's "
+                         "bound variable). The written slot becomes the selected row."),
             inputSchema={"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["list", "delete"]},
                 "slot": {"type": "string", "description": "slot name or list index (delete)"}}}

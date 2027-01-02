@@ -25,7 +25,9 @@ struct PartyQueueHudHost {
 ///           party.selected.policy
 ///   lists:  party.members  {id, name, current, policy; selected, alive, queued}
 ///           party.selected.queue (the WAITING actions, oldest first)
-///                          {sequence, type, action, target, targetName, label; slot (1-based), default}
+///                          {sequence, type, action, target, targetName, label, icon, iconKey; slot (1-based), default}
+///           (icon = combat.queue_icons["<type>:<action>"] or ["<type>"]; iconKey = "<type>[:<action>]")
+///   texts:  party.selected.currentIcon, party.selected.currentIconKey; party.members rows also carry currentIcon
 ///   actions (actionBind): party.select (record texts.id), party.next, party.previous, party.clearNewest,
 ///           party.cancel (record texts.sequence), party.promote (record texts.sequence -> first waiting slot),
 ///           combat.pause, combat.resume, combat.togglePause
