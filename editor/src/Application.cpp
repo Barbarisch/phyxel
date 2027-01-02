@@ -5934,6 +5934,7 @@ void Application::update(float deltaTime) {
     if (animatedCharacter && entityRegistry) {
         const std::string pid = entityRegistry->getEntityId(animatedCharacter);
         m_rtPlayerCombat.setPlayerEntityId(pid);
+        Core::HostActions::syncPartySides(m_rpgParty, entityRegistry.get(), pid);
         if (!pid.empty() && !m_partyPlayerInitialized) {
             if (!m_rpgParty.hasMember(pid)) m_rpgParty.addMember(pid, "Player", 1);
             if (m_rpgParty.getLeaderId().empty()) m_rpgParty.setLeader(pid);

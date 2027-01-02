@@ -749,6 +749,7 @@ TEST(CombatSystemTest, TheItemsReachFromTheBodyLandsWhenTheHandStaysBack) {
 // hunted and killed them after combat_victory. An encounter records each combatant's side on the entity; same side
 // never hits and is never hostile, during the fight and after it.
 #include "core/HostActions.h"
+#include "core/Party.h"
 TEST(CombatSystemTest, EncounterAlliesNeverHitOrHuntThePlayer) {
     CombatSystem combat;
     EntityRegistry registry;
@@ -783,4 +784,32 @@ TEST(CombatSystemTest, EncounterAlliesNeverHitOrHuntThePlayer) {
     EXPECT_EQ(std::count(hit.begin(), hit.end(), "player"), 0) << "the swing at the boarder spares the player beside it";
     EXPECT_EQ(std::count(hit.begin(), hit.end(), "npc_Boarder"), 1);
     EXPECT_FLOAT_EQ(player->m_health.getHealth(), 100.0f);
+}
+
+// EndarSpire2 2027-01-02 (full cold route): a party companion outside any encounter has no faction, so it was
+// "hostile to everyone" and kept attacking the player after victory. Party members join the player's side.
+TEST(CombatSystemTest, PartyMembersAreOnThePlayersSideOutsideEncounters) {
+    EntityRegistry registry;
+    auto trask = std::make_unique<TestEntity>(glm::vec3(0, 0, 0));
+    auto player = std::make_unique<TestEntity>(glm::vec3(1, 0, 0));
+    auto boarder = std::make_unique<TestEntity>(glm::vec3(2, 0, 0));
+    boarder->setFaction("boarders");
+    registry.registerEntity(trask.get(), "npc_Trask", "test");
+    registry.registerEntity(player.get(), "player", "test");
+    registry.registerEntity(boarder.get(), "npc_Boarder", "test");
+    EXPECT_TRUE(trask->hostileTo(*player)) << "no faction, no side: hostile to everyone (the bug)";
+
+    Party party;
+    party.addMember("player", "Player", 1);
+    party.addMember("npc_Trask", "Trask", 1);
+    HostActions::syncPartySides(party, &registry, "player");
+    EXPECT_FALSE(trask->hostileTo(*player));
+    EXPECT_FALSE(player->hostileTo(*trask));
+    EXPECT_TRUE(trask->hostileTo(*boarder)) << "still fights the other side";
+
+    // An encounter's own assignment is kept: the sync only fills an empty side.
+    boarder->setCombatSide("enemy");
+    party.addMember("npc_Boarder", "Turncoat", 1);
+    HostActions::syncPartySides(party, &registry, "player");
+    EXPECT_EQ(boarder->combatSide(), "enemy");
 }

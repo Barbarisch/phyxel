@@ -252,6 +252,10 @@ bool buildEncounter(const nlohmann::json& action, EntityRegistry* entities, cons
 /// Records each combatant's side on its entity ("player" / "enemy", Entity::setCombatSide) so same-side combatants
 /// never target or hit one another, during the encounter and after it. When any combatant is player side, the
 /// "player" entity joins that side even if unlisted. Every host calls it right after CombatDirector::beginEncounter.
+/// Party members (and the player) are on the player's side whenever no encounter has said otherwise: a companion
+/// with no faction is otherwise "hostile to everyone" and hunts the player after a fight (EndarSpire2 2027-01-02).
+/// Cheap; hosts call it every frame.
+void syncPartySides(const Party& party, EntityRegistry* entities, const std::string& playerId);
 void assignCombatSides(const std::vector<CombatDirector::Combatant>& combatants, EntityRegistry* entities);
 
 /// The objective actions, one implementation for both hosts (feedback 2026-12-19: add_objective was an unknown action in

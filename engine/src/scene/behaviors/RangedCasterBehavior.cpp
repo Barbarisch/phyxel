@@ -78,7 +78,10 @@ void RangedCasterBehavior::update(float dt, NPCContext& ctx) {
                              ? ctx.entityRegistry->getEntity(m_targetId) : nullptr;
     const bool curDead = cur && (!cur->getHealthComponent() ||
                                  !cur->getHealthComponent()->isAlive());
-    if (!cur || curDead) m_targetId = acquireTarget(ctx, selfPos);
+    // A target on our own side is dropped too: one picked before an encounter gave out sides (no faction =
+    // hostile to all) was kept for the whole fight and after it (EndarSpire2 2027-01-02).
+    const bool curAlly = cur && ctx.self && ctx.self->sameCombatSide(*cur);
+    if (!cur || curDead || curAlly) m_targetId = acquireTarget(ctx, selfPos);
 
     Scene::Entity* target = (ctx.entityRegistry && !m_targetId.empty())
                                 ? ctx.entityRegistry->getEntity(m_targetId) : nullptr;

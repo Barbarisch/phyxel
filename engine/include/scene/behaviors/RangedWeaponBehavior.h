@@ -40,6 +40,8 @@ public:
     void setPoseHook(PoseHook hook) { m_poseHook = std::move(hook); }
 
     const std::string& targetId() const { return m_targetId; }
+    /// Forget the current target so the next update picks again (an encounter changed who is on which side).
+    void clearTarget() { m_targetId.clear(); }
     const char* stateName() const;
 
 private:

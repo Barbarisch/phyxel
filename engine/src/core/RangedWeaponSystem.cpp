@@ -56,6 +56,12 @@ std::string RangedWeaponSystem::fire(RangedShot shot) {
         shot.maxDistance <= 0.0f || shot.damage < 0.0f) return {};
     auto* target = m_registry->getEntity(shot.targetId);
     if (!m_combat->canDamage(target, shot.targetId)) return {};
+    // Never at our own side: a ranged NPC that locked onto the player before an encounter gave out sides kept
+    // firing at it through the whole fight (EndarSpire2 2027-01-02).
+    if (auto* src = m_registry->getEntity(shot.sourceId); src && src->sameCombatSide(*target)) {
+        LOG_DEBUG("RangedWeapon", "{} holds fire: {} is on its side", shot.sourceId, shot.targetId);
+        return {};
+    }
 
     if (shot.initialTarget == glm::vec3(0.0f))
         shot.initialTarget = target->getPosition() + shot.targetOffset;
@@ -113,7 +119,9 @@ void RangedWeaponSystem::update(float dt) {
         shot.position = next;
         if (distance <= stepLength || distance <= shot.impactRadius) {
             DamageEvent damage;
-            if (m_combat && m_combat->canDamage(target, shot.targetId)) {
+            auto* src = m_registry ? m_registry->getEntity(shot.sourceId) : nullptr;
+            const bool ally = src && target && src->sameCombatSide(*target);   // sides set while in flight
+            if (m_combat && !ally && m_combat->canDamage(target, shot.targetId)) {
                 glm::vec3 knockback(0.0f);
                 if (shot.knockbackForce > 0.0f) {
                     glm::vec3 direction = target->getPosition() - shot.position;

@@ -5455,6 +5455,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 playerTurn_.setPlayerEntityId(pid);
                 realTimePlayerCombat_.setPlayerEntityId(pid);
                 combatAI_.setPlayerEntityId(pid);   // companions auto-fight; only the human waits
+                Phyxel::Core::HostActions::syncPartySides(rpgParty_, entityRegistry_.get(), pid);
                 if (!pid.empty() && !partyPlayerInitialized_) {{
                     if (!rpgParty_.hasMember(pid))
                         rpgParty_.addMember(pid, "Player", std::max(1, playerSheet_.totalLevel()));

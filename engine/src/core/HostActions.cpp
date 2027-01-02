@@ -19,6 +19,7 @@
 #include "scene/AnimatedVoxelCharacter.h"
 #include "scene/CharacterAppearance.h"
 #include "scene/NPCEntity.h"
+#include "scene/behaviors/RangedWeaponBehavior.h"
 #include "ui/DialogueSystem.h"
 #include "ui/UISystem.h"
 
@@ -1241,10 +1242,26 @@ void assignCombatSides(const std::vector<CombatDirector::Combatant>& combatants,
     bool anyPlayerSide = false;
     for (const auto& c : combatants) {
         anyPlayerSide = anyPlayerSide || c.isPlayerSide;
-        if (auto* e = entities->getEntity(c.entityId)) e->setCombatSide(c.isPlayerSide ? "player" : "enemy");
+        auto* e = entities->getEntity(c.entityId);
+        if (!e) continue;
+        e->setCombatSide(c.isPlayerSide ? "player" : "enemy");
+        // A ranged NPC keeps its target until it dies; one picked before sides existed (the player, when "no
+        // faction" meant hostile to all) must be picked again (EndarSpire2 2027-01-02).
+        if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e))
+            if (auto* ranged = dynamic_cast<Scene::RangedWeaponBehavior*>(npc->getBehavior())) ranged->clearTarget();
     }
     if (anyPlayerSide)
         if (auto* p = entities->getEntity("player")) p->setCombatSide("player");
+}
+
+void syncPartySides(const Party& party, EntityRegistry* entities, const std::string& playerId) {
+    if (!entities) return;
+    auto join = [&](const std::string& id) {
+        if (auto* e = entities->getEntity(id)) if (e->combatSide().empty()) e->setCombatSide("player");
+    };
+    if (!playerId.empty()) join(playerId);
+    join("player");
+    for (const auto& m : party.getMembers()) join(m.entityId);
 }
 
 bool isObjectiveAction(const std::string& type) {

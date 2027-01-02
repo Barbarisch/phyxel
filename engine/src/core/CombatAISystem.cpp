@@ -251,10 +251,16 @@ std::string CombatAISystem::acquireTarget(const glm::vec3& fromPos, const std::s
     std::vector<std::string> foes;
     if (m_director) {
         const bool selfPlayerSide = m_director->isPlayerSide(selfId);
-        for (const auto& p : tracker()->turnOrder())
+        const auto* self = m_registry->getEntity(selfId);
+        for (const auto& p : tracker()->turnOrder()) {
+            auto* other = m_registry->getEntity(p.entityId);
+            // An entity's own side wins: the player is often not a listed combatant, so the encounter table alone
+            // made it a foe of every player-side ally (EndarSpire2 2027-01-02).
+            if (self && other && self->sameCombatSide(*other)) continue;
             if (m_director->isPlayerSide(p.entityId) != selfPlayerSide &&
-                p.entityId != selfId && isAlive(m_registry->getEntity(p.entityId)))
+                p.entityId != selfId && isAlive(other))
                 foes.push_back(p.entityId);
+        }
     } else if (m_party) {
         for (const auto& m : m_party->getMembers())
             if (m.isAlive && m.entityId != selfId &&
