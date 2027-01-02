@@ -1606,6 +1606,9 @@ they draw on top of each other:
      `text_color_hover` / `text_color_pressed` / `text_color_disabled` the caption per state (HUD-module spelling
      `hoverTextColor` etc. also accepted). `"transparent": true` draws no box, so a caption-only highlight reads.
      `"wrap": true` wraps a caption wider than the button and grows the button's height.
+   - Text outline / shadow (any label, button, panel or HUD module; a panel's style covers everything on it):
+     `"textOutline": {"color": [0, 0, 0, 1], "width": 1}`, `"textShadow": {"color": [0, 0, 0, 0.8], "offset": [1, 1]}`.
+     Bound, wrapped and typewriter text get it too; its alpha follows the text's.
    - Hover actions: `"hoverAction"` / `"hoverEndAction"` on a menu button run once when the pointer (or
      `POST /api/ui/hover`) arrives on / leaves it - any trigger action, `run_actions`, or `open_submenu`. A help
      panel: `"hoverAction": {"type": "set_story_variable", "name": "help", "value": "..."}` plus a label with

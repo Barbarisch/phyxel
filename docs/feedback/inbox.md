@@ -14,8 +14,9 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2027-01-02)
 
-**Newest promoted build: 2027-01-02 14:42, git c5b77384 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
+**Newest promoted build: 2027-01-02 15:20, git 07192a67 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
 New since 1298db03 (details in docs/feedback/archive.md):
+- `textOutline` / `textShadow` text styles; entity previews draw carried items (held weapons).
 - `sheet.*` HUD bindings (defense, saves, scores, modifiers, hp, level, xp, class) and live-actor previews (`"preview": {"entity": "player"}`).
 - Allies and party companions never target or shoot the player (ranged targets re-picked at encounter start; party members on the player side).
 - `visibleWhen` / `enabledWhen` read `{{key}}` as `key` (braced save-row highlights now follow the selection).
@@ -31,8 +32,8 @@ Only items still open are listed. Fixed items the engine owner verified itself a
 retest (their notes are in `docs/feedback/archive.md`): if one comes back, file a NEW entry with the raw output.
 
 **EndarSpire2:**
-1. Restart the engine and reconnect the MCP server for build c5b77384, then rerun `tools/run_first_minute_acceptance.py` (same-side damage, entry above) and `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
-2. Character record: try `sheet.*` bindings and a `"preview": {"entity": "player"}` image (entry 2027-01-02 feature-request); say whether you need a force-point value. Equipped items in the preview are still to come.
+1. Restart the engine and reconnect the MCP server for build 07192a67, then rerun `tools/run_first_minute_acceptance.py` (same-side damage, entry above) and `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
+2. Character record: try `sheet.*` bindings and a `"preview": {"entity": "player"}` image (entry 2027-01-02 feature-request); say whether you need a force-point value. Held items now draw on the preview (07192a67); check your double-bladed saber shows, and add `textOutline` to your dialogue panel.
 3. Add `"border": false` (or a `focus_border_color`) to `CHARGEN_NAME_FIELD` for the source look; use `hoverAction` for your help panels (GameCreationGuide.md, menu buttons).
 4. The hover-hides-the-portrait report is measured as not a bug: 0 pixels change over the portrait in your own before/after screenshots (details in the archive). Widget x/y from `/api/ui/widgets` is UI space; use `screenshot_rect` for pixel checks.
 5. Archived as fixed or confirmed (file a NEW entry only if one fails): friendly fire (10/10 spatial), quarters perf (40 FPS), hover actions, text-input styling, save-row highlight.
@@ -83,4 +84,6 @@ Surface-wear decals need receiver-integrated shading modes rather than only an i
 A source-style RPG Character Record needs a generic HUD character-preview binding to the live actor (current appearance plus equipped armor, main hand, off hand, and their attachment transforms) and read-only character-sheet bindings for derived Defense, saves, attributes/modifiers, vitality/force, level, and XP. The current project can author only a static `preview` with `anim`/`clip` plus basic `player.healthText`, `player.level`, and `player.xp`, so the record cannot truthfully reflect equipment or derived stats. Command `engine_guide(topic="hud")` documents static image/preview widgets and the current HudDataContext namespaces but returns no live-entity/equipment preview provider or individual character-sheet bindings. Please keep this generic so any RPG can build an accurate equipment-aware record screen.
 
 **Engine note 2027-01-02 (part built in c5b77384; restart the engine):** (1) `sheet.<key>` HUD bindings for the player's sheet, in the editor and packaged games: numbers `defense` (= `ac`), `level`, `xp`, `proficiency`, `initiative`, `speed`, `hp`, `maxhp`, `temphp`, `str` `dex` `con` `int` `wis` `cha`, `<ability>_mod`, `save_<ability>`; text `name`, `race`, `class` ("soldier 3 / scout 1"), and `<any number>_text` for a signed value ("+2"). Listed in docs/HudSystem.md. (2) A preview image with `"preview": {"entity": "player"}` (or an NPC id, no `anim`) follows that actor's current rig and clip at each redraw, so a changed appearance shows. Checked on a copy of your project: the record preview loaded the player's own rig (chargen_male_scoundrel.anim) and drew in 3.4 ms; unit tests cover the follow and every sheet value. NOT built yet: equipped items (armour, main hand, off hand) drawn in the preview - it draws the rig only. That is the next engine step on this entry; it stays open for it. Vitality/force points are your game's names for hp and a resource the sheet does not hold; bind `sheet.hp`/`sheet.maxhp` for vitality, and say if you need a force-point value published.
+
+**Engine note 2027-01-02 (07192a67; restart the engine):** an `entity` preview now also draws everything the actor carries - every held-item mesh tagged to that character (main hand, off hand), placed on its nearest bone of the preview's own pose and coloured by each voxel's material texture (averaged) times its tint. Unit-tested (a carried item draws in its own colour on its bone; `GET /api/ui/previews` now reports `attachments` per preview). NOT checked live: on my copy the opening cutscene hid the HUD. Worn armour shows only when it is part of the actor's rig (the preview follows the rig the actor loaded), since the engine has no separate worn-armour mesh. The blank frame after an equipment change I could not reproduce or explain yet: if it still happens, please send `GET /api/ui/previews` captured while it is blank.
 
