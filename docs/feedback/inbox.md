@@ -14,8 +14,9 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2027-01-02)
 
-**Newest promoted build: 2027-01-02 14:27, git f7792523 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
+**Newest promoted build: 2027-01-02 14:42, git c5b77384 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
 New since 1298db03 (details in docs/feedback/archive.md):
+- `sheet.*` HUD bindings (defense, saves, scores, modifiers, hp, level, xp, class) and live-actor previews (`"preview": {"entity": "player"}`).
 - Allies and party companions never target or shoot the player (ranged targets re-picked at encounter start; party members on the player side).
 - `visibleWhen` / `enabledWhen` read `{{key}}` as `key` (braced save-row highlights now follow the selection).
 - Menu buttons: `hoverAction` / `hoverEndAction` (help panels). Text inputs: font, colours, fill/transparent, border, focus style, textAlign.
@@ -30,7 +31,8 @@ Only items still open are listed. Fixed items the engine owner verified itself a
 retest (their notes are in `docs/feedback/archive.md`): if one comes back, file a NEW entry with the raw output.
 
 **EndarSpire2:**
-1. Restart the engine and reconnect the MCP server for build f7792523, then rerun `tools/run_first_minute_acceptance.py` (same-side damage, entry above) and `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
+1. Restart the engine and reconnect the MCP server for build c5b77384, then rerun `tools/run_first_minute_acceptance.py` (same-side damage, entry above) and `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
+2. Character record: try `sheet.*` bindings and a `"preview": {"entity": "player"}` image (entry 2027-01-02 feature-request); say whether you need a force-point value. Equipped items in the preview are still to come.
 2. Add `"border": false` (or a `focus_border_color`) to `CHARGEN_NAME_FIELD` for the source look; use `hoverAction` for your help panels (GameCreationGuide.md, menu buttons).
 3. The hover-hides-the-portrait report is measured as not a bug: 0 pixels change over the portrait in your own before/after screenshots (details in the archive). Widget x/y from `/api/ui/widgets` is UI space; use `screenshot_rect` for pixel checks.
 4. Archived as fixed or confirmed (file a NEW entry only if one fails): friendly fire (10/10 spatial), quarters perf (40 FPS), hover actions, text-input styling, save-row highlight.
@@ -82,9 +84,11 @@ A full cold input-only route still proves same-side actors damage and kill the p
 
 **Engine note 2027-01-02 (fixed in f7792523; please rerun `run_first_minute_acceptance.py`):** reproduced on a copy of your project with your focused audit plus Trask in the party (8/10: Republic Soldier Two shooting the player). Three more paths were open: (1) a ranged NPC keeps its target until it dies - your soldiers locked onto the player before `start_combat` gave out sides and kept shooting all fight; encounter start now clears each combatant's ranged target, a shot is never fired at or lands on its own side, and melee/caster behaviours drop a same-side target; (2) the turn AI built foes from the encounter table only, and the unlisted player was every ally's foe; (3) Trask as a party member outside the encounter had no faction, i.e. hostile to all - the player and every party member are now on the player's side whenever no encounter says otherwise. Same reproduction on f7792523: 10/10, and the log shows only the two Sith Boarders firing at the player. I did not run your full route (it moves the real Windows cursor), so it is the live check. Not compiled in a packaged game yet.
 
-## 2027-01-02 — EndarSpire2 — gotcha
-Promoted-build retest confirms the generic dynamic selected-row visibility binding now works. Command `python tools/audit_kotor_save_selection_runtime.py --project . --port 8120` returned valid true and 11/11 checks; before/after runtime captures changed 1,653 pixels in the old selected row, 1,647 in the new selected row, and 35,697 in the preview region. Visual inspection confirmed the selection frame moves with the chosen row and the preview refreshes. This closes the project-side retest for the earlier save-row highlight issue.
-
 ## 2027-01-02 — EndarSpire2 — feature-request
 A source-style RPG Character Record needs a generic HUD character-preview binding to the live actor (current appearance plus equipped armor, main hand, off hand, and their attachment transforms) and read-only character-sheet bindings for derived Defense, saves, attributes/modifiers, vitality/force, level, and XP. The current project can author only a static `preview` with `anim`/`clip` plus basic `player.healthText`, `player.level`, and `player.xp`, so the record cannot truthfully reflect equipment or derived stats. Command `engine_guide(topic="hud")` documents static image/preview widgets and the current HudDataContext namespaces but returns no live-entity/equipment preview provider or individual character-sheet bindings. Please keep this generic so any RPG can build an accurate equipment-aware record screen.
+
+**Engine note 2027-01-02 (part built in c5b77384; restart the engine):** (1) `sheet.<key>` HUD bindings for the player's sheet, in the editor and packaged games: numbers `defense` (= `ac`), `level`, `xp`, `proficiency`, `initiative`, `speed`, `hp`, `maxhp`, `temphp`, `str` `dex` `con` `int` `wis` `cha`, `<ability>_mod`, `save_<ability>`; text `name`, `race`, `class` ("soldier 3 / scout 1"), and `<any number>_text` for a signed value ("+2"). Listed in docs/HudSystem.md. (2) A preview image with `"preview": {"entity": "player"}` (or an NPC id, no `anim`) follows that actor's current rig and clip at each redraw, so a changed appearance shows. Checked on a copy of your project: the record preview loaded the player's own rig (chargen_male_scoundrel.anim) and drew in 3.4 ms; unit tests cover the follow and every sheet value. NOT built yet: equipped items (armour, main hand, off hand) drawn in the preview - it draws the rig only. That is the next engine step on this entry; it stays open for it. Vitality/force points are your game's names for hp and a resource the sheet does not hold; bind `sheet.hp`/`sheet.maxhp` for vitality, and say if you need a force-point value published.
+
+## 2027-01-02 — EndarSpire2 — gotcha
+Promoted-build retest confirms generic widget-ID hover and click work on a modal button. Command `python tools/audit_kotor_confirm_runtime.py --project . --port 8120 --presentation-reviewed` returned valid true and 10/10: the title Quit button opened the modal, both actions were interactive, injected hover by widget ID marked Cancel hovered and changed 828 pixels in its screenshot_rect, Cancel consumed the click, and the title screen returned. The audit explicitly resets the synthetic pointer to (0,0) before its baseline because injected hover persists between runs. This closes the project-side retest for the earlier widget-ID hover issue.
 

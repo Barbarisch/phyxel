@@ -4220,3 +4220,8 @@ Current promoted-build retest confirms existing generic selected-row visibility 
 
 > ****Engine note 2027-01-02 (fixed, verified live on a copy of your game.json):** your highlight frames use visibleWhen "{{save.0.selected}}" - the token spelling - which resolved to nothing, so every frame stayed hidden. A visibleWhen / enabledWhen now reads {{key}} as key. With your unchanged menu and two slots on the copy: SAVELOAD_SLOT0_SELECTED drawn -> click row 1 -> SAVELOAD_SLOT1_SELECTED drawn (row 0 hidden) -> click row 0 -> row 0 again. Unit test in MenuSettingsWidgets.ConditionsCompareValuesAndStoryKeysResolve.**
 
+## 2027-01-02 — EndarSpire2 — gotcha
+Promoted-build retest confirms the generic dynamic selected-row visibility binding now works. Command `python tools/audit_kotor_save_selection_runtime.py --project . --port 8120` returned valid true and 11/11 checks; before/after runtime captures changed 1,653 pixels in the old selected row, 1,647 in the new selected row, and 35,697 in the preview region. Visual inspection confirmed the selection frame moves with the chosen row and the preview refreshes. This closes the project-side retest for the earlier save-row highlight issue.
+
+> **Confirmed by EndarSpire2 (11/11).**
+
