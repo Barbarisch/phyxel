@@ -178,7 +178,7 @@ void RangedCasterBehavior::update(float dt, NPCContext& ctx) {
                 LOG_WARN("CasterAI", "no cast hook set — spell damage bypasses "
                                      "CombatSystem (no death events / VFX / logs)");
             }
-            hc->takeDamage(m_damage);
+            hc->takeDamage(m_damage, ctx.selfId);
         }
         // LOG_INFO, not DEBUG: debug lines are invisible in Release, and this
         // is the observable that proves the real-time cast path ran at all.

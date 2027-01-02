@@ -166,7 +166,7 @@ nlohmann::json CombatSystem::strikeWithItem(CombatSystem* combat, const std::str
     if (combat) dealt = combat->applyDamage(target, targetId, float(strike.total), attackerId, type).actualDamage;
     else if (auto* hc = target->getHealthComponent()) {
         const float before = hc->getHealth();
-        hc->takeDamage(float(strike.total));
+        hc->takeDamage(float(strike.total), attackerId);
         dealt = before - hc->getHealth();
     }
     sj["dealt"] = dealt;

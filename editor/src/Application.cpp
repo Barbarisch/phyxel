@@ -514,10 +514,19 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         // game.json player.deathPolicy (EndarSpire2 2027-01-02, packaged parity): every death emits player_died for
         // triggers; "game_over" shows the game-over screen and does not revive, "script" leaves it to a trigger
         // (respawn_player), "respawn" (the editor's default) revives after player.respawnDelay.
-        if (gameEventLog) gameEventLog->emit("player_died", {{"id", "player"}, {"policy", m_deathPolicy}});
-        if (triggerSystem) triggerSystem->onEvent("player_died", {{"id", "player"}, {"policy", m_deathPolicy}});
+        // "source": what took the last health (an attacker id, "kill", or "" when the caller named none).
+        const nlohmann::json died = {{"id", "player"}, {"policy", m_deathPolicy},
+                                     {"source", playerHealth.lastDamageSource()}};
+        if (gameEventLog) gameEventLog->emit("player_died", died);
+        if (triggerSystem) triggerSystem->onEvent("player_died", died);
         if (m_deathPolicy == "game_over" && triggerSystem)
             triggerSystem->executeHostAction({{"type", "show_game_over"}}, "death");
+    });
+    // Every hit on the player, so a death never arrives unexplained (EndarSpire2 2027-01-02).
+    playerHealth.setOnDamageCallback([this](float amount, const std::string& source, float left) {
+        if (gameEventLog)
+            gameEventLog->emit("player_damaged", {{"id", "player"}, {"amount", amount}, {"source", source},
+                                                  {"health", left}, {"max_health", playerHealth.getMaxHealth()}});
     });
     respawnSystem.setSpawnPoint(camera->getPosition());
     respawnSystem.setOnRespawnCallback([this](const glm::vec3& spawnPos) {

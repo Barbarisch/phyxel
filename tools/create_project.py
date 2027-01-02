@@ -2019,6 +2019,10 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 triggers_.onEvent("condition_applied", e);
             }});
             combatSystem_->setOnDamage([this](const Phyxel::Core::DamageEvent& ev) {{
+                // Every hit on the player, so a death never arrives unexplained (editor parity, 2027-01-02).
+                if (ev.targetId == "player" && ev.actualDamage > 0.0f)
+                    triggers_.onEvent("player_damaged", {{{{"id", "player"}}, {{"amount", ev.actualDamage}},
+                                                          {{"source", ev.attackerId}}, {{"killed", ev.killed}}}});
                 if (!entityRegistry_) return;
                 Phyxel::Scene::Entity* tgt = entityRegistry_->getEntity(ev.targetId);
                 if (tgt) {{
@@ -2051,7 +2055,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     // "lose": {{"auto_game_over": false}} (to script its own
                     // player_died trigger) the game-over screen comes up.
                     if (combatDirector_.inCombat()) combatDirector_.endEncounter();
-                    triggers_.onEvent("player_died", {{{{"id", ev.targetId}}}});
+                    triggers_.onEvent("player_died", {{{{"id", ev.targetId}}, {{"source", ev.attackerId}}}});
                     if (deathRespawn_) respawnIn_ = respawnDelay_;
                     if (loseAutoGameOver_) {{
                         LOG_INFO("{class_name}", "Player died — game over");

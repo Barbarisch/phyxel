@@ -31,6 +31,11 @@ public:
 
     // Death callback (fired once when health reaches 0)
     void setOnDeathCallback(std::function<void()> callback) { m_onDeath = std::move(callback); }
+    // Damage callback (every hit that took health, before the death callback): actual amount, source id, health left.
+    // The player emits player_damaged from it - a death used to arrive with no trace of what caused it
+    // (EndarSpire2 2027-01-02: a post-victory "reset" was a death 23 s later plus the normal respawn).
+    void setOnDamageCallback(std::function<void(float, const std::string&, float)> callback) { m_onDamage = std::move(callback); }
+    const std::string& lastDamageSource() const { return m_lastDamageSource; }
 
     // Serialization
     nlohmann::json toJson() const;
@@ -42,6 +47,8 @@ private:
     bool m_alive;
     bool m_invulnerable;
     std::function<void()> m_onDeath;
+    std::function<void(float, const std::string&, float)> m_onDamage;
+    std::string m_lastDamageSource;
 };
 
 } // namespace Core

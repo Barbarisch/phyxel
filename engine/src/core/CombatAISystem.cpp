@@ -757,7 +757,7 @@ void CombatAISystem::resolveEnemyCast(Scene::Entity* enemyEntity,
                                ? m_registry->getEntity(targetId) : nullptr;
         if (!t || dmg <= 0) return;
         if (m_combat) m_combat->applyDamage(t, targetId, static_cast<float>(dmg), casterId, dtype);
-        else if (auto* hc = t->getHealthComponent()) hc->takeDamage(static_cast<float>(dmg));
+        else if (auto* hc = t->getHealthComponent()) hc->takeDamage(static_cast<float>(dmg), casterId);
     };
 
     LOG_INFO("CombatAI", "NPC '{}' casts '{}' at '{}' for {} ({})",
@@ -877,7 +877,7 @@ void CombatAISystem::resolveEnemyAttack(Scene::Entity* enemyEntity) {
         m_combat->applyDamage(target, m_targetId, static_cast<float>(result.finalDamage),
                               m_actingId, damageType);
     } else if (targetHC) {
-        targetHC->takeDamage(static_cast<float>(result.finalDamage));
+        targetHC->takeDamage(static_cast<float>(result.finalDamage), m_actingId);
     }
     LOG_INFO("CombatAI", "NPC '{}' hits '{}' for {} ({}) damage (roll {} vs AC {}).",
              m_actingId, m_targetId, result.finalDamage, damageDiceStr,

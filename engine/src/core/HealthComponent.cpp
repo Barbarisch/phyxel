@@ -15,11 +15,13 @@ float HealthComponent::getHealthPercent() const {
     return m_health / m_maxHealth;
 }
 
-float HealthComponent::takeDamage(float amount, const std::string& /*sourceId*/) {
+float HealthComponent::takeDamage(float amount, const std::string& sourceId) {
     if (!m_alive || m_invulnerable || amount <= 0.0f) return 0.0f;
 
     float actual = std::min(amount, m_health);
     m_health -= actual;
+    m_lastDamageSource = sourceId;
+    if (m_onDamage) m_onDamage(actual, sourceId, std::max(0.0f, m_health));
 
     if (m_health <= 0.0f) {
         m_health = 0.0f;
@@ -52,6 +54,7 @@ void HealthComponent::setMaxHealth(float maxHealth) {
 }
 
 void HealthComponent::kill() {
+    m_lastDamageSource = "kill";
     m_health = 0.0f;
     m_alive = false;
     if (m_onDeath) m_onDeath();

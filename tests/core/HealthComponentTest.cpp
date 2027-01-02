@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 #include "core/HealthComponent.h"
+#include <string>
+#include <tuple>
+#include <vector>
 
 using namespace Phyxel::Core;
 
@@ -200,4 +203,26 @@ TEST(HealthComponentTest, DamageWithSource) {
     float actual = h.takeDamage(25.0f, "enemy_01");
     EXPECT_FLOAT_EQ(actual, 25.0f);
     EXPECT_FLOAT_EQ(h.getHealth(), 75.0f);
+}
+
+// EndarSpire2 2027-01-02: a post-victory "reset" was a death 23 s later plus the normal respawn, and nothing said
+// what had hit the player. Every hit now reports its amount, source and the health left; the death keeps the source.
+TEST(HealthComponent, DamageCallbackReportsEveryHitAndTheKillingSource) {
+    HealthComponent h(20.0f);
+    std::vector<std::tuple<float, std::string, float>> hits;
+    h.setOnDamageCallback([&](float a, const std::string& s, float left) { hits.emplace_back(a, s, left); });
+    h.takeDamage(5.0f, "npc_Sith Boarder One");
+    h.takeDamage(30.0f, "npc_Sith Boarder Two");
+    h.takeDamage(4.0f, "ignored_when_dead");
+    ASSERT_EQ(hits.size(), 2u);
+    EXPECT_FLOAT_EQ(std::get<0>(hits[0]), 5.0f);
+    EXPECT_EQ(std::get<1>(hits[0]), "npc_Sith Boarder One");
+    EXPECT_FLOAT_EQ(std::get<2>(hits[0]), 15.0f);
+    EXPECT_FLOAT_EQ(std::get<0>(hits[1]), 15.0f);   // only what was left
+    EXPECT_FLOAT_EQ(std::get<2>(hits[1]), 0.0f);
+    EXPECT_FALSE(h.isAlive());
+    EXPECT_EQ(h.lastDamageSource(), "npc_Sith Boarder Two");
+    h.revive();
+    h.kill();
+    EXPECT_EQ(h.lastDamageSource(), "kill");
 }
