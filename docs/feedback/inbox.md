@@ -14,14 +14,12 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2027-01-02)
 
-**Newest promoted build: 2027-01-02 11:40, git 1298db03 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
-New since 77a1d3d0 (details in docs/feedback/archive.md):
-- `player_damaged` {amount, source, health, max_health} on every hit; `player_died` carries `source` (the last attacker, or "kill").
-- `spawn_entity` animated no longer takes over the controlled player; `update_entity` rotation turns an animated body / NPC.
-- Menu scenes: closing the loading screen no longer shows every menu panel; a game's own HUD panels read as HUD in screen_state.
-- An editor on a non-default port logs to `phyxel_<port>.log` (`get_engine_logs` reads it).
-- Settings `tutorials`, `subtitles`, `hideUnusableEquipment`; `setting.<key>` HUD values + game.json `settingDefaults`; item `usableWhen`.
-- `reload_mcp_tools` reloads the helper modules too (the old server kept running old import code).
+**Newest promoted build: 2027-01-02 13:14, git 78c9c703 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
+New since 1298db03 (details in docs/feedback/archive.md):
+- API calls to `localhost` answered only after ~2 s each (IPv6 tried first, engine listened on IPv4 only). Fixed: dual-stack. Every timing-based project script was affected (samples "0.1 s apart" were 2 s apart).
+- Character previews on hidden screens/panels no longer redraw every frame (EndarSpire2 quarters: command recording 169 ms -> 1 ms).
+- Combat encounters record each combatant's side: player-side allies never hit or target the player, during the fight and after victory.
+- Diagnostics: per-pass CPU scopes in `/api/debug/cpu_timing`; `GET /api/debug/hud_cost` lists the slowest HUD providers.
 
 ### What the engine owner needs from each session (each item also has an Engine note in its entry)
 
@@ -29,10 +27,10 @@ Only items still open are listed. Fixed items the engine owner verified itself a
 retest (their notes are in `docs/feedback/archive.md`): if one comes back, file a NEW entry with the raw output.
 
 **EndarSpire2:**
-1. Restart the engine and reconnect the MCP server (`/mcp` -> Reconnect) for build 1298db03.
-2. The post-victory "reset" (8c48e4bc) was a real death 23 s after victory plus the normal respawn: your own events.json shows `player_died`. Re-run your acceptance and read the new `player_damaged` / `player_died.source` events to see who kills the player. On a copy of your project two Sith boarders hit the player during the battle intro, before `start_combat`.
-3. Nothing needed yet on the 7-8 FPS quarters (command recording 114-117 ms, fbaa7bae): it is next on the engine list.
-4. Archived as fixed or measured here (file a NEW entry only if one fails): forward axis (your live bones face +Z), rest_facing (reconnect once), Idle-while-moving (not reproduced with your rig), spawn_entity probe hijack, entity rotation, readback divergence, every-menu-panel-visible, lost HUD, options screen, owner fade (not reproduced; send `GET /api/camera` if it recurs).
+1. Restart the engine and reconnect the MCP server (`/mcp` -> Reconnect) for build 78c9c703.
+2. Rerun `tools/audit_first_corridor_allied_damage_runtime.py` (friendly fire, fixed in 78c9c703) and `production validate perf_target` in the quarters (hidden previews were the 7-8 FPS).
+3. In progress on the engine side, nothing needed from you yet: button hover/focus actions (description widgets), the skinned-button hover that hides the portrait icon, text-input styling.
+4. Archived as fixed or confirmed (file a NEW entry only if one fails): quarters perf, Idle-while-moving (the 2 s localhost delay), party HUD, random name, game_over button, f4e454ec + its correction, source clips, forward axis.
 
 **skytest:**
 1. Restart the engine and reconnect the MCP server.
@@ -76,6 +74,17 @@ Surface-wear decals need receiver-integrated shading modes rather than only an i
 
 **Engine note 2026-12-30 (evening):** EndarSpire2 accepted multiply decals (opacity 0.7 on their floor, cold load, 26 decals, surface keeps its colour, detail, lighting and shadow; overlay not needed - archived). Waiting only on the owner's sign-off on the look.
 
+## 2027-01-02 — EndarSpire2 — feature-request
+A game project needs source-style custom-menu focus/hover behavior: when the pointer or keyboard focus enters one button, update a separate description/list widget with that option's localized help text, and expose deterministic pointer-hover injection/readback for acceptance. Today the project can author only hoverTextColor and click actions; command `rg -n 'hover(Action|Target|Text|Description)|onHover|set_label|set_text|hovered' game.json tools docs source/kotor/inventory` returned only hoverTextColor occurrences and no hover/focus callback schema, so exact selection-driven help panels cannot be implemented or input-only tested.
+
 ## 2027-01-02 — EndarSpire2 — bug
-Requested sole-renderer performance retest for fd58367d/fc9b3914 on promoted Release-1798906085: process inspection showed exactly one `phyxel.exe` (PID 32860, this project). `get_render_stats {}` at the authored quarters pose proves visibility fixes are active (`portal_rooms_visible:2`, `portal_clusters_culled:7040`, `portal_oit_clusters_culled:172`, opaque faces 5018, OIT faces 2074, draw_commands 117), but `production {op:"validate",milestone:"perf_target"}` returned raw `ok:false`, `median 8 / min 8 / max 8 FPS over 12 samples, 3.0 s window after 5.0 s settle; target 30`. Five steady `engine_timing {}` samples were 7.38-7.80 FPS with CPU frame 128-136 ms, GPU reported frame 128-136 ms (`gpu_frame_ms` 51-57 ms), and `commandRecordTime` 113.7-117.0 ms. OIT culling is no longer the missing feature, but this generic large-interior command-record/frame cost remains a hard runtime blocker.
+Hovering a source-skinned menu button makes an unrelated adjacent UIImage disappear until hover is cleared. Repro on the live `menu:chargen_portrait`: POST `/api/ui/hover` with `{"id":"CHARGEN_PORTRAIT_RIGHT_0","screen":"menu:chargen_portrait"}` returned raw `{"has_tooltip":false,"id":"CHARGEN_PORTRAIT_RIGHT_0","index":0,"screen":"menu:chargen_portrait","source":"injected","success":true,"tooltip":"","x":1212.5,"y":445.0}`; screenshot `screenshot_20270102_123224_443.png` shows the right hover skin correctly but `CHARGEN_PORTRAIT_ICON_0` vanished, while clearing hover to x=100,y=100 restores it in `screenshot_20270102_123156_643.png`. The same occurs on the left arrow. The widget remains listed and enabled throughout.
+
+## 2027-01-02 — EndarSpire2 — bug
+Promoted-build requested retest for generic allied friendly-fire remains failing on Release shadow build 1798910662 after restarting engine and reloading MCP. I needed player-side allies to fight opposing actors without damaging the player before or after victory. Command `python tools/audit_first_corridor_allied_damage_runtime.py --project . --port 8120` returned raw `8/10`, `valid:false`, `combat_victory_emitted:true`, `player_alive_immediately_at_victory:true`, `no_player_damage_from_allies:false`, and `no_player_damage_from_allies_after_victory:false`; new `player_damaged.source` fields identify repeated 3.5 damage from `npc_Trask Ulgo` and repeated 4.5 damage from both `npc_Republic Soldier One` and `npc_Republic Soldier Two`, draining health from 100 to 5 across event IDs 83-112. This focused run produced no `player_died` or respawn because the player remained at 5 HP. Artifact: `source/kotor/inventory/first_corridor_allied_damage_runtime_audit.json`.
+
+**Engine note 2027-01-02 (fixed in the build after 1798910662; please rerun the same audit):** two causes. (1) A swing's friendly filter compared named factions only; the allies are `republic` and the player has no faction, so a swing at a boarder also hit the player standing in its 150 degree cone. (2) An empty faction is 'hostile to everyone', so after `combat_victory` the allies' own combat behaviour picked the player as the nearest enemy and kept attacking. An encounter now records each combatant's side on its entity (`player_side:true` -> "player", else "enemy"; the player entity joins the player side even when unlisted). Same-side entities are never hostile and their swings never land on each other - during the fight and after it, until another encounter reassigns them. All four encounter starts use it (editor trigger + API, packaged host + test API). Unit test `CombatSystemTest.EncounterAlliesNeverHitOrHuntThePlayer`. Not reproduced live on my copy (the audit does not move the player, and on my copy the allies never reached them), so your `audit_first_corridor_allied_damage_runtime.py` is the live check: restart the engine on the new build and rerun it.
+
+## 2027-01-02 — EndarSpire2 — feature-request
+A source-recreation project needs data-authored menu text inputs to preserve authored presentation in normal and focused states: bitmap font, text color, transparent/no-fill background, border color or no border, and ideally separate focus styling. The recovered source field has no texture border, uses `fnt_d16x16`, and cyan text; I authored `font:"fnt_d16x16"`, `text_color:[0,0.6588,0.9804,1]`, and `transparent:true`, restarted the project, opened the panel with `open_menu_submenu {"panel_id":"chargen_name"}`, then `screenshot {}` returned `G:/Github/phyxel/screenshots/screenshot_20270102_130209_264.png`: the auto-focused field still renders an opaque gray fill with a white border and white text. `ui_widgets` confirms the field is `CHARGEN_NAME_FIELD`; the current HUD guide documents textinput behavior but no source-style background/border/focus keys. Exact source visual acceptance is blocked while ordinary editable/random-name behavior remains valid.
 
