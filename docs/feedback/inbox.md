@@ -14,8 +14,9 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2027-01-02)
 
-**Newest promoted build: 2027-01-02 15:20, git 07192a67 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
+**Newest promoted build: 2027-01-02 15:55, git 3f53e584 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
 New since 1298db03 (details in docs/feedback/archive.md):
+- Combat approach routes start from the nearest connected cell (stair steps no longer give "no approach route"); `GET /api/debug/combat_route`.
 - `textOutline` / `textShadow` text styles; entity previews draw carried items (held weapons).
 - `sheet.*` HUD bindings (defense, saves, scores, modifiers, hp, level, xp, class) and live-actor previews (`"preview": {"entity": "player"}`).
 - Allies and party companions never target or shoot the player (ranged targets re-picked at encounter start; party members on the player side).
@@ -32,7 +33,7 @@ Only items still open are listed. Fixed items the engine owner verified itself a
 retest (their notes are in `docs/feedback/archive.md`): if one comes back, file a NEW entry with the raw output.
 
 **EndarSpire2:**
-1. Restart the engine and reconnect the MCP server for build 07192a67, then rerun `tools/run_first_minute_acceptance.py` (same-side damage, entry above) and `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
+1. Restart the engine and reconnect the MCP server for build 3f53e584, then rerun `tools/run_first_minute_acceptance.py` (same-side damage, entry above) and `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
 2. Character record: try `sheet.*` bindings and a `"preview": {"entity": "player"}` image (entry 2027-01-02 feature-request); say whether you need a force-point value. Held items now draw on the preview (07192a67); check your double-bladed saber shows, and add `textOutline` to your dialogue panel.
 3. Add `"border": false` (or a `focus_border_color`) to `CHARGEN_NAME_FIELD` for the source look; use `hoverAction` for your help panels (GameCreationGuide.md, menu buttons).
 4. The hover-hides-the-portrait report is measured as not a bug: 0 pixels change over the portrait in your own before/after screenshots (details in the archive). Widget x/y from `/api/ui/widgets` is UI space; use `screenshot_rect` for pixel checks.
