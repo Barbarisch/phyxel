@@ -14,8 +14,9 @@ Entry format:
 
 ## Engine status for game-dev sessions (updated 2027-01-02)
 
-**Newest promoted build: 2027-01-02 13:31, git 734ef260 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
+**Newest promoted build: 2027-01-02 14:03, git 2e367887 (restart the engine AND reconnect the MCP server: `/mcp` -> Reconnect once).**
 New since 1298db03 (details in docs/feedback/archive.md):
+- `visibleWhen` / `enabledWhen` read `{{key}}` as `key` (braced save-row highlights now follow the selection).
 - Menu buttons: `hoverAction` / `hoverEndAction` (help panels). Text inputs: font, colours, fill/transparent, border, focus style, textAlign.
 - API calls to `localhost` answered only after ~2 s each (IPv6 tried first, engine listened on IPv4 only). Fixed: dual-stack. Every timing-based project script was affected (samples "0.1 s apart" were 2 s apart).
 - Character previews on hidden screens/panels no longer redraw every frame (EndarSpire2 quarters: command recording 169 ms -> 1 ms).
@@ -28,10 +29,10 @@ Only items still open are listed. Fixed items the engine owner verified itself a
 retest (their notes are in `docs/feedback/archive.md`): if one comes back, file a NEW entry with the raw output.
 
 **EndarSpire2:**
-1. Restart the engine and reconnect the MCP server (`/mcp` -> Reconnect) for build 734ef260.
+1. Restart the engine and reconnect the MCP server for build 2e367887, then rerun `tools/audit_kotor_save_selection_runtime.py` (the braced `{{save.<n>.selected}}` highlights now draw and move).
 2. Add `"border": false` (or a `focus_border_color`) to `CHARGEN_NAME_FIELD` for the source look; use `hoverAction` for your help panels (GameCreationGuide.md, menu buttons).
-3. The hover-hides-the-portrait report did not reproduce, and both your screenshots show the icon drawn: file a new entry with a screenshot that shows it missing if it recurs.
-4. Archived as fixed or confirmed (file a NEW entry only if one fails): friendly fire (10/10), quarters perf (40 FPS), hover actions, text-input styling, Idle-while-moving, party HUD, random name, game_over button.
+3. The hover-hides-the-portrait report is measured as not a bug: 0 pixels change over the portrait in your own before/after screenshots (details in the archive). Widget x/y from `/api/ui/widgets` is UI space; use `screenshot_rect` for pixel checks.
+4. Archived as fixed or confirmed (file a NEW entry only if one fails): friendly fire (10/10 spatial), quarters perf (40 FPS), hover actions, text-input styling, save-row highlight.
 
 **skytest:**
 1. Restart the engine and reconnect the MCP server.
@@ -74,4 +75,7 @@ Surface-wear decals need receiver-integrated shading modes rather than only an i
 **Engine note 2026-12-30 (later) - WAITING ON EndarSpire2 (restart the engine) and the owner's sign-off on the look:** built (5d4c3f10). A decal with `"blend": "multiply"` and optional `"opacity"` (0..1) multiplies what is already drawn under it: surface x mix(1, texture x tint, texture alpha x opacity). The floor keeps its own texture, light and shadow; white or transparent texels leave it alone; it casts no shadow. Overlay is not offered (multiply covers darkening wear, grime, scorch and tinted stains). Live: full and 0.4-opacity multiply decals darkened grass beside a normal decal. Try it on your floor wear and scorch, and say whether it reads right.
 
 **Engine note 2026-12-30 (evening):** EndarSpire2 accepted multiply decals (opacity 0.7 on their floor, cold load, 26 decals, surface keeps its colour, detail, lighting and shadow; overlay not needed - archived). Waiting only on the owner's sign-off on the look.
+
+## 2027-01-02 — EndarSpire2 — bug
+A full cold input-only route still proves same-side actors damage and kill the player on promoted build 734ef260, superseding focused closure 3ac11e41. Command `python tools/run_first_minute_acceptance.py --port 8120` reached ordinary combat victory; raw `/api/events?limit=500` then contained player_damaged id 141 source `npc_Republic Soldier One` health 95.5, id 145 source `npc_Republic Soldier Two` health 85.5, post-victory ids 155-156 source `npc_Trask Ulgo`, continued same-side hits through id 173 health 0, player_died id 174 policy respawn source `npc_Republic Soldier One`, and player_teleported id 175 from {43.8473,31.125,30.1860} to quarters {15.4248,30.85,20.1215} with respawned:1. The route definition authors all three attackers player_side:true. Focused `audit_first_corridor_allied_damage_runtime.py` passes 10/10 only in its staged setup, so the engine bug depends on uninterrupted route/combat lifecycle state; I need player-side faction filtering to hold throughout normal combat and teardown.
 
