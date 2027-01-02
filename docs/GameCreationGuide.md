@@ -1578,7 +1578,10 @@ they draw on top of each other:
        comparison `<= >= == != < >` against a number or another key
        (`"enabledWhen": "story.points_left >= 1 && story.str < 18"`). A missing variable fails closed.
      - `{"type": "textinput", "variable": "player_name", "maxLength": 24}` is an editable field bound to a story
-       variable: it shows the variable while not being typed in, and every edit sets it.
+       variable: it shows the variable while not being typed in, and every edit sets it. Its look: `font`,
+       `text_color`, `focus_text_color`, `placeholder_color`, `color` (fill), `focus_bg`, `"transparent": true`
+       (no fill), `border_color` (drawn always), `focus_border_color`, `border_width`, `"border": false` (no border,
+       not even while focused), `textAlign` `left|center|right`.
      - `{"type": "adjust_story_variable", "name": "str", "delta": 1, "start": 10, "min": 8, "max": 18,
        "pool": "points_left", "poolMin": 0}` steps a number. It is refused (changing nothing, with a
        `trigger_action_failed` event) past `min`/`max` or when the pool would drop below `poolMin`; the pool moves by
@@ -1603,6 +1606,10 @@ they draw on top of each other:
      `text_color_hover` / `text_color_pressed` / `text_color_disabled` the caption per state (HUD-module spelling
      `hoverTextColor` etc. also accepted). `"transparent": true` draws no box, so a caption-only highlight reads.
      `"wrap": true` wraps a caption wider than the button and grows the button's height.
+   - Hover actions: `"hoverAction"` / `"hoverEndAction"` on a menu button run once when the pointer (or
+     `POST /api/ui/hover`) arrives on / leaves it - any trigger action, `run_actions`, or `open_submenu`. A help
+     panel: `"hoverAction": {"type": "set_story_variable", "name": "help", "value": "..."}` plus a label with
+     `"bind": "story.help"`. Keyboard focus between buttons does not exist yet, so only the pointer fires them.
    - A game screen opened by a trigger (victory, tutorial or narrative card, party selection) closes when the scene
      changes; it never carries into the next scene.
 

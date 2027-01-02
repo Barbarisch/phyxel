@@ -104,3 +104,39 @@ TEST(MenuScreens, ClosingTheLoadingScreenKeepsAMenusOtherPanelsHidden) {
     EXPECT_TRUE(ui.isScreenVisible("hud_health"));
     EXPECT_FALSE(ui.isScreenVisible("hud_off")) << "a screen hidden for its own reason stays hidden";
 }
+
+// EndarSpire2 2027-01-02: a help panel shows the hovered option's description, and a source-style name field is
+// cyan bitmap text with no fill and no border.
+TEST(MenuScreens, HoverActionsRunOnceOnArrivalAndLeavingAndTextInputsKeepTheirLook) {
+    nlohmann::json l = {{"start_panel", "main"}, {"panels", {{"main", {{"children", nlohmann::json::array({
+        {{"type", "button"}, {"id", "opt"}, {"text", "A"}, {"position", {100, 100}}, {"size", {200, 40}},
+         {"hoverAction", {{"type", "set_story_variable"}, {"name", "help"}, {"value", "about A"}}},
+         {"hoverEndAction", {{"type", "set_story_variable"}, {"name", "help"}, {"value", ""}}}},
+        {{"type", "textinput"}, {"id", "name"}, {"position", {100, 200}}, {"size", {200, 30}},
+         {"text_color", {0, 0.66, 0.98, 1}}, {"transparent", true}, {"border", false},
+         {"focus_text_color", {1, 1, 0, 1}}}})}}}}}};
+    std::vector<std::string> seen;
+    MenuActions a;
+    a.onHostAction = [&](const nlohmann::json& x) { seen.push_back(x.value("value", std::string("?"))); };
+    UISystem ui(nullptr, 1280, 720);
+    loadMenuInto(ui, l, a);
+    UIButton* btn = nullptr; UITextInput* ti = nullptr;
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (auto* s = ui.getScreen(name)) {
+            if (!btn) btn = dynamic_cast<UIButton*>(s->findChild("opt"));
+            if (!ti)  ti  = dynamic_cast<UITextInput*>(s->findChild("name"));
+        }
+    }
+    ASSERT_NE(btn, nullptr); ASSERT_NE(ti, nullptr);
+    const UITheme theme;
+    btn->handleHover({150, 120}, btn->position, theme);
+    btn->handleHover({160, 120}, btn->position, theme);   // still inside: no second call
+    btn->handleHover({10, 10}, btn->position, theme);
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_EQ(seen[0], "about A");
+    EXPECT_EQ(seen[1], "");
+    EXPECT_TRUE(ti->transparent);
+    EXPECT_EQ(ti->borderWidth, 0.0f);
+    EXPECT_NEAR(ti->textColor.b, 0.98f, 1e-5f);
+    EXPECT_NEAR(ti->focusTextColor.g, 1.0f, 1e-5f);
+}

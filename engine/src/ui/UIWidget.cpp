@@ -638,6 +638,11 @@ void UIButton::handleHover(glm::vec2 mousePos, glm::vec2 widgetPos, const UIThem
     // find out WHY it is greyed, and the tooltip reads this flag. The disabled look is
     // unaffected — render() forces the disabled background after the hover colour.
     hovered = visible && hitTest(mousePos, widgetPos, size);
+    if (hovered != hoverLatched) {
+        hoverLatched = hovered;
+        if (hovered && onHoverEnter) onHoverEnter();
+        else if (!hovered && onHoverEnd) onHoverEnd();
+    }
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -870,11 +875,17 @@ void UITextInput::render(UIRenderer* renderer, const BitmapFont* font,
                          const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
 
-    // Field background + focus border.
-    renderer->drawRect(pos, size, theme.checkboxBg);
-    if (focused) {
-        float bw = theme.borderWidth;
-        glm::vec4 b = theme.titleColor;
+    font = fontFor(this, renderer, font);
+    auto pick = [](const glm::vec4& a, const glm::vec4& b) { return a.a > 0.0f ? a : b; };
+
+    // Field background (authored / transparent / theme) + border (focus, or always when authored so).
+    glm::vec4 bg = transparent ? glm::vec4(0.0f) : pick(bgColor, theme.checkboxBg);
+    if (focused && focusBgColor.a > 0.0f) bg = focusBgColor;
+    if (bg.a > 0.0f) renderer->drawRect(pos, size, bg);
+    const float bw = borderWidth >= 0.0f ? borderWidth : theme.borderWidth;
+    const bool drawBorder = bw > 0.0f && (focused || (borderWhenUnfocused && borderColor.a > 0.0f));
+    if (drawBorder) {
+        glm::vec4 b = focused ? pick(focusBorderColor, pick(borderColor, theme.titleColor)) : borderColor;
         renderer->drawRect(pos, {size.x, bw}, b);
         renderer->drawRect({pos.x, pos.y + size.y - bw}, {size.x, bw}, b);
         renderer->drawRect(pos, {bw, size.y}, b);
@@ -884,18 +895,23 @@ void UITextInput::render(UIRenderer* renderer, const BitmapFont* font,
     const float pad = theme.padding;
     const bool showPlaceholder = text.empty() && !focused;
     const std::string shown = showPlaceholder ? placeholder : text;
-    const glm::vec4 col = showPlaceholder ? theme.disabledColor : theme.textColor;
+    const glm::vec4 normalText = pick(textColor, theme.textColor);
+    const glm::vec4 liveText = focused ? pick(focusTextColor, normalText) : normalText;
+    const glm::vec4 col = showPlaceholder ? pick(placeholderColor, theme.disabledColor) : liveText;
     const float lineH = font->lineHeight(theme.textScale);
     const float textY = pos.y + (size.y - lineH) * 0.5f;
+    const float shownW = shown.empty() ? 0.0f : font->measureText(shown, theme.textScale);
+    const float textX = textAlign == 1 ? pos.x + (size.x - shownW) * 0.5f
+                      : textAlign == 2 ? pos.x + size.x - pad - shownW : pos.x + pad;
     if (!shown.empty())
-        font->drawText(renderer, shown, {pos.x + pad, textY}, col, theme.textScale);
+        font->drawText(renderer, shown, {textX, textY}, col, theme.textScale);
 
     // Blinking caret at the end of the text while focused.
     if (focused) {
         caretTimer += 0.016f;
         if (std::fmod(caretTimer, 1.0f) < 0.5f) {
             float tw = font->measureText(text, theme.textScale);
-            renderer->drawRect({pos.x + pad + tw + 1.0f, textY}, {2.0f, lineH}, theme.textColor);
+            renderer->drawRect({textX + tw + 1.0f, textY}, {2.0f, lineH}, liveText);
         }
     }
 }

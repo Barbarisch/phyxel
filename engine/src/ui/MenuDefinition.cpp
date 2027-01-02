@@ -75,6 +75,27 @@ static void readButtonSkin(UIButton& w, const nlohmann::json& j) {
 // Defined further down with the other element parsers; used by both build paths.
 static glm::vec4 parseElemColor(const nlohmann::json& el, const char* key);
 
+// Text-input look: snake_case (menu scenes) and camelCase (HUD modules) both accepted (EndarSpire2 2027-01-02).
+static void readTextInputStyle(UITextInput& w, const nlohmann::json& el) {
+    auto col = [&](std::initializer_list<const char*> keys, glm::vec4& out) {
+        for (const char* k : keys) if (el.contains(k)) { out = parseElemColor(el, k); return; }
+    };
+    col({"text_color", "textColor"}, w.textColor);
+    col({"focus_text_color", "focusTextColor"}, w.focusTextColor);
+    col({"placeholder_color", "placeholderColor"}, w.placeholderColor);
+    col({"color", "bg", "bg_color", "bgColor"}, w.bgColor);
+    col({"focus_bg", "focusBg", "focus_color", "focusColor"}, w.focusBgColor);
+    col({"border_color", "borderColor"}, w.borderColor);
+    col({"focus_border_color", "focusBorderColor"}, w.focusBorderColor);
+    w.transparent = el.value("transparent", false);
+    if (el.contains("border") && el["border"].is_boolean() && !el["border"].get<bool>()) w.borderWidth = 0.0f;
+    for (const char* k : {"border_width", "borderWidth"})
+        if (el.contains(k) && el[k].is_number()) w.borderWidth = el[k].get<float>();
+    w.borderWhenUnfocused = w.borderColor.a > 0.0f;
+    const std::string al = el.value("textAlign", el.value("text_align", std::string()));
+    w.textAlign = al == "center" || al == "centre" ? 1 : al == "right" ? 2 : 0;
+}
+
 Anchor MenuDefinition::parseAnchor(const std::string& str) {
     if (str == "TopLeft")      return Anchor::TopLeft;
     if (str == "TopCenter")    return Anchor::TopCenter;
@@ -327,6 +348,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidgetTyped(const nlohmann::json&
         w->id = j.value("id", "");
         w->placeholder = j.value("placeholder", "");
         w->maxLength = j.value("maxLength", 255);
+        readTextInputStyle(*w, j);
         w->visible = j.value("visible", true);
         w->enabled = j.value("enabled", true);
         if (j.contains("size") && j["size"].is_array() && j["size"].size() >= 2)
@@ -1369,6 +1391,28 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
                 if (!cb) w->enabled = false;
             }
         }
+        // "hoverAction" / "hoverEndAction": any host action, a run_actions list, or open/close_submenu, run when the
+        // pointer arrives on / leaves the button (set_story_variable + a label bound to story.<name> = a help panel).
+        for (const char* key : {"hoverAction", "hoverEndAction"}) {
+            if (!el.contains(key) || !el[key].is_object()) continue;
+            const auto& h = el[key];
+            const std::string ht = h.value("type", "");
+            nlohmann::json list = nlohmann::json::array();
+            if (ht == "run_actions" && h.contains("actions") && h["actions"].is_array()) list = h["actions"];
+            else if (ht == "run_action" && h.contains("action") && h["action"].is_object()) list.push_back(h["action"]);
+            else if (!ht.empty()) list.push_back(h);
+            auto cb = actions.onHostAction;
+            UISystem* uip = &ui;
+            std::function<void()> fn = [cb, list, uip, startPanel, nsPrefix] {
+                for (const auto& x : list) {
+                    const std::string t = x.is_object() ? x.value("type", "") : std::string();
+                    if (t == "open_submenu") showOnlyInNamespace(*uip, nsPrefix, nsPrefix + x.value("target", ""));
+                    else if (t == "close_submenu") showOnlyInNamespace(*uip, nsPrefix, nsPrefix + startPanel);
+                    else if (cb) cb(x);
+                }
+            };
+            (std::string(key) == "hoverAction" ? w->onHoverEnter : w->onHoverEnd) = std::move(fn);
+        }
         // Menu-scene schema (MCP add_menu_element / set_menu_element, samples/game_definitions/menu_demo.json):
         // "color" = the BUTTON'S BACKGROUND, "color_hover" = its hover background, "text_color" = the caption.
         // The UISystem port read "color" as the caption colour, so authored backgrounds rendered theme grey
@@ -1440,6 +1484,7 @@ static std::unique_ptr<UIWidget> buildMenuElementInner(const nlohmann::json& el,
         w->placeholder = resolveTokens(el.value("placeholder", ""), actions);
         w->maxLength = el.value("maxLength", 255);
         w->position = posv; w->size = sizev;
+        readTextInputStyle(*w, el);
         // A "setting" key binds the field to a string setting (AI model / key, etc.).
         const std::string key = el.value("setting", "");
         w->setting = key;

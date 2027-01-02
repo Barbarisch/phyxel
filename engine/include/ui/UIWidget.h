@@ -389,6 +389,10 @@ public:
 
     std::string text;
     std::function<void()> onClick;
+    /// Fired once when the pointer (real or /api/ui/hover) arrives on / leaves the button - JSON "hoverAction" /
+    /// "hoverEndAction" (EndarSpire2 2027-01-02: a help panel that shows the hovered option's description).
+    std::function<void()> onHoverEnter, onHoverEnd;
+    bool hoverLatched = false;   ///< edge state for onHoverEnter/onHoverEnd (only handleHover writes it)
 
     // Per-element overrides (JSON "color" = text, "bg" = background,
     // "bgHover" = hover background; unset hover = bg lightened 25%).
@@ -536,6 +540,16 @@ public:
     bool boundSeenValid = false;
     std::function<void(const std::string&)> onSubmit;  ///< Enter pressed.
     std::function<void(const std::string&)> onChange;  ///< Text edited.
+
+    /// Authored look (EndarSpire2 2027-01-02: a source-style name field is cyan bitmap text with no fill and no
+    /// border). A colour with alpha 0 = unset (theme). "focus_*" apply while focused, falling back to the normal one.
+    glm::vec4 textColor{0.0f}, focusTextColor{0.0f}, placeholderColor{0.0f};
+    glm::vec4 bgColor{0.0f}, focusBgColor{0.0f};
+    glm::vec4 borderColor{0.0f}, focusBorderColor{0.0f};
+    bool transparent = false;        ///< no fill in either state (unless a focus_bg is given)
+    float borderWidth = -1.0f;       ///< < 0 = theme width; 0 = no border
+    bool borderWhenUnfocused = false; ///< draw the border while unfocused too (only when a border colour is authored)
+    int textAlign = 0;               ///< 0 left, 1 centre, 2 right ("textAlign" / "text_align")
 };
 
 // ════════════════════════════════════════════════════════════════
