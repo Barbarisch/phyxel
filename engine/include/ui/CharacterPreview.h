@@ -18,6 +18,7 @@
 // redraws a second. Box colours come from the rig; uncoloured boxes use a neutral tone.
 #include <nlohmann/json.hpp>
 #include <functional>
+#include <glm/glm.hpp>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,7 +48,15 @@ void clearCharacterPreviews();
 
 /// "entity": "player" (or any entity id) in a preview spec makes it follow that live character: its current rig
 /// (the appearance it spawned with) and its current clip, re-read at every redraw. The host supplies the lookup.
-struct PreviewSource { std::string anim; std::string clip; };
+/// An item the actor carries (weapon, shield, worn prop): its voxels in item space and where it sits relative to
+/// a bone of the actor's rig. The preview draws it on the same bone of its own pose.
+struct PreviewAttachment {
+    int bone = -1;                      ///< skeleton bone index (the preview loads the same rig file)
+    glm::mat4 itemInBone{1.0f};         ///< item frame relative to the bone (translation + rotation frame)
+    struct Box { glm::vec3 center{0.0f}, size{0.0f}; glm::vec3 color{0.8f}; };
+    std::vector<Box> boxes;
+};
+struct PreviewSource { std::string anim; std::string clip; std::vector<PreviewAttachment> attachments; };
 using PreviewSourceResolver = std::function<std::optional<PreviewSource>(const std::string& entityId)>;
 void setCharacterPreviewSourceResolver(PreviewSourceResolver resolver);
 

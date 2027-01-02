@@ -72,6 +72,33 @@ static void readButtonSkin(UIButton& w, const nlohmann::json& j) {
 }
 
 
+// "textOutline": {"color": [r,g,b,a], "width": px} / "textShadow": {"color": [r,g,b,a], "offset": [x,y]}
+// (snake_case "text_outline" / "text_shadow" too). ui/TextEffect.h.
+static void readTextEffect(UIWidget& w, const nlohmann::json& j) {
+    auto vec = [](const nlohmann::json& a, size_t n, float* out) {
+        if (!a.is_array() || a.size() < n) return false;
+        for (size_t i = 0; i < n; ++i) { if (!a[i].is_number()) return false; out[i] = a[i].get<float>(); }
+        return true;
+    };
+    auto colour = [&](const nlohmann::json& o, glm::vec4& c) {
+        float v[4] = {0, 0, 0, 1};
+        if (o.contains("color") && (vec(o["color"], 4, v) || vec(o["color"], 3, v))) c = {v[0], v[1], v[2], v[3]};
+        else c = {0, 0, 0, 1};
+    };
+    const nlohmann::json* ol = j.contains("textOutline") ? &j["textOutline"] : j.contains("text_outline") ? &j["text_outline"] : nullptr;
+    if (ol && ol->is_object()) {
+        colour(*ol, w.textEffect.outlineColor);
+        w.textEffect.outlineWidth = ol->contains("width") && (*ol)["width"].is_number() ? (*ol)["width"].get<float>() : 1.0f;
+    }
+    const nlohmann::json* sh = j.contains("textShadow") ? &j["textShadow"] : j.contains("text_shadow") ? &j["text_shadow"] : nullptr;
+    if (sh && sh->is_object()) {
+        colour(*sh, w.textEffect.shadowColor);
+        float o[2] = {1, 1};
+        if (sh->contains("offset")) vec((*sh)["offset"], 2, o);
+        w.textEffect.shadowOffset = {o[0], o[1]};
+    }
+}
+
 // Defined further down with the other element parsers; used by both build paths.
 static glm::vec4 parseElemColor(const nlohmann::json& el, const char* key);
 
@@ -582,6 +609,7 @@ std::unique_ptr<UIWidget> MenuDefinition::buildWidget(const nlohmann::json& j) {
         // "font": "title" is the GameMenuRenderer title style; any other name is a project font.
         if (j.contains("font") && j["font"].is_string() && j["font"].get<std::string>() != "title")
             w->fontName = j["font"].get<std::string>();
+        readTextEffect(*w, j);
     }
     return w;
 }
@@ -1539,6 +1567,7 @@ static std::unique_ptr<UIWidget> buildMenuElement(const nlohmann::json& el, floa
         // "font": a project font by name ("title" stays the title style).
         if (el.contains("font") && el["font"].is_string() && el["font"].get<std::string>() != "title")
             w->fontName = el["font"].get<std::string>();
+        readTextEffect(*w, el);
         // Live state for data-authored setup menus (EndarSpire2 2027-01-01): "bind" shows a value each frame
         // ("story.<name>" is any story variable), "visibleWhen" / "enabledWhen" gate on expressions such as
         // "story.points_left >= 1 && story.str < 18".
@@ -1733,6 +1762,7 @@ void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions&
         root->freeLayout = true;
         // A panel's "font" (or the layout's) is used by every element on it.
         if (pdef.contains("font") && pdef["font"].is_string()) root->fontName = pdef["font"].get<std::string>();
+        readTextEffect(*root, pdef);
 
         // Fullscreen background (solid color, or image when provided).
         auto bg = std::make_unique<UIImage>();
@@ -1820,6 +1850,7 @@ static void loadOverlayFromFile(UISystem& ui, const std::string& nsPrefix,
         root->overlayScreen = true;
         // A panel's "font" (or the layout's) is used by every element on it.
         if (pdef.contains("font") && pdef["font"].is_string()) root->fontName = pdef["font"].get<std::string>();
+        readTextEffect(*root, pdef);
 
         auto bg = std::make_unique<UIImage>();
         bg->position = {0, 0};

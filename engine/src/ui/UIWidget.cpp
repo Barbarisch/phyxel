@@ -102,6 +102,7 @@ static const BitmapFont* fontFor(const UIWidget* w, UIRenderer* renderer, const 
 void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
                      const UITheme& theme, glm::vec2 pos) {
     if (!visible) return;
+    ScopedTextEffect panelFx(textEffect);   // a top-level module's own style (children set theirs at the call sites)
     if (!fontName.empty())
         if (const BitmapFont* f = BitmapFont::named(fontName, renderer)) font = f;
 
@@ -133,6 +134,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
             const bool animating = child->computeAppear(theme.screenElapsed, animAlpha, animOff);
             if (animating) renderer->pushAnim(animAlpha, animOff);
             child->noteDrawn(pos + child->position - scrollVec);
+            ScopedTextEffect fx(child->textEffect);
             child->render(renderer, fontFor(child.get(), renderer, font), theme, pos + child->position - scrollVec);
             if (animating) renderer->popAnim();
             maxExtent = std::max(maxExtent, child->position.y + child->size.y);
@@ -161,6 +163,7 @@ void UIPanel::render(UIRenderer* renderer, const BitmapFont* font,
         const bool animating = child->computeAppear(theme.screenElapsed, animAlpha, animOff);
         if (animating) renderer->pushAnim(animAlpha, animOff);
         child->noteDrawn({cx, cy});
+        ScopedTextEffect fx(child->textEffect);
         child->render(renderer, fontFor(child.get(), renderer, font), theme, {cx, cy});
         if (animating) renderer->popAnim();
         yOffset += child->size.y + theme.itemSpacing;
@@ -1158,6 +1161,7 @@ void UIRepeater::render(UIRenderer* renderer, const BitmapFont* font,
         glm::vec2 cp = horizontal ? glm::vec2{pos.x + adv, pos.y}
                                   : glm::vec2{pos.x, pos.y + adv};
         child->noteDrawn(cp);
+        ScopedTextEffect fx(child->textEffect);
         child->render(renderer, fontFor(child.get(), renderer, font), theme, cp);
         adv += (horizontal ? child->size.x : child->size.y) + itemSpacing;
     }

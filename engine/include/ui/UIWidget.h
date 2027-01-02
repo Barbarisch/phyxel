@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include "ui/TextEffect.h"
 #include <string>
 #include <vector>
 #include <optional>
@@ -147,6 +148,8 @@ public:
     /// JSON "font": a project font by name (resources/fonts/<name>.png + .txi, BitmapFont::named). A panel's font
     /// is used by its whole subtree. Empty = the inherited font.
     std::string fontName;
+    /// JSON "textOutline" / "textShadow" (ui/TextEffect.h): for this widget's text and, on a panel, its subtree.
+    TextEffect textEffect;
     bool staticActionWired = false;
     /// LAYOUT PASS (2026-09-11): the height this widget needs when given `availWidth`,
     /// measured BEFORE it renders. Labels wrap and count lines, repeaters sum their

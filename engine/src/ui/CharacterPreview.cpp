@@ -21,6 +21,7 @@ namespace {
 
 struct Preview {
     std::string id, anim, animResolved, clipWanted, entity;
+    std::vector<PreviewAttachment> attachments;   // an entity preview's carried items (refreshed each redraw)
     float yawDeg = 0.0f, pitchDeg = 5.0f, fovDeg = 30.0f, zoom = 1.0f, spinDegPerSec = 0.0f, speed = 1.0f;
     glm::vec3 light = glm::normalize(glm::vec3(-0.4f, 0.8f, 0.6f));
     glm::vec4 background{0.0f, 0.0f, 0.0f, 0.0f};
@@ -217,8 +218,27 @@ void draw(Preview& p, int W, int H, std::vector<unsigned char>& rgba) {
 
     static const int kFace[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
     static const glm::vec3 kNormal[6] = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
-    for (const auto& b : p.model.shapes) {
-        const glm::mat4 m = turn * boxMatrix(p.skeleton, b);
+    // Every box to draw: the rig's, then each carried item's on its bone (translation + rotation of the bone frame).
+    std::vector<std::pair<glm::mat4, glm::vec3>> drawBoxes;
+    drawBoxes.reserve(p.model.shapes.size());
+    for (const auto& b : p.model.shapes)
+        drawBoxes.push_back({turn * boxMatrix(p.skeleton, b),
+                             b.color.a > 0.0f ? glm::vec3(b.color) : glm::vec3(0.78f, 0.70f, 0.62f)});
+    for (const auto& att : p.attachments) {
+        if (att.bone < 0 || att.bone >= (int)p.skeleton.bones.size()) continue;
+        const glm::mat4 g = p.skeleton.bones[att.bone].globalTransform;
+        glm::mat4 boneRT(1.0f);
+        for (int c = 0; c < 3; ++c) {
+            const glm::vec3 axis(g[c]);
+            const float len = glm::length(axis);
+            boneRT[c] = glm::vec4(len > 1e-6f ? axis / len : glm::vec3(0.0f), 0.0f);
+        }
+        boneRT[3] = g[3];
+        const glm::mat4 item = turn * boneRT * att.itemInBone;
+        for (const auto& bx : att.boxes)
+            drawBoxes.push_back({glm::scale(glm::translate(item, bx.center), bx.size), bx.color});
+    }
+    for (const auto& [m, col] : drawBoxes) {
         glm::vec4 clip[8];
         glm::vec3 world[8];
         for (int c = 0; c < 8; ++c) {
@@ -226,7 +246,6 @@ void draw(Preview& p, int W, int H, std::vector<unsigned char>& rgba) {
             world[c] = glm::vec3(m * glm::vec4(q, 1.0f));
             clip[c] = vp * glm::vec4(world[c], 1.0f);
         }
-        const glm::vec3 col = b.color.a > 0.0f ? glm::vec3(b.color) : glm::vec3(0.78f, 0.70f, 0.62f);
         for (int f = 0; f < 6; ++f) {
             const glm::vec3 n = glm::normalize(glm::mat3(m) * kNormal[f]);
             const glm::vec3 toEye = eye - world[kFace[f][0]];
@@ -290,6 +309,7 @@ void followEntity(Registry& r, Preview& p) {
         p.clipWanted = src->clip;
         p.clipIndex = pickClip(p.clips, p.clipWanted);
     }
+    p.attachments = std::move(src->attachments);
 }
 
 void bindProvider(Registry& r, const std::string& id) {
@@ -370,7 +390,7 @@ nlohmann::json characterPreviewState() {
     for (const auto& [id, p] : r.previews) {
         nlohmann::json clips = nlohmann::json::array();
         for (const auto& c : p->clips) clips.push_back(c.name);
-        out.push_back({{"id", id}, {"anim", p->anim}, {"entity", p->entity}, {"loaded", p->loaded},
+        out.push_back({{"id", id}, {"anim", p->anim}, {"entity", p->entity}, {"attachments", p->attachments.size()}, {"loaded", p->loaded},
                        {"clip", p->clipIndex >= 0 ? nlohmann::json(p->clips[p->clipIndex].name) : nlohmann::json(nullptr)},
                        {"clip_requested", p->clipWanted}, {"clips", clips}, {"yaw", p->yawDeg},
                        {"boxes", p->model.shapes.size()}, {"resolution", {p->width, p->height}},

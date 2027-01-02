@@ -237,6 +237,7 @@ def create_project(
     extra_includes.append('#include "ui/VideoHud.h"')
     extra_includes.append('#include "ui/CharacterPreview.h"')
     extra_includes.append('#include "scene/CharacterRigPath.h"')
+    extra_includes.append('#include "ui/CharacterPreviewSource.h"')
     extra_includes.append('#include "core/Props.h"')
     extra_includes.append('#include "core/CinematicCameraSolver.h"')
     extra_includes.append('#include "core/SemanticAnimationResolver.h"')
@@ -1346,7 +1347,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                             if (!c) if (auto* npc = dynamic_cast<Phyxel::Scene::NPCEntity*>(e)) c = npc->getAnimatedCharacter();
                         }}
                         if (!c) return std::nullopt;
-                        return Phyxel::UI::PreviewSource{{Phyxel::Scene::loadedRigPath(c), c->getCurrentClipName()}};
+                        return Phyxel::UI::previewSourceFor(*c, kinematicVoxelManager_.get());
                     }});
                 hud.setAction("loot.button", [this](const Phyxel::UI::HudRecord& r) {
                     auto it = r.texts.find("action");

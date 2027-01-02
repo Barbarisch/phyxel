@@ -1,8 +1,10 @@
 #include "ui/BitmapFont.h"
 #include "ui/UIRenderer.h"
+#include "ui/TextEffect.h"
 #include "utils/Logger.h"
 #include "core/Localization.h"
 #include "core/AssetManager.h"
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -580,9 +582,49 @@ float BitmapFont::measureText(const std::string& raw, float scale) const {
     return width;
 }
 
+namespace {
+thread_local TextEffect t_effect;
+thread_local bool t_inEffect = false;
+}  // namespace
+
+const TextEffect& currentTextEffect() { return t_effect; }
+
+ScopedTextEffect::ScopedTextEffect(const TextEffect& effect) {
+    if (!effect.active()) return;
+    previous_ = t_effect;
+    t_effect = effect;
+    set_ = true;
+}
+ScopedTextEffect::~ScopedTextEffect() {
+    if (set_) t_effect = previous_;
+}
+
 void BitmapFont::drawText(UIRenderer* renderer, const std::string& raw,
                           glm::vec2 pos, glm::vec4 color, float scale) const {
     if (!initialized_) return;
+    // Outline / shadow passes under the text (TextEffect.h). Colours are solid: a glyph's coverage (bitmap and TTF
+    // fonts) or its image (image-atlas fonts, tinted) carries the shape, so a black outline reads as black.
+    if (!t_inEffect && t_effect.active() && color.a > 0.0f) {
+        const TextEffect fx = t_effect;
+        t_inEffect = true;
+        if (fx.hasShadow()) {
+            glm::vec4 c = fx.shadowColor;
+            c.a *= color.a;
+            drawText(renderer, raw, pos + fx.shadowOffset, c, scale);
+        }
+        if (fx.hasOutline()) {
+            glm::vec4 c = fx.outlineColor;
+            c.a *= color.a;
+            const int rings = std::max(1, (int)std::ceil(fx.outlineWidth - 0.001f));
+            static const glm::vec2 kDir[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1},
+                                              {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
+            for (int r = 1; r <= rings; ++r) {
+                const float d = fx.outlineWidth * (float)r / (float)rings;
+                for (const auto& dir : kDir) drawText(renderer, raw, pos + dir * d, c, scale);
+            }
+        }
+        t_inEffect = false;
+    }
     const bool hasRef = raw.find('@') != std::string::npos;
     const std::string resolved = hasRef ? Core::loc(raw) : std::string();
     const std::string& text = hasRef ? resolved : raw;

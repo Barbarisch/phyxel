@@ -140,3 +140,31 @@ TEST(MenuScreens, HoverActionsRunOnceOnArrivalAndLeavingAndTextInputsKeepTheirLo
     EXPECT_NEAR(ti->textColor.b, 0.98f, 1e-5f);
     EXPECT_NEAR(ti->focusTextColor.g, 1.0f, 1e-5f);
 }
+
+// EndarSpire2 2027-01-02: white bitmap dialogue over a bright wall needs an outline / shadow, and a panel's style
+// covers its whole subtree (like "font").
+TEST(MenuScreens, TextOutlineAndShadowParseAndInheritDownAPanel) {
+    auto w = MenuDefinition::buildWidget({{"type", "label"}, {"id", "l"}, {"text", "Hi"},
+                                          {"textOutline", {{"color", {0, 0, 0, 1}}, {"width", 2}}},
+                                          {"text_shadow", {{"color", {0.1, 0.1, 0.1, 0.5}}, {"offset", {2, 3}}}}});
+    ASSERT_TRUE(w);
+    EXPECT_FLOAT_EQ(w->textEffect.outlineWidth, 2.0f);
+    EXPECT_FLOAT_EQ(w->textEffect.outlineColor.a, 1.0f);
+    EXPECT_FLOAT_EQ(w->textEffect.shadowOffset.y, 3.0f);
+    EXPECT_FLOAT_EQ(w->textEffect.shadowColor.a, 0.5f);
+    EXPECT_TRUE(w->textEffect.active());
+
+    auto plain = MenuDefinition::buildWidget({{"type", "label"}, {"id", "p"}, {"text", "x"}});
+    EXPECT_FALSE(plain->textEffect.active()) << "no style unless authored";
+
+    EXPECT_FALSE(currentTextEffect().active());
+    {
+        ScopedTextEffect panel(w->textEffect);
+        EXPECT_FLOAT_EQ(currentTextEffect().outlineWidth, 2.0f) << "set for the panel's scope";
+        {
+            ScopedTextEffect child(plain->textEffect);
+            EXPECT_FLOAT_EQ(currentTextEffect().outlineWidth, 2.0f) << "an unstyled child inherits its panel's";
+        }
+    }
+    EXPECT_FALSE(currentTextEffect().active()) << "restored after the panel";
+}

@@ -39,6 +39,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/SubtitleHud.h"
 #include "ui/VideoHud.h"
 #include "scene/CharacterRigPath.h"
+#include "ui/CharacterPreviewSource.h"
 #include "ui/CharacterPreview.h"
 #include "core/VideoPlayback.h"
 #include "core/interactions/LootContainerInteractionHandler.h"
@@ -9363,7 +9364,7 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
             if (!c) if (auto* npc = dynamic_cast<Scene::NPCEntity*>(e)) c = npc->getAnimatedCharacter();
         }
         if (!c) return std::nullopt;
-        return UI::PreviewSource{Scene::loadedRigPath(c), c->getCurrentClipName()};
+        return UI::previewSourceFor(*c, kinematicVoxelManager.get());
     });
 
     hud.setList("hotbar", [this]() {

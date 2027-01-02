@@ -103,3 +103,29 @@ TEST(CharacterPreview, AnEntityPreviewFollowsTheLiveActorsRigAndClip) {
     setCharacterPreviewSourceResolver(nullptr);
     clearCharacterPreviews();
 }
+
+// EndarSpire2 2027-01-02: the record shows what the actor carries (held weapon), on its bone.
+TEST(CharacterPreview, AnEntityPreviewDrawsTheActorsCarriedItems) {
+    clearCharacterPreviews();
+    std::vector<PreviewAttachment> carried;
+    setCharacterPreviewSourceResolver([&](const std::string&) -> std::optional<PreviewSource> {
+        return PreviewSource{kRig, "idle", carried};
+    });
+    std::string err;
+    ASSERT_TRUE(setCharacterPreview("rec", {{"entity", "player"}}, &err)) << err;
+    std::vector<unsigned char> bare, armed;
+    ASSERT_TRUE(renderCharacterPreview("rec", 0.0f, 128, 128, bare));
+    PreviewAttachment sword;
+    sword.bone = 0;
+    sword.itemInBone = glm::mat4(1.0f);
+    sword.boxes.push_back({glm::vec3(0.0f, 0.0f, 0.6f), glm::vec3(0.1f, 0.1f, 1.2f), glm::vec3(0.2f, 0.9f, 0.2f)});
+    carried = {sword};
+    ASSERT_TRUE(renderCharacterPreview("rec", 0.0f, 128, 128, armed));
+    int green = 0;
+    for (size_t i = 0; i < armed.size(); i += 4)
+        if (armed[i + 3] == 255 && armed[i + 1] > armed[i] + 60 && armed[i + 1] > armed[i + 2] + 60) ++green;
+    EXPECT_GT(green, 20) << "the carried item is drawn in its own colour";
+    EXPECT_EQ(characterPreviewState()[0]["attachments"].get<int>(), 1);
+    setCharacterPreviewSourceResolver(nullptr);
+    clearCharacterPreviews();
+}
