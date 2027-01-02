@@ -766,8 +766,12 @@ static void applyScalarBind(UIWidget* w, const HudDataContext& ctx) {
     // A text input bound to a value follows it while the player is not typing in it.
     if (w->type() == WidgetType::TextInput && !w->bind.empty()) {
         auto* ti = static_cast<UITextInput*>(w);
-        if (!ti->focused)
-            if (auto s = ctx.resolveText(w->bind)) ti->text = *s;
+        if (auto s = ctx.resolveText(w->bind)) {
+            const bool outsideChange = ti->boundSeenValid && *s != ti->boundSeen && *s != ti->text;
+            if (!ti->focused || outsideChange) ti->text = *s;
+            ti->boundSeen = *s;
+            ti->boundSeenValid = true;
+        }
     }
     if (!w->visibleWhen.empty()) {
         // Fail-closed: a gated element with no provider registered stays hidden
@@ -985,6 +989,19 @@ bool applyModalOverlays(UISystem& ui) {
     // A modal hides the non-modal HUD screens at or BELOW its layer only: a full-screen video (layer 100) and its
     // captions (110) started from a dialogue node must draw over the modal dialogue box (layer 0), not vanish under
     // it (2026-12-19: play_video from a dialogue reported active playback but never showed).
+    // Roots this function hid last frame come back first; the rules below hide them again while they still apply.
+    // (Roots with a visibleWhen are recomputed by their bindings every frame and are left to them.)
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (name.find(':') != std::string::npos) continue;
+        UIPanel* root = ui.getScreen(name);
+        if (root && root->hiddenByOverlay) {
+            root->hiddenByOverlay = false;
+            if (root->visibleWhen.empty()) root->visible = true;
+        }
+    }
+    auto hide = [](UIPanel* root) {
+        if (root->visible) { root->visible = false; root->hiddenByOverlay = true; }
+    };
     bool anyModal = false;
     int modalLayer = 0;
     for (const auto& [name, vis] : ui.getScreenList()) {
@@ -1009,7 +1026,7 @@ bool applyModalOverlays(UISystem& ui) {
             if (name.find(':') != std::string::npos) continue;
             UIPanel* root = ui.getScreen(name);
             if (!root) continue;
-            if ((!root->modal && root->layer <= modalLayer) || root->layer < coverLayer) root->visible = false;
+            if ((!root->modal && root->layer <= modalLayer) || root->layer < coverLayer) hide(root);
         }
     }
     if (ui.hudHidden()) {   // set_hud_visible false: a cutscene hides the gameplay HUD, modals and `keep` stay
@@ -1018,7 +1035,7 @@ bool applyModalOverlays(UISystem& ui) {
             if (name.find(':') != std::string::npos) continue;
             if (std::find(keep.begin(), keep.end(), name) != keep.end()) continue;
             UIPanel* root = ui.getScreen(name);
-            if (root && !root->modal) root->visible = false;
+            if (root && !root->modal) hide(root);
         }
         ui.setWorldLabelsSuppressed(true);
         return true;   // the caller also drops queued world labels

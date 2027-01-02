@@ -229,6 +229,7 @@ std::string TriggerSystem::addTrigger(const json& def, std::string* error) {
     t.once     = def.value("once", true);
     t.hud      = def.value("hud", false);
     t.hudLabel = def.value("hudLabel", "");
+    if (t.once && m_presetFired.count(t.id)) t.fired = true;   // consumed in the loaded save slot
     m_triggers.push_back(std::move(t));
     return m_triggers.back().id;
 }
@@ -251,6 +252,19 @@ bool TriggerSystem::removeTrigger(const std::string& id) {
     if (it == m_triggers.end()) return false;
     m_triggers.erase(it, m_triggers.end());
     return true;
+}
+
+std::vector<std::string> TriggerSystem::firedOnceIds() const {
+    std::vector<std::string> out;
+    for (const Trigger& t : m_triggers)
+        if (t.once && t.fired) out.push_back(t.id);
+    return out;
+}
+
+void TriggerSystem::presetFired(const std::vector<std::string>& ids) {
+    m_presetFired = std::set<std::string>(ids.begin(), ids.end());
+    for (Trigger& t : m_triggers)
+        if (t.once && m_presetFired.count(t.id)) t.fired = true;
 }
 
 void TriggerSystem::clear() {

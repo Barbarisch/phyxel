@@ -19,6 +19,11 @@ public:
     void setRespawnDelay(float seconds) { m_respawnDelay = seconds; }
     float getRespawnDelay() const { return m_respawnDelay; }
 
+    /// false = the dead player stays dead until respawn() is called (game.json player.deathPolicy "game_over" /
+    /// "script": a game-over screen or a trigger decides). Default true: respawn after the delay.
+    void setAutoRespawn(bool on) { m_autoRespawn = on; }
+    bool autoRespawn() const { return m_autoRespawn; }
+
     bool isPlayerDead() const { return m_playerDead; }
     float getDeathTimer() const { return m_deathTimer; }
     int getDeathCount() const { return m_deathCount; }
@@ -34,7 +39,7 @@ public:
     void update(float dt) {
         if (!m_playerDead) return;
         m_deathTimer += dt;
-        if (m_deathTimer >= m_respawnDelay) {
+        if (m_autoRespawn && m_deathTimer >= m_respawnDelay) {
             respawn();
         }
     }
@@ -56,6 +61,7 @@ public:
             {"playerDead", m_playerDead},
             {"deathTimer", m_deathTimer},
             {"respawnDelay", m_respawnDelay},
+            {"autoRespawn", m_autoRespawn},
             {"deathCount", m_deathCount},
             {"spawnPoint", {{"x", m_spawnPoint.x}, {"y", m_spawnPoint.y}, {"z", m_spawnPoint.z}}}
         };
@@ -64,6 +70,7 @@ public:
 private:
     glm::vec3 m_spawnPoint{16.0f, 25.0f, 16.0f};
     float m_respawnDelay = 3.0f;
+    bool  m_autoRespawn = true;
     bool m_playerDead = false;
     float m_deathTimer = 0.0f;
     int m_deathCount = 0;

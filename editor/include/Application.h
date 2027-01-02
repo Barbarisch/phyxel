@@ -745,6 +745,7 @@ private:
     /// set_camera control_scheme: wins over game.json camera.controlScheme until the next definition load
     /// (EndarSpire2 2026-12-26: the per-frame game.json re-apply undid the API's scheme one frame later).
     std::string m_controlSchemeOverride;
+    std::string m_deathPolicy = "respawn";   // game.json player.deathPolicy: respawn | game_over | script
     const Graphics::CameraRig* m_configuredGameRig = nullptr;
     bool m_pendingResume = false;        // pause overlay Resume, applied after the UI input pass
     int m_pendingPauseSettings = 0;      // pause Settings: 1 = open the settings screen, -1 = Back to the pause menu
@@ -942,6 +943,13 @@ private:
     nlohmann::json usePlayerItem(const std::string& itemId);   // core/ItemUse.h: UseItem key + use_item API
     Core::ItemUseCooldowns m_itemUseCooldowns;
     bool m_useItemKeyDown = false;
+    // Player teleport watch (EndarSpire2 2027-01-02: the player ended up back at the scene spawn after a fight with
+    // no event saying why). A jump of more than 2.5 m in one frame emits "player_teleported" naming the last API
+    // command and the last trigger action, so whatever moved it is on record.
+    glm::vec3 m_teleportWatchPos{0.0f};
+    const void* m_teleportWatchBody = nullptr;
+    std::string m_lastApiCommand;
+    std::string m_lastTriggerAction;
     // The player inventory screen (UISystem "hud_inventory", provider inventory.open): Tab / ToggleInventory or the
     // inventory_screen API. Packaged games keep it in their ScreenState::Inventory.
     bool m_inventoryScreenOpen = false;

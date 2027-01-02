@@ -190,6 +190,10 @@ public:
     /// it is visible - applyModalOverlays() hides every other non-modal HUD panel and the
     /// world-space name labels, so nothing draws through it. JSON: `"modal": true`.
     bool modal = false;
+    /// Set while applyModalOverlays / set_hud_visible hid this HUD root: a root without visibleWhen is shown again
+    /// when that ends (nothing else recomputes its visibility - a project button bar vanished for good after the
+    /// inventory closed, 2027-01-02).
+    bool hiddenByOverlay = false;
 
     // ── DRAG AND DROP (Ravenmere G-150) ─────────────────────────
     // A widget with a non-empty payload can be PICKED UP: press and hold on it and the
@@ -525,6 +529,11 @@ public:
     bool focused = false;        ///< Receives typed chars while true.
     size_t maxLength = 255;
     float caretTimer = 0.0f;     ///< Blink accumulator (advanced in render).
+    /// The bound value last seen by the binding pass. A change from outside (a Random Name button setting the
+    /// story variable) is adopted even while focused; the field's own edits set the value, so they never look
+    /// like an outside change (EndarSpire2 2027-01-02).
+    std::string boundSeen;
+    bool boundSeenValid = false;
     std::function<void(const std::string&)> onSubmit;  ///< Enter pressed.
     std::function<void(const std::string&)> onChange;  ///< Text edited.
 };

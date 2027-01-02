@@ -2,6 +2,7 @@
 #include "core/VariableCondition.h"
 #include "scene/NPCEntity.h"
 #include "core/GameEventLog.h"
+#include "core/Localization.h"
 #include "ai/TTSService.h"
 #include "utils/Logger.h"
 #include <fstream>
@@ -280,8 +281,11 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
     m_autoTimer = 0.0f;
     m_autoTarget = -1.0f;
     m_currentNodeId = node->id;
-    m_currentSpeaker = node->speaker;
-    m_currentFullText = node->text;
+    // "@key" speaker / text / choices resolve through the localization catalog here, where every dialogue - a
+    // game.json tree, load_dialogue_file, start_dialogue {tree} - is shown (EndarSpire2 2027-01-02: a keyed tree
+    // from load_dialogue_file drew its literal keys). Events keep the authored speaker (it names the actor).
+    m_currentSpeaker = Core::Localization::instance().resolve(node->speaker);
+    m_currentFullText = Core::Localization::instance().resolve(node->text);
     m_currentEmotion = node->emotion;
     m_revealedText.clear();
     m_typingProgress = 0.0f;
@@ -332,6 +336,7 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
                 LOG_WARN("DialogueSystem", "choice '{}' cost not evaluated: {}", choice.text, c.error);
             if (!c.affordable && !choice.costJson.value("show_unaffordable", false)) continue;
             m_availableChoices.push_back(choice);
+            m_availableChoices.back().text = Core::Localization::instance().resolve(m_availableChoices.back().text);
             auto replaceAll = [](std::string& t, const std::string& k, const std::string& v) {
                 for (size_t p = t.find(k); p != std::string::npos; p = t.find(k, p + v.size())) t.replace(p, k.size(), v);
             };
@@ -341,6 +346,7 @@ void DialogueSystem::loadNode(const std::string& nodeId) {
             replaceAll(shown.text, "{item}", c.item);
         } else {
             m_availableChoices.push_back(choice);
+            m_availableChoices.back().text = Core::Localization::instance().resolve(m_availableChoices.back().text);
         }
         // A skill-check choice wears its gate on its sleeve: "[Persuasion DC 15] text".
         if (choice.skillCheckJson.is_object()) {

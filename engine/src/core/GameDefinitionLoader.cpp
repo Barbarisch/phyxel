@@ -11,6 +11,7 @@
 #include "core/ItemPropManager.h"
 #include "core/PlacedObjectManager.h"
 #include "core/GameDefinitionLoader.h"
+#include "core/PlayerProgression.h"
 #include "core/LoadProgress.h"
 #include <exception>
 #include "core/DamageTypeRegistry.h"
@@ -625,6 +626,14 @@ std::pair<bool, std::string> GameDefinitionLoader::validate(const json& definiti
                     !sp["x"].is_number() || !sp["y"].is_number() || !sp["z"].is_number())
                     return {false, std::string("'player.") + k + "' must be {x, y, z} in metres"};
             }
+        const auto& pl = definition["player"];
+        if (pl.contains("deathPolicy")) {
+            const auto& dp = pl["deathPolicy"];
+            if (!dp.is_string() || (dp != "respawn" && dp != "game_over" && dp != "script"))
+                return {false, "'player.deathPolicy' must be \"respawn\", \"game_over\" or \"script\""};
+        }
+        if (pl.contains("respawnDelay") && (!pl["respawnDelay"].is_number() || pl["respawnDelay"].get<double>() < 0.0))
+            return {false, "'player.respawnDelay' must be a number of seconds >= 0"};
     }
 
     if (definition.contains("camera")) {
@@ -3480,6 +3489,10 @@ std::string GameDefinitionLoader::unknownActionTypes(const json& definition) {
             const std::string t = a.value("type", std::string());
             if (!t.empty() && std::find(known.begin(), known.end(), t) == known.end()) {
                 found = p + ": " + HostActions::unknownActionError(t, known);
+                return;
+            }
+            if (std::string why = PlayerProgression::actionShapeError(a); !why.empty()) {
+                found = p + ": " + why;
                 return;
             }
             for (const char* k : {"on_complete", "on_arrive", "on_fail", "then"})

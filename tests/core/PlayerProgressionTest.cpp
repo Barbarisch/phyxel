@@ -4,6 +4,7 @@
 
 #include "core/ClassDefinition.h"
 #include "core/PlayerProgression.h"
+#include "core/GameDefinitionLoader.h"
 #include "ui/HudDataContext.h"
 
 using namespace Phyxel::Core;
@@ -87,4 +88,17 @@ TEST(PlayerProgressionTest, HudShowsPendingAndTheButtonTakesALevel) {
     EXPECT_EQ(hud.resolveFloat("player.level").value_or(-1), 2.0f);
     EXPECT_EQ(hud.resolveFloat("player.levelPending").value_or(-1), 0.0f);
     EXPECT_TRUE(has(seen, "player_level_up"));
+}
+
+// Feedback 2027-01-01: validate_game_definition passed `set_xp {"value":1000}` that the live host refused.
+TEST(PlayerProgressionTest, TheValidatorRefusesWhatTheHostRefuses) {
+    using Phyxel::Core::GameDefinitionLoader;
+    const nlohmann::json bad = {{"triggers", nlohmann::json::array({{{"id", "t"}, {"when", {{"event", "x"}}},
+        {"then", nlohmann::json::array({{{"type", "set_xp"}, {"value", 1000}}})}}})}};
+    const std::string why = GameDefinitionLoader::unknownActionTypes(bad);
+    EXPECT_NE(why.find("amount"), std::string::npos) << why;
+    EXPECT_NE(why.find("triggers[0].then[0]"), std::string::npos) << why;
+    nlohmann::json good = bad;
+    good["triggers"][0]["then"][0] = {{"type", "set_xp"}, {"amount", 1000}};
+    EXPECT_EQ(GameDefinitionLoader::unknownActionTypes(good), "");
 }

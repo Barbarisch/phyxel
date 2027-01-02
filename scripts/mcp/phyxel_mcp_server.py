@@ -9332,10 +9332,13 @@ async def _launch_engine(args: dict) -> dict:
     # Options the tool does not know are reported, never silently dropped: a caller's skip_videos used to
     # vanish and the movie played (feedback 2026-12-22).
     ignored = sorted(k for k in args if k not in ("config", "args", "skip_videos", "mute"))
-    if args.get("skip_videos") and "--skip-videos" not in extra_args:
-        extra_args.append("--skip-videos")
-    if args.get("mute") and "--mute" not in extra_args:
-        extra_args.append("--mute")
+    # An explicit false REMOVES the flag: restart_engine replays the last launch's args, so without this
+    # `skip_videos:false` kept a replayed --skip-videos (feedback 2027-01-02).
+    for key, flag in (("skip_videos", "--skip-videos"), ("mute", "--mute")):
+        if args.get(key) and flag not in extra_args:
+            extra_args.append(flag)
+        elif key in args and args.get(key) is False:
+            extra_args = [a for a in extra_args if a != flag]
 
     # Check if already running
     if _engine_process and _engine_process.poll() is None:

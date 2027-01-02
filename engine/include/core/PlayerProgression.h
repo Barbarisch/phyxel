@@ -41,6 +41,11 @@ bool levelUp(CharacterSheet& sheet, const std::string& classId, Events* events, 
 
 /// Dispatch a trigger action of type award_xp / set_xp / level_up_player. Returns false with `error` set on a bad
 /// action or when no progression is authored. `handled` is false for any other action type.
+/// The shape error of an XP action (award_xp / set_xp need a whole-number "amount"), empty when it is fine or
+/// not an XP action. Shared by the live hosts and validate_game_definition, so the validator refuses what the
+/// host would refuse (feedback 2027-01-01: `set_xp {"value":1000}` validated, then failed live).
+std::string actionShapeError(const nlohmann::json& action);
+
 bool runAction(const nlohmann::json& action, CharacterSheet* sheet, bool autoLevel, Events* events,
                std::string* error, bool* handled);
 

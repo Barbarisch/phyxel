@@ -303,6 +303,20 @@ private:
     };
     std::unordered_map<std::string, ScreenEntry> screens_;
 
+    // A widget callback may close, replace or remove the very screen it belongs to (EndarSpire2 2027-01-02: an
+    // equip click's item_equipped trigger opened Party Selection, which unloaded the equipment screen inside its
+    // own button's onClick, and the editor exited). While input is being dispatched, removal hides the screen and
+    // a replaced panel is kept alive here; both are finished when the outermost dispatch returns.
+    int dispatchDepth_ = 0;
+    std::vector<std::unique_ptr<UIPanel>> graveyard_;
+    std::vector<std::string> pendingErase_;
+    struct DispatchGuard {
+        UISystem& ui;
+        explicit DispatchGuard(UISystem& u) : ui(u) { ++ui.dispatchDepth_; }
+        ~DispatchGuard() { if (--ui.dispatchDepth_ == 0) ui.finishDeferredRemovals(); }
+    };
+    void finishDeferredRemovals();
+
     // Snapshot of the currently-visible screens, taken before click dispatch so a
     // screen revealed by an onClick handler can't receive that same click (menu
     // Back soft-lock — see handleInput / injectClick).

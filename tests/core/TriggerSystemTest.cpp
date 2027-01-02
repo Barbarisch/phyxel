@@ -376,3 +376,43 @@ TEST(TriggerSystemTest, AMinMaxRegionIsAcceptedAndABadRegionIsRefusedWithTheTrig
         "then":[{"type":"transition_scene","target":"keep"}]})"), &err).empty());
     EXPECT_NE(err.find("'broken'"), std::string::npos) << err;
 }
+
+// EndarSpire2 2027-01-02: a save slot keeps its consumed once:true triggers consumed. A slot loaded into another scene
+// re-registers the triggers (clear + add) and then fires game_started - the opening replayed over the checkpoint.
+TEST(TriggerSystemTest, ASavedFiredOnceTriggerDoesNotReplayAfterTheSceneReloads) {
+    TriggerSystem ts;
+    ActionLog log;
+    ts.setActionExecutor(log.executor());
+    ts.addTrigger(basicTrigger("opening", "game_started"));
+    ts.addTrigger(basicTrigger("every_start", "game_started", /*once*/ false));
+    ts.addTrigger(basicTrigger("later", "door_opened"));
+    ts.onEvent("game_started");
+    ts.update(0.016f);
+    ASSERT_EQ(log.executed.size(), 2u);
+
+    const std::vector<std::string> saved = ts.firedOnceIds();   // what the slot records
+    ASSERT_EQ(saved, std::vector<std::string>{"opening"});      // repeating triggers are not recorded
+
+    // Load the slot: preset, then the scene re-registers its triggers and starts.
+    ts.presetFired(saved);
+    ts.clear();
+    ts.addTrigger(basicTrigger("opening", "game_started"));
+    ts.addTrigger(basicTrigger("every_start", "game_started", false));
+    ts.addTrigger(basicTrigger("later", "door_opened"));
+    log.executed.clear();
+    ts.onEvent("game_started");
+    ts.onEvent("door_opened");
+    ts.update(0.016f);
+    ts.clearPresetFired();
+
+    ASSERT_EQ(log.executed.size(), 2u);                         // every_start + later; the opening stays consumed
+    for (const auto& [type, id] : log.executed) EXPECT_NE(id, "opening");
+
+    // After the load, a later definition reload is unaffected by the finished preset.
+    ts.clear();
+    ts.addTrigger(basicTrigger("opening", "game_started"));
+    log.executed.clear();
+    ts.onEvent("game_started");
+    ts.update(0.016f);
+    EXPECT_EQ(log.executed.size(), 1u);
+}

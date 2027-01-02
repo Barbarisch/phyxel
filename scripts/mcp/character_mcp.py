@@ -131,6 +131,50 @@ def _rel(project_dir: Path, p: Path) -> str:
     return p.relative_to(project_dir).as_posix()
 
 
+def _rest_facing_z(af) -> "float | None":
+    """Which way a legged rig faces in its rest pose: the mean Z of (toe - ankle) over its feet, from the bones' world
+    positions (+ = faces +Z, the engine's yaw-0 forward). None when no foot/toe bone pair is found."""
+    bones = {b.id: b for b in af.bones}
+
+    def qrot(q, v):
+        x, y, z, w = q
+        ux, uy, uz = x, y, z
+        cx = uy * v[2] - uz * v[1]; cy = uz * v[0] - ux * v[2]; cz = ux * v[1] - uy * v[0]
+        cx += w * v[0]; cy += w * v[1]; cz += w * v[2]
+        return (v[0] + 2 * (uy * cz - uz * cy), v[1] + 2 * (uz * cx - ux * cz), v[2] + 2 * (ux * cy - uy * cx))
+
+    def qmul(a, b):
+        ax, ay, az, aw = a; bx, by, bz, bw = b
+        return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+    cache = {}
+
+    def world(i, depth=0):
+        if i in cache: return cache[i]
+        b = bones.get(i)
+        if b is None or depth > 256: return ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+        if b.parent_id < 0 or b.parent_id not in bones:
+            cache[i] = (tuple(b.pos), tuple(b.rot)); return cache[i]
+        pt, pq = world(b.parent_id, depth + 1)
+        o = qrot(pq, b.pos)
+        cache[i] = ((pt[0] + o[0], pt[1] + o[1], pt[2] + o[2]), qmul(pq, b.rot))
+        return cache[i]
+
+    diffs = []
+    for b in af.bones:
+        n = b.name.lower()
+        if "toe" not in n and not n.endswith("foott_g") and "foott" not in n:
+            continue
+        parent = bones.get(b.parent_id)
+        if parent is None or ("foot" not in parent.name.lower() and "ankle" not in parent.name.lower()):
+            continue
+        diffs.append(world(b.id)[0][2] - world(parent.id)[0][2])
+    if not diffs:
+        return None
+    return sum(diffs) / len(diffs)
+
+
 def import_character(project_dir: str, args: dict, log=print) -> dict:
     project = Path(project_dir).resolve()
     src = Path(str(args.get("path") or "")).expanduser()
@@ -283,6 +327,14 @@ def import_character(project_dir: str, args: dict, log=print) -> dict:
                 f"(bind {d['bind']}, first key {d['first_key']}): that clip draws the body displaced - often sunk into "
                 "the floor. The source probably stores this bone's translation relative to its bind; fix the export "
                 "or drop that clip." for d in displaced[:8]]
+        facing = _rest_facing_z(af)
+        if facing is not None:
+            report["rest_facing"] = {"toes_ahead_z": round(facing, 3), "faces": "+Z" if facing > 0 else "-Z"}
+            if facing < 0:
+                report.setdefault("warnings", []).append(
+                    "the rig faces -Z in its rest pose (toes behind the ankles along Z), but the engine's characters "
+                    "face +Z at yaw 0, so it walks backwards: re-import with rotate_y: 180 (feedback 2027-01-02 "
+                    "EndarSpire2: every chargen appearance rig faced -Z)")
         if len(af.boxes) > CHARACTER_PART_CAPACITY // 4:
             report.setdefault("warnings", []).append(
                 f"{len(af.boxes)} parts is {len(af.boxes) / CHARACTER_PART_CAPACITY:.0%} of the "

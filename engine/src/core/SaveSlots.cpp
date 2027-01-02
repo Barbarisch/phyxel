@@ -111,6 +111,7 @@ std::string formatPlaytime(double seconds) {
 namespace { int g_selected = 0; }
 
 void select(int index) { g_selected = index < 0 ? 0 : index; }
+int selectedRaw() { return g_selected; }
 
 int selected(const std::string& projectDir) {
     const int n = static_cast<int>(list(projectDir).size());

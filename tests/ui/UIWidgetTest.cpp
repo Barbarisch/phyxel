@@ -1237,6 +1237,34 @@ TEST(HudModalOverlay, AVisibleModalHidesTheOtherHudPanelsAndTheWorldLabelsButNot
     // internal, so the observable here is the flag plus the no-throw path)
 }
 
+// 2027-01-02: a project HUD panel with no visibleWhen (an always-on button bar) vanished for good once the inventory
+// (a modal) had opened and closed - the modal cleared its visible flag and nothing set it back.
+TEST(HudModalOverlay, APanelWithoutAGateComesBackWhenTheModalCloses) {
+    Phyxel::UI::UISystem ui(nullptr, 1280, 720);
+    auto inv = std::make_unique<Phyxel::UI::UIPanel>(); inv->modal = true;
+    ui.addScreen("hud_inventory", std::move(inv));
+    ui.addScreen("lab_bar", std::make_unique<Phyxel::UI::UIPanel>());           // no visibleWhen
+    auto gated = std::make_unique<Phyxel::UI::UIPanel>(); gated->visibleWhen = "player.dead";
+    ui.addScreen("hud_death", std::move(gated));
+    for (const char* n : {"hud_inventory", "lab_bar", "hud_death"}) ui.showScreen(n);
+    ui.getScreen("hud_death")->visible = false;   // its binding says hidden
+
+    EXPECT_TRUE(Phyxel::UI::applyModalOverlays(ui));
+    EXPECT_FALSE(ui.getScreen("lab_bar")->visible) << "hidden while the modal is up";
+
+    ui.getScreen("hud_inventory")->visible = false;   // the inventory closes
+    EXPECT_FALSE(Phyxel::UI::applyModalOverlays(ui));
+    EXPECT_TRUE(ui.getScreen("lab_bar")->visible) << "an ungated panel comes back with the modal gone";
+    EXPECT_FALSE(ui.getScreen("hud_death")->visible) << "a gated panel stays what its binding says";
+
+    ui.setHudHidden(true, {});                       // set_hud_visible false, then true
+    Phyxel::UI::applyModalOverlays(ui);
+    EXPECT_FALSE(ui.getScreen("lab_bar")->visible);
+    ui.setHudHidden(false, {});
+    Phyxel::UI::applyModalOverlays(ui);
+    EXPECT_TRUE(ui.getScreen("lab_bar")->visible) << "and after a hidden HUD is shown again";
+}
+
 // Feedback 2026-12-19 (EndarSpire2): play_video from a dialogue node never showed - the modal dialogue box hid
 // every other HUD root, the full-screen video (layer 100) and its captions (110) included. A modal hides only the
 // non-modal roots at or below its own layer.

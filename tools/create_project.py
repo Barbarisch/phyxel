@@ -320,6 +320,9 @@ def create_project(
     extra_members.append("    bool spellbookOpen_ = false;   // G-150: the abilities panel you drag from")
     extra_members.append("    bool victoryEmitted_ = false;  // combat_victory fired once per encounter (kill path OR escape path)")
     extra_members.append("    bool loseAutoGameOver_ = true; // player death -> game-over screen (game.json lose.auto_game_over)")
+    extra_members.append("    bool deathRespawn_ = false;    // game.json player.deathPolicy \"respawn\": revive after respawnDelay_")
+    extra_members.append("    float respawnDelay_ = 3.0f;    // game.json player.respawnDelay (seconds)")
+    extra_members.append("    float respawnIn_ = -1.0f;      // >= 0 while a respawn-policy death counts down")
     extra_members.append("    glm::vec3 spawnPoint_{16.0f, 25.0f, 16.0f};  // respawn_player target: game.json player.spawnPoint / start, set_spawn_point")
     # Optional tactical camera: combat.camera opts a game into an encounter rig.
     # Real-time games without that field keep their ordinary attached camera.
@@ -859,6 +862,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 Phyxel::UI::registerStoryHud(renderCoordinator_->hudData(), [this]() -> Phyxel::Story::WorldState* {
                     return storyEngine_ ? &storyEngine_->getWorldState() : nullptr;
                 });
+                Phyxel::UI::registerSaveHud(renderCoordinator_->hudData(),
+                    [] { return Phyxel::Core::AssetManager::instance().projectDir(); });
                 auto& hud = renderCoordinator_->hudData();
                 hud.setText("player.goldText", [this]() {{ return wallet_.gold > 0 || wallet_.silver > 0 || wallet_.copper > 0 ? wallet_.toString() : std::string("0 gp"); }});
                 // Compass (G-117): heading from the camera (0 = north = +z, 90 = east = +x); the
@@ -1177,6 +1182,51 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 hud.setAction("spellbook.toggle", [this](const Phyxel::UI::HudRecord&) {
                     spellbookOpen_ = !spellbookOpen_;
                 });
+                hud.setAction("spellbook.open", [this](const Phyxel::UI::HudRecord&) { spellbookOpen_ = true; });
+                // Buttons that open the built-in screens the keys open (EndarSpire2 2027-01-02: a menu bar of
+                // buttons), obeying the same rules: not over a conversation, inventory not over an open container.
+                {
+                    auto inDialogue = [this] { return dialogueSystem_ && dialogueSystem_->isActive(); };
+                    auto inventory = [this, inDialogue](bool toggle) {
+                        const auto s = screen_.getState();
+                        if (inDialogue() || lootContainers_.activeContainer()) return;
+                        if (s == Phyxel::UI::ScreenState::Playing || (toggle && s == Phyxel::UI::ScreenState::Inventory)) {
+                            screen_.toggleInventory();
+                            if (engine_) updateCursorMode(*engine_);
+                        }
+                    };
+                    hud.setAction("inventory.toggle", [inventory](const Phyxel::UI::HudRecord&) { inventory(true); });
+                    hud.setAction("inventory.open", [inventory](const Phyxel::UI::HudRecord&) { inventory(false); });
+                    auto equipment = [this, inDialogue](bool toggle) {
+                        if (inDialogue()) return;
+                        if (equipScreen_.isOpen()) {
+                            if (!toggle) return;
+                            if (auto h = renderCoordinator_->hudData().resolveAction("equipment.close"))
+                                (*h)(Phyxel::UI::HudRecord{});
+                        } else if (screen_.getState() == Phyxel::UI::ScreenState::Playing) {
+                            triggers_.executeHostAction(nlohmann::json{{"type", "show_equipment"}, {"character", "player"}}, "hud");
+                        }
+                        if (engine_) updateCursorMode(*engine_);
+                    };
+                    hud.setAction("equipment.toggle", [equipment](const Phyxel::UI::HudRecord&) { equipment(true); });
+                    hud.setAction("equipment.open", [equipment](const Phyxel::UI::HudRecord&) { equipment(false); });
+                    auto journal = [this, inDialogue](bool toggle) {
+                        if (inDialogue()) return;
+                        setJournalOpen(toggle ? !journalOpen() : true);
+                    };
+                    hud.setAction("journal.toggle", [journal](const Phyxel::UI::HudRecord&) { journal(true); });
+                    hud.setAction("journal.open", [journal](const Phyxel::UI::HudRecord&) { journal(false); });
+                    auto pause = [this](bool toggle) {
+                        const auto s = screen_.getState();
+                        if (s == Phyxel::UI::ScreenState::Playing ||
+                            (toggle && s == Phyxel::UI::ScreenState::Paused)) {
+                            screen_.togglePause();
+                            if (engine_) updateCursorMode(*engine_);
+                        }
+                    };
+                    hud.setAction("pause.toggle", [pause](const Phyxel::UI::HudRecord&) { pause(true); });
+                    hud.setAction("pause.open", [pause](const Phyxel::UI::HudRecord&) { pause(false); });
+                }
                 hud.setList("spellbook", [this, describe]() {
                     std::vector<Phyxel::UI::HudRecord> rows;
                     using K = Phyxel::Core::ActionSlot::Kind;
@@ -1953,6 +2003,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     // player_died trigger) the game-over screen comes up.
                     if (combatDirector_.inCombat()) combatDirector_.endEncounter();
                     triggers_.onEvent("player_died", {{{{"id", ev.targetId}}}});
+                    if (deathRespawn_) respawnIn_ = respawnDelay_;
                     if (loseAutoGameOver_) {{
                         LOG_INFO("{class_name}", "Player died — game over");
                         screen_.showGameOver();
@@ -3349,6 +3400,18 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 // player_died trigger (respawn, cutscene, …). (G-38)
                 if (gameDef.contains("lose") && gameDef["lose"].is_object())
                     loseAutoGameOver_ = gameDef["lose"].value("auto_game_over", true);
+                // player.deathPolicy (EndarSpire2 2027-01-02, editor parity): "game_over" | "script" (a player_died
+                // trigger decides) | "respawn" (revive at the spawn point after player.respawnDelay).
+                if (gameDef.contains("player") && gameDef["player"].is_object()) {{
+                    const auto& pl = gameDef["player"];
+                    if (pl.contains("deathPolicy") && pl["deathPolicy"].is_string()) {{
+                        const std::string pol = pl["deathPolicy"].get<std::string>();
+                        loseAutoGameOver_ = pol == "game_over";
+                        deathRespawn_ = pol == "respawn";
+                    }}
+                    if (pl.contains("respawnDelay") && pl["respawnDelay"].is_number())
+                        respawnDelay_ = std::max(0.0f, pl["respawnDelay"].get<float>());
+                }}
 
                 // "controls": {{"clickToMove": bool}} — WoW leaves click-to-move OFF by default
                 // (left click selects, right click interacts); BG3-style games turn it on.
@@ -5533,6 +5596,11 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
 
             // Advance trigger timers/regions and run fired actions (gameplay only —
             // timers do not tick while paused or in menus).
+            if (respawnIn_ >= 0.0f) {{   // player.deathPolicy "respawn"
+                respawnIn_ -= dt;
+                if (respawnIn_ < 0.0f)
+                    triggers_.executeHostAction(nlohmann::json{{{{"type", "respawn_player"}}}}, "death");
+            }}
             triggers_.update(dt, [this](const std::string& id, glm::vec3& out) -> bool {{
                 if (id == "player" && playerCharacter_) {{
                     out = playerCharacter_->getPosition();
@@ -5755,6 +5823,17 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                                     if (engine_) updateCursorMode(*engine_);
                                 }};
                                 fillSettingsActions(a);   // the settings widgets (shared with menu scenes)
+                                // A project's own end-screen buttons (EndarSpire2 2027-01-02): scene changes and
+                                // host actions, as menu scenes run them. Into a world scene it starts a run.
+                                a.onTransitionScene = [this](const std::string& sceneId) {{
+                                    auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
+                                    if (!sm || !sm->hasManifest()) return;
+                                    const auto* target = sm->findScene(sceneId);
+                                    if (target && target->sceneType != Phyxel::Core::SceneType::Menu) {{ beginRun(sceneId); return; }}
+                                    screen_.setState(Phyxel::UI::ScreenState::Loading);
+                                    sm->transitionTo(sceneId);
+                                }};
+                                a.onHostAction = [this](const nlohmann::json& act) {{ triggers_.executeHostAction(act, "menu"); }};
                                 if (want == "party_select") {{
                                     a.onSelectOption = [this](int i) {{ pendingPartyPick_ = i; }};
                                     a.onBack = partySelect_.value("allowCancel", true)
@@ -6876,6 +6955,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             playerProfile_.equipmentData = playerArmor_.toJson();
             playerProfile_.storyData = storyEngine_ ? storyEngine_->saveState() : nlohmann::json();
             playerProfile_.objectiveData = objectiveTracker_.toJson();
+            playerProfile_.firedTriggers = triggers_.firedOnceIds();
             {{
                 auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
                 playerProfile_.sceneId = sm ? sm->getActiveSceneId() : std::string();
@@ -6921,6 +7001,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             p.fromJson((*doc)["profile"]);
             auto* sm = engine_ ? engine_->getSceneManager() : nullptr;
             const std::string active = sm ? sm->getActiveSceneId() : std::string();
+            // Consumed once:true triggers stay consumed (marked as the scene registers them, before game_started).
+            triggers_.presetFired(p.firedTriggers);
             if (sm && !p.sceneId.empty() && p.sceneId != active && sm->findScene(p.sceneId)) {{
                 pendingSlotLoad_ = slot;
                 sm->transitionTo(p.sceneId);
@@ -6930,6 +7012,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             auto* ws = cm ? cm->m_streamingManager.getWorldStorage() : nullptr;
             if (!ws || !ws->getDb() || !p.saveToDb(ws->getDb())) return {{{{"error", "no world database to load the slot into"}}}};
             if (!loadPlayerProfile()) return {{{{"error", "the slot did not load"}}}};
+            triggers_.clearPresetFired();
             triggers_.onEvent("save_loaded", {{{{"slot", slot}}, {{"scene", p.sceneId}}}});
             return {{{{"success", true}}, {{"loaded", true}}, {{"slot", slot}}}};
         }}

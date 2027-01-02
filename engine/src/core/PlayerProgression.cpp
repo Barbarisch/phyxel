@@ -104,6 +104,16 @@ bool levelUp(CharacterSheet& sheet, const std::string& classIdIn, Events* ev, st
     return true;
 }
 
+std::string actionShapeError(const nlohmann::json& a) {
+    if (!a.is_object()) return {};
+    const std::string type = a.value("type", std::string());
+    if (type != "award_xp" && type != "set_xp") return {};
+    if (a.contains("amount") && a["amount"].is_number_integer()) return {};
+    std::string why = type + ": amount must be a whole number";
+    if (a.contains("value") || a.contains("xp")) why += " (the field is \"amount\", e.g. {\"type\":\"" + type + "\",\"amount\":1000})";
+    return why;
+}
+
 bool runAction(const nlohmann::json& a, CharacterSheet* sheet, bool autoLevel, Events* ev, std::string* error,
                bool* handled) {
     const std::string type = a.value("type", std::string());
@@ -112,8 +122,8 @@ bool runAction(const nlohmann::json& a, CharacterSheet* sheet, bool autoLevel, E
     if (!mine) return false;
     if (!sheet) { fail(error, type + ": no player sheet in this host"); return false; }
     if (type == "level_up_player") return levelUp(*sheet, a.value("class", std::string()), ev, error);
-    if (!a.contains("amount") || !a["amount"].is_number_integer()) {
-        fail(error, type + ": amount must be a whole number");
+    if (std::string why = actionShapeError(a); !why.empty()) {
+        fail(error, why);
         return false;
     }
     const int amount = a["amount"].get<int>();

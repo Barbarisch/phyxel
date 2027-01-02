@@ -31,6 +31,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(voi
 #include "ui/MinimapHud.h"
 #include "ui/PartyQueueHud.h"
 #include "ui/StoryHud.h"
+#include "core/PartyHud.h"
 #include "core/SaveSlots.h"
 #include "core/EquipmentScreen.h"
 #include "ui/SubtitleHud.h"
@@ -508,6 +509,13 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
         // kill_player, hazards and trigger deaths left the player standing (feedback 2026-12-20).
         if (animatedCharacter && !animatedCharacter->isDead()) animatedCharacter->die();
         respawnSystem.startDeathSequence();
+        // game.json player.deathPolicy (EndarSpire2 2027-01-02, packaged parity): every death emits player_died for
+        // triggers; "game_over" shows the game-over screen and does not revive, "script" leaves it to a trigger
+        // (respawn_player), "respawn" (the editor's default) revives after player.respawnDelay.
+        if (gameEventLog) gameEventLog->emit("player_died", {{"id", "player"}, {"policy", m_deathPolicy}});
+        if (triggerSystem) triggerSystem->onEvent("player_died", {{"id", "player"}, {"policy", m_deathPolicy}});
+        if (m_deathPolicy == "game_over" && triggerSystem)
+            triggerSystem->executeHostAction({{"type", "show_game_over"}}, "death");
     });
     respawnSystem.setSpawnPoint(camera->getPosition());
     respawnSystem.setOnRespawnCallback([this](const glm::vec3& spawnPos) {
@@ -938,6 +946,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
     wirePathMotion();
     triggerSystem->setActionExecutor([this](const nlohmann::json& a, const std::string& tid) {
         const std::string type = a.value("type", "");
+        m_lastTriggerAction = type + " (trigger '" + tid + "')";
         if (type == "set_ambient_emitter" || type == "set_ambient_emitter_active") {
             // {"type":"set_ambient_emitter","id":"alarm","active":true} (standalone parity; _active is an alias)
             const std::string eid = a.value("id", std::string());
@@ -3576,6 +3585,7 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
                     const std::string slotName = m_pendingSlotLoad;
                     m_pendingSlotLoad.clear();
                     const nlohmann::json r = runGameStateCommand("load_player_state", {{"slot", slotName}});
+                    if (triggerSystem) triggerSystem->clearPresetFired();
                     if (!r.value("loaded", false) && gameEventLog)
                         gameEventLog->emit("save_load_failed", {{"slot", slotName}, {"result", r}});
                 }
@@ -5622,6 +5632,26 @@ void Application::update(float deltaTime) {
 
     // Update respawn system (handles death timer and auto-respawn)
     respawnSystem.update(deltaTime);
+
+    // Player teleport watch (see Application.h). The same body only: a new player body is not a teleport.
+    if (animatedCharacter) {
+        const glm::vec3 p = animatedCharacter->getPosition();
+        if (m_teleportWatchBody == animatedCharacter && glm::distance(p, m_teleportWatchPos) > 2.5f) {
+            const nlohmann::json d = {
+                {"from", {{"x", m_teleportWatchPos.x}, {"y", m_teleportWatchPos.y}, {"z", m_teleportWatchPos.z}}},
+                {"to", {{"x", p.x}, {"y", p.y}, {"z", p.z}}},
+                {"distance", glm::distance(p, m_teleportWatchPos)},
+                {"last_api_command", m_lastApiCommand},
+                {"last_trigger_action", m_lastTriggerAction},
+                {"respawned", respawnSystem.getDeathCount()}};
+            LOG_WARN("Application", "Player moved {:.1f} m in one frame: {}", glm::distance(p, m_teleportWatchPos), d.dump());
+            if (gameEventLog) gameEventLog->emit("player_teleported", d);
+        }
+        m_teleportWatchPos = p;
+        m_teleportWatchBody = animatedCharacter;
+    } else {
+        m_teleportWatchBody = nullptr;
+    }
 
     // UseItem (default U): use the selected inventory item, e.g. drink a potion (core/ItemUse.h).
     if (inputManager && !gamePaused) {
@@ -8976,7 +9006,9 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         return std::string(buf);
     });
     // Player death -> hud_death (replaces ImGui renderDeathOverlay).
-    hud.setFloat("player.dead", [this] { return respawnSystem.isPlayerDead() ? 1.0f : 0.0f; });
+    // The respawn countdown overlay; a game_over / script death policy has no countdown (packaged games show none).
+    hud.setFloat("player.dead", [this] {
+        return respawnSystem.isPlayerDead() && respawnSystem.autoRespawn() ? 1.0f : 0.0f; });
     hud.setText("player.death_text", [this]() -> std::string {
         const float left = respawnSystem.getRespawnDelay() - respawnSystem.getDeathTimer();
         char buf[96];
@@ -9055,6 +9087,21 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
     UI::registerStoryHud(hud, [this]() -> Story::WorldState* {
         return storyEngine ? &storyEngine->getWorldState() : nullptr;
     });
+    UI::registerSaveHud(hud, [] { return Core::AssetManager::instance().projectDir(); });
+    // "party" / "party.any", as packaged games publish them (GameShell::publishPartyHud). The editor never did, so a
+    // project module gated "party.any" stayed hidden however many members joined (EndarSpire2 2027-01-02).
+    hud.setList("party", [this]() -> std::vector<UI::HudRecord> {
+        auto* reg = entityRegistry.get();
+        return Core::partyHudRecords(m_rpgParty, [reg](const std::string& id, float& hp, float& maxHp) {
+            auto* e = reg ? reg->getEntity(id) : nullptr;
+            auto* hc = e ? e->getHealthComponent() : nullptr;
+            if (!hc) return false;
+            hp = hc->getHealth();
+            maxHp = hc->getMaxHealth();
+            return true;
+        });
+    });
+    hud.setFloat("party.any", [this] { return m_rpgParty.getMembers().empty() ? 0.0f : 1.0f; });
     // The abilities panel, as packaged games publish it. The editor has no action bar or spell list of its own, so
     // the catalogue holds the two built-in actions (packaged games add every spell the player knows).
     hud.setFloat("spellbook.visible", [this] { return m_spellbookOpen ? 1.0f : 0.0f; });
@@ -9065,6 +9112,38 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
         m_spellbookOpen = false;
     });
     hud.setAction("spellbook.toggle", [this](const UI::HudRecord&) { m_spellbookOpen = !m_spellbookOpen; });
+    hud.setAction("spellbook.open", [this](const UI::HudRecord&) { m_spellbookOpen = true; });
+    // Buttons that open the built-in screens the keys open (EndarSpire2 2027-01-02: a menu bar of buttons), with the
+    // keys' rules: nothing over a conversation. Packaged games register the same names.
+    {
+        auto inDialogue = [this] { return dialogueSystem && dialogueSystem->isActive(); };
+        hud.setAction("inventory.toggle", [this, inDialogue](const UI::HudRecord&) {
+            if (!inDialogue()) m_inventoryScreenOpen = !m_inventoryScreenOpen; });
+        hud.setAction("inventory.open", [this, inDialogue](const UI::HudRecord&) {
+            if (!inDialogue()) m_inventoryScreenOpen = true; });
+        auto equipment = [this, inDialogue](bool toggle) {
+            if (inDialogue() || !m_equipmentScreen) return;
+            if (m_equipmentScreen->isOpen()) {
+                if (toggle && renderCoordinator)
+                    if (auto h = renderCoordinator->hudData().resolveAction("equipment.close")) (*h)(UI::HudRecord{});
+            } else {
+                showEquipmentScreen(nlohmann::json{{"type", "show_equipment"}, {"character", "player"}}, "");
+            }
+        };
+        hud.setAction("equipment.toggle", [equipment](const UI::HudRecord&) { equipment(true); });
+        hud.setAction("equipment.open", [equipment](const UI::HudRecord&) { equipment(false); });
+        auto journal = [this, inDialogue](bool toggle) {
+            if (inDialogue()) return;
+            const bool open = toggle ? !m_journalOpen : true;
+            if (open == m_journalOpen) return;
+            m_journalOpen = open;
+            if (gameEventLog) gameEventLog->emit(open ? "journal_opened" : "journal_closed", nlohmann::json::object());
+        };
+        hud.setAction("journal.toggle", [journal](const UI::HudRecord&) { journal(true); });
+        hud.setAction("journal.open", [journal](const UI::HudRecord&) { journal(false); });
+        hud.setAction("pause.toggle", [this](const UI::HudRecord&) { togglePause(); });
+        hud.setAction("pause.open", [this](const UI::HudRecord&) { if (!gamePaused) togglePause(); });
+    }
     hud.setList("spellbook", []() {
         std::vector<UI::HudRecord> rows;
         auto add = [&](const char* id, const char* label, const char* tip) {
@@ -9764,6 +9843,9 @@ nlohmann::json Application::runGameStateCommand(const std::string& action, const
         // A slot saved in another scene: go there first, then load (onSceneReady finishes it).
         auto* sm = runtime ? runtime->getSceneManager() : nullptr;
         const std::string active = sm ? sm->getActiveSceneId() : std::string();
+        // The slot's consumed once:true triggers stay consumed: marked fired as the scene registers them, before its
+        // game_started can replay an opening over the restored checkpoint (EndarSpire2 2027-01-02).
+        if (triggerSystem) triggerSystem->presetFired(p.firedTriggers);
         if (sm && !p.sceneId.empty() && p.sceneId != active && sm->findScene(p.sceneId)) {
             m_pendingSlotLoad = slot;
             sm->transitionTo(p.sceneId);
@@ -9790,6 +9872,7 @@ nlohmann::json Application::runGameStateCommand(const std::string& action, const
         // Checkpoint: story state, objectives and the scene go in the same profile row.
         playerProfile.storyData = storyEngine ? storyEngine->saveState() : nlohmann::json();
         playerProfile.objectiveData = objectiveTracker.toJson();
+        playerProfile.firedTriggers = triggerSystem ? triggerSystem->firedOnceIds() : std::vector<std::string>{};
         {
             auto* sm = runtime ? runtime->getSceneManager() : nullptr;
             playerProfile.sceneId = sm ? sm->getActiveSceneId() : std::string();
@@ -9905,6 +9988,7 @@ nlohmann::json Application::runGameStateCommand(const std::string& action, const
     if (!slot.empty() && action == "load_player_state" && response.value("loaded", false)) {
         response["slot"] = slot;
         if (gameEventLog) gameEventLog->emit("save_loaded", {{"slot", slot}, {"scene", playerProfile.sceneId}});
+        if (triggerSystem) triggerSystem->clearPresetFired();
         if (triggerSystem) triggerSystem->onEvent("save_loaded", {{"slot", slot}, {"scene", playerProfile.sceneId}});
     }
     return response;
@@ -19021,6 +19105,19 @@ int Application::loadWorldCollections(const nlohmann::json& gameDef) {
     m_controlSchemeOverride.clear();
     m_gameCameraDefinition = gameDef.contains("camera") && gameDef["camera"].is_object() ? gameDef["camera"]
                                                                                           : nlohmann::json::object();
+    // Death policy: player.deathPolicy wins; else the packaged games' lose.auto_game_over (true = game_over,
+    // false = script); else the editor's respawn. player.respawnDelay (seconds) applies to "respawn".
+    {
+        m_deathPolicy = "respawn";
+        if (gameDef.contains("lose") && gameDef["lose"].is_object() && gameDef["lose"].contains("auto_game_over"))
+            m_deathPolicy = gameDef["lose"].value("auto_game_over", true) ? "game_over" : "script";
+        const auto& pl = gameDef.contains("player") && gameDef["player"].is_object() ? gameDef["player"]
+                                                                                      : nlohmann::json::object();
+        if (pl.contains("deathPolicy") && pl["deathPolicy"].is_string()) m_deathPolicy = pl["deathPolicy"].get<std::string>();
+        if (pl.contains("respawnDelay") && pl["respawnDelay"].is_number())
+            respawnSystem.setRespawnDelay(std::max(0.0f, pl["respawnDelay"].get<float>()));
+        respawnSystem.setAutoRespawn(m_deathPolicy == "respawn");
+    }
     m_configuredGameRig = nullptr;
     // The input manager owns gameplay yaw/pitch (the rig reads them every frame); the loader only set the camera's,
     // so an authored pitch was overwritten by the previous one on the next frame (feedback 2026-12-17).
@@ -20783,6 +20880,7 @@ void Application::processAPICommands() {
         // The synchronous HTTP waiter and this consumer race atomically. If the
         // caller's deadline won, do not apply a stale camera/edit command.
         if (!cmd.tryBeginExecution()) continue;
+        m_lastApiCommand = cmd.action;
         nlohmann::json response;
         try {
             // Registry-based handlers first (incrementally replacing the if-chain below).
@@ -27597,6 +27695,14 @@ void Application::showEditorGameScreen(const std::string& name, const std::strin
     };
     a.onMainMenu = [this]() { m_pendingGameScreenClose = true; };
     a.onQuit = [this]() { quit(); };
+    // A project's own end-screen buttons (EndarSpire2 2027-01-02: a game-over OK with
+    // {"type":"transition_scene","target":"main_menu"} was consumed and did nothing): scene changes and any host
+    // action, as menu scenes already run them. The screen closes first; a scene change closes it anyway.
+    a.onTransitionScene = [this](const std::string& s) {
+        m_pendingGameScreenClose = true;
+        if (runtime && runtime->getSceneManager()) runtime->getSceneManager()->transitionTo(s);
+    };
+    a.onHostAction = [this](const nlohmann::json& act) { if (triggerSystem) triggerSystem->executeHostAction(act, "menu"); };
     UI::loadGameScreenInto(*ui, name, a, name == "party_select" ? card.value("screen", std::string()) : std::string());
     m_editorGameScreen = name;
     LOG_INFO("TriggerSystem", "Showing the '{}' screen (trigger '{}')", name, trigger);

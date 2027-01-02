@@ -51,11 +51,32 @@ void UISystem::setWindowSize(uint32_t winW, uint32_t winH) {
 // ── Screen management ───────────────────────────────────────
 
 void UISystem::addScreen(const std::string& name, std::unique_ptr<UIPanel> panel) {
+    auto it = screens_.find(name);
+    if (it != screens_.end()) {
+        if (dispatchDepth_ > 0 && it->second.panel) graveyard_.push_back(std::move(it->second.panel));
+        it->second = {std::move(panel), false};
+        pendingErase_.erase(std::remove(pendingErase_.begin(), pendingErase_.end(), name), pendingErase_.end());
+        return;
+    }
     screens_[name] = {std::move(panel), false};
 }
 
 void UISystem::removeScreen(const std::string& name) {
+    if (dispatchDepth_ > 0) {   // a widget of this screen may be running: hide now, erase after the dispatch
+        auto it = screens_.find(name);
+        if (it == screens_.end()) return;
+        it->second.visible = false;
+        if (std::find(pendingErase_.begin(), pendingErase_.end(), name) == pendingErase_.end())
+            pendingErase_.push_back(name);
+        return;
+    }
     screens_.erase(name);
+}
+
+void UISystem::finishDeferredRemovals() {
+    for (const auto& name : pendingErase_) screens_.erase(name);
+    pendingErase_.clear();
+    graveyard_.clear();
 }
 
 void UISystem::showScreen(const std::string& name) {
@@ -89,7 +110,9 @@ void UISystem::hideAllScreens() {
 
 UIPanel* UISystem::getScreen(const std::string& name) {
     auto it = screens_.find(name);
-    return it != screens_.end() ? it->second.panel.get() : nullptr;
+    if (it == screens_.end()) return nullptr;
+    if (std::find(pendingErase_.begin(), pendingErase_.end(), name) != pendingErase_.end()) return nullptr;
+    return it->second.panel.get();
 }
 
 bool UISystem::hasVisibleScreens() const {
@@ -151,6 +174,7 @@ void UISystem::resetDrag() {
 }
 
 bool UISystem::handleInput(Input::InputManager* input) {
+    DispatchGuard guard(*this);
     // G-148: with nothing on screen there is nothing to point at, so a tooltip left over
     // from the frame the HUD was up must not keep drawing.
     if (!initialized_ || !hasVisibleScreens()) { hoverTooltip_.clear(); resetDrag(); return false; }
@@ -457,6 +481,7 @@ UISystem::WidgetClick UISystem::clickWidget(const std::string& id, const std::st
 
 bool UISystem::injectClick(glm::vec2 pos) {
     if (!initialized_) return false;
+    DispatchGuard guard(*this);
     pos = toLogical(pos);   // window px -> the logical canvas
 
     glm::vec2 screenSize(static_cast<float>(screenWidth_), static_cast<float>(screenHeight_));
@@ -525,6 +550,7 @@ std::string UISystem::hoverRealPointer(glm::vec2 windowPos) {
 UISystem::DragResult UISystem::injectDrag(glm::vec2 from, glm::vec2 to) {
     DragResult out;
     if (!initialized_) return out;
+    DispatchGuard guard(*this);
     const glm::vec2 a = toLogical(from), b = toLogical(to);
     glm::vec2 screenSize(static_cast<float>(screenWidth_), static_cast<float>(screenHeight_));
 

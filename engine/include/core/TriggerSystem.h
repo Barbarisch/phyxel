@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <glm/glm.hpp>
 #include <functional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -106,6 +107,15 @@ public:
 
     bool removeTrigger(const std::string& id);
     void clear();
+
+    /// Save slots (EndarSpire2 2027-01-02): the ids of the once:true triggers that have fired, so a checkpoint can
+    /// keep them consumed. A loaded slot hands them back through presetFired() BEFORE its scene's triggers are
+    /// (re)registered: addTrigger() then marks a listed once-trigger fired at once, so a game_started opening does
+    /// not replay on a mid-scene load. Ids already registered are marked now. clearPresetFired() ends it (the
+    /// host calls it once the slot has loaded).
+    std::vector<std::string> firedOnceIds() const;
+    void presetFired(const std::vector<std::string>& ids);
+    void clearPresetFired() { m_presetFired.clear(); }
     nlohmann::json listTriggers() const;
     size_t count() const { return m_triggers.size(); }
 
@@ -177,6 +187,8 @@ private:
         std::string sourceId;
         float remaining = 0.0f;
     };
+
+    std::set<std::string> m_presetFired;
 
     void fire(Trigger& t);
     void queueAction(const nlohmann::json& action, const std::string& sourceId);

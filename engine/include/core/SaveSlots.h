@@ -47,6 +47,8 @@ std::string resolve(const std::string& projectDir, const std::string& slotOrInde
 /// Process-wide, list() order; clamped to the list when read. Starts at row 0.
 void select(int index);
 int selected(const std::string& projectDir);
+/// The selected index as set by select(), not clamped to the slot count (the HUD clamps with a cached count).
+int selectedRaw();
 
 /// "m:ss" (or "h:mm:ss" from one hour).
 std::string formatPlaytime(double seconds);

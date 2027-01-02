@@ -65,6 +65,9 @@ public:
     nlohmann::json storyData;
     nlohmann::json objectiveData;
     std::string sceneId;
+    /// The once:true triggers that had fired (TriggerSystem::firedOnceIds), so loading the checkpoint does not replay
+    /// a consumed opening (EndarSpire2 2027-01-02). Empty in older saves.
+    std::vector<std::string> firedTriggers;
 
     nlohmann::json toJson() const {
         return {
@@ -92,7 +95,8 @@ public:
             {"slainNpcs", slain.toJson()},
             {"story", storyData},
             {"objectives", objectiveData},
-            {"scene", sceneId}
+            {"scene", sceneId},
+            {"firedTriggers", firedTriggers}
         };
     }
 
@@ -143,6 +147,10 @@ public:
         storyData     = j.contains("story") ? j["story"] : nlohmann::json();
         objectiveData = j.contains("objectives") ? j["objectives"] : nlohmann::json();
         sceneId       = j.value("scene", std::string());
+        firedTriggers.clear();
+        if (j.contains("firedTriggers") && j["firedTriggers"].is_array())
+            for (const auto& id : j["firedTriggers"])
+                if (id.is_string()) firedTriggers.push_back(id.get<std::string>());
     }
 
     bool saveToDb(sqlite3* db, const std::string& playerId = "default") const {
