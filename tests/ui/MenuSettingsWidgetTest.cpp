@@ -146,6 +146,9 @@ TEST(MenuSettingsWidgets, ConditionsCompareValuesAndStoryKeysResolve) {
     EXPECT_TRUE(evalVisibleWhen("story.str > story.points_left", ctx)) << "a key on the right side";
     EXPECT_FALSE(evalVisibleWhen("story.missing >= 0", ctx)) << "a missing key fails closed";
     EXPECT_TRUE(evalVisibleWhen("story.points_left", ctx)) << "a bare key still reads as a flag";
+    EXPECT_TRUE(evalVisibleWhen("{{story.points_left}}", ctx)) << "the token spelling reads as the key";
+    EXPECT_FALSE(evalVisibleWhen("{{story.str}} < 18", ctx));
+    EXPECT_FALSE(evalVisibleWhen("{{story.missing}}", ctx)) << "still fails closed";
     EXPECT_EQ(ctx.resolveText("story.name").value_or(""), "Revan");
 
     // enabledWhen + bind + a story-bound text input, through a menu scene.

@@ -750,7 +750,21 @@ std::optional<float> operandValue(const std::string& s, const HudDataContext& ct
 }
 }  // namespace
 
-bool evalVisibleWhen(const std::string& expr, const HudDataContext& ctx) {
+// "{{save.0.selected}}" reads as "save.0.selected": menu text uses the token spelling, so authors reach for it in
+// gates too, and the braced key used to resolve to nothing and hide the widget forever (EndarSpire2 2027-01-02).
+static std::string stripTokenBraces(const std::string& expr) {
+    if (expr.find("{{") == std::string::npos) return expr;
+    std::string out;
+    out.reserve(expr.size());
+    for (size_t i = 0; i < expr.size(); ++i) {
+        if ((expr[i] == '{' || expr[i] == '}') && i + 1 < expr.size() && expr[i + 1] == expr[i]) { ++i; continue; }
+        out.push_back(expr[i]);
+    }
+    return out;
+}
+
+bool evalVisibleWhen(const std::string& exprIn, const HudDataContext& ctx) {
+    const std::string expr = stripTokenBraces(exprIn);
     size_t pos = 0;
     while (pos <= expr.size()) {
         size_t amp = expr.find("&&", pos);
@@ -775,7 +789,8 @@ bool evalVisibleWhen(const std::string& expr, const HudDataContext& ctx) {
     return true;
 }
 
-std::vector<std::string> visibleWhenKeys(const std::string& expr) {
+std::vector<std::string> visibleWhenKeys(const std::string& exprIn) {
+    const std::string expr = stripTokenBraces(exprIn);
     std::vector<std::string> keys;
     size_t pos = 0;
     while (pos <= expr.size()) {
