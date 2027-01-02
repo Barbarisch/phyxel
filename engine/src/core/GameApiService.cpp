@@ -7,6 +7,7 @@
 #include "core/PerfApi.h"
 #include "core/QualitySettings.h"
 #include "ui/DialogueSystem.h"
+#include "ui/MenuDefinition.h"
 
 #include "core/APICommandQueue.h"
 #include "core/CommandRegistry.h"
@@ -1619,7 +1620,7 @@ void GameApiService::registerCommands() {
         json menus = json::array();
         if (renderCoordinator && renderCoordinator->getUISystem())
             for (auto& [name, visible] : renderCoordinator->getUISystem()->getScreenList())
-                if (visible && name.rfind("hud_", 0) != 0) menus.push_back(name);
+                if (visible && !UI::isHudScreen(name)) menus.push_back(name);
         std::string s = screen ? screenStateStr(screen->getState())
                                : (transitioning ? "loading" : "playing");
         const bool movie = video && video->active();   // a full-screen movie owns the view (as the editor)

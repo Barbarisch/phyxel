@@ -58,6 +58,10 @@ public:
     // Output configuration
     static void enableConsoleOutput(bool enable = true);
     static void enableFileOutput(bool enable = true, const std::string& filename = "phyxel.log");
+    /// The log file for this process, winning over every later enableFileOutput / logging config. An editor on a
+    /// non-default API port writes phyxel_<port>.log, so engines sharing a folder never read each other's lines
+    /// (EndarSpire2 2027-01-02 read another engine's HUD error as its own).
+    static void setFileNameOverride(const std::string& filename);
     static void setOutputFile(const std::string& filename);
 
     // Rotation: the log file is size-capped (default 64 MB) and rotates at open time AND
@@ -119,6 +123,7 @@ private:
     bool fileOutputEnabled_;
     std::ofstream logFile_;
     std::string logFileName_;
+    std::string fileNameOverride_;
     size_t maxLogFileBytes_;   // rotation cap; 0 = unlimited (legacy)
     size_t currentLogBytes_;   // bytes in the current file (initialized at open)
     int rotateKeep_;           // rotated generations kept: <name>.1 .. <name>.N

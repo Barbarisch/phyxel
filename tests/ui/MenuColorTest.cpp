@@ -74,3 +74,33 @@ TEST(MenuColors, CaptionColoursPerStateTakeTheMenuSchemaNames) {
     EXPECT_NEAR(btn->pressedTextColor.a, 1.0f, 1e-5f) << "alpha defaults to 1";
     EXPECT_NEAR(btn->disabledTextColor.a, 0.6f, 1e-5f);
 }
+
+// EndarSpire2 2027-01-02: closing the loading screen after a menu scene loaded showed every menu panel (and every
+// hidden HUD screen), because unloading a data screen re-showed ALL screens. Each namespace now restores exactly the
+// screens it hid.
+TEST(MenuScreens, ClosingTheLoadingScreenKeepsAMenusOtherPanelsHidden) {
+    UISystem ui(nullptr, 1280, 720);
+    ui.addScreen("hud_health", std::make_unique<UIPanel>());
+    ui.addScreen("hud_off", std::make_unique<UIPanel>());
+    ui.showScreen("hud_health");   // screens start hidden
+    ui.hideScreen("hud_off");      // hidden for its own reason
+    loadGameScreenInto(ui, "loading", MenuActions{});
+    EXPECT_FALSE(ui.isScreenVisible("hud_health"));
+
+    nlohmann::json menu = {{"start_panel", "main"},
+                           {"panels", {{"main", {{"children", nlohmann::json::array()}}},
+                                       {"options", {{"children", nlohmann::json::array()}}},
+                                       {"keys", {{"children", nlohmann::json::array()}}}}}};
+    loadMenuInto(ui, menu, MenuActions{});   // the menu scene finished loading under the loading screen
+    unloadGameScreenFrom(ui, "loading");
+
+    EXPECT_TRUE(ui.isScreenVisible("menu:main"));
+    EXPECT_FALSE(ui.isScreenVisible("menu:options"));
+    EXPECT_FALSE(ui.isScreenVisible("menu:keys"));
+    EXPECT_FALSE(ui.isScreenVisible("hud_health")) << "the menu still hides the HUD";
+    EXPECT_FALSE(ui.isScreenVisible("hud_off"));
+
+    unloadMenuFrom(ui);   // into a world scene
+    EXPECT_TRUE(ui.isScreenVisible("hud_health"));
+    EXPECT_FALSE(ui.isScreenVisible("hud_off")) << "a screen hidden for its own reason stays hidden";
+}

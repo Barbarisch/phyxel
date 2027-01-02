@@ -6,6 +6,7 @@
 #include "ui/CharacterPreview.h"
 #include "ui/UISystem.h"
 #include "ui/DialogueSystem.h"
+#include <map>
 #include <set>
 #include "core/AssetManager.h"
 #include <filesystem>
@@ -1123,12 +1124,47 @@ static void showOnlyInNamespace(UISystem& ui, const std::string& nsPrefix,
     }
 }
 
+// The screens a menu / game screen hid when it opened, per namespace ("menu:", "loading:", ...). Unloading restores
+// exactly those: restoring EVERY screen also showed screens hidden for their own reasons - closing the loading screen
+// after a menu scene loaded showed all 26 of its panels at once (EndarSpire2 2027-01-02).
+static std::map<std::string, std::set<std::string>>& hiddenByNamespace() {
+    static std::map<std::string, std::set<std::string>> m;
+    return m;
+}
+static void hideOthersFor(UISystem& ui, const std::string& ns) {
+    auto& hidden = hiddenByNamespace()[ns];
+    for (const auto& [name, vis] : ui.getScreenList()) {
+        if (name.rfind(ns, 0) == 0) continue;
+        // Visible now, or hidden only because another open namespace hides it (the loading screen under a menu):
+        // this namespace restores it too, whichever closes last.
+        bool heldElsewhere = false;
+        for (const auto& [other, set] : hiddenByNamespace())
+            if (other != ns && set.count(name)) { heldElsewhere = true; break; }
+        if (vis || heldElsewhere) hidden.insert(name);
+        ui.hideScreen(name);
+    }
+}
+static void restoreHiddenBy(UISystem& ui, const std::string& ns) {
+    auto it = hiddenByNamespace().find(ns);
+    if (it == hiddenByNamespace().end()) return;
+    const std::set<std::string> names = std::move(it->second);
+    hiddenByNamespace().erase(it);
+    for (const auto& name : names) {
+        if (!ui.getScreen(name)) continue;
+        // A screen another open namespace still hides stays hidden until that one closes.
+        bool heldElsewhere = false;
+        for (const auto& [other, set] : hiddenByNamespace())
+            if (set.count(name)) { heldElsewhere = true; break; }
+        if (!heldElsewhere) ui.showScreen(name);
+    }
+}
+
 void unloadMenuFrom(UISystem& ui) {
     for (const auto& [name, vis] : ui.getScreenList()) {
         if (name.rfind("menu:", 0) == 0) ui.removeScreen(name);
     }
     // Restore the game HUD screens that were hidden while the menu was up.
-    for (const auto& [name, vis] : ui.getScreenList()) ui.showScreen(name);
+    restoreHiddenBy(ui, "menu:");
 }
 
 // Replace {{token}} occurrences in text via actions.onResolveVariable (static, at
@@ -1517,6 +1553,14 @@ void applyTheme(UISystem& ui, const nlohmann::json& spec) {
     }
 }
 
+static std::set<std::string>& hudScreenIds() {
+    static std::set<std::string> s;
+    return s;
+}
+bool isHudScreen(const std::string& name) {
+    return name.rfind("hud_", 0) == 0 || hudScreenIds().count(name) > 0;
+}
+
 void loadHudInto(UISystem& ui, const nlohmann::json* gameHud) {
     nlohmann::json hudDef;
     if (gameHud && !gameHud->is_null()) {
@@ -1535,12 +1579,18 @@ void loadHudInto(UISystem& ui, const nlohmann::json* gameHud) {
     if (hudDef.is_null()) return;
 
     auto buildPanel = [&](const nlohmann::json& panelDef) {
+        if (!panelDef.is_object()) {   // "hud": ["my_panel"] - a name, not a panel
+            LOG_ERROR("HUD", "HUD panel skipped: each \"hud\" entry must be a panel object with an \"id\", got {}",
+                      panelDef.dump().substr(0, 80));
+            return;
+        }
         try {
             auto panel = MenuDefinition::buildFromJson(panelDef);
             if (!panel) { LOG_ERROR("HUD", "Failed to build a HUD panel"); return; }
             std::string id = panelDef.value("id", "hud");
             ui.addScreen(id, std::move(panel));
             ui.showScreen(id);
+            hudScreenIds().insert(id);
             LOG_INFO("HUD", "HUD panel '{}' loaded", id);
         } catch (const std::exception& e) {
             LOG_ERROR("HUD", "Error parsing HUD panel: {}", e.what());
@@ -1635,8 +1685,7 @@ void loadMenuInto(UISystem& ui, const nlohmann::json& layout, const MenuActions&
     }
 
     // Hide the game HUD while a menu is shown; show only the start panel.
-    for (const auto& [name, vis] : ui.getScreenList())
-        if (name.rfind("menu:", 0) != 0) ui.hideScreen(name);
+    hideOthersFor(ui, "menu:");
     for (const auto& k : keys) ui.hideScreen("menu:" + k);
     namespaceStartPanels()["menu:"] = startPanel;
     ui.showScreen("menu:" + startPanel);
@@ -1954,9 +2003,9 @@ bool backOutOfSubmenu(UISystem& ui, const std::string& name) {
 
 void unloadGameScreenFrom(UISystem& ui, const std::string& name) {
     removeScreensWithPrefix(ui, name + ":");
-    // Restore the gameplay HUD screens hidden while the data screen was up (their
-    // per-frame visibleWhen re-gates them). Mirrors unloadPauseMenuFrom.
-    for (const auto& [sn, vis] : ui.getScreenList()) ui.showScreen(sn);
+    // Restore the screens this data screen hid (their per-frame visibleWhen re-gates HUD ones); a screen created
+    // meanwhile, or hidden for its own reason (a menu's other panels), keeps its state. Mirrors unloadPauseMenuFrom.
+    restoreHiddenBy(ui, name + ":");
 }
 
 void loadGameScreenInto(UISystem& ui, const std::string& name, const MenuActions& actions, const std::string& file) {
@@ -1967,8 +2016,7 @@ void loadGameScreenInto(UISystem& ui, const std::string& name, const MenuActions
     // Suppress the gameplay HUD underneath, as the pause overlay does: the character
     // sheet's title sat on the compass strip and its columns over the objectives
     // panel (probe L4 2026-09-16). unloadGameScreenFrom restores them.
-    for (const auto& [sn, vis] : ui.getScreenList())
-        if (sn.rfind(name + ":", 0) != 0) ui.hideScreen(sn);
+    hideOthersFor(ui, name + ":");
 }
 
 void setupAIDialogue(UISystem& ui, HudDataContext& hud, DialogueSystem* dialogue) {

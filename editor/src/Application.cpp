@@ -15604,7 +15604,7 @@ bool Application::dispatchAnimationAPICommand(const Core::APICommand& cmd, nlohm
         bool anyMenu = false;
         if (renderCoordinator && renderCoordinator->getUISystem()) {
             for (auto& [name, visible] : renderCoordinator->getUISystem()->getScreenList()) {
-                if (visible && name.rfind("hud_", 0) != 0) { menus.push_back(name); anyMenu = true; }
+                if (visible && !UI::isHudScreen(name)) { menus.push_back(name); anyMenu = true; }
             }
         }
         std::string screen;
@@ -21455,7 +21455,25 @@ void Application::processAPICommands() {
                 std::string animFile = cmd.params.value("animFile", "resources/animated_characters/humanoid.anim");
 
                 if (type == "physics" || type == "spider" || type == "animated") {
+                    // createAnimatedCharacter is the PLAYER factory. A test / ambient character spawned while a
+                    // player exists must not take over the controlled-player pointer: W, entity/move "player" and
+                    // player_state followed the probe, and removing it left "No animated character loaded"
+                    // (EndarSpire2 2027-01-02). It gets its own health, no player melee hook, and the camera stays.
+                    auto* prevPlayer = animatedCharacter;
+                    const std::string wantId = cmd.params.value("id", "");
+                    const bool keepPlayer = prevPlayer && wantId != "player";
+                    const auto prevTarget = currentControlTarget;
+                    const auto prevMode = camera ? camera->getMode() : Graphics::CameraMode::Free;
                     spawned = createAnimatedCharacter(glm::vec3(x, y, z), animFile);
+                    if (spawned && keepPlayer) {
+                        auto* probe = static_cast<Scene::AnimatedVoxelCharacter*>(spawned);
+                        probe->setHealthComponent(nullptr);
+                        probe->setOnHitFrame(nullptr);
+                        animatedCharacter = prevPlayer;
+                        currentControlTarget = prevTarget;
+                        if (camera && camera->getMode() != prevMode) camera->setMode(prevMode);
+                        if (interactionManager) interactionManager->setPlayerArchetype(prevPlayer->getArchetype());
+                    }
                     entityType = "animated";
                     if (!spawned) {
                         // The spawn gate refused (position inside static geometry with no
@@ -21929,7 +21947,15 @@ void Application::processAPICommands() {
                             float x = cmd.params["rotation"].value("x", 0.0f);
                             float y = cmd.params["rotation"].value("y", 0.0f);
                             float z = cmd.params["rotation"].value("z", 0.0f);
-                            entity->setRotation(glm::quat(w, x, y, z));
+                            const glm::quat q(w, x, y, z);
+                            entity->setRotation(q);
+                            // An animated body turns with it: its yaw is where the rotation sends +Z (the model's
+                            // face), so facing, rendering and readback agree; pitch / roll are dropped. A stored
+                            // 180-degree rotation used to leave the rig untouched (EndarSpire2 2027-01-02).
+                            Scene::AnimatedVoxelCharacter* body = dynamic_cast<Scene::AnimatedVoxelCharacter*>(entity);
+                            if (auto* npc = dynamic_cast<Scene::NPCEntity*>(entity)) body = npc->getAnimatedCharacter();
+                            const glm::vec3 f = q * glm::vec3(0.0f, 0.0f, 1.0f);
+                            if (body && f.x * f.x + f.z * f.z > 1e-8f) body->setFacingYaw(std::atan2(f.x, f.z));
                         }
                         if (cmd.params.contains("scale")) {
                             float sx = cmd.params["scale"].value("x", 1.0f);

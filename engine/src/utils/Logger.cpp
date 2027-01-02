@@ -105,8 +105,20 @@ void Logger::enableFileOutput(bool enable, const std::string& filename) {
         // able to delete/rotate the file afterwards.
         if (instance.logFile_.is_open()) instance.logFile_.close();
     } else if (!filename.empty()) {
-        instance.logFileName_ = filename;
+        instance.logFileName_ = instance.fileNameOverride_.empty() ? filename : instance.fileNameOverride_;
         instance.openLogFileLocked();   // rotates an oversized leftover, inits the counter
+    }
+}
+
+void Logger::setFileNameOverride(const std::string& filename) {
+    auto& instance = getInstance();
+    std::lock_guard<std::mutex> lock(instance.mutex_);
+    instance.fileNameOverride_ = filename;
+    if (filename.empty() || instance.logFileName_ == filename) return;
+    instance.logFileName_ = filename;
+    if (instance.logFile_.is_open()) {
+        instance.logFile_.close();
+        instance.openLogFileLocked();
     }
 }
 
@@ -237,7 +249,7 @@ bool Logger::loadConfig(const std::string& configFile) {
                     bool enableFile = (value == "true" || value == "1");
                     instance.fileOutputEnabled_ = enableFile;
                 } else if (key == "log_file") {
-                    instance.logFileName_ = value;
+                    if (instance.fileNameOverride_.empty()) instance.logFileName_ = value;
                 } else if (key == "timestamps") {
                     instance.timestampsEnabled_ = (value == "true" || value == "1");
                 } else if (key == "colors") {

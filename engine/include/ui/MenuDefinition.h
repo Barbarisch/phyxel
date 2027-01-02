@@ -224,6 +224,9 @@ bool closeMenuSubmenu(UISystem& ui);
 /// (resources/ui/default_hud.json). Shared by the editor and standalone hosts —
 /// the host registers data providers separately on the RenderCoordinator hudData().
 void loadHudInto(UISystem& ui, const nlohmann::json* gameHud);
+/// True for a screen loadHudInto built (the game's HUD panels, whatever their ids). Screen-state readbacks count these
+/// as HUD, not as open menus - a project HUD panel not named "hud_*" made play read "menu_overlay".
+bool isHudScreen(const std::string& name);
 
 /// Apply a UI theme to the system's global UITheme. `spec` is either a preset
 /// name (loads resources/ui/themes/<name>.json, cwd-relative like all UI

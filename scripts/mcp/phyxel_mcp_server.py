@@ -69,6 +69,14 @@ _api_port = os.environ.get("PHYXEL_API_PORT")
 _default_api_url = f"http://localhost:{_api_port}" if _api_port else "http://localhost:8090"
 ENGINE_API_URL = os.environ.get("PHYXEL_API_URL", _default_api_url)
 ENGINE_API_TIMEOUT = float(os.environ.get("PHYXEL_API_TIMEOUT", "10"))
+
+def _engine_log_path():
+    """This server's engine's log: phyxel.log for the default port 8090, phyxel_<port>.log for any other (the
+    editor names its file by --port, so engines sharing the repo never read each other's lines - EndarSpire2
+    2027-01-02)."""
+    from urllib.parse import urlparse
+    port = urlparse(ENGINE_API_URL).port or 8090
+    return PROJECT_ROOT / ("phyxel.log" if port == 8090 else f"phyxel_{port}.log")
 # The project this server belongs to (set by `phyxel-mcp` from the session's cwd). When set,
 # every engine-touching tool first checks the engine on our port is serving THIS project
 # (engine_identity.py) - a shared port must never let one game's session edit another's world.
@@ -1238,7 +1246,7 @@ def _all_tools() -> list[Tool]:
         Tool(
             name="get_engine_logs",
             description=(
-                "Read recent lines from the engine log file (phyxel.log). "
+                "Read recent lines from this engine's log file (phyxel.log on port 8090, phyxel_<port>.log on any other port, so engines never read each other's lines). "
                 "Use after screenshots or after a visual bug appears to correlate what the engine was doing. "
                 "Filter by module (e.g. 'RenderCoordinator', 'Vulkan', 'Physics') and/or level "
                 "('trace','debug','info','warn','error') to focus on relevant output. "
@@ -8002,7 +8010,7 @@ def _log_line_level(line: str) -> int:
 
 def _read_engine_logs(lines: int = 50, module: str | None = None, level: str | None = None) -> dict:
     """Read tail of phyxel.log, optionally filtered by module name and minimum log level."""
-    log_path = PROJECT_ROOT / "phyxel.log"
+    log_path = _engine_log_path()
     if not log_path.exists():
         return {"error": "phyxel.log not found", "searched": str(log_path)}
 
@@ -9117,7 +9125,7 @@ async def _generate_asset(args: dict, sink: list = None) -> list:
 
 def _clear_engine_logs() -> dict:
     """Truncate phyxel.log to zero bytes."""
-    log_path = PROJECT_ROOT / "phyxel.log"
+    log_path = _engine_log_path()
     try:
         if log_path.exists():
             log_path.write_text("", encoding="utf-8")

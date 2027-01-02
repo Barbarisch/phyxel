@@ -57,6 +57,9 @@ int main(int argc, char* argv[]) {
             interactionEditorChar = argv[++i];
         } else if ((arg == "--port") && i + 1 < argc) {
             apiPortOverride = std::stoi(argv[++i]);
+            // One log per engine: phyxel.log stays the default port's; another port writes phyxel_<port>.log.
+            if (apiPortOverride > 0 && apiPortOverride != 8090)
+                Phyxel::Utils::Logger::setFileNameOverride("phyxel_" + std::to_string(apiPortOverride) + ".log");
         } else if (arg == "--mute") {
             // Test runs: no sound at all, whatever the project's settings say.
             Phyxel::Core::AudioSystem::setOutputMuted(true);
