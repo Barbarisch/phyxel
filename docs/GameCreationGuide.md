@@ -1624,7 +1624,22 @@ saved to `settings.json` and sends a `setting_changed` event. Same keys in the e
 | `grass` | checkbox | off = no grass blades or foliage cards |
 | `fullscreen`, `vsync` (0 off, 1 on, 2 adaptive) | checkbox / dropdown | applied by packaged games; the editor saves them and keeps its own window |
 | `resolution` (0 = 1280x720, 1 = 1600x900, 2 = 1920x1080), `resolutionWidth`, `resolutionHeight` | dropdown / number | window size, same rule as fullscreen |
+| `tutorials` | checkbox | off = `show_tutorial` cards are skipped; the game still gets `tutorial_skipped`, `narrative_closed` and `tutorial_closed` (with `"skipped": true`), so triggers that wait for a tutorial carry on |
+| `subtitles` | checkbox | off = `show_subtitle` captions still run (timing, events) but `subtitle.active` reads 0 and `subtitle.line` is empty |
+| `hideUnusableEquipment` | checkbox | the equipment list leaves out items whose `usableWhen` is false (see below) |
 | anything else | number | the game's own option, saved under `"custom"` |
+
+**The player's options in the HUD.** `setting.<key>` is any option's current value, so a project panel can follow
+one: `"visibleWhen": "setting.show_minimap"`, `"!setting.hide_damage_numbers"`. It reads the same values the
+settings widgets show, changes the moment a checkbox does, and is saved with the rest. A game's own option that the
+player never changed reads its `"settingDefaults"` entry from `game.json` (top level, e.g.
+`"settingDefaults": {"show_minimap": true, "show_damage_numbers": true}`), or 0 without one. This is how a game
+hides its minimap, floating combat numbers or status popups: give those panels a `visibleWhen` on the option.
+
+**Who can use an item.** An item's `"usableWhen"` is a HUD expression (`"story.player_class_soldier"`,
+`"story.feat_heavy_armor && story.level >= 3"`). Its rows in `equipment.candidates` carry `usable` (1/0) and
+`enabled`, the tooltip adds "(can't use)", and equipping it is refused with `equipment_action_failed`. With the
+`hideUnusableEquipment` option on, those rows are left out. An item without `usableWhen` is always usable.
 
 For a list of the monitor's real window sizes, a repeater bound to `settings.resolutions` gets one row per size
 (`label` "1920 x 1080"; `width`, `height`, `selected`); a row button with `"actionBind": "settings.resolution.select"`

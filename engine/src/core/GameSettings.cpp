@@ -88,6 +88,11 @@ nlohmann::json GameSettings::toJson() const {
     j["rendering"]["shadows"] = shadows;
     j["rendering"]["grass"] = grass;
 
+    // Gameplay feedback
+    j["gameplay"]["tutorials"] = tutorials;
+    j["gameplay"]["subtitles"] = subtitles;
+    j["gameplay"]["hide_unusable_equipment"] = hideUnusableEquipment;
+
     // AI (api_key intentionally excluded from serialization for security)
     j["ai"]["provider"] = aiProvider;
     j["ai"]["model"]    = aiModel;
@@ -161,6 +166,11 @@ void GameSettings::fromJson(const nlohmann::json& j, GameSettings& s) {
         s.renderDistance = j["rendering"].value("render_distance", s.renderDistance);
         s.shadows = j["rendering"].value("shadows", s.shadows);
         s.grass = j["rendering"].value("grass", s.grass);
+    }
+    if (j.contains("gameplay") && j["gameplay"].is_object()) {
+        s.tutorials = j["gameplay"].value("tutorials", s.tutorials);
+        s.subtitles = j["gameplay"].value("subtitles", s.subtitles);
+        s.hideUnusableEquipment = j["gameplay"].value("hide_unusable_equipment", s.hideUnusableEquipment);
     }
 
     // AI
@@ -428,7 +438,8 @@ bool Phyxel::Core::GameSettings::isEngineKey(const std::string& k) {
     static const char* const keys[] = {"masterVolume", "musicVolume", "sfxVolume", "voiceVolume", "ambienceVolume",
                                        "movieVolume", "fov", "mouseSensitivity", "invertY", "brightness", "fullscreen",
                                        "vsync", "resolution", "aiProvider", "shadows", "grass",
-                                       "swapMouseButtons", "resolutionWidth", "resolutionHeight"};
+                                       "swapMouseButtons", "resolutionWidth", "resolutionHeight", "tutorials",
+                                       "subtitles", "hideUnusableEquipment"};
     for (const char* e : keys) if (k == e) return true;
     // "autoPause.<rule>": the live combat auto-pause policy - always has a value (the player's, else game.json's).
     return k.rfind("autoPause.", 0) == 0 && k.size() > 10;

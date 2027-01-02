@@ -1223,6 +1223,16 @@ bool Application::initialize(const std::string& gameDefinitionPath) {
             if (!Core::HostActions::narrativeCard(a, &card, &err)) {
                 LOG_WARN("TriggerSystem", "{} (trigger '{}')", err, tid);
                 triggerSystem->reportActionFailure(type, tid, err);
+            } else if (card["kind"] == "tutorial" && m_menuSettingsLoaded && !m_menuSettings.tutorials) {
+                // The player turned tutorials off: no card, but the story carries on as if it was read - triggers
+                // waiting on tutorial_closed still fire (EndarSpire2 2027-01-02).
+                const nlohmann::json done = {{"id", card["id"]}, {"title", card.value("title", std::string())},
+                                             {"kind", "tutorial"}, {"trigger", tid}, {"skipped", true}};
+                LOG_INFO("TriggerSystem", "Tutorial '{}' skipped: tutorials are off", done["id"].get<std::string>());
+                for (const char* e : {"tutorial_skipped", "narrative_closed", "tutorial_closed"}) {
+                    if (gameEventLog) gameEventLog->emit(e, done);
+                    triggerSystem->onEvent(e, done);
+                }
             } else {
                 m_narrativeCard = card;
                 m_narrativeCard["trigger"] = tid;
@@ -9302,7 +9312,29 @@ void Application::setupGameHud(const nlohmann::json& gameDef) {
             if (triggerSystem) triggerSystem->onEvent(e, d);
         };
         eh.onClosed = [this] { setGameLookEngaged(true); };
+        eh.hideUnusable = [this] { return m_menuSettings.hideUnusableEquipment; };
         UI::registerEquipmentHud(hud, std::move(eh));
+    }
+    {
+        // setting.<key>: the player's options as HUD values, so a project panel follows one - a minimap with
+        // "visibleWhen": "setting.show_minimap", floating numbers, status popups (EndarSpire2 2027-01-02). Same
+        // values the settings widgets show (engine keys, autoPause.<rule>, the game's own "custom" options).
+        // An option never set and without a "settingDefaults" entry reads 0, so "!setting.hide_minimap" shows it.
+        m_settingDefaults = gameDef.contains("settingDefaults") && gameDef["settingDefaults"].is_object()
+                          ? gameDef["settingDefaults"] : nlohmann::json::object();
+        UI::MenuActions sa;
+        bindMenuSettings(sa);
+        auto get = sa.onGetSetting;
+        hud.setPrefix("setting.",
+            [get](const std::string& k) -> std::optional<float> {
+                if (!get) return std::nullopt;
+                return get(k);
+            },
+            [get](const std::string& k) -> std::optional<std::string> {
+                if (!get) return std::nullopt;
+                char b[32]; std::snprintf(b, sizeof(b), "%g", get(k));
+                return std::string(b);
+            });
     }
     UI::registerSubtitleHud(hud, &m_subtitles);
     UI::registerVideoHud(hud, &m_video, uiSystem ? uiSystem->getRenderer() : nullptr);
@@ -19075,6 +19107,7 @@ void Application::applyPlayerDisplaySettings(const Core::GameSettings& s) {
         renderCoordinator->setFoliageEnabled(s.grass);
     }
     if (inputManager) inputManager->setSwapMouseButtons(s.swapMouseButtons);
+    UI::setSubtitlesShown(s.subtitles);
 }
 
 void Application::applyProjectKeybindings(const std::string& projectDir) {
@@ -19091,7 +19124,10 @@ void Application::applyProjectKeybindings(const std::string& projectDir) {
     for (const auto& a : dropped) d += (d.empty() ? "" : ", ") + a;
     LOG_INFO("Application", "Project keybindings: {} saved{}", saved.size(),
              d.empty() ? std::string() : " (default actions left unbound by a saved key: " + d + ")");
-    m_menuSettingsLoaded = false;   // the settings screen re-reads this project's file
+    // The player's settings for this project: the settings widgets, the setting.<key> HUD values and the gameplay
+    // options (tutorials, subtitles, hideUnusableEquipment) all read this copy.
+    m_menuSettings = gs;
+    m_menuSettingsLoaded = true;
 }
 
 void Application::bindMenuSettings(UI::MenuActions& acts) {
@@ -19122,14 +19158,19 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
         if (k == "shadows") return s.shadows ? 1.0f : 0.0f;
         if (k == "grass") return s.grass ? 1.0f : 0.0f;
         if (k == "swapMouseButtons") return s.swapMouseButtons ? 1.0f : 0.0f;
+        if (k == "tutorials") return s.tutorials ? 1.0f : 0.0f;
+        if (k == "subtitles") return s.subtitles ? 1.0f : 0.0f;
+        if (k == "hideUnusableEquipment") return s.hideUnusableEquipment ? 1.0f : 0.0f;
         if (k == "resolutionWidth") return static_cast<float>(s.resolutionWidth);
         if (k == "resolutionHeight") return static_cast<float>(s.resolutionHeight);
         if (auto it = s.custom.find(k); it != s.custom.end()) return it->second;   // a project-defined setting
         if (k.rfind("autoPause.", 0) == 0) return m_partyCommands.autoPauseRule(k.substr(10)) ? 1.0f : 0.0f;
+        if (m_settingDefaults.contains(k) && m_settingDefaults[k].is_number()) return m_settingDefaults[k].get<float>();
+        if (m_settingDefaults.contains(k) && m_settingDefaults[k].is_boolean()) return m_settingDefaults[k].get<bool>() ? 1.0f : 0.0f;
         return 0.0f;
     };
     acts.onHasSetting = [this](const std::string& k) {
-        return Core::GameSettings::isEngineKey(k) || m_menuSettings.custom.count(k) > 0;
+        return Core::GameSettings::isEngineKey(k) || m_menuSettings.custom.count(k) > 0 || m_settingDefaults.contains(k);
     };
     // A {"type":"rebind"} key button: one-shot capture, same module as packaged games (ui/KeybindingHud.h;
     // EndarSpire2 2027-01-02 - it was disabled in the editor).
@@ -19176,6 +19217,9 @@ void Application::bindMenuSettings(UI::MenuActions& acts) {
             (k == "shadows" ? s.shadows : k == "grass" ? s.grass : s.swapMouseButtons) = v > 0.5f;
             applyPlayerDisplaySettings(s);
         }
+        else if (k == "tutorials") s.tutorials = v > 0.5f;              // read when a tutorial card is asked for
+        else if (k == "subtitles") { s.subtitles = v > 0.5f; UI::setSubtitlesShown(s.subtitles); }
+        else if (k == "hideUnusableEquipment") s.hideUnusableEquipment = v > 0.5f;   // read by the equipment list
         else if (k == "resolutionWidth") s.resolutionWidth = std::max(640, int(v + 0.5f));    // saved
         else if (k == "resolutionHeight") s.resolutionHeight = std::max(480, int(v + 0.5f));  // saved
         else known = false;

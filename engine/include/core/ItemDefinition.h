@@ -464,6 +464,10 @@ struct ItemDefinition {
     EquipSlot equipSlot = EquipSlot::None;
 
     std::string description;            // Flavor text
+    /// HUD expression that says whether the current character can use the item ("story.player_class_soldier ||
+    /// story.feat_heavy_weapons"). Empty = always usable. The equipment list marks candidates `usable` with it, and
+    /// the "hideUnusableEquipment" setting leaves the others out. (EndarSpire2 2027-01-02)
+    std::string usableWhen;
     // Stacking is a per-item DATA decision, not a Minecraft default (user, 2026-09-11:
     // "this is not minecraft, I don't want 64-sized stacks of material"). Unauthored
     // items are one per slot; consumables default to a quiver's worth (SRD: a quiver
@@ -552,6 +556,7 @@ struct ItemDefinition {
         def.toolType = static_cast<ToolType>(j.value("toolType", 0));
         def.equipSlot = static_cast<EquipSlot>(j.value("equipSlot", 0));
         def.description = j.value("description", "");
+        def.usableWhen = j.value("usableWhen", std::string());
         const bool consumable = def.type == ItemType::Consumable;
         def.stackable = j.value("stackable", consumable);
         def.maxStack = j.value("maxStack", def.stackable ? (consumable ? kDefaultConsumableStack : 1) : 1);

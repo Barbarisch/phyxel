@@ -258,6 +258,7 @@ def create_project(
     extra_members.append("        return false;")
     extra_members.append("    }")
     extra_members.append("    Phyxel::Core::SubtitleQueue subtitles_;  // show_subtitle: timed non-interactive captions (shared with the editor)")
+    extra_members.append("    nlohmann::json settingDefaults_ = nlohmann::json::object();  // game.json settingDefaults: the game's own options' defaults")
     extra_members.append("    Phyxel::Core::VideoPlayback video_;  // play_video: full-screen pre-rendered movies (shared with the editor)")
     extra_members.append("    int videoStream_ = -1, videoStreamRate_ = 0;  // its soundtrack's AudioSystem stream")
     extra_members.append("    Phyxel::Core::SemanticAnimationResolver semanticAnimations_;  // rig-independent authored pose names")
@@ -1310,7 +1311,23 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         triggers_.onEvent(e, d);
                     };
                     eh.onClosed = [this] { screen_.resume(); if (engine_) updateCursorMode(*engine_); };
+                    eh.hideUnusable = [this] { return settings_.hideUnusableEquipment; };
                     Phyxel::UI::registerEquipmentHud(hud, std::move(eh));
+                }
+                {
+                    // setting.<key>: the player's options as HUD values ("visibleWhen": "setting.show_minimap").
+                    auto sa = std::make_shared<Phyxel::UI::MenuActions>();
+                    fillSettingsActions(*sa);
+                    hud.setPrefix("setting.",
+                        [sa](const std::string& k) -> std::optional<float> {
+                            if (!sa->onGetSetting) return std::nullopt;
+                            return sa->onGetSetting(k);
+                        },
+                        [sa](const std::string& k) -> std::optional<std::string> {
+                            if (!sa->onGetSetting) return std::nullopt;
+                            char b[32]; std::snprintf(b, sizeof(b), "%g", sa->onGetSetting(k));
+                            return std::string(b);
+                        });
                 }
                 Phyxel::UI::registerSubtitleHud(hud, &subtitles_);
                 Phyxel::UI::registerVideoHud(hud, &video_, renderCoordinator_ && renderCoordinator_->getUISystem()
@@ -2535,6 +2552,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                     if (!Phyxel::Core::HostActions::narrativeCard(a, &card, &err)) {{
                         LOG_WARN("{class_name}", "{{}} (trigger '{{}}')", err, tid);
                         triggers_.reportActionFailure(type, tid, err);
+                    }} else if (card["kind"] == "tutorial" && !settings_.tutorials) {{
+                        // The player turned tutorials off: no card; triggers waiting on tutorial_closed still fire.
+                        const nlohmann::json done = {{{{"id", card["id"]}}, {{"title", card.value("title", std::string())}},
+                                                     {{"kind", "tutorial"}}, {{"trigger", tid}}, {{"skipped", true}}}};
+                        LOG_INFO("{class_name}", "Tutorial skipped (tutorials are off): {{}}", done.dump());
+                        for (const char* e : {{"tutorial_skipped", "narrative_closed", "tutorial_closed"}}) triggers_.onEvent(e, done);
                     }} else {{
                         const std::string after = card.value("after", std::string("resume"));
                         narrative_ = card;
@@ -3357,6 +3380,8 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             try {{
                 nlohmann::json gameDef = nlohmann::json::parse(f);
                 cinematicDefinitions_ = gameDef.value("cinematics", nlohmann::json::object());
+                if (gameDef.contains("settingDefaults") && gameDef["settingDefaults"].is_object())
+                    settingDefaults_ = gameDef["settingDefaults"];
                 if (gameDef.contains("animationSemantics")) {{
                     std::vector<std::string> semanticErrors;
                     const int loaded = semanticAnimations_.loadFromJson(
@@ -6287,6 +6312,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             if (k == "shadows")    return settings_.shadows ? 1.0f : 0.0f;
             if (k == "grass")      return settings_.grass ? 1.0f : 0.0f;
             if (k == "swapMouseButtons") return settings_.swapMouseButtons ? 1.0f : 0.0f;
+            if (k == "tutorials")        return settings_.tutorials ? 1.0f : 0.0f;
+            if (k == "subtitles")        return settings_.subtitles ? 1.0f : 0.0f;
+            if (k == "hideUnusableEquipment") return settings_.hideUnusableEquipment ? 1.0f : 0.0f;
             if (k == "resolutionWidth")  return static_cast<float>(settings_.resolutionWidth);
             if (k == "resolutionHeight") return static_cast<float>(settings_.resolutionHeight);
             if (k == "aiProvider") {{
@@ -6296,10 +6324,12 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }}
             if (auto it = settings_.custom.find(k); it != settings_.custom.end()) return it->second;  // project-defined
             if (k.rfind("autoPause.", 0) == 0) return partyCommands_.autoPauseRule(k.substr(10)) ? 1.0f : 0.0f;
+            if (settingDefaults_.contains(k) && settingDefaults_[k].is_number()) return settingDefaults_[k].get<float>();
+            if (settingDefaults_.contains(k) && settingDefaults_[k].is_boolean()) return settingDefaults_[k].get<bool>() ? 1.0f : 0.0f;
             return 0.0f;
         }};
         a.onHasSetting = [this](const std::string& k) {{
-            return Phyxel::Core::GameSettings::isEngineKey(k) || settings_.custom.count(k) > 0;
+            return Phyxel::Core::GameSettings::isEngineKey(k) || settings_.custom.count(k) > 0 || settingDefaults_.contains(k);
         }};
         a.onSetSetting = [this](const std::string& k, float v) {{
             auto* win = engine_ ? engine_->getWindowManager() : nullptr;
@@ -6344,6 +6374,9 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 (k == "shadows" ? settings_.shadows : k == "grass" ? settings_.grass : settings_.swapMouseButtons) = (v > 0.5f);
                 applyPlayerDisplaySettings();
             }}
+            else if (k == "tutorials") settings_.tutorials = (v > 0.5f);
+            else if (k == "subtitles") {{ settings_.subtitles = (v > 0.5f); Phyxel::UI::setSubtitlesShown(settings_.subtitles); }}
+            else if (k == "hideUnusableEquipment") settings_.hideUnusableEquipment = (v > 0.5f);
             else if (k == "resolutionWidth" || k == "resolutionHeight") {{
                 (k == "resolutionWidth" ? settings_.resolutionWidth : settings_.resolutionHeight) =
                     std::max(k == "resolutionWidth" ? 640 : 480, static_cast<int>(v + 0.5f));
@@ -6378,6 +6411,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                 renderCoordinator_->setFoliageEnabled(settings_.grass);
             }}
             if (auto* in = engine_ ? engine_->getInputManager() : nullptr) in->setSwapMouseButtons(settings_.swapMouseButtons);
+            Phyxel::UI::setSubtitlesShown(settings_.subtitles);
         }}
 
         void {class_name}::applyAudioSettings() {{

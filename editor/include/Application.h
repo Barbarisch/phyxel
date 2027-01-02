@@ -932,6 +932,7 @@ private:
     bool m_sceneInventorySeeded = false;
     Core::GameSettings m_menuSettings;      // a menu scene's settings widgets (<project>/settings.json)
     bool m_loadingScreenShown = false;
+    nlohmann::json m_settingDefaults = nlohmann::json::object();   // game.json "settingDefaults": the game's own options' defaults
     bool m_autoPauseSpellbookWasOpen = false;   // edge detection for the action_menu auto-pause rule
     std::string m_autoPauseLastTarget;          // ... and for target_selected      // the "loading:*" screen of a loading_screen transition is up
     bool m_menuSettingsLoaded = false;

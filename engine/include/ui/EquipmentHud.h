@@ -37,6 +37,8 @@ struct EquipmentHudHost {
     std::function<void(const std::string& event, const nlohmann::json& data)> emit;
     /// Called after the screen closes (the host may restore input / the cursor).
     std::function<void()> onClosed;
+    /// The player's "hideUnusableEquipment" option: leave items whose usableWhen is false out of the candidate list.
+    std::function<bool()> hideUnusable;
 };
 
 void registerEquipmentHud(HudDataContext& hud, EquipmentHudHost host);

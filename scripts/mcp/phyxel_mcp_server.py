@@ -9871,6 +9871,24 @@ async def _reload_mcp_tools() -> dict:
         for mod in (production_tracker, engine_identity, toolsets, feedback_inbox, engine_spawn, engine_guide,
                     engine_port, acceptance_runner):
             importlib.reload(mod)
+        # Every other helper loaded from this folder too - the ones imported on first use (character_mcp behind
+        # import_character, ...) stayed cached in sys.modules and kept their old code (EndarSpire2 2027-01-02:
+        # import_character still had no rest_facing after a reload).
+        import sys as _sys
+        here = Path(__file__).resolve().parent
+        fixed = {production_tracker, engine_identity, toolsets, feedback_inbox, engine_spawn, engine_guide,
+                 engine_port, acceptance_runner}
+        helpers = sorted(m.__name__ for m in fixed)
+        for name, mod in list(_sys.modules.items()):
+            f = getattr(mod, "__file__", None)
+            if not f or mod in fixed or name in ("__main__", __name__):
+                continue
+            try:
+                if Path(f).resolve().parent == here and Path(f).resolve() != Path(__file__).resolve():
+                    importlib.reload(mod)
+                    helpers.append(name)
+            except Exception as e:
+                raise RuntimeError(f"helper module '{name}' did not reload: {e}")
     except Exception as e:  # a broken file is refused before anything is replaced
         return {"success": False, "error": f"reload refused, nothing changed: {e}"}
     real_name = g.get("__name__")
@@ -9893,7 +9911,7 @@ async def _reload_mcp_tools() -> dict:
         logger.warning(f"tool list change notification not sent: {e}")
     return {"success": True, "reloads": g["_RELOAD_COUNT"], "tools_before": len(before), "tools_after": len(after),
             "added": sorted(after - before), "removed": sorted(before - after), "client_notified": notified,
-            "engine_kept_running": kept.get("_engine_process") is not None}
+            "engine_kept_running": kept.get("_engine_process") is not None, "modules_reloaded": sorted(set(helpers))}
 
 
 async def main():

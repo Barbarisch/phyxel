@@ -165,3 +165,71 @@ TEST(EquipmentScreenTest, SavedSlotsRestoreThroughFromJson) {
     b.fromJson({{"Head", "no_such_item"}});   // unknown id: skipped, existing slot kept
     EXPECT_EQ(b.getItem(EquipSlot::Head)->id, "eqs_helm_a");
 }
+
+// RPG feedback options (EndarSpire2 2027-01-02): an item's usableWhen expression marks its candidate row, the
+// player's "hideUnusableEquipment" option leaves it out, and equipping it is refused.
+#include "ui/EquipmentHud.h"
+#include "ui/HudDataContext.h"
+
+TEST(EquipmentScreenTest, UsableWhenMarksHidesAndRefusesUnusableCandidates) {
+    using namespace Phyxel::UI;
+    auto& reg = ItemRegistry::instance();
+    if (!reg.hasItem("eqs_heavy_helm")) {
+        ItemDefinition d;
+        d.id = d.name = "eqs_heavy_helm";
+        d.type = ItemType::Equippable;
+        d.equipSlot = EquipSlot::Head;
+        d.usableWhen = "story.can_heavy";
+        reg.registerItem(d);
+    }
+    registerTestItems();
+    Inventory inv(36);
+    inv.addItem("eqs_helm_a", 1);
+    inv.addItem("eqs_heavy_helm", 1);
+    EquipmentSlots slots;
+    EquipmentScreen screen;
+    nlohmann::json card;
+    ASSERT_TRUE(EquipmentScreen::parse({{"id", "t"}, {"slots", {"head"}}}, &card, nullptr));
+    EquipmentScreen::Target t;
+    t.id = "player";
+    t.slots = &slots;
+    screen.open(card, t);
+
+    float canHeavy = 0.0f;
+    bool hide = false;
+    std::vector<std::string> events;
+    HudDataContext hud;
+    hud.setFloat("story.can_heavy", [&] { return canHeavy; });
+    EquipmentHudHost host;
+    host.screen = &screen;
+    host.inventory = &inv;
+    host.hideUnusable = [&] { return hide; };
+    host.emit = [&](const std::string& e, const nlohmann::json&) { events.push_back(e); };
+    registerEquipmentHud(hud, host);
+
+    auto rows = [&] { return *hud.resolveList("equipment.candidates"); };
+    auto usableOf = [&](const std::string& id) {
+        for (const auto& r : rows()) if (r.texts.at("item") == id) return r.floats.at("usable");
+        return -1.0f;
+    };
+    ASSERT_EQ(rows().size(), 2u);
+    EXPECT_EQ(usableOf("eqs_helm_a"), 1.0f);
+    EXPECT_EQ(usableOf("eqs_heavy_helm"), 0.0f);
+
+    hide = true;
+    ASSERT_EQ(rows().size(), 1u) << "the option hides the unusable helm";
+    EXPECT_EQ(rows()[0].texts.at("item"), "eqs_helm_a");
+
+    HudRecord heavy;
+    heavy.texts["index"] = std::to_string(indexOf(inv, "eqs_heavy_helm"));
+    heavy.texts["item"] = "eqs_heavy_helm";
+    (*hud.resolveAction("equipment.equip"))(heavy);
+    EXPECT_EQ(screen.itemIn(EquipSlot::Head), "");
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back(), "equipment_action_failed");
+
+    canHeavy = 1.0f;   // the character learned the feat
+    EXPECT_EQ(rows().size(), 2u);
+    (*hud.resolveAction("equipment.equip"))(heavy);
+    EXPECT_EQ(screen.itemIn(EquipSlot::Head), "eqs_heavy_helm");
+}

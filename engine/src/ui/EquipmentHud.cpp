@@ -4,6 +4,7 @@
 #include "core/Inventory.h"
 #include "core/ItemRegistry.h"
 #include "ui/HudDataContext.h"
+#include "ui/MenuDefinition.h"
 
 #include <memory>
 
@@ -66,15 +67,27 @@ void registerEquipmentHud(HudDataContext& hud, EquipmentHudHost hostIn) {
         }
         return rows;
     });
-    hud.setList("equipment.candidates", [host] {
+    // An item's "usableWhen" HUD expression (story.player_class_soldier...) decides whether the current character can
+    // use it (EndarSpire2 2027-01-02). Each candidate carries usable 0/1; the player's option hides the unusable ones.
+    const HudDataContext* ctx = &hud;
+    auto usable = [ctx](const std::string& itemId) {
+        const auto* def = Core::ItemRegistry::instance().getItem(itemId);
+        return !def || def->usableWhen.empty() || evalVisibleWhen(def->usableWhen, *ctx);
+    };
+    hud.setList("equipment.candidates", [host, usable] {
         std::vector<HudRecord> rows;
         if (!host->screen || !host->screen->isOpen() || !host->inventory) return rows;
+        const bool hide = host->hideUnusable && host->hideUnusable();
         for (const auto& c : host->screen->candidates(*host->inventory, host->screen->activeSlot())) {
+            const bool ok = usable(c.itemId);
+            if (!ok && hide) continue;
             HudRecord r;
             r.texts["index"] = std::to_string(c.inventoryIndex);
             r.texts["item"] = c.itemId;
             r.texts["label"] = c.name;
-            r.texts["tooltip"] = c.name;
+            r.texts["tooltip"] = ok ? c.name : c.name + " (can't use)";
+            r.floats["usable"] = ok ? 1.0f : 0.0f;
+            r.floats["enabled"] = ok ? 1.0f : 0.0f;
             rows.push_back(std::move(r));
         }
         if (rows.empty()) {
@@ -124,10 +137,15 @@ void registerEquipmentHud(HudDataContext& hud, EquipmentHudHost hostIn) {
         if (it == r.texts.end() || !Core::equipSlotFromKey(it->second, s) || !host->screen->pickSlot(s, &err))
             emit("equipment_action_failed", {{"action", "pick_slot"}, {"reason", err.empty() ? "no slot" : err}});
     });
-    hud.setAction("equipment.equip", [host, emit](const HudRecord& r) {
+    hud.setAction("equipment.equip", [host, emit, usable](const HudRecord& r) {
         if (!host->screen || !host->screen->isOpen() || !host->inventory) return;
         auto it = r.texts.find("index");
         if (it == r.texts.end() || it->second.empty()) return;   // the "(nothing to equip here)" row
+        if (auto item = r.texts.find("item"); item != r.texts.end() && !usable(item->second)) {
+            emit("equipment_action_failed", {{"action", "equip"}, {"item", item->second},
+                                             {"reason", "this character can't use '" + item->second + "'"}});
+            return;
+        }
         nlohmann::json changed;
         std::string err;
         int index = -1;

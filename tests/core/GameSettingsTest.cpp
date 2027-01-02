@@ -381,3 +381,24 @@ TEST(GameSettingsTest, ProjectDefinedSettingsRoundTripUnderCustom) {
     EXPECT_FALSE(Phyxel::Core::GameSettings::isEngineKey("autoSave"));
     EXPECT_FALSE(Phyxel::Core::GameSettings().toJson().contains("custom")) << "nothing to save, nothing written";
 }
+
+// RPG feedback options (EndarSpire2 2027-01-02): tutorials / subtitles / hideUnusableEquipment save, load and
+// default to the pre-option behaviour, and are engine keys (the settings widgets read them without "custom").
+TEST(GameSettingsTest, GameplayFeedbackOptionsRoundTripAndDefaultOn) {
+    GameSettings d;
+    EXPECT_TRUE(d.tutorials);
+    EXPECT_TRUE(d.subtitles);
+    EXPECT_FALSE(d.hideUnusableEquipment);
+    GameSettings s;
+    s.tutorials = false;
+    s.subtitles = false;
+    s.hideUnusableEquipment = true;
+    const auto j = s.toJson();
+    EXPECT_EQ(j["gameplay"]["tutorials"], false);
+    GameSettings back;
+    GameSettings::fromJson(j, back);
+    EXPECT_FALSE(back.tutorials);
+    EXPECT_FALSE(back.subtitles);
+    EXPECT_TRUE(back.hideUnusableEquipment);
+    for (const char* k : {"tutorials", "subtitles", "hideUnusableEquipment"}) EXPECT_TRUE(GameSettings::isEngineKey(k)) << k;
+}

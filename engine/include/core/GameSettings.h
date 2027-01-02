@@ -56,6 +56,11 @@ struct GameSettings {
     bool        shadows           = true;   // "shadows": sun/moon shadows drawn (EndarSpire2 2027-01-02)
     bool        grass             = true;   // "grass": grass blades + foliage cards drawn
 
+    // -- Gameplay feedback (EndarSpire2 2027-01-02) ---------------------------
+    bool        tutorials         = true;   // "tutorials": show_tutorial cards shown (off: skipped, tutorial_closed still sent)
+    bool        subtitles         = true;   // "subtitles": show_subtitle captions drawn (off: timed + announced, not drawn)
+    bool        hideUnusableEquipment = false;  // "hideUnusableEquipment": the equipment list leaves out items whose usableWhen is false
+
     // -- AI ---------------------------------------------------------------
     std::string aiProvider        = "anthropic";  // "anthropic", "openai", "ollama"
     std::string aiModel           = "";            // empty = provider default

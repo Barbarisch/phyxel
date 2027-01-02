@@ -121,3 +121,21 @@ def test_reload_picks_up_a_tool_added_to_the_file(tmp_path, monkeypatch):
         assert "zz_added_later" in {t["name"] for t in c.request("tools/list", {})["result"]["tools"]}
     finally:
         c.close()
+
+
+def test_reload_also_reloads_helpers_imported_on_first_use():
+    """EndarSpire2 2027-01-02: import_character kept its old code after a reload - character_mcp is imported the
+    first time the tool runs and was not in the reload list."""
+    c = Client()
+    try:
+        assert c.request("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                        "clientInfo": {"name": "reload-test", "version": "1"}}) is not None
+        c.send({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+        # a call that fails fast but imports the helper
+        c.request("tools/call", {"name": "import_character", "arguments": {"path": "no_such_file.glb"}})
+        body = json.loads(c.request("tools/call", {"name": "reload_mcp_tools", "arguments": {}})
+                          ["result"]["content"][0]["text"])
+        assert body["success"] is True, body
+        assert "character_mcp" in body["modules_reloaded"], body
+    finally:
+        c.close()
