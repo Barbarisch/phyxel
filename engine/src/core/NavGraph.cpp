@@ -533,6 +533,38 @@ NavGraph::PathResult NavGraph::findPath(const glm::vec3& from, const glm::vec3& 
     return findPathCore(surfaceAt(from), surfaceAt(to), agent);
 }
 
+NavGraph::PathResult NavGraph::findPathNear(const glm::vec3& from, const glm::vec3& to,
+                                            const NavAgentProfile& agent, int radiusCells) const {
+    std::shared_lock lock(m_mutex);
+    const NavNodeId goal = surfaceAt(to);
+    const NavNodeId start = surfaceAt(from);
+    PathResult r = findPathCore(start, goal, agent);
+    if (r.found || !goal.valid()) return r;
+    struct Cand { float d; NavNodeId n; };
+    std::vector<Cand> cands;
+    const int cx = static_cast<int>(std::floor(from.x)), cz = static_cast<int>(std::floor(from.z));
+    for (int dz = -radiusCells; dz <= radiusCells; ++dz)
+        for (int dx = -radiusCells; dx <= radiusCells; ++dx) {
+            if (dx == 0 && dz == 0) continue;
+            const glm::vec3 p(cx + dx + 0.5f, from.y, cz + dz + 0.5f);
+            const NavNodeId n = surfaceAt(p);
+            if (!n.valid() || n == start) continue;
+            // Same height band only (about a step either way): never start from a floor far above or below.
+            if (const NavSurface* s = surface(n)) {
+                const float standY = microMode() ? float(s->floorTopMicro) / float(m_perM) : float(s->floorY + 1);
+                if (std::fabs(standY - from.y) > 1.5f) continue;
+            }
+            const float ex = p.x - from.x, ez = p.z - from.z;
+            cands.push_back({ex * ex + ez * ez, n});
+        }
+    std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    for (const auto& c : cands) {
+        PathResult alt = findPathCore(c.n, goal, agent);
+        if (alt.found) return alt;
+    }
+    return r;
+}
+
 bool NavGraph::hasClearWalkCore(const glm::vec3& a, const glm::vec3& b,
                                 const NavAgentProfile& agent) const {
     const float dx = b.x - a.x, dz = b.z - a.z;

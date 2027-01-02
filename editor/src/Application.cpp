@@ -8046,7 +8046,8 @@ std::vector<glm::vec3> Application::combatRoute(const glm::vec3& from, const glm
         return {};
     }
     Core::NavAgentProfile agent;
-    auto res = graph->findPath(from, to, agent);
+    // From near the player: a stair step can be a pocket the graph does not connect (EndarSpire2 2027-01-02).
+    auto res = graph->findPathNear(from, to, agent);
     if (!res.found || res.waypoints.empty()) return {};
     std::vector<glm::vec3> wps = res.waypoints.size() > 2 ? graph->smoothWaypoints(res.waypoints, agent)
                                                          : res.waypoints;
@@ -20161,6 +20162,18 @@ void Application::registerEffectsCommands() {
         r = Core::PerfApi::lightStats(renderCoordinator.get());
     });
 
+    // The combat approach's route between two points (GET /api/debug/combat_route).
+    reg.on("debug_combat_route", [this](const Core::APICommand& cmd, nlohmann::json& r) {
+        const glm::vec3 a(cmd.params.value("x1", 0.0f), cmd.params.value("y1", 0.0f), cmd.params.value("z1", 0.0f));
+        const glm::vec3 b(cmd.params.value("x2", 0.0f), cmd.params.value("y2", 0.0f), cmd.params.value("z2", 0.0f));
+        const auto wps = combatRoute(a, b);
+        nlohmann::json w = nlohmann::json::array();
+        for (const auto& p : wps) w.push_back({p.x, p.y, p.z});
+        bool strict = false;
+        if (const Core::NavGraph* g = npcManager ? npcManager->getNavGraph() : nullptr)
+            strict = g->findPath(a, b, Core::NavAgentProfile{}).found;
+        r = {{"success", true}, {"found", !wps.empty()}, {"strict_found", strict}, {"waypoints", w}};
+    });
     // HUD provider cost per key, last frame (GET /api/debug/hud_cost). EndarSpire2 2027-01-02: 167 ms/frame of bindings.
     reg.on("get_hud_cost", [this](const Core::APICommand& cmd, nlohmann::json& r) {
         if (!renderCoordinator) { r = {{"success", false}, {"error", "no renderer"}}; return; }

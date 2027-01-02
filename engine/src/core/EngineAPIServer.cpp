@@ -5353,6 +5353,21 @@ void EngineAPIServer::setupRoutes() {
         res.set_content(queueAndWait("get_hud_cost", params).dump(), "application/json");
     });
 
+    // GET /api/debug/combat_route?x1&y1&z1&x2&y2&z2 -- the route the combat approach would take (the same search the
+    // real-time and turn-based approach use), or none. For "no approach route" reports.
+    srv.Get("/api/debug/combat_route", [this](const httplib::Request& req, httplib::Response& res) {
+        json params = json::object();
+        for (const char* k : {"x1", "y1", "z1", "x2", "y2", "z2"}) {
+            if (!req.has_param(k)) {
+                res.status = 400;
+                res.set_content(json{{"error", "x1, y1, z1, x2, y2, z2 parameters required"}}.dump(), "application/json");
+                return;
+            }
+            params[k] = std::stof(req.get_param_value(k));
+        }
+        res.set_content(queueAndWait("debug_combat_route", params).dump(), "application/json");
+    });
+
     // ---- City benchmark tooling (docs/PerfProgram2026-09.md section 16) ----
     // GET /api/debug/frame_pacing?frames=N -- main-loop phases (PerformanceProfiler scopes) + Frame
     // Interval, statistics AND the raw per-frame series (I11).

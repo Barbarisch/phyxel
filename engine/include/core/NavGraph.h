@@ -213,6 +213,13 @@ public:
     /// A* between world positions (resolves the standing surface at each end first).
     PathResult findPath(const glm::vec3& from, const glm::vec3& to, const NavAgentProfile& agent) const;
 
+    /// findPath, but when no route leaves the cell under `from` (a stair step or ledge pocket the graph does not
+    /// connect, EndarSpire2 2027-01-02), the nearest other start cells within `radiusCells` are tried, nearest
+    /// first, at the same height band. For a player-driven approach, which can step off that pocket physically;
+    /// NPC walks keep the strict findPath.
+    PathResult findPathNear(const glm::vec3& from, const glm::vec3& to, const NavAgentProfile& agent,
+                            int radiusCells = 5) const;
+
     /// True if an agent can walk the straight XZ line from `a` to `b` staying on one
     /// level: every sampled column along the segment must have a walkable surface at the
     /// same floor (within a step) with enough headroom, and in micro mode every cell

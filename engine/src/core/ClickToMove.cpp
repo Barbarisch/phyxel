@@ -87,6 +87,18 @@ bool ClickToMove::recoverOrFinish() {
     return true;
 }
 
+std::vector<glm::vec3> ClickToMove::planPathNear(const glm::vec3& from, const glm::vec3& goal) const {
+    const NavGraph* graph = m_graph ? m_graph() : nullptr;
+    if (!graph) return planPath(from, goal);
+    auto res = graph->findPathNear(from, goal, m_agent);
+    if (!res.found || res.waypoints.empty()) return {};
+    std::vector<glm::vec3> wps = res.waypoints.size() > 2 ? graph->smoothWaypoints(res.waypoints, m_agent)
+                                                         : res.waypoints;
+    if (wps.empty()) return {};
+    wps.back() = glm::vec3(goal.x, wps.back().y, goal.z);
+    return wps;
+}
+
 std::vector<glm::vec3> ClickToMove::planPath(const glm::vec3& from, const glm::vec3& goal) const {
     std::vector<glm::vec3> wps;
     const NavGraph* graph = m_graph ? m_graph() : nullptr;

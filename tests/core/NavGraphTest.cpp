@@ -178,3 +178,25 @@ TEST(NavGraphSmoothing, DetourNotShortcutThroughWall) {
         EXPECT_TRUE(g.hasClearWalk(smooth[i - 1], smooth[i], humanoid()))
             << "smoothed segment " << i << " tunnels through an obstacle";
 }
+
+// EndarSpire2 2027-01-02: a player standing where the graph has no connected surface (a stair pocket, a cell
+// whose clearance fails) still gets a combat approach from the nearest connected cell at the same height.
+TEST(NavGraphNear, APocketStartUsesTheNearestConnectedCellAtTheSameHeight) {
+    auto world = [](const glm::ivec3& p) -> bool {
+        if (p.y == 0) return true;                                          // ground
+        if (p.y >= 2 && p.y <= 3 && p.x == 2 && p.z == 2) return true;   // low, thick ceiling: no standing room at (2,2)
+        if (p.y == 5 && p.x >= 6 && p.x <= 7 && p.z >= 6 && p.z <= 7) return true;   // a high platform
+        return false;
+    };
+    NavGraph g(world);
+    NavAgentProfile a; a.height = 2; a.stepHeight = 1; a.maxFallY = 4;
+    g.buildRegion({0, 0}, {9, 9}, a);
+    const glm::vec3 pocket(2.5f, 1.0f, 2.5f), goal(8.5f, 1.0f, 0.5f);
+    EXPECT_FALSE(g.findPath(pocket, goal, a).found) << "the strict search has no start here";
+    const auto near = g.findPathNear(pocket, goal, a);
+    ASSERT_TRUE(near.found) << "starts from a neighbouring ground cell";
+    EXPECT_LE(glm::length(glm::vec2(near.waypoints.front().x - pocket.x, near.waypoints.front().z - pocket.z)), 1.5f);
+    // A platform 5 m up is not "near": the search never starts from a floor far below the player.
+    const glm::vec3 onPlatform(6.5f, 6.0f, 6.5f);
+    EXPECT_FALSE(g.findPathNear(onPlatform, goal, a).found);
+}

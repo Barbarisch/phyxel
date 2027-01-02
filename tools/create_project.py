@@ -2264,7 +2264,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
                         owned->setCombatSystem(combatSystem_.get());
                         owned->setBodyProvider(bodyProvider);
                         owned->setPathProvider([this](const glm::vec3& from, const glm::vec3& to) {{
-                            return clickToMove_.planPath(from, to);
+                            return clickToMove_.planPathNear(from, to);
                         }});
                     }}
                     controller = owned.get();
@@ -2431,7 +2431,7 @@ def _generate_game_cpp(class_name: str, game_def: dict | None) -> str:
             }});
             realTimePlayerCombat_.setPathProvider([this](const glm::vec3& from,
                                                           const glm::vec3& to) {{
-                return clickToMove_.planPath(from, to);
+                return clickToMove_.planPathNear(from, to);   // a stair step can be an unconnected pocket
             }});
             playerTurn_.setSolidProvider([this](const glm::ivec3& c) {{
                 auto* cm = engine_ ? engine_->getChunkManager() : nullptr;

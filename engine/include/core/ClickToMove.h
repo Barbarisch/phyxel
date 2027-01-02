@@ -67,6 +67,9 @@ public:
     /// scene has no graph; empty when the graph has no route. The combat turn
     /// controller walks these same waypoints (PlayerTurnController::setPathProvider).
     std::vector<glm::vec3> planPath(const glm::vec3& from, const glm::vec3& goal) const;
+    /// planPath that may start from a nearby cell when the one under `from` has no route (NavGraph::findPathNear):
+    /// for combat approaches, where the player can step off a stair pocket the graph does not connect.
+    std::vector<glm::vec3> planPathNear(const glm::vec3& from, const glm::vec3& goal) const;
 
     bool active() const { return m_result == Result::Walking; }
     Result lastResult() const { return m_result; }
